@@ -395,6 +395,8 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
       T9Collect(system[start.first], start.second, o.t9_source_budget_,
                 [&](int end) { return carried(static_cast<int>(start.first), end) == 0; });
   }
+  // One revision check and one cursor of the user dictionary for all the starts of this key.
+  UserDictionary::Batch user_batch(user_dict);
   for (const auto start : starts) {
     map<int, DictEntryList> user;
     user_reach[start] = start;

@@ -944,7 +944,7 @@ index f363419f..0b6cb28b 100644
  
  template <class... Cs>
 diff --git a/src/rime/dict/dictionary.cc b/src/rime/dict/dictionary.cc
-index 1dc47f8f..0e2a7483 100644
+index 1dc47f8f..ef04b29a 100644
 --- a/src/rime/dict/dictionary.cc
 +++ b/src/rime/dict/dictionary.cc
 @@ -8,6 +8,7 @@
@@ -955,7 +955,7 @@ index 1dc47f8f..0e2a7483 100644
  #include <rime/dict/dictionary.h>
  #include <rime/resource.h>
  #include <rime/schema.h>
-@@ -58,7 +59,7 @@ struct Chunk {
+@@ -58,17 +59,41 @@ struct Chunk {
          size(a.remaining()),
          cursor(0),
          remaining_code(r),
@@ -964,7 +964,20 @@ index 1dc47f8f..0e2a7483 100644
          credibility(cr),
          quality_len(q) {}
  
-@@ -67,8 +68,20 @@ struct Chunk {
++  // CyIME: takes the accessor's code instead of copying it; for accessors whose results are not read again.
++  Chunk(Table* t, TableAccessor&& a, double cr, double q)
++      : table(t),
++        entries(a.entry()),
++        size(a.remaining()),
++        cursor(0),
++        matching_code_size(a.matching_code_size()),
++        credibility(cr),
++        quality_len(q) {
++    code = a.TakeIndexCode();
++  }
++
+   bool is_exact_match() const { return matching_code_size == code.size(); }
+ 
    bool is_predictive_match() const { return matching_code_size < code.size(); }
  };
  
@@ -985,7 +998,7 @@ index 1dc47f8f..0e2a7483 100644
  };
  
  bool compare_chunk_by_head_element(const Chunk& a, const Chunk& b) {
-@@ -84,18 +97,41 @@ bool compare_chunk_by_head_element(const Chunk& a, const Chunk& b) {
+@@ -84,18 +109,41 @@ bool compare_chunk_by_head_element(const Chunk& a, const Chunk& b) {
           b.credibility + b.entries[b.cursor].weight;  // by weight desc
  }
  
@@ -1029,7 +1042,7 @@ index 1dc47f8f..0e2a7483 100644
    if (!extra_code || depth >= extra_code->size)
      return {true, depth, current_pos};
    if (current_pos >= syll_graph.interpreted_length) {
-@@ -114,10 +150,26 @@ CodeMatch match_extra_code(const table::Code* extra_code,
+@@ -114,10 +162,26 @@ CodeMatch match_extra_code(const table::Code* extra_code,
    CodeMatch best_match = kFailed;
    for (const SpellingProperties* props : spellings->second) {
      CodeMatch match = match_extra_code(extra_code, depth + 1, syll_graph,
@@ -1058,7 +1071,7 @@ index 1dc47f8f..0e2a7483 100644
        best_match = match;
    }
    return best_match;
-@@ -128,7 +180,8 @@ CodeMatch match_extra_code(const table::Code* extra_code,
+@@ -128,7 +192,8 @@ CodeMatch match_extra_code(const table::Code* extra_code,
  DictEntryIterator::DictEntryIterator()
      : query_result_(New<dictionary::QueryResult>()) {}
  
@@ -1068,7 +1081,7 @@ index 1dc47f8f..0e2a7483 100644
    query_result_->chunks.push_back(std::move(chunk));
    entry_count_ += chunk.size;
  }
-@@ -136,9 +189,66 @@ void DictEntryIterator::AddChunk(dictionary::Chunk&& chunk) {
+@@ -136,9 +201,66 @@ void DictEntryIterator::AddChunk(dictionary::Chunk&& chunk) {
  void DictEntryIterator::Sort() {
    auto& chunks = query_result_->chunks;
    // partial-sort remaining chunks, move best match to chunk_index_
@@ -1136,7 +1149,7 @@ index 1dc47f8f..0e2a7483 100644
  }
  
  void DictEntryIterator::AddFilter(DictEntryFilter filter) {
-@@ -175,12 +285,41 @@ an<DictEntry> DictEntryIterator::Peek() {
+@@ -175,12 +297,41 @@ an<DictEntry> DictEntryIterator::Peek() {
    return entry_;
  }
  
@@ -1179,7 +1192,7 @@ index 1dc47f8f..0e2a7483 100644
      ++chunk_index_;
    }
    if (exhausted()) {
-@@ -209,6 +348,8 @@ bool DictEntryIterator::Skip(size_t num_entries) {
+@@ -209,6 +360,8 @@ bool DictEntryIterator::Skip(size_t num_entries) {
      auto& chunk = query_result_->chunks[chunk_index_];
      if (chunk.cursor + num_entries < chunk.size) {
        chunk.cursor += num_entries;
@@ -1188,7 +1201,7 @@ index 1dc47f8f..0e2a7483 100644
        return true;
      }
      num_entries -= (chunk.size - chunk.cursor);
-@@ -242,9 +383,11 @@ static void lookup_table(Table* table,
+@@ -242,9 +395,11 @@ static void lookup_table(Table* table,
                           size_t start_pos,
                           bool predict_word,
                           double initial_credibility,
@@ -1202,7 +1215,7 @@ index 1dc47f8f..0e2a7483 100644
      return;
    }
    // copy result
-@@ -256,14 +399,16 @@ static void lookup_table(Table* table,
+@@ -256,17 +411,19 @@ static void lookup_table(Table* table,
        if (a.extra_code()) {
          do {
            dictionary::CodeMatch match = dictionary::match_extra_code(
@@ -1220,8 +1233,12 @@ index 1dc47f8f..0e2a7483 100644
 +               cr + match.credibility, q + match.quality_len});
          } while (a.Next());
        } else {
-         (*collector)[end_pos].AddChunk({table, a, cr, q});
-@@ -278,7 +423,9 @@ static void collect_chunks(DictEntryCollector* collector,
+-        (*collector)[end_pos].AddChunk({table, a, cr, q});
++        (*collector)[end_pos].AddChunk(dictionary::Chunk(table, std::move(a), cr, q));
+       }
+     }
+   }
+@@ -278,7 +435,9 @@ static void collect_chunks(DictEntryCollector* collector,
                             const SyllableGraph& syllable_graph,
                             bool predict_word,
                             double initial_credibility,
@@ -1232,7 +1249,7 @@ index 1dc47f8f..0e2a7483 100644
    for (auto& v : result) {
      size_t end_pos = v.first;
      for (TableAccessor& a : v.second) {
-@@ -287,16 +434,20 @@ static void collect_chunks(DictEntryCollector* collector,
+@@ -287,17 +446,22 @@ static void collect_chunks(DictEntryCollector* collector,
        if (a.extra_code()) {
          do {
            dictionary::CodeMatch match = dictionary::match_extra_code(
@@ -1252,11 +1269,14 @@ index 1dc47f8f..0e2a7483 100644
 +               cr + match.credibility, q + match.quality_len});
          } while (a.Next());
 -      } else {
+-        (*collector)[end_pos].AddChunk({table, a, cr, q});
 +      } else if (end_pos > skip_end) {
-         (*collector)[end_pos].AddChunk({table, a, cr, q});
++        // `result` is the caller's own and is dropped after this.
++        (*collector)[end_pos].AddChunk(dictionary::Chunk(table, std::move(a), cr, q));
        }
      }
-@@ -320,15 +471,18 @@ an<DictEntryCollector> Dictionary::Lookup(const SyllableGraph& syllable_graph,
+   }
+@@ -320,15 +484,18 @@ an<DictEntryCollector> Dictionary::Lookup(const SyllableGraph& syllable_graph,
                                            const hash_set<string>* blacklist,
                                            bool predict_word,
                                            double initial_credibility,
@@ -1279,7 +1299,7 @@ index 1dc47f8f..0e2a7483 100644
    }
    if (collector->empty())
      return nullptr;
-@@ -342,7 +496,10 @@ map<int, an<DictEntryCollector>> Dictionary::LookupAll(
+@@ -342,7 +509,10 @@ map<int, an<DictEntryCollector>> Dictionary::LookupAll(
      const vector<size_t>& start_positions,
      const hash_set<string>* blacklist,
      bool predict_word,
@@ -1291,7 +1311,7 @@ index 1dc47f8f..0e2a7483 100644
    map<int, an<DictEntryCollector>> result;
    if (!loaded() || start_positions.empty())
      return result;
-@@ -350,7 +507,7 @@ map<int, an<DictEntryCollector>> Dictionary::LookupAll(
+@@ -350,7 +520,7 @@ map<int, an<DictEntryCollector>> Dictionary::LookupAll(
    // start 产生——3 层每层的边跨度 ≤ 图中观测到的最大跨度。
    // 据此把 start 窗口和 advance 下限压到新桶附近，避免全图遍历。
    size_t min_start_pos = 0;
@@ -1300,7 +1320,7 @@ index 1dc47f8f..0e2a7483 100644
    if (min_end_pos != 0) {
      size_t max_span = 0;
      for (const auto& x : syllable_graph.edges) {
-@@ -376,15 +533,16 @@ map<int, an<DictEntryCollector>> Dictionary::LookupAll(
+@@ -376,15 +546,16 @@ map<int, an<DictEntryCollector>> Dictionary::LookupAll(
      if (!table->IsOpen())
        continue;
      map<int, TableQueryResult> per_start;
@@ -1373,8 +1393,88 @@ index 8a854007..cd8eb067 100644
    // if predictive is true, do an expand search with limit,
    // otherwise do an exact match.
    // return num of matching keys.
+diff --git a/src/rime/dict/string_table.cc b/src/rime/dict/string_table.cc
+index e8a03dd8..b8ffdd1a 100644
+--- a/src/rime/dict/string_table.cc
++++ b/src/rime/dict/string_table.cc
+@@ -51,6 +51,12 @@ void StringTable::Predict(const string& query, vector<StringId>* result) {
+ }
+ 
+ string StringTable::GetString(StringId string_id) {
++  {
++    std::lock_guard<std::mutex> lock(texts_mutex_);
++    const auto found = texts_.find(string_id);
++    if (found != texts_.end())
++      return found->second;
++  }
+   marisa::Agent agent;
+   agent.set_query(string_id);
+   try {
+@@ -59,7 +65,20 @@ string StringTable::GetString(StringId string_id) {
+     LOG(ERROR) << "invalid id for string table: " << string_id;
+     return string();
+   }
+-  return string(agent.key().ptr(), agent.key().length());
++  string text(agent.key().ptr(), agent.key().length());
++  {
++    std::lock_guard<std::mutex> lock(texts_mutex_);
++    const size_t kMaxTexts = size_t(1) << 15;
++    if (texts_.size() >= kMaxTexts)
++      texts_.clear();
++    texts_.emplace(string_id, text);
++  }
++  return text;
++}
++
++void StringTable::ForgetTexts() {
++  std::lock_guard<std::mutex> lock(texts_mutex_);
++  texts_.clear();
+ }
+ 
+ size_t StringTable::NumKeys() const {
+@@ -78,12 +97,14 @@ void StringTableBuilder::Add(const string& key,
+ }
+ 
+ void StringTableBuilder::Clear() {
++  ForgetTexts();
+   trie_.clear();
+   keys_.clear();
+   references_.clear();
+ }
+ 
+ void StringTableBuilder::Build() {
++  ForgetTexts();
+   trie_.build(keys_);
+   UpdateReferences();
+ }
+diff --git a/src/rime/dict/string_table.h b/src/rime/dict/string_table.h
+index 204878dd..87386dbf 100644
+--- a/src/rime/dict/string_table.h
++++ b/src/rime/dict/string_table.h
+@@ -9,6 +9,7 @@
+ #define RIME_STRING_TABLE_H_
+ 
+ #include <cstdint>
++#include <mutex>
+ #include <utility>
+ #include <marisa.h>
+ #include <rime_api.h>
+@@ -37,6 +38,13 @@ class RIME_DLL StringTable {
+ 
+  protected:
+   marisa::Trie trie_;
++  // CyIME: texts already read out of the trie, by id. Making the candidates of a key read the same few hundred
++  // words out of the packed trie again on every key (a twentieth of the time of a key on a tablet, more on nine
++  // keys). The trie of a loaded table never changes; a builder drops the texts when it is built again.
++  void ForgetTexts();
++ private:
++  std::mutex texts_mutex_;
++  hash_map<StringId, string> texts_;
+ };
+ 
+ class RIME_DLL StringTableBuilder : public StringTable {
 diff --git a/src/rime/dict/table.cc b/src/rime/dict/table.cc
-index 1b38958e..3c71e700 100644
+index 1b38958e..75bb33ff 100644
 --- a/src/rime/dict/table.cc
 +++ b/src/rime/dict/table.cc
 @@ -10,6 +10,7 @@
@@ -1423,21 +1523,21 @@ index 1b38958e..3c71e700 100644
  }
  
  inline static bool node_less(const table::TrunkIndexNode& a,
-@@ -182,11 +173,28 @@ bool TableQuery::Walk(SyllableId syllable_id) {
+@@ -182,9 +173,99 @@ bool TableQuery::Walk(SyllableId syllable_id) {
    return true;
  }
  
 -inline static Code add_syllable(Code code, SyllableId syllable_id) {
-+inline static Code add_syllable(
-+    const std::array<SyllableId, Code::kIndexCodeMaxLength>& path,
-+    size_t depth, SyllableId syllable_id) {
-+  Code code;
-+  code.reserve(depth + 1);
-+  code.assign(path.begin(), path.begin() + depth);
-   code.push_back(syllable_id);
-   return code;
- }
- 
+-  code.push_back(syllable_id);
+-  return code;
++void TableAccessor::AssignIndexCode(const SyllableId* path, size_t depth, SyllableId last) {
++  index_code_.clear();
++  index_code_.reserve(depth + (last >= 0 ? 1 : 0));
++  index_code_.insert(index_code_.end(), path, path + depth);
++  if (last >= 0)
++    index_code_.push_back(last);
++}
++
 +SyllableId TableQuery::LowerBoundSyllable(SyllableId id) const {
 +  if (level_ == 0)
 +    return lv1_index_ && id >= 0 && id < static_cast<SyllableId>(lv1_index_->size)
@@ -1450,34 +1550,112 @@ index 1b38958e..3c71e700 100644
 +  return node == index->end() ? -1 : node->key;
 +}
 +
++SyllableId TableQuery::LowerBoundSyllable(SyllableId id, Child* child) const {
++  child->head = nullptr;
++  child->trunk = nullptr;
++  if (level_ == 0) {
++    if (!lv1_index_ || id < 0 || id >= static_cast<SyllableId>(lv1_index_->size))
++      return -1;
++    child->head = &lv1_index_->at[id];
++    return id;
++  }
++  auto* index = level_ == 1 ? lv2_index_ : level_ == 2 ? lv3_index_ : nullptr;
++  if (!index) return -1;
++  auto* first = index->begin();
++  auto* const last = index->end();
++  // Everything before `from` is below the id asked last time, so below this one when ids rise.
++  if (child->from_index == index && child->from && child->from >= first && child->from < last &&
++      child->from->key <= id)
++    first = child->from;
++  child->from_index = index;
++  size_t step = 1;
++  while (static_cast<size_t>(last - first) > step && first[step].key < id) {
++    first += step;
++    step <<= 1;
++  }
++  auto* const stop = static_cast<size_t>(last - first) > step ? first + step + 1 : last;
++  table::TrunkIndexNode target;
++  target.key = id;
++  auto node = std::lower_bound(first, stop, target, node_less);
++  child->from = node;
++  if (node == last) return -1;
++  child->trunk = node;
++  return node->key;
++}
++
++TableAccessor TableQuery::Access(const Child& child, SyllableId syllable_id,
++                                 double credibility, double quality_len) const {
++  credibility += credibility_sum();
++  quality_len += quality_len_sum();
++  if (level_ == 0) {
++    if (!child.head || child.head->entries.size == 0) return TableAccessor();
++    TableAccessor accessor(Code(), &child.head->entries, credibility, quality_len);
++    accessor.AssignIndexCode(index_code_.data(), level_, syllable_id);
++    return accessor;
++  }
++  if (level_ == 1 || level_ == 2) {
++    if (!child.trunk || child.trunk->key != syllable_id || child.trunk->entries.size == 0)
++      return TableAccessor();
++    TableAccessor accessor(Code(), &child.trunk->entries, credibility, quality_len);
++    accessor.AssignIndexCode(index_code_.data(), level_, syllable_id);
++    return accessor;
++  }
++  return TableAccessor();
++}
++
++bool TableQuery::Advance(const Child& child, SyllableId syllable_id,
++                         double credibility, double quality_len, size_t last_pos) {
++  if (level_ == 0) {
++    if (!child.head || !child.head->next_level) return false;
++    lv2_index_ = &child.head->next_level->trunk();
++  } else if (level_ == 1) {
++    if (!child.trunk || child.trunk->key != syllable_id || !child.trunk->next_level) return false;
++    lv3_index_ = &child.trunk->next_level->trunk();
++  } else if (level_ == 2) {
++    if (!child.trunk || child.trunk->key != syllable_id || !child.trunk->next_level) return false;
++    lv4_index_ = &child.trunk->next_level->tail();
++  } else {
++    return false;
++  }
++  index_code_[level_] = syllable_id;
++  credibility_[level_] = credibility_sum() + credibility;
++  quality_len_[level_] = quality_len_sum() + quality_len;
++  last_pos_[level_] = last_pos;
++  ++level_;
++  return true;
+ }
+ 
  TableAccessor TableQuery::Access(SyllableId syllable_id,
-                                  double credibility,
-                                  double quality_len) const {
-@@ -197,7 +205,8 @@ TableAccessor TableQuery::Access(SyllableId syllable_id,
+@@ -197,8 +278,10 @@ TableAccessor TableQuery::Access(SyllableId syllable_id,
          syllable_id >= static_cast<SyllableId>(lv1_index_->size))
        return TableAccessor();
      auto node = &lv1_index_->at[syllable_id];
 -    return TableAccessor(add_syllable(index_code_, syllable_id), &node->entries,
+-                         credibility, quality_len);
 +    if (node->entries.size == 0) return TableAccessor();
-+    return TableAccessor(add_syllable(index_code_, level_, syllable_id), &node->entries,
-                          credibility, quality_len);
++    TableAccessor accessor(Code(), &node->entries, credibility, quality_len);
++    accessor.AssignIndexCode(index_code_.data(), level_, syllable_id);
++    return accessor;
    } else if (level_ == 1 || level_ == 2) {
      auto index = (level_ == 1) ? lv2_index_ : lv3_index_;
-@@ -206,16 +215,34 @@ TableAccessor TableQuery::Access(SyllableId syllable_id,
+     if (!index)
+@@ -206,16 +289,35 @@ TableAccessor TableQuery::Access(SyllableId syllable_id,
      auto node = find_node(index->begin(), index->end(), syllable_id);
      if (node == index->end())
        return TableAccessor();
 -    return TableAccessor(add_syllable(index_code_, syllable_id), &node->entries,
+-                         credibility, quality_len);
 +    if (node->entries.size == 0) return TableAccessor();
-+    return TableAccessor(add_syllable(index_code_, level_, syllable_id), &node->entries,
-                          credibility, quality_len);
++    TableAccessor accessor(Code(), &node->entries, credibility, quality_len);
++    accessor.AssignIndexCode(index_code_.data(), level_, syllable_id);
++    return accessor;
    } else if (level_ == 3) {
      if (!lv4_index_)
        return TableAccessor();
 -    return TableAccessor(index_code_, lv4_index_, credibility, quality_len);
-+    Code code;
-+    code.assign(index_code_.begin(), index_code_.begin() + level_);
-+    return TableAccessor(code, lv4_index_, credibility, quality_len);
++    TableAccessor accessor(Code(), lv4_index_, credibility, quality_len);
++    accessor.AssignIndexCode(index_code_.data(), level_, -1);
++    return accessor;
    }
    return TableAccessor();
  }
@@ -1500,7 +1678,7 @@ index 1b38958e..3c71e700 100644
  // string Table::GetString_v1(const table::StringType& x) {
  //  return x.str().c_str();
  // }
-@@ -571,12 +598,13 @@ const double kPenaltyForAmbiguousSyllable = -2.995732274;
+@@ -571,12 +673,13 @@ const double kPenaltyForAmbiguousSyllable = -2.995732274;
  bool Table::Query(const SyllableGraph& syll_graph,
                    size_t start_pos,
                    TableQueryResult* result,
@@ -1516,7 +1694,7 @@ index 1b38958e..3c71e700 100644
      return false;
    *result = std::move(per_start[start_pos]);
    return !result->empty();
-@@ -586,7 +614,10 @@ bool Table::QueryMulti(const SyllableGraph& syll_graph,
+@@ -586,7 +689,10 @@ bool Table::QueryMulti(const SyllableGraph& syll_graph,
                         const vector<size_t>& start_positions,
                         map<int, TableQueryResult>* result,
                         size_t min_end_pos,
@@ -1528,7 +1706,7 @@ index 1b38958e..3c71e700 100644
    if (!result || !index_ || start_positions.empty())
      return false;
    // 多起点 BFS：队列元素携带来源 start（结果分组键）与当前遍历位置。
-@@ -598,8 +629,27 @@ bool Table::QueryMulti(const SyllableGraph& syll_graph,
+@@ -598,8 +704,27 @@ bool Table::QueryMulti(const SyllableGraph& syll_graph,
      size_t origin;       // 结果分组的来源 start
      size_t current_pos;  // BFS 当前位置
      TableQuery query;
@@ -1556,32 +1734,49 @@ index 1b38958e..3c71e700 100644
    for (size_t start_pos : start_positions) {
      if (start_pos >= syll_graph.interpreted_length)
        continue;
-@@ -609,10 +659,16 @@ bool Table::QueryMulti(const SyllableGraph& syll_graph,
+@@ -609,11 +734,23 @@ bool Table::QueryMulti(const SyllableGraph& syll_graph,
    }
    if (q.empty())
      return false;
 -  while (!q.empty()) {
+-    QueueItem item(q.front());
 +  while (!q.empty() || !next_level.empty()) {
 +    if (q.empty()) {
 +      for (auto& group : next_level)
 +        for (auto& item : group.second) q.push(std::move(item));
 +      next_level.clear();
 +    }
-     QueueItem item(q.front());
++    QueueItem item(std::move(q.front()));
      q.pop();
 -    size_t current_pos = item.current_pos;
+-    TableQuery query(item.query);
 +    size_t current_pos = item.current_pos; T9_WORK_COUNT(table_nodes);
 +    T9ObservePosition(item.origin, current_pos);
-     TableQuery query(item.query);
++    TableQuery& query = item.query;
++    // The results of this origin, looked up when the first one is found (an origin without any has no entry).
++    TableQueryResult* found = nullptr;
++    auto keep = [&](size_t end, TableAccessor&& accessor) {
++      if (!found) found = &(*result)[static_cast<int>(item.origin)];
++      (*found)[static_cast<int>(end)].push_back(std::move(accessor));
++    };
      auto index = syll_graph.indices.find(current_pos);
      if (index == syll_graph.indices.end()) {
-@@ -631,10 +687,18 @@ bool Table::QueryMulti(const SyllableGraph& syll_graph,
+       continue;
+@@ -625,16 +762,24 @@ bool Table::QueryMulti(const SyllableGraph& syll_graph,
+       if (collect_here) {
+         TableAccessor accessor(query.Access(-1));
+         if (!accessor.exhausted()) {
+-          (*result)[static_cast<int>(item.origin)][static_cast<int>(current_pos)]
+-              .push_back(accessor);
++          keep(current_pos, std::move(accessor));
+         }
        }
        continue;
      }
 -    for (const auto& spellings : index->second) {
++    TableQuery::Child child_at;  // one for all the syllables of this position: it carries where the last was found
 +    for (auto spelling = index->second.begin(); spelling != index->second.end();) {
-+      const auto child = query.LowerBoundSyllable(spelling->first);
++      const auto child = query.LowerBoundSyllable(spelling->first, &child_at);
 +      if (child < 0) break;
 +      if (child != spelling->first) {
 +        spelling = index->second.lower_bound(child);
@@ -1596,40 +1791,47 @@ index 1b38958e..3c71e700 100644
  
          double penalty = 0.0;
          if (false) {
-@@ -651,7 +715,7 @@ bool Table::QueryMulti(const SyllableGraph& syll_graph,
+@@ -651,19 +796,32 @@ bool Table::QueryMulti(const SyllableGraph& syll_graph,
          bool is_normal_spelling = props->type == kNormalSpelling;
          double delta_quality_len =
              (is_normal_spelling ? 1.0 : 0.0) * (end_pos - current_pos);
 -        if (min_end_pos == 0 || end_pos >= min_end_pos) {
 +        if ((min_end_pos == 0 || end_pos >= min_end_pos) && end_pos > skip_end) {
            TableAccessor accessor =
-               query.Access(syll_id, next_credibility, delta_quality_len);
+-              query.Access(syll_id, next_credibility, delta_quality_len);
++              query.Access(child_at, syll_id, next_credibility, delta_quality_len);
            if (!accessor.exhausted()) {
-@@ -659,11 +723,21 @@ bool Table::QueryMulti(const SyllableGraph& syll_graph,
-                 .push_back(accessor);
+-            (*result)[static_cast<int>(item.origin)][static_cast<int>(end_pos)]
+-                .push_back(accessor);
++            keep(end_pos, std::move(accessor));
            }
          }
 +        if (complete_short_prefix && props->type == kCompletion &&
 +            end_pos == syll_graph.interpreted_length &&
-+            query.Advance(syll_id, next_credibility, delta_quality_len, current_pos)) {
++            query.Advance(child_at, syll_id, next_credibility, delta_quality_len, current_pos)) {
 +          for (auto& predicted : query.PredictNextSyllable(128)) {
-+            (*result)[static_cast<int>(item.origin)][static_cast<int>(end_pos)].push_back(predicted);
++            keep(end_pos, std::move(predicted));
 +          }
 +          query.Backdate();
 +        }
          if (end_pos < syll_graph.interpreted_length &&
              (min_start_pos == 0 || end_pos >= min_start_pos) &&
-             query.Advance(syll_id, next_credibility, delta_quality_len,
+-            query.Advance(syll_id, next_credibility, delta_quality_len,
++            query.Advance(child_at, syll_id, next_credibility, delta_quality_len,
                            current_pos)) {
 -          q.push(QueueItem{item.origin, end_pos, query});
-+          const auto& syllable_entries = index_->at[syll_id].entries;
-+          const double weight = syllable_entries.size ? syllable_entries.at[0].weight : 0.0;
++          // The weight only ranks a beam; without one it is not read (two more places in the table file per edge).
++          double weight = 0.0;
++          if (sentence_beam_width) {
++            const auto& syllable_entries = index_->at[syll_id].entries;
++            weight = syllable_entries.size ? syllable_entries.at[0].weight : 0.0;
++          }
 +          enqueue(QueueItem{item.origin, end_pos, query, item.syllable_weight + weight});
            query.Backdate();
          }
        }
 diff --git a/src/rime/dict/table.h b/src/rime/dict/table.h
-index 56d4eef1..0f58b269 100644
+index 56d4eef1..bd312af3 100644
 --- a/src/rime/dict/table.h
 +++ b/src/rime/dict/table.h
 @@ -9,6 +9,7 @@
@@ -1640,7 +1842,15 @@ index 56d4eef1..0f58b269 100644
  #include <rime/common.h>
  #include <rime/dict/mapped_file.h>
  #include <rime/dict/vocabulary.h>
-@@ -127,9 +128,12 @@ class TableAccessor {
+@@ -124,12 +125,20 @@ class TableAccessor {
+   RIME_DLL const table::Entry* entry() const;
+   RIME_DLL const table::Code* extra_code() const;
+   const Code& index_code() const { return index_code_; }
++  // CyIME: the code built in place (the walk's path, and one more syllable when `last` is not negative), and
++  // given away to whoever keeps the entries: a walk made, copied and freed the same three numbers several times
++  // for every bucket it found.
++  void AssignIndexCode(const SyllableId* path, size_t depth, SyllableId last);
++  Code TakeIndexCode() { return std::move(index_code_); }
    Code code() const;
    double credibility() const { return credibility_; }
    double quality_len() const { return quality_len_; }
@@ -1653,7 +1863,7 @@ index 56d4eef1..0f58b269 100644
    const table::Entry* entries_ = nullptr;
    const table::LongEntry* long_entries_ = nullptr;
    size_t size_ = 0;
-@@ -150,6 +154,12 @@ class TableQuery {
+@@ -150,6 +159,31 @@ class TableQuery {
                         double credibility = 0.0,
                         double quality_len = 0.0) const;
  
@@ -1663,10 +1873,29 @@ index 56d4eef1..0f58b269 100644
 +  // there is no child at or above this id. Does not change the query position.
 +  SyllableId LowerBoundSyllable(SyllableId id) const;
 +
++  // CyIME: the child LowerBoundSyllable stopped at. The walk asked for the same syllable three times in a row
++  // (is it there, its entries, step into it), each a search of the level in the table file: a twelfth of the
++  // time of a key on a tablet (2026-11-27). Access and Advance below read the child found the first time; they
++  // are for the level the child was found at, before the query moves.
++  // `from` is where the last search of this level ended: the walk asks for syllables in rising order, so the
++  // next one is looked for from there on, in steps that double (the neighbours are in memory already; a search
++  // of the whole level from its middle read a new part of the table file each time, the dearest line of a key).
++  struct Child {
++    table::HeadIndexNode* head = nullptr;
++    table::TrunkIndexNode* trunk = nullptr;
++    const table::TrunkIndex* from_index = nullptr;
++    table::TrunkIndexNode* from = nullptr;
++  };
++  SyllableId LowerBoundSyllable(SyllableId id, Child* child) const;
++  TableAccessor Access(const Child& child, SyllableId syllable_id,
++                       double credibility, double quality_len) const;
++  bool Advance(const Child& child, SyllableId syllable_id,
++               double credibility, double quality_len, size_t last_pos);
++
    // down to next level
    bool Advance(SyllableId syllable_id,
                 double credibility = 0.0,
-@@ -165,19 +175,21 @@ class TableQuery {
+@@ -165,19 +199,21 @@ class TableQuery {
    size_t level() const { return level_; }
  
    double credibility_sum() const {
@@ -1695,7 +1924,7 @@ index 56d4eef1..0f58b269 100644
  
   private:
    bool Walk(SyllableId syllable_id);
-@@ -207,7 +219,8 @@ class Table : public MappedFile {
+@@ -207,7 +243,8 @@ class Table : public MappedFile {
    RIME_DLL bool Query(const SyllableGraph& syll_graph,
                        size_t start_pos,
                        TableQueryResult* result,
@@ -1705,7 +1934,7 @@ index 56d4eef1..0f58b269 100644
    // 多起点查询：一次 BFS 覆盖多个 start（共享音节树遍历），
    // 结果按 start 分组。T9 增量 compose 用它把每键 O(N²) 的
    // 逐 start 查询降为 O(N)。min_start_pos > 0 时（T9 增量）：
-@@ -218,7 +231,13 @@ class Table : public MappedFile {
+@@ -218,7 +255,13 @@ class Table : public MappedFile {
                             const vector<size_t>& start_positions,
                             map<int, TableQueryResult>* result,
                             size_t min_end_pos = 0,
@@ -1721,7 +1950,7 @@ index 56d4eef1..0f58b269 100644
  
    uint32_t dict_file_checksum() const;
 diff --git a/src/rime/dict/user_dictionary.cc b/src/rime/dict/user_dictionary.cc
-index 953c59cf..71918195 100644
+index 953c59cf..92ecb7a3 100644
 --- a/src/rime/dict/user_dictionary.cc
 +++ b/src/rime/dict/user_dictionary.cc
 @@ -7,9 +7,11 @@
@@ -1744,7 +1973,17 @@ index 953c59cf..71918195 100644
  
  namespace rime {
  
-@@ -74,7 +77,7 @@ struct DfsState {
+@@ -42,7 +45,8 @@ struct DfsState {
+   size_t depth() const { return code.size(); }
+ 
+   bool IsExactMatch(const string& prefix) {
+-    return boost::starts_with(key, prefix + '\t');
++    return key.size() > prefix.size() && key[prefix.size()] == '\t' &&
++           key.compare(0, prefix.size(), prefix) == 0;
+   }
+   bool IsPrefixMatch(const string& prefix) {
+     return boost::starts_with(key, prefix);
+@@ -74,7 +78,7 @@ struct DfsState {
  };
  
  void DfsState::RecruitEntry(size_t pos,
@@ -1753,7 +1992,7 @@ index 953c59cf..71918195 100644
    string full_code;
    auto e = UserDictionary::CreateDictEntry(
        key, value, present_tick, credibility.back(), quality_len.back(),
-@@ -170,6 +173,7 @@ void UserDictionary::Attach(const an<Table>& table, const an<Prism>& prism) {
+@@ -170,6 +174,7 @@ void UserDictionary::Attach(const an<Table>& table, const an<Prism>& prism) {
  }
  
  bool UserDictionary::Load() {
@@ -1761,7 +2000,7 @@ index 953c59cf..71918195 100644
    if (!db_ || db_->disabled())
      return false;
    if (!db_->loaded() && !db_->Open()) {
-@@ -182,6 +186,7 @@ bool UserDictionary::Load() {
+@@ -182,6 +187,7 @@ bool UserDictionary::Load() {
      }
      return false;
    }
@@ -1769,7 +2008,7 @@ index 953c59cf..71918195 100644
    return FetchTickCount() || Initialize();
  }
  
-@@ -220,7 +225,8 @@ void UserDictionary::DfsLookup(const SyllableGraph& syll_graph,
+@@ -220,7 +226,8 @@ void UserDictionary::DfsLookup(const SyllableGraph& syll_graph,
                                 size_t current_pos,
                                 const string& current_prefix,
                                 DfsState* state) {
@@ -1779,10 +2018,33 @@ index 953c59cf..71918195 100644
    if (index == syll_graph.indices.end()) {
      return;
    }
-@@ -237,10 +243,16 @@ void UserDictionary::DfsLookup(const SyllableGraph& syll_graph,
+@@ -235,12 +242,38 @@ void UserDictionary::DfsLookup(const SyllableGraph& syll_graph,
+       state->code.pop_back();
+     }
      BOOST_SCOPE_EXIT_END
-     if (!TranslateCodeToString(state->code, &prefix))
+-    if (!TranslateCodeToString(state->code, &prefix))
++    // CyIME: this ran for every syllable an initial or a corrected key stands for, at every start, on every key:
++    // the code was spelt out again from its first syllable and looked up in the prefix set once per edge, a
++    // tenth of the time of a key on a tablet (2026-11-26). The prefix is the parent's plus this syllable, it is
++    // checked once for all the edges, and whether any entry starts with one syllable, or with two, is remembered
++    // by their ids: the second syllable is where most of the asking is (every syllable an initial stands for,
++    // after every first syllable some entry starts with), and nearly all of it finds nothing.
++    const int known = CachedPrefix(state->code);
++    if (known == kPrefixAbsent)
        continue;
++    const string& syllable = SyllableSpelling(spelling.first);
++    if (syllable.empty()) {
++      LOG(ERROR) << "Error translating syllable_id '" << spelling.first << "'.";
++      continue;
++    }
++    prefix.assign(current_prefix);
++    prefix += syllable;
++    prefix += ' ';
++    const bool present = known == kPrefixPresent || MayHavePrefix(prefix);
++    if (known == kPrefixUnknown)
++      RememberPrefix(state->code, present);
++    if (!present)
++      continue;
 +    bool typed_taken = false;
      for (size_t i = 0; i < spelling.second.size(); ++i) {
        auto props = spelling.second[i];
@@ -1797,19 +2059,17 @@ index 953c59cf..71918195 100644
        state->credibility.push_back(state->credibility.back() +
                                     props->credibility);
        size_t end_pos = props->end_pos;
-@@ -256,6 +268,11 @@ void UserDictionary::DfsLookup(const SyllableGraph& syll_graph,
+@@ -256,6 +289,9 @@ void UserDictionary::DfsLookup(const SyllableGraph& syll_graph,
        }
        BOOST_SCOPE_EXIT_END
        DLOG(INFO) << "edge: [" << current_pos << ", " << end_pos << ")";
 +      // CyIME: an abbreviated edge stands for dozens of syllables; seeking the database for each one
 +      // that no entry starts with made sentence making with a few thousand learned words several
-+      // times slower. Skipping them finds the same entries.
-+      if (!MayHavePrefix(prefix))
-+        continue;
++      // times slower. Skipping them finds the same entries (checked above, once for the syllable).
        if (prefix != state->key) {  // 'a b c |d ' > 'a b c \tabracadabra'
          DLOG(INFO) << "forward scanning for '" << prefix << "'.";
          if (!state->ForwardScan(prefix))  // reached the end of db
-@@ -268,6 +285,7 @@ void UserDictionary::DfsLookup(const SyllableGraph& syll_graph,
+@@ -268,6 +304,7 @@ void UserDictionary::DfsLookup(const SyllableGraph& syll_graph,
          if (!state->NextEntry())  // reached the end of db
            break;
        }
@@ -1817,13 +2077,70 @@ index 953c59cf..71918195 100644
        auto next_index = syll_graph.indices.find(end_pos);
        if (next_index == syll_graph.indices.end()) {
          // reached the end of input, predict word if requested
-@@ -308,6 +326,25 @@ void UserDictionary::DfsLookup(const SyllableGraph& syll_graph,
+@@ -308,6 +345,82 @@ void UserDictionary::DfsLookup(const SyllableGraph& syll_graph,
    }
  }
  
++const string& UserDictionary::SyllableSpelling(SyllableId syllable_id) {
++  auto found = rev_syllabary_.find(syllable_id);
++  if (found == rev_syllabary_.end())
++    found = rev_syllabary_.emplace(syllable_id, table_->GetSyllableById(syllable_id)).first;
++  return found->second;
++}
++
++// Both ids in one number below 2^31, or 0 when either is too large (then nothing is remembered). The answers sit
++// in a flat table, one slot a pair, a later pair taking the slot of an earlier one: a hash map with a node for
++// each pair cost more to look up than the string set it stood in for.
++static const size_t kTwoSyllableSlots = size_t(1) << 16;
++static const uint32_t kTwoSyllablePresent = uint32_t(1) << 31;
++static inline uint32_t TwoSyllableKey(const Code& code) {
++  const SyllableId a = code[0], b = code[1];
++  if (a < 0 || b < 0 || a >= 0x7FFE || b >= 0xFFFF) return 0;
++  return ((static_cast<uint32_t>(a) + 1) << 16) | static_cast<uint32_t>(b);
++}
++static inline size_t TwoSyllableSlot(uint32_t key) {
++  return static_cast<size_t>((key * 2654435761u) >> 16);
++}
++
++int UserDictionary::CachedPrefix(const Code& code) const {
++  if (!code_prefixes_ready_ || code_prefixes_tick_ != tick_)
++    return kPrefixUnknown;  // the set itself is out of date: MayHavePrefix reads it again
++  if (code.size() == 1) {
++    const SyllableId id = code[0];
++    return id >= 0 && static_cast<size_t>(id) < first_syllables_.size() ? first_syllables_[id] : kPrefixUnknown;
++  }
++  if (code.size() == 2) {
++    const uint32_t key = TwoSyllableKey(code);
++    if (!key || two_syllables_.empty()) return kPrefixUnknown;
++    const uint32_t slot = two_syllables_[TwoSyllableSlot(key)];
++    if ((slot & ~kTwoSyllablePresent) != key) return kPrefixUnknown;
++    return slot & kTwoSyllablePresent ? kPrefixPresent : kPrefixAbsent;
++  }
++  return kPrefixUnknown;
++}
++
++void UserDictionary::RememberPrefix(const Code& code, bool present) {
++  // After MayHavePrefix, so the set is the current one.
++  const uint8_t answer = present ? kPrefixPresent : kPrefixAbsent;
++  if (code.size() == 1 && code[0] >= 0) {
++    const size_t id = static_cast<size_t>(code[0]);
++    if (id >= first_syllables_.size())
++      first_syllables_.resize(id + 1, kPrefixUnknown);
++    first_syllables_[id] = answer;
++  } else if (code.size() == 2) {
++    const uint32_t key = TwoSyllableKey(code);
++    if (!key) return;
++    if (two_syllables_.empty())
++      two_syllables_.assign(kTwoSyllableSlots, 0);
++    two_syllables_[TwoSyllableSlot(key)] = key | (present ? kTwoSyllablePresent : 0);
++  }
++}
++
 +bool UserDictionary::MayHavePrefix(const string& prefix) {
 +  if (!code_prefixes_ready_ || code_prefixes_tick_ != tick_) {
 +    code_prefixes_.clear();
++    first_syllables_.clear();
++    two_syllables_.clear();
 +    auto accessor = db_->Query("");
 +    accessor->Jump(" ");  // skip metadata
 +    string key, value;
@@ -1843,7 +2160,29 @@ index 953c59cf..71918195 100644
  static an<UserDictEntryCollector> collect(
      hash_map<int, DictEntryList>* source) {
    auto result = New<UserDictEntryCollector>();
-@@ -327,7 +364,7 @@ an<UserDictEntryCollector> UserDictionary::Lookup(
+@@ -317,6 +430,21 @@ static an<UserDictEntryCollector> collect(
+   return result;
+ }
+ 
++UserDictionary::Batch::Batch(UserDictionary* dict) {
++  if (!dict || dict->batch_ || !dict->loaded())
++    return;
++  dict->FetchTickCount();
++  dict->batch_ = true;
++  dict_ = dict;
++}
++
++UserDictionary::Batch::~Batch() {
++  if (!dict_)
++    return;
++  dict_->batch_ = false;
++  dict_->batch_accessor_.reset();
++}
++
+ an<UserDictEntryCollector> UserDictionary::Lookup(
+     const SyllableGraph& syll_graph,
+     size_t start_pos,
+@@ -327,16 +455,24 @@ an<UserDictEntryCollector> UserDictionary::Lookup(
    if (!table_ || !prism_ || !loaded() ||
        start_pos >= syll_graph.interpreted_length)
      return nullptr;
@@ -1852,7 +2191,27 @@ index 953c59cf..71918195 100644
    state.depth_limit = depth_limit;
    state.predict_word_from_depth = predict_word_from_depth;
    state.min_end_pos = min_end_pos;
-@@ -368,6 +405,9 @@ size_t UserDictionary::LookupWords(UserDictEntryIterator* result,
+-  FetchTickCount();
++  if (!batch_)
++    FetchTickCount();
+   state.present_tick = tick_ + 1;
+   state.credibility.push_back(initial_credibility);
+   state.quality_len.push_back(0.0);
+-  state.accessor = db_->Query("");
+-  state.accessor->Jump(" ");  // skip metadata
++  if (batch_) {
++    // The search jumps to a code before it reads a record, so where the last lookup left the cursor is no matter.
++    if (!batch_accessor_)
++      batch_accessor_ = db_->Query("");
++    state.accessor = batch_accessor_;
++  } else {
++    state.accessor = db_->Query("");
++    state.accessor->Jump(" ");  // skip metadata
++  }
+   string prefix;
+   DfsLookup(syll_graph, start_pos, prefix, &state);
+   if (state.query_result.empty())
+@@ -368,6 +504,9 @@ size_t UserDictionary::LookupWords(UserDictEntryIterator* result,
                                     bool predictive,
                                     size_t limit,
                                     string* resume_key) {
@@ -1862,7 +2221,7 @@ index 953c59cf..71918195 100644
    TickCount present_tick = tick_ + 1;
    size_t len = input.length();
    size_t start = result->cache_size();
-@@ -430,13 +470,160 @@ bool UserDictionary::UpdateEntry(const DictEntry& entry, int commits) {
+@@ -430,13 +569,160 @@ bool UserDictionary::UpdateEntry(const DictEntry& entry, int commits) {
    return UpdateEntry(entry, commits, "");
  }
  
@@ -2023,7 +2382,7 @@ index 953c59cf..71918195 100644
    string value;
    UserDbValue v;
    if (db_->Fetch(key, &value)) {
-@@ -461,10 +648,21 @@ bool UserDictionary::UpdateEntry(const DictEntry& entry,
+@@ -461,10 +747,23 @@ bool UserDictionary::UpdateEntry(const DictEntry& entry,
      v.dee = algo::formula_d(0.0, (double)tick_, v.dee, (double)v.tick);
    }
    v.tick = tick_;
@@ -2031,6 +2390,8 @@ index 953c59cf..71918195 100644
 +  if (!db_->Update(key, v.Pack()))
 +    return false;
 +  if (prefixes_in_sync) {
++    first_syllables_.clear();
++    two_syllables_.clear();
 +    const size_t tab = key.find('\t');
 +    for (size_t i = 0; i < tab && i < key.size(); ++i) {
 +      if (key[i] == ' ')
@@ -2046,7 +2407,7 @@ index 953c59cf..71918195 100644
    tick_ += increment;
    try {
      return db_->MetaUpdate("/tick", std::to_string(tick_));
-@@ -506,6 +704,7 @@ bool UserDictionary::RevertRecentTransaction() {
+@@ -506,6 +805,7 @@ bool UserDictionary::RevertRecentTransaction() {
      return false;
    if (time(NULL) - transaction_time_ > 3 /*seconds*/)
      return false;
@@ -2054,11 +2415,40 @@ index 953c59cf..71918195 100644
    return db->AbortTransaction();
  }
  
+@@ -522,10 +822,7 @@ bool UserDictionary::TranslateCodeToString(const Code& code, string* result) {
+     return false;
+   result->clear();
+   for (const SyllableId& syllable_id : code) {
+-    string spelling = rev_syllabary_.count(syllable_id)
+-                          ? rev_syllabary_[syllable_id]
+-                          : (rev_syllabary_[syllable_id] =
+-                                 table_->GetSyllableById(syllable_id));
++    const string& spelling = SyllableSpelling(syllable_id);
+     if (spelling.empty()) {
+       LOG(ERROR) << "Error translating syllable_id '" << syllable_id << "'.";
+       result->clear();
 diff --git a/src/rime/dict/user_dictionary.h b/src/rime/dict/user_dictionary.h
-index 7886e494..3fe897ce 100644
+index 7886e494..fd95b787 100644
 --- a/src/rime/dict/user_dictionary.h
 +++ b/src/rime/dict/user_dictionary.h
-@@ -71,6 +71,21 @@ class UserDictionary : public Class<UserDictionary, const Ticket&> {
+@@ -51,6 +51,16 @@ class UserDictionary : public Class<UserDictionary, const Ticket&> {
+   UserDictionary(const string& name, an<Db> db);
+   virtual ~UserDictionary();
+ 
++  // CyIME: lookups made one after another with nothing written in between (every start of one sentence graph)
++  // share one revision check and one database cursor while a Batch is alive, instead of one of each per start.
++  class Batch {
++   public:
++    explicit Batch(UserDictionary* dict);
++    ~Batch();
++   private:
++    UserDictionary* dict_ = nullptr;
++  };
++
+   void Attach(const an<Table>& table, const an<Prism>& prism);
+   bool Load();
+   bool loaded() const;
+@@ -71,6 +81,21 @@ class UserDictionary : public Class<UserDictionary, const Ticket&> {
    bool UpdateEntry(const DictEntry& entry,
                     int commits,
                     const string& new_entry_prefix);
@@ -2080,23 +2470,34 @@ index 7886e494..3fe897ce 100644
    bool UpdateTickCount(TickCount increment);
  
    bool NewTransaction();
-@@ -95,6 +110,9 @@ class UserDictionary : public Class<UserDictionary, const Ticket&> {
+@@ -95,6 +120,16 @@ class UserDictionary : public Class<UserDictionary, const Ticket&> {
                   size_t current_pos,
                   const string& current_prefix,
                   DfsState* state);
 +  // CyIME: whether any entry's code starts with these whole syllables ("shu ju "), from an in-memory
 +  // set rebuilt when the tick changes or the dictionary is loaded again.
 +  bool MayHavePrefix(const string& prefix);
++  // The spelling of a syllable, kept after the first time it is asked.
++  const string& SyllableSpelling(SyllableId syllable_id);
++  // What MayHavePrefix said of a code of one or two syllables, by their ids, for as long as the prefix set stays
++  // the same.
++  enum : uint8_t { kPrefixUnknown = 0, kPrefixPresent = 1, kPrefixAbsent = 2 };
++  int CachedPrefix(const Code& code) const;
++  void RememberPrefix(const Code& code, bool present);
  
   private:
    string name_;
-@@ -105,6 +123,9 @@ class UserDictionary : public Class<UserDictionary, const Ticket&> {
+@@ -105,6 +140,13 @@ class UserDictionary : public Class<UserDictionary, const Ticket&> {
    hash_map<SyllableId, string> rev_syllabary_;
    TickCount tick_ = 0;
    time_t transaction_time_ = 0;
 +  hash_set<string> code_prefixes_;
 +  TickCount code_prefixes_tick_ = 0;
 +  bool code_prefixes_ready_ = false;
++  bool batch_ = false;
++  an<DbAccessor> batch_accessor_;
++  vector<uint8_t> first_syllables_;             // by syllable id: kPrefixUnknown, kPrefixPresent, kPrefixAbsent
++  vector<uint32_t> two_syllables_;              // the same for two syllables: slots of key and answer, or empty
  };
  
  class UserDictionaryComponent : public UserDictionary::Component {
@@ -2506,7 +2907,7 @@ index 459f31da..ba242aba 100644
  
  }  // namespace rime
 diff --git a/src/rime/gear/script_translator.cc b/src/rime/gear/script_translator.cc
-index 99e45117..e834f39d 100644
+index 99e45117..9e5b698d 100644
 --- a/src/rime/gear/script_translator.cc
 +++ b/src/rime/gear/script_translator.cc
 @@ -7,6 +7,9 @@
@@ -3909,7 +4310,15 @@ index 99e45117..e834f39d 100644
    for (auto& sentence : sentences) {
      sentence->Offset(start_);
      sentence->set_syllabifier(syllabifier_);
-@@ -1011,24 +1954,42 @@ WordGraph ScriptTranslation::PrepareForMakingSentence(
+@@ -980,6 +1923,7 @@ void ScriptTranslation::EnrollIncrementalBuckets(
+         max_span * kMaxSyllablesForUserPhraseQuery;
+     const size_t min_start =
+         old_interpreted > kReach ? old_interpreted - kReach : 0;
++    UserDictionary::Batch batch(user_dict);
+     for (const auto& x : syllable_graph.edges) {
+       if (min_start != 0 && x.first < min_start)
+         continue;
+@@ -1011,24 +1955,43 @@ WordGraph ScriptTranslation::PrepareForMakingSentence(
      UserDictionary* user_dict) {
    const int kMaxSyllablesForUserPhraseQuery = 5;
    const auto& syllable_graph = syllabifier_->syllable_graph();
@@ -3918,6 +4327,7 @@ index 99e45117..e834f39d 100644
 +      translator_->incremental_state()->enabled && IsT9NumericInput(syllabifier_->input());
    WordGraph result;
    if (user_dict) {
++    UserDictionary::Batch batch(user_dict);
      for (const auto& x : syllable_graph.edges) {
        EnrollEntries(result[x.first],
                      user_dict->Lookup(syllable_graph, x.first,
