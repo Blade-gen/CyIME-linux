@@ -14,6 +14,8 @@ foreach(plugin ${RIME_PLUGINS})
        DESTINATION "${CMAKE_SOURCE_DIR}/librime/plugins/${plugin}")
 endforeach()
 
+# Lua filters let go of the translation they filter at once, lighter collector pacing; applied before the copy below.
+cyime_apply_patch("${CMAKE_SOURCE_DIR}/librime-lua" "${CMAKE_CURRENT_LIST_DIR}/LuaCollector.patch")
 file(COPY "${CMAKE_SOURCE_DIR}/librime-lua/"
      DESTINATION "${CMAKE_SOURCE_DIR}/librime/plugins/lua")
 

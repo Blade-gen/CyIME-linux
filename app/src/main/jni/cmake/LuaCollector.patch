@@ -1,0 +1,109 @@
+diff --git a/src/lua_gears.cc b/src/lua_gears.cc
+index b5a6bf5..d80d400 100644
+--- a/src/lua_gears.cc
++++ b/src/lua_gears.cc
+@@ -25,12 +25,30 @@ bool LuaTranslation::Next() {
+ }
+ 
+ LuaTranslation::~LuaTranslation() {
++  // CyIME (2026-11-27): a filter's coroutine kept the translation it filtered until the collector found the
++  // coroutine, and that translation kept the one before it the same way: a chain of Lua filters came apart one
++  // collector cycle a link, so the collector was driven hard to hold memory down (32 KB of work after every
++  // translation and a full collection every 256, about a tenth of the time of a key on a tablet, more with the
++  // large word tables of Chinese-English mixed input). The filtered translation is now let go here, at once,
++  // and the collector only has to keep up with what the scripts themselves leave behind.
++  an<Translation> upstream;
++  if (held_) {
++    lua_->to_state([&](lua_State *L) {
++      LuaObj::pushdata(L, held_);
++      if (auto *p = static_cast<an<Translation> *>(lua_touserdata(L, -1)))
++        upstream.swap(*p);
++      lua_pop(L, 1);
++    });
++    held_.reset();
++  }
++  if (idle_)
++    return;
+   static std::atomic<unsigned int> counter {0};
+   int c = counter.fetch_add(1, std::memory_order_relaxed);
+-  if (c % 256 == 0) {
++  if (c % 1024 == 1023) {
+     lua_->gc();
+   } else {
+-    lua_->gc_step(32);
++    lua_->gc_step(8);
+   }
+ }
+ 
+@@ -153,9 +171,18 @@ LuaFilter::LuaFilter(const Ticket& ticket, Lua* lua)
+ 
+ an<Translation> LuaFilter::Apply(
+   an<Translation> translation, CandidateList* candidates) {
+-  auto f = lua_->newthread<an<LuaObj>, an<Translation>,
+-                           an<LuaObj>, CandidateList *>(func_, translation, env_, candidates);
+-  return New<LuaTranslation>(lua_, f);
++  // CyIME: as Lua::newthread, keeping hold of the userdata made for `translation` (see ~LuaTranslation).
++  an<LuaObj> f, held;
++  lua_->to_state([&](lua_State *L) {
++    LuaType<an<LuaObj>>::pushdata(L, func_);
++    LuaType<an<Translation>>::pushdata(L, translation);
++    if (lua_type(L, -1) == LUA_TUSERDATA)
++      held = LuaObj::todata(L, -1);
++    LuaType<an<LuaObj>>::pushdata(L, env_);
++    LuaType<CandidateList *>::pushdata(L, candidates);
++    f = lua_->newthreadx(L, 4);
++  });
++  return New<LuaTranslation>(lua_, f, held);
+ }
+ 
+ LuaFilter::~LuaFilter() {
+@@ -178,11 +205,14 @@ an<Translation> LuaTranslator::Query(const string& input,
+                                      const Segment& segment) {
+   auto f = lua_->newthread<an<LuaObj>, const string &, const Segment &,
+                            an<LuaObj>>(func_, input, segment, env_);
+-  an<Translation> t = New<LuaTranslation>(lua_, f);
+-  if (t->exhausted())
++  auto t = New<LuaTranslation>(lua_, f);
++  if (t->exhausted()) {
++    // CyIME: most translators have nothing for an ordinary key (date, lunar date, uuid, unicode, numbers,
++    // calculator): what such a call leaves is a few small objects, not worth a collector step each.
++    t->set_idle();
+     return an<Translation>();
+-  else
+-    return t;
++  }
++  return t;
+ }
+ 
+ LuaTranslator::~LuaTranslator() {
+diff --git a/src/lua_gears.h b/src/lua_gears.h
+index 8c44c6f..3ce8e99 100644
+--- a/src/lua_gears.h
++++ b/src/lua_gears.h
+@@ -13,11 +13,15 @@ namespace rime {
+ 
+ class LuaTranslation : public Translation {
+ public:
+-  LuaTranslation(Lua *lua, an<LuaObj> f)
+-    : lua_(lua), f_(f) {
++  // CyIME: `held` is the userdata through which a filter's script reads the translation it filters.
++  LuaTranslation(Lua *lua, an<LuaObj> f, an<LuaObj> held = nullptr)
++    : lua_(lua), f_(f), held_(held) {
+     Next();
+   }
+ 
++  // CyIME: a translator's translation that had nothing from the start: dropped without a collector step.
++  void set_idle() { idle_ = true; }
++
+   bool Next();
+ 
+   an<Candidate> Peek() {
+@@ -30,6 +34,8 @@ private:
+   Lua *lua_;
+   an<Candidate> c_;
+   an<LuaObj> f_;
++  an<LuaObj> held_;
++  bool idle_ = false;
+ };
+ 
+ class LuaFilter : public Filter, TagMatching {
