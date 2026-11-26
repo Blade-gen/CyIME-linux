@@ -69,6 +69,10 @@ end
 
 local words  -- lowercase spelling → dictionary text; loaded once per Lua state
 local mixed_words = {}  -- the cn_en part of words
+-- The first four letters of every word of four letters or more. A sentence of thirty letters asked the word list
+-- about every stretch of up to twenty letters from every letter, some six hundred strings a key; a stretch whose
+-- first four letters start no word is not asked about any more (the answers are the same).
+local word_heads = {}
 local function load_words()
   if words then return words end
   words = {}
@@ -85,6 +89,7 @@ local function load_words()
             local key = text:lower()
             -- The plain lowercase entry (ok) wins over a capitalized one (OK); otherwise the first seen (WiFi).
             if not words[key] or text == key then words[key] = text end
+            if #key >= 4 then word_heads[key:sub(1, 4)] = true end
           end
         elseif line == "..." then
           body = true
@@ -101,6 +106,7 @@ local function load_words()
       if text and #code <= MAX_WORD and not words[code:lower()] then
         words[code:lower()] = text
         mixed_words[code:lower()] = true
+        if #code >= 4 then word_heads[code:lower():sub(1, 4)] = true end
       end
     end
     f:close()
@@ -110,10 +116,11 @@ end
 
 -- English span s:sub(i, j): a dictionary word, or a run of capitals typed on purpose (DNA). Words that are
 -- themselves whole pinyin (women, game) are left to pinyin. Returns the text and whether it is a cn_en word.
-local function english(s, lower, i, j, full_from)
-  local span = s:sub(i, j)
-  if span:match("^%u%u+$") then return span, false end
+local function english(s, lower, i, j, full_from, plain)
+  -- plain: nothing typed in capitals, so the stretch is its own lowercase and cannot be a run of capitals.
   local key = lower:sub(i, j)
+  local span = plain and key or s:sub(i, j)
+  if not plain and span:match("^%u%u+$") then return span, false end
   local text = #key == 2 and SHORT_WORDS[key] or (#key >= 3 and load_words()[key])
   if not text then return nil end
   if #key == 3 and not THREE_LETTER[key] and not text:match("^%u%u%u$") and not mixed_words[key] then return nil end
@@ -127,7 +134,7 @@ local function english(s, lower, i, j, full_from)
     local head = key:sub(1, k)
     if head:match("^[^aoe]") and SYLLABLES[head] and #key - k >= 3 and words[key:sub(k + 1)] then return nil end
   end
-  if span:find("%u") and text:lower() == key then return span, false end
+  if not plain and span:find("%u") and text:lower() == key then return span, false end
   return text, false
 end
 
@@ -148,7 +155,9 @@ end
 local function split(s)
   local n, lower = #s, s:lower()
   if n < 3 or n > MAX_INPUT or not s:match("^%a+$") then return nil end
-  if full_pinyin(lower)[1] and not s:find("%u") then return nil end
+  local plain = s == lower
+  if plain and full_pinyin(lower)[1] then return nil end
+  load_words()  -- fills word_heads too
   local cache = {}
   local function full_from(key)
     local r = cache[key]
@@ -166,17 +175,20 @@ local function split(s)
       local j = i + len - 1
       if j > n then break end
       local syl, nxt = lower:sub(i, j), best[j + 1]
-      if nxt and not s:sub(i, j):find("%u") and (SYLLABLES[syl] or (j == n and PREFIXES[syl])) then
+      if nxt and (plain or not s:sub(i, j):find("%u")) and (SYLLABLES[syl] or (j == n and PREFIXES[syl])) then
         local c = nxt.cost
         local zero = SYLLABLES[syl] and syl:match("^[aoe]") and nxt.step and nxt.step.kind == "en"
         try({ c[1] + (SYLLABLES[syl] and 0 or len), c[2], c[3] + (zero and ZERO_INITIAL or 0) },
             { kind = "py", text = syl, whole = SYLLABLES[syl], zero = zero and true }, j + 1)
       end
     end
+    -- Stretches of four letters or more need a word that starts with these four (capitals typed on purpose aside).
+    local long_possible = not plain or (i + 3 <= n and word_heads[lower:sub(i, i + 3)])
     for j = i + 1, math.min(n, i + MAX_WORD - 1) do
+      if j - i >= 3 and not long_possible then break end
       local nxt = best[j + 1]
       if nxt then
-        local text, mixed = english(s, lower, i, j, full_from)
+        local text, mixed = english(s, lower, i, j, full_from, plain)
         if text then
           local c = nxt.cost
           local zero = nxt.step and nxt.step.kind == "py" and nxt.step.whole and nxt.step.text:match("^[aoe]")
@@ -268,13 +280,17 @@ local function pinyin_word(s)
   local words, best = load_words(), nil
   for i = 1, n do
     if head[i] then
-      for j = n, i + 3, -1 do
-        local key = lower:sub(i, j)
-        if j - i + 1 <= MAX_WORD and tail[j + 1] and (i > 1 or j < n) and words[key] and not mixed_words[key]
-            and SYLLABLES[key] == nil and full_pinyin(key)[1] and (not best or #key > #best.key)
-            and not cuts(i, j, key) then
-          best = { i = i, j = j, key = key }
-          break
+      if i + 3 <= n and word_heads[lower:sub(i, i + 3)] then
+        for j = math.min(n, i + MAX_WORD - 1), i + 3, -1 do
+          if tail[j + 1] and (i > 1 or j < n) then
+            local key = lower:sub(i, j)
+            if words[key] and not mixed_words[key]
+                and SYLLABLES[key] == nil and full_pinyin(key)[1] and (not best or #key > #best.key)
+                and not cuts(i, j, key) then
+              best = { i = i, j = j, key = key }
+              break
+            end
+          end
         end
       end
     end
