@@ -37,7 +37,7 @@ class SpellingPatchesTest {
         val algebra = SpellingPatches.algebraOf(schema)!!
         val items = linkedSetOf(SpellingPatches.Fuzzy.Z, SpellingPatches.Fuzzy.AN)
         val custom = SpellingPatches.patch("", SpellingPatches.fuzzyLines(algebra, items))!!
-        assertEquals(SpellingPatches.Fuzzy.Z.penalized + SpellingPatches.Fuzzy.AN.penalized + algebra, algebraIn(custom))
+        assertEquals(listOf("erase/^hm$/") + SpellingPatches.Fuzzy.Z.penalized + SpellingPatches.Fuzzy.AN.penalized + algebra, algebraIn(custom))
     }
 
     @Test fun otherPatchesAreKeptAndTurningEverythingOffRestoresTheFile() {
@@ -45,7 +45,7 @@ class SpellingPatchesTest {
         val lines = SpellingPatches.fuzzyLines(listOf("erase/^hm$/"), setOf(SpellingPatches.Fuzzy.NL))
         val patched = SpellingPatches.patch(original, lines)!!
         assertTrue(patched.contains("table_translator@custom_phrase"))
-        assertEquals(listOf("fuzz/^n/l/", "fuzz/^l/n/", "erase/^hm$/"), algebraIn(patched))
+        assertEquals(listOf("erase/^hm$/", "fuzz/^n/l/", "fuzz/^l/n/", "erase/^hm$/"), algebraIn(patched))
         // 再写一次只换掉自己那一段，不重复。
         val again = SpellingPatches.patch(patched, lines)!!
         assertEquals(patched, again)
@@ -55,7 +55,7 @@ class SpellingPatchesTest {
     @Test fun aFileWithoutPatchGetsOneAndBrokenMarkersAreLeftAlone() {
         val patched = SpellingPatches.patch("# 用户注释\n", SpellingPatches.fuzzyLines(listOf("erase/^hm$/"), setOf(SpellingPatches.Fuzzy.IN)))!!
         assertTrue(patched.startsWith("# 用户注释\npatch:\n"))
-        assertEquals(listOf("fuzz/ing$/in/", "fuzz/in$/ing/", "erase/^hm$/"), algebraIn(patched))
+        assertEquals(listOf("erase/^hm$/", "fuzz/ing$/in/", "fuzz/in$/ing/", "erase/^hm$/"), algebraIn(patched))
         assertNull(SpellingPatches.patch("patch:\n  # BEGIN CYIME SPELLING\n", listOf("\"translator/enable_correction\": true")))
     }
 
@@ -71,7 +71,7 @@ class SpellingPatchesTest {
         val flypy = listOf("erase/^xx$/", "derive/^([jqxy])u$/\$1v/", "xform/ing$/Ⓚ/", "xlit/Ⓚ/k/")
         val lines = SpellingPatches.fuzzyLines(flypy, setOf(SpellingPatches.Fuzzy.IN)) + "\"translator/enable_correction\": true"
         val patched = SpellingPatches.patch("", lines)!!
-        assertEquals(SpellingPatches.Fuzzy.IN.penalized + flypy, algebraIn(patched))
+        assertEquals(listOf("erase/^xx$/") + SpellingPatches.Fuzzy.IN.penalized + flypy, algebraIn(patched))
         val root = SchemaManager.yaml.parseToYamlNode(patched) as YamlMap
         val patch = root.entries.entries.single { it.key.content == "patch" }.value as YamlMap
         assertEquals("true", (patch.entries.entries.single { it.key.content == "translator/enable_correction" }.value as YamlScalar).content)
@@ -153,7 +153,8 @@ class SpellingPatchesTest {
         assertTrue(algebra.any { it.contains("[as]") })
         val items = linkedSetOf(SpellingPatches.Fuzzy.S, SpellingPatches.Fuzzy.AN, SpellingPatches.Fuzzy.EN)
         val custom = SpellingPatches.patch("", SpellingPatches.fuzzyLines(algebra, items))!!
-        assertEquals(items.flatMap { it.penalized } + algebra, algebraIn(custom))
+        val erased = algebra.takeWhile { !it.startsWith("xform/") && !it.startsWith("xlit/") }.filter { it.startsWith("erase/") }
+        assertEquals(erased + items.flatMap { it.penalized } + algebra, algebraIn(custom))
     }
 
     /** 按 Rime 的意思跑一遍拼写规则（xform 改、derive/abbrev 加、erase 删、xlit 换字），只用于检查规则之间的先后。 */
@@ -168,6 +169,29 @@ class SpellingPatchesTest {
             "xform" -> spellings.mapTo(linkedSetOf()) { it.replace(Regex(from), to) }
             else -> spellings + spellings.map { it.replace(Regex(from), to) }
         }
+    }
+
+    /**
+     * #635（Windows 同一个原因）：雾凇用 erase/^n$/ 删掉「嗯 n」，单个 n 留给简拼。模糊音原来排在它前面，
+     * 开了 n/l、r/l 后 n 先派生成 l、再成 r，erase 只删得掉 n：jiar 切成 jia'r 出「加嗯」，单个 l、r 也被嗯占住。
+     */
+    @Test fun schemaErasedSyllablesAreGoneBeforeFuzzyRules() {
+        val ice = listOf("erase/^hm$/", "erase/^m$/", "erase/^n$/", "erase/^ng$/",
+            "abbrev/^([a-z]).+$/\$1/", "abbrev/^([zcs]h).+$/\$1/", "derive/^([nl])ve$/\$1ue/")
+        val items = linkedSetOf(SpellingPatches.Fuzzy.NL, SpellingPatches.Fuzzy.RL)
+        val rules = algebraIn(SpellingPatches.patch("", SpellingPatches.fuzzyLines(ice, items))!!)
+        for (syllable in listOf("n", "ng", "m", "hm")) assertTrue(syllable, spellingsOf(rules, syllable).isEmpty())
+        // 模糊音照常：lan 也是 nan，ru 也是 lu，单个 l 仍是简拼（la、lu 的首字母）。
+        assertTrue(spellingsOf(rules, "lan").containsAll(listOf("lan", "nan", "ran")))
+        assertTrue(spellingsOf(rules, "ru").containsAll(listOf("ru", "lu", "l", "r")))
+        // 原来的先后（模糊音在 erase 前）正是这个问题。
+        val old = items.flatMap { it.penalized } + ice
+        assertTrue(spellingsOf(old, "n").containsAll(listOf("l", "r")))
+        // 九键按数字模糊时也一样先删。
+        val nine = SpellingPatches.nineKeyRules(ice, items, emptyList(), digits = true)
+        assertTrue(spellingsOf(nine, "n").isEmpty())
+        // 没开模糊音：规则表和方案一样。
+        assertEquals(emptyList<String>(), SpellingPatches.erasedFirst(ice, emptyList()))
     }
 
     /**
@@ -202,7 +226,7 @@ class SpellingPatchesTest {
         val abbreviation = SpellingPatches.abbreviationRules(DoublePinyinScheme.FLYPY)
         val lines = SpellingPatches.doublePinyinLines(algebra, linkedSetOf(SpellingPatches.Fuzzy.IN), abbreviation)
         assertEquals("\"speller/algebra\":", lines.first())
-        val expected = SpellingPatches.Fuzzy.IN.penalized + abbreviation.first + algebra + abbreviation.second
+        val expected = listOf("erase/^xx$/") + SpellingPatches.Fuzzy.IN.penalized + abbreviation.first + algebra + abbreviation.second
         assertEquals(expected.map { "  - \"" + it.replace("\\", "\\\\") + "\"" }, lines.drop(1))
     }
 

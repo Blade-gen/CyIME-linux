@@ -326,7 +326,7 @@ object SpellingPatches {
      * [digits] 开着时再把各组派生排在最前（同 26 键全拼、双拼的位置），先派生出近音拼音再换成数字，按数字就模糊。
      */
     internal fun nineKeyRules(algebra: List<String>, groups: Set<Fuzzy>, near: List<String>, digits: Boolean): List<String> =
-        (if (digits) groups.flatMap { it.rules } else emptyList()) + algebra + near
+        (if (digits) erasedFirst(algebra, groups.flatMap { it.rules }) else emptyList()) + algebra + near
 
     /**
      * 关掉的纠错写成补丁：只写方案里本来开着的键（雾凇和由它生成的字母排列、自建布局），14 键等没有这些键的方案不写，
@@ -450,12 +450,25 @@ object SpellingPatches {
             scheme?.initials?.get(initial)?.let { key -> "abbrev/^$initial.+$/$key#/" }
         }) to listOf("xform/#$//")
 
-    /** 模糊音在最前，简拼规则夹在原有规则两头。 */
+    /** 模糊音在最前（方案删掉的音节先删，见 [erasedFirst]），简拼规则夹在原有规则两头。 */
     internal fun doublePinyinLines(algebra: List<String>, fuzzy: Set<Fuzzy>, abbreviation: Pair<List<String>, List<String>>): List<String> =
-        algebraLines(fuzzy.flatMap { it.penalized } + abbreviation.first + algebra + abbreviation.second)
+        algebraLines(erasedFirst(algebra, fuzzy.flatMap { it.penalized }) + abbreviation.first + algebra + abbreviation.second)
 
     /** 补丁内容：模糊音派生排在原有拼写规则前面（同雾凇注释的位置），整张规则表一起写。 */
-    internal fun fuzzyLines(algebra: List<String>, items: Set<Fuzzy>): List<String> = algebraLines(items.flatMap { it.penalized } + algebra)
+    internal fun fuzzyLines(algebra: List<String>, items: Set<Fuzzy>): List<String> =
+        algebraLines(erasedFirst(algebra, items.flatMap { it.penalized }) + algebra)
+
+    /**
+     * 模糊音前面先跑一遍方案自己删音节的规则（还是拼音时的那些 erase，即第一条 xform/xlit 之前的），原处照留。
+     * 雾凇用 erase/^n$/ 等删掉「嗯 n」，让单个 n 留给简拼；模糊音排在它前面时，n 先被派生成 l、再被 r/l 派生成 r，
+     * erase 只删得掉 n 本身：开了 n/l、r/l，jiar 首选成了「加嗯」，加入没了，单个 l、r 也被嗯占住（Windows #635 同一个原因）。
+     * 没开模糊音时不写，规则表和方案一样。
+     */
+    internal fun erasedFirst(algebra: List<String>, fuzzy: List<String>): List<String> {
+        if (fuzzy.isEmpty()) return fuzzy
+        val pinyinStage = algebra.takeWhile { !it.startsWith("xform/") && !it.startsWith("xlit/") }
+        return pinyinStage.filter { it.startsWith("erase/") } + fuzzy
+    }
     private fun algebraLines(rules: List<String>): List<String> =
         listOf("\"speller/algebra\":") + rules.map { "  - " + quote(it) }
 
