@@ -13,10 +13,8 @@ import android.view.inputmethod.EditorInfo
  *
  * 应用把回车设成「发送」（微信「回车键发送消息」等）也不改普通回车：照样换行、键面写换行，
  * 只有按住 Ctrl 才发送（用户 11-04，11-05 真机确认生效）。搜索、前往、下一项、完成照旧由回车执行。
- * 设置里打开「回车发送」（默认关，用户 11-05）后，聊天框里普通回车执行发送、键面写发送，长按回车换行（[sendField]）。
- * 11-05 起只认应用自己设了回车发送的框（声明发送、没标「回车不做动作」），可多行聊天框系统都会标上「回车不做动作」，
- * 应用自己的回车发送关着时开关就不起作用（11-27 群友：开了「回车发送」，回车没变成发送）。现在声明了发送的框都算，
- * QQ、TIM 的聊天框（声明的是完成 + 回车不做动作，11-04 TIM 实测）也算。
+ * 设置里打开「回车发送」（默认关，用户 11-05）后，应用自己把回车设成发送的框里普通回车执行发送、键面写发送，
+ * 应用没设的框照样换行。
  *
  * 多行的搜索框（应用声明搜索／前往，但系统对所有多行框都加「回车不做动作」，键面写换行）发回车键，不上屏 "\n"：
  * TextView 先把回车键交给应用的回车监听，应用拿它去搜索；应用不接，TextView 自己换行，和上屏 "\n" 一样。
@@ -54,11 +52,10 @@ internal object EnterKeyAction {
     }
 
     /** [appSend]：设置「回车发送」开着。[hint]：输入框的提示文字，认搜索框用。 */
-    fun enter(imeOptions: Int, inputType: Int, terminal: Boolean, appSend: Boolean = false, hint: CharSequence? = null,
-        packageName: String? = null): Plan {
+    fun enter(imeOptions: Int, inputType: Int, terminal: Boolean, appSend: Boolean = false, hint: CharSequence? = null): Plan {
         editorAction(imeOptions)?.let { return EditorAction(it) }
         if (terminal) return EnterKey
-        if (appSend && sendField(imeOptions, inputType, packageName)) return EditorAction(EditorInfo.IME_ACTION_SEND)
+        if (appSend && appDeclaresSend(imeOptions)) return EditorAction(EditorInfo.IME_ACTION_SEND)
         if (isMultiLineText(inputType) && isSearchField(imeOptions, hint)) return EnterKey
         return if (isMultiLineText(inputType) || isSendTextField(imeOptions, inputType)) Newline else EnterKey
     }
@@ -84,9 +81,8 @@ internal object EnterKeyAction {
         return editorAction(imeOptions)?.let(::EditorAction) ?: EditorAction(EditorInfo.IME_ACTION_SEND)
     }
 
-    /** 回车键面上的动作名，和 [enter] 同一判断；发送框也写换行，「回车发送」开着时聊天框写发送。 */
-    fun label(imeOptions: Int, appSend: Boolean = false, inputType: Int = InputType.TYPE_CLASS_TEXT,
-        packageName: String? = null): String = if (appSend && sendField(imeOptions, inputType, packageName)) "发送"
+    /** 回车键面上的动作名，和 [enter] 同一判断；发送框也写换行，「回车发送」开着且应用设了回车发送时写发送。 */
+    fun label(imeOptions: Int, appSend: Boolean = false): String = if (appSend && appDeclaresSend(imeOptions)) "发送"
     else when (editorAction(imeOptions)) {
         EditorInfo.IME_ACTION_GO -> "前往"
         EditorInfo.IME_ACTION_SEARCH -> "搜索"
@@ -95,20 +91,10 @@ internal object EnterKeyAction {
         else -> "换行"
     }
 
-    /**
-     * 「回车发送」开着时回车发送的框：声明了「发送」的框，标没标「回车不做动作」都算（微信开着自己的「回车键发送消息」时不标，
-     * 11-04 实测；多行聊天框系统会自动标上）；QQ、TIM 里的多行文字框（聊天框声明完成 + 回车不做动作，11-04 TIM 实测），
-     * 声明了搜索、前往、下一项的除外。
-     */
-    fun sendField(imeOptions: Int, inputType: Int = InputType.TYPE_CLASS_TEXT, packageName: String? = null): Boolean {
-        val action = imeOptions and EditorInfo.IME_MASK_ACTION
-        if (action == EditorInfo.IME_ACTION_SEND) return true
-        return packageName in sendChatPackages && isMultiLineText(inputType) && action != EditorInfo.IME_ACTION_SEARCH &&
-            action != EditorInfo.IME_ACTION_GO && action != EditorInfo.IME_ACTION_NEXT
-    }
-
-    /** 聊天框没声明「发送」的聊天软件：QQ、TIM。 */
-    private val sendChatPackages = setOf("com.tencent.mobileqq", "com.tencent.tim")
+    /** 应用自己把回车设成发送：声明「发送」且没标「回车不做动作」（微信开着「回车键发送消息」时就是这样，11-04 实测）。 */
+    fun appDeclaresSend(imeOptions: Int): Boolean =
+        imeOptions and EditorInfo.IME_MASK_ACTION == EditorInfo.IME_ACTION_SEND &&
+            imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION == 0
 
     /** 单行的发送框也上屏换行：发回车键应用会当成发送。 */
     private fun isSendTextField(imeOptions: Int, inputType: Int): Boolean =

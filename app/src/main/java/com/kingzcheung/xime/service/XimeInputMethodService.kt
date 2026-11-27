@@ -4895,8 +4895,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     /** 键面和回车实际做的事同一判断（[EnterKeyAction]）：写换行就换行，写发送才发送。 */
     private fun enterKeyTextFor(editorInfo: EditorInfo): String =
-        EnterKeyAction.label(editorInfo.imeOptions, appSend = SettingsPreferences.isEnterSendsEnabled(this),
-            inputType = editorInfo.inputType, packageName = editorInfo.packageName)
+        EnterKeyAction.label(editorInfo.imeOptions, appSend = SettingsPreferences.isEnterSendsEnabled(this))
 
     override fun onFinishInput() {
         gameShowExplicit = false

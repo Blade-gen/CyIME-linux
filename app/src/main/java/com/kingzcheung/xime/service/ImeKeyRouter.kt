@@ -96,14 +96,11 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             ctrl -> EnterKeyAction.ctrlEnter(options, type, terminal)
             shift -> EnterKeyAction.shiftEnter(options, type, terminal)
             else -> EnterKeyAction.enter(options, type, terminal, appSend = SettingsPreferences.isEnterSendsEnabled(service),
-                hint = info?.hintText, packageName = info?.packageName)
+                hint = info?.hintText)
         }
         // Ctrl+回车在没声明动作的框里执行「发送」；有的应用不理这个动作，见 [sendWithFallback]。
-        // 「回车发送」开着时的普通回车同样走这里（应用不理「发送」动作时补发回车键）。
-        if (!terminal && plan == EnterKeyAction.EditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEND)) {
-            if (!ctrl) service.digitSeparatorGuess.beforeEnter(ic, newline = false, now = android.os.SystemClock.uptimeMillis())
+        if (ctrl && !terminal && plan == EnterKeyAction.EditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEND))
             return sendWithFallback(ic, info?.packageName)
-        }
         // 数字后面刚上的半角 . ,（[DigitSeparatorGuess]）：回车换行、发送前按句末标点改成 。，（「价格是5。」）。
         service.digitSeparatorGuess.beforeEnter(ic, newline = plan == EnterKeyAction.Newline,
             now = android.os.SystemClock.uptimeMillis())
