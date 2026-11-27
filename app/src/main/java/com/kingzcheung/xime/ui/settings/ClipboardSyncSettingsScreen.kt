@@ -134,6 +134,7 @@ fun ClipboardSyncSettingsContent(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             WindowsDevicesPanel()
+            ClipboardRelayPanel()
             androidx.compose.material3.TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "收起手动连接与其他服务" else "备用：手动连接与其他服务") }
             if (advanced) {
             Text("连电脑用上面的“扫码连接电脑”。",

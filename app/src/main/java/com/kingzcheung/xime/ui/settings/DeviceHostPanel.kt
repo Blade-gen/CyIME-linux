@@ -87,7 +87,7 @@ internal fun DeviceHostPanelContent(
     }
 }
 
-private fun qrBitmap(text: String): ImageBitmap {
+internal fun qrBitmap(text: String): ImageBitmap {
     val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0,
         mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M, EncodeHintType.MARGIN to 2))
     val bitmap = Bitmap.createBitmap(matrix.width, matrix.height, Bitmap.Config.ARGB_8888)

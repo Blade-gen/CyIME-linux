@@ -101,6 +101,8 @@ class ClipboardSyncBridge(
         val text = snapshot.text
         if (!mesh || snapshot.sensitive || text.isNullOrBlank()) return
         ClipboardClock.noteLocal(ClipboardProfile.fromText(text).hash, snapshot.revision)
+        // 跨网络同步（网盘）：本机复制的也传上去；收到的那条它自己会跳过。
+        ClipboardRelayChannel.localCopied(text, snapshot.revision)
     }
 
     fun start() {
@@ -121,6 +123,7 @@ class ClipboardSyncBridge(
             retryDelaysMs = if (mesh) longArrayOf(30_000, 120_000, 600_000) else null)
         systemClipboard.addPrimaryClipChangedListener(listener)
         if (mesh) {
+            ClipboardRelayChannel.attach(appContext, clipboardManager)
             noteLocal(port.read())
             // 收起键盘时也要能收到对方推来的内容。
             DeviceHost.setReceiving(true)
@@ -167,6 +170,7 @@ class ClipboardSyncBridge(
             // 其他同步服务（WebDAV 等）：打开键盘时距上次拉取满所选间隔（默认 30 秒）才再拉。
             else if (pollInterval > 0 || lastPullAt == Long.MIN_VALUE || now - lastPullAt >= openThrottle) requested = true
         } else if (mesh) WindowsDevices.setKeyboardShown(false)
+        if (mesh) ClipboardRelayChannel.setKeyboardVisible(shown)
         wake.trySend(Unit)
     }
 
@@ -178,7 +182,7 @@ class ClipboardSyncBridge(
     fun stop() {
         // 同步关掉或重建：键盘显示的标记一并清掉，免得之后在后台一直找电脑。
         if (visible && mesh) { visible = false; WindowsDevices.setKeyboardShown(false) }
-        if (mesh && worker != null) { WindowsDevices.onCatchUp = null; DeviceHost.setReceiving(false) }
+        if (mesh && worker != null) { WindowsDevices.onCatchUp = null; DeviceHost.setReceiving(false); ClipboardRelayChannel.detach() }
         pollingWatch?.cancel()
         pollingWatch = null
         session?.close()

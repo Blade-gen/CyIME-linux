@@ -4162,3 +4162,26 @@ WebDAV 同步与备份	WebDAV sync and backup
 ，其中 {0} 个没写拼音，按内置词库注上	; {0} had no pinyin and were read from the built-in dictionary
 ，{0} 个单字内置词库里已有	; {0} single characters are already in the built-in dictionary
 ，跳过 {0} 行（读不出拼音）	, {0} lines skipped (no pinyin could be found)
+跨网络同步	Sync across networks
+通过网盘同步	Sync through your cloud drive
+不在同一个 Wi-Fi 时，经你自己的网盘（WebDAV）同步，内容加密后才上传。	When not on the same Wi-Fi, sync through your own cloud drive (WebDAV). Content is encrypted before upload.
+已填好同步码，再填你自己的网盘账号就能加入。	Sync code filled in. Enter your own cloud drive account to join.
+网盘地址	Cloud drive address
+网盘账号	Cloud drive account
+密码	Password
+坚果云要用「安全选项」里生成的应用密码	For Jianguoyun, use an app password from Security options
+同步码（可选）	Sync code (optional)
+加入别的设备的同步：在那台设备点「显示同步码」，用上面的「扫码连接电脑」扫，或粘贴到这里。不填就新建。	To join another device's sync, tap “Show sync code” there, then scan it with “Scan to connect a computer” above or paste it here. Leave empty to start a new one.
+正在连接网盘…	Connecting to cloud drive…
+保存并连接	Save and connect
+打开键盘时取一次，键盘开着时每 30 秒取一次；复制时上传。	Fetches when the keyboard opens and every 30 seconds while it is open; uploads when you copy.
+显示同步码	Show sync code
+修改网盘账号	Change cloud drive account
+同步码	Sync code
+在另一台设备上扫码或粘贴这串字加入。同步码就是钥匙，不要发给别人。	Scan this or paste the text on another device to join. The sync code is the key: don't share it with anyone.
+未开启	Off
+已开启，等打开键盘时连接网盘	On. Connects to the cloud drive when the keyboard opens
+已连接网盘	Connected to cloud drive
+已上传到网盘	Uploaded to cloud drive
+已从网盘取回新内容	Fetched new content from cloud drive
+网盘已连通	Cloud drive reachable
