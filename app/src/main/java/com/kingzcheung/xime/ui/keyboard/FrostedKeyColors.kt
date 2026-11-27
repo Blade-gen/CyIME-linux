@@ -118,11 +118,15 @@ internal fun FrostedGlassConfig.whiteGlassPanel(white: Boolean): FrostedGlassCon
 }
 
 /**
- * On glass, size and position distinguish hints; fading them would expose the host through text.
+ * 玻璃下角标也比主字浅（群友 11-27：字母颜色重、角标颜色浅看着清爽；原来玻璃下角标和主字一样深）。
+ * 只淡到 [GLASS_HINT_ALPHA]，不按不开玻璃时的 50%~70%：玻璃键帽本身半透明，太淡在深色应用上看不清（小字仍要 4.5:1）。
  * [opacity] 是用户的「角标不透明度」（默认 1 = 原样），开不开玻璃都乘上去。
  */
 internal fun keyHintColor(themeText: Color, config: FrostedGlassConfig, legacyAlpha: Float, opacity: Float = 1f): Color =
-    themeText.copy(alpha = (if (config.enabled) 1f else legacyAlpha) * opacity.coerceIn(0f, 1f))
+    themeText.copy(alpha = (if (config.enabled) maxOf(legacyAlpha, GLASS_HINT_ALPHA) else legacyAlpha) * opacity.coerceIn(0f, 1f))
+
+/** 玻璃下角标的最低不透明度（相对主字）。 */
+internal const val GLASS_HINT_ALPHA = 0.75f
 
 /** 玻璃材质上键面文字的最低对比度（按键字号大，取 WCAG AA 正文线 4.5:1）。 */
 internal const val GLASS_LABEL_CONTRAST = 4.5f

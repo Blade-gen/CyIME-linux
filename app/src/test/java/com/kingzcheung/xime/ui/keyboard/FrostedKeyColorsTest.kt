@@ -124,11 +124,13 @@ class FrostedKeyColorsTest {
             frostedKeyColor(darkKey, Color.White, enabled, opacityScale = 0.4f).alpha, tolerance)
     }
 
-    @Test fun glassHintsKeepThemeRgbAndFullOpacityAcrossAppearanceAndGestureStates() {
+    /** 玻璃下角标保留主题色，比主字浅一点（至少 [GLASS_HINT_ALPHA]），不像不开玻璃时淡到一半。 */
+    @Test fun glassHintsKeepThemeRgbAndAreLighterThanLabels() {
         val texts = listOf(Color(0xFF20242C), Color(0xFFF0EAF5), Color(0xFF685191))
         texts.forEach { text ->
             listOf(0.5f, 0.6f, 0.7f, 0.85f, 1f).forEach { legacyAlpha ->
-                assertEquals(text, keyHintColor(text.copy(alpha = 0.5f), enabled, legacyAlpha))
+                assertEquals(text.copy(alpha = maxOf(legacyAlpha, GLASS_HINT_ALPHA)),
+                    keyHintColor(text.copy(alpha = 0.5f), enabled, legacyAlpha))
                 assertEquals(text.copy(alpha = legacyAlpha),
                     keyHintColor(text, enabled.copy(enabled = false), legacyAlpha))
             }
@@ -142,7 +144,7 @@ class FrostedKeyColorsTest {
             assertEquals(keyHintColor(text, enabled, legacyAlpha), keyHintColor(text, enabled, legacyAlpha, 1f))
             val off = enabled.copy(enabled = false)
             assertEquals(keyHintColor(text, off, legacyAlpha), keyHintColor(text, off, legacyAlpha, 1f))
-            assertEquals(0.4f, keyHintColor(text, enabled, legacyAlpha, 0.4f).alpha, tolerance)
+            assertEquals(GLASS_HINT_ALPHA * 0.4f, keyHintColor(text, enabled, legacyAlpha, 0.4f).alpha, tolerance)
             assertEquals(legacyAlpha * 0.4f, keyHintColor(text, off, legacyAlpha, 0.4f).alpha, tolerance)
             assertEquals(text.red, keyHintColor(text, enabled, legacyAlpha, 0.4f).red, 0f)
         }
