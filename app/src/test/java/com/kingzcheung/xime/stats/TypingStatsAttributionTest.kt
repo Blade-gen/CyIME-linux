@@ -54,9 +54,11 @@ class TypingStatsAttributionTest {
         assertEquals(1, b.chars)
         assertEquals(3, b.counts[Combo.KEYS])
         assertEquals(0, b.counts[Combo.FIRST_PICKS])
-        // 两次上屏隔 2 秒：这 2 秒和第二次的字记在第二种输入方式上
-        assertEquals(2_000, b.counts[Combo.ACTIVE_MS])
-        assertEquals(1, b.counts[Combo.ACTIVE_CHARS])
+        // 第一次上屏前的按键都在同一刻，没有打字时间；隔 2 秒再按键：这 2 秒和第二次的字记在第二种输入方式上
+        assertEquals(2_000, b.counts[Combo.TYPE_MS])
+        assertEquals(1, b.counts[Combo.TYPE_CHARS])
+        assertEquals(0, a.counts[Combo.TYPE_MS])
+        assertEquals(2, a.counts[Combo.TYPE_CHARS])
         assertEquals(0, a.counts[Combo.ACTIVE_MS])
     }
 

@@ -42,6 +42,20 @@ class TypingStatsDataTest {
     }
 
     @Test
+    fun oldBestSpeedIsKeptButNotShown() {
+        // 1.16 以前的文件：best= 第一格是旧算法的最快纪录
+        val back = TypingStatsData.decode("v=1\ntotal=5\nbest=570,300,12")
+        assertEquals(0, back.bestSpeed)
+        assertEquals(570, back.legacyBestSpeed)
+        assertEquals(300, back.bestDayChars)
+        back.bestSpeed = 96
+        val again = TypingStatsData.decode(back.encode())
+        assertEquals(96, again.bestSpeed)
+        assertEquals(570, again.legacyBestSpeed)
+        assertEquals(12, again.bestDay)
+    }
+
+    @Test
     fun brokenLinesAreSkipped() {
         val back = TypingStatsData.decode("v=1\ntotal=5,x,7\ngarbage\nd12=3\npairs=9999:4,1:2\nbest=oops")
         assertEquals(5, back.total[Day.CHARS])
@@ -103,8 +117,12 @@ class TypingStatsDataTest {
         assertNull(data.speed(1))
         data.add(1, Day.KEYS, 260); data.add(1, Day.DELETES, 20); data.add(1, Day.KEY_CHARS, 100)
         assertEquals(2.4, data.keysPerChar()!!, 1e-9)
-        data.add(1, Day.ACTIVE_MS, 60_000); data.add(1, Day.ACTIVE_CHARS, 75)
+        data.add(1, Day.ACTIVE_MS, 60_000); data.add(1, Day.ACTIVE_CHARS, 300)
+        // 旧算法记的（偏高）不再拿来算速度，只进输入时长
+        assertNull(data.speed(1))
+        data.add(1, Day.TYPE_MS, 60_000); data.add(1, Day.TYPE_CHARS, 75)
         assertEquals(75L, data.speed(1))
+        assertEquals(120_000L, data.typingMs())
     }
 
     @Test

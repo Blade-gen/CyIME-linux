@@ -104,6 +104,8 @@ data class KeyboardCallbacks(
     val onClipboard: (() -> Unit)? = null,
     val onDismissClipboardPreview: (() -> Unit)? = null,
     val onClipboardSelect: ((String) -> Unit)? = null,
+    /** 剪贴板分词面板里选好的几段上屏（text, 原来那条剪贴板）：按粘贴上屏，不算打字。 */
+    val onClipboardPartSelect: ((String, String) -> Unit)? = null,
     /** A clipboard record (text or picture) was put into the text from the clipboard board. */
     val onClipboardRecordCommitted: (() -> Unit)? = null,
     val onClipboardImageSelect: ((com.kingzcheung.xime.clipboard.ClipboardImage) -> Unit)? = null,

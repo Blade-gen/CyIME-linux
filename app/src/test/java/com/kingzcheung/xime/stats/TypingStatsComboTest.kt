@@ -53,7 +53,7 @@ class TypingStatsComboTest {
     fun comboCountsRoundTripAndMerge() {
         val data = TypingStatsData()
         val c = data.combo("kb/zh/pinyin/t9", "中文 · 拼音 · 九键")!!
-        c.counts[Combo.CHARS] = 500; c.counts[Combo.ACTIVE_MS] = 600_000; c.counts[Combo.ACTIVE_CHARS] = 450
+        c.counts[Combo.CHARS] = 500; c.counts[Combo.TYPE_MS] = 600_000; c.counts[Combo.TYPE_CHARS] = 450
         data.markComboDay(c, 100); data.markComboDay(c, 100); data.markComboDay(c, 101)
         assertEquals(2, c.days)
         val back = TypingStatsData.decode(data.encode())
@@ -94,12 +94,12 @@ class TypingStatsComboTest {
     fun shareTextHasOnlyBuiltInNamesAndNumbers() {
         val data = TypingStatsData()
         data.combo("kb/zh/pinyin/qwerty", "中文 · 拼音 · 26键")!!.apply {
-            counts[Combo.CHARS] = 34_000; counts[Combo.ACTIVE_MS] = 60_000; counts[Combo.ACTIVE_CHARS] = 62
+            counts[Combo.CHARS] = 34_000; counts[Combo.TYPE_MS] = 60_000; counts[Combo.TYPE_CHARS] = 62
             counts[Combo.KEYS] = 300; counts[Combo.DELETES] = 20; counts[Combo.KEY_CHARS] = 100
             counts[Combo.DAYS] = 12
         }
         data.combo("kb/en/direct/qwerty", "英文 · 26键")!!.apply {
-            counts[Combo.CHARS] = 2_000; counts[Combo.ACTIVE_MS] = 60_000; counts[Combo.ACTIVE_CHARS] = 180; counts[Combo.DAYS] = 3
+            counts[Combo.CHARS] = 2_000; counts[Combo.TYPE_MS] = 60_000; counts[Combo.TYPE_CHARS] = 180; counts[Combo.DAYS] = 3
         }
         data.combo("voice", "语音")!!.apply { counts[Combo.CHARS] = 900; counts[Combo.DAYS] = 2 }
         data.combo("kb/zh/pinyin/t9", "中文 · 拼音 · 九键")!!.apply { counts[Combo.CHARS] = 5 }

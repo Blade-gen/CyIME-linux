@@ -249,6 +249,7 @@ private fun EfficiencyCard(stats: TypingStatsData) {
             StatRow("首选率", stats.firstPickRate()?.let(TypingStatsText::percent) ?: "—")
             StatRow("联想上屏", "${TypingStatsText.count(stats.total[Day.ASSOC_CHARS])} 字")
             StatRow("粘贴", "${TypingStatsText.count(stats.total[Day.PASTED])} 字")
+            if (stats.total[Day.BULK] > 0) StatRow("整段上屏（不算字数）", "${TypingStatsText.count(stats.total[Day.BULK])} 字")
             val sum = stats.sources.sum()
             if (sum > 0) {
                 Spacer(Modifier.height(10.dp))
@@ -309,7 +310,7 @@ private fun ComboSpeedCard(stats: TypingStatsData) {
                         }
                     }
                 }
-                Text("字数是上屏的字（含标点），之后删掉的不扣，粘贴不算。速度按连续输入时间计算，语音不计速度。", style = MaterialTheme.typography.bodySmall,
+                Text("字数：上屏的字，含标点、语音、手写，删掉的不扣；粘贴和一下出一大段的（插件、翻译、短语、分词）不算。速度：只算按键打出的字，按一下最多算两个，语音不算；停顿超过 5 秒不计时；英文按字母另算。最快：连续打满 1 分钟、30 个字，超过 300 字/分不算。", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                     TextButton(onClick = { TypingStatsShare.shareText(context, stats, version) }) { Text("分享文字") }
@@ -407,7 +408,7 @@ private fun FunCard(stats: TypingStatsData) {
     SettingsSection(title = "累计", content = {
         Column(Modifier.padding(16.dp)) {
             StatRow("按键次数", TypingStatsText.count(stats.total[Day.KEYS]))
-            StatRow("输入时长", formatDuration(stats.total[Day.ACTIVE_MS]))
+            StatRow("输入时长", formatDuration(stats.typingMs()))
             StatRow("折合 800 字作文", "${TypingStatsText.count(essays)} 篇")
         }
     })

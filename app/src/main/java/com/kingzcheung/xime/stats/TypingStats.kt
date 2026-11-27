@@ -27,10 +27,8 @@ object TypingStats {
     private var data = TypingStatsData()
     private var dirty = false
 
-    // 速度：一段连续打字（间隔不超过 ACTIVE_GAP_MS）的字数和时长，停下来时结算最快纪录。
-    private var lastTypedAt = 0L
-    private var burstChars = 0L
-    private var burstMs = 0L
+    // 速度：按键、点候选、上屏之间不超过 5 秒的时间算打字时间，见 TypingSpeedClock（11-27 改）。
+    private var clock = TypingSpeedClock()
 
     // 按输入方式分开记：按键和点选候选发生在上屏之前，先攒着，下一次上屏时记到那次上屏的输入方式上。
     private var pendingKeys = 0L
@@ -58,7 +56,9 @@ object TypingStats {
         if (!recording()) return
         TouchStats.keyDown(key)
         val today = today()
+        val elapsed = SystemClock.elapsedRealtime()
         synchronized(lock) {
+            clock.touch(elapsed)
             data.add(today, Day.KEYS, 1)
             pendingKeys++
             if (key == "delete") { data.add(today, Day.DELETES, 1); pendingDeletes++ }
@@ -82,6 +82,13 @@ object TypingStats {
         synchronized(lock) {
             dirty = true
             if (isPaste) { data.add(today, Day.PASTED, chars); clearPendingLocked(); return }
+            val presses = pendingKeys - pendingDeletes + pendingPicks
+            // 按键很少却一下上屏一大段（插件候选、翻译、短语、分词面板……）：不是打出来的，不进字数和速度，单独记（11-27 群友一天 1.5 万字）。
+            if (source != TypingStatsData.Source.VOICE && TypingSpeedClock.isBulk(chars, source, softKeyboard, presses)) {
+                data.add(today, Day.BULK, chars); clearPendingLocked(); return
+            }
+            val speedChars = TypingSpeedClock.speedChars(chars, source, isPaste = false, softKeyboard = softKeyboard,
+                presses = presses)
             data.add(today, Day.CHARS, chars)
             data.hours[hourOf(now)] += chars
             data.sources[source.ordinal] += chars
@@ -101,19 +108,19 @@ object TypingStats {
                 c.counts[Combo.FIRST_PICKS] += pendingFirstPicks
             }
             clearPendingLocked()
-            // 语音一次上屏一整句，不算打字速度。
+            // 语音一次上屏一整句，不算打字速度，也不算在打字。
             if (source == TypingStatsData.Source.VOICE) return
-            val gap = elapsed - lastTypedAt
-            if (lastTypedAt > 0 && gap in 0..TypingStatsData.ACTIVE_GAP_MS) {
-                data.add(today, Day.ACTIVE_MS, gap)
-                data.add(today, Day.ACTIVE_CHARS, chars)
-                if (c != null) { c.counts[Combo.ACTIVE_MS] += gap; c.counts[Combo.ACTIVE_CHARS] += chars }
-                burstMs += gap
-                burstChars += chars
-            } else {
-                finishBurstLocked()
+            // 英文按字母算（一个字母一下），只进自己那一行的「字母/分」，不进总速度和最快纪录。
+            val letters = combo != null && TypingStatsCombo.countUnit(combo.id) == "字母"
+            val span = clock.commit(elapsed, speedChars, inBest = !letters)
+            if (span.chars > 0) {
+                if (!letters) {
+                    data.add(today, Day.TYPE_MS, span.ms)
+                    data.add(today, Day.TYPE_CHARS, span.chars)
+                }
+                if (c != null) { c.counts[Combo.TYPE_MS] += span.ms; c.counts[Combo.TYPE_CHARS] += span.chars }
             }
-            lastTypedAt = elapsed
+            if (clock.best > data.bestSpeed) data.bestSpeed = clock.best
         }
     }
 
@@ -122,7 +129,9 @@ object TypingStats {
         if (!recording()) return
         TouchStats.picked(correction)
         val today = today()
+        val elapsed = SystemClock.elapsedRealtime()
         synchronized(lock) {
+            clock.touch(elapsed)
             data.recordPick(today, index, correction)
             pendingPicks++
             if (index == 0) pendingFirstPicks++
@@ -144,8 +153,8 @@ object TypingStats {
         TouchStatsStore.flush()
         zone = TimeZone.getDefault()
         synchronized(lock) {
-            finishBurstLocked()
-            lastTypedAt = 0
+            clock.stop()
+            if (clock.best > data.bestSpeed) { data.bestSpeed = clock.best; dirty = true }
             clearPendingLocked()
             if (!dirty) return
         }
@@ -159,7 +168,7 @@ object TypingStats {
         synchronized(lock) {
             val copy = data.copy()
             // 正在打的这一段也算进最快纪录，页面上不用等键盘收起。
-            TypingStatsData.speedOf(burstChars, burstMs)?.let { if (burstMs >= MIN_BURST_MS && it > copy.bestSpeed) copy.bestSpeed = it }
+            copy.bestSpeed = maxOf(copy.bestSpeed, clock.bestIncludingCurrent())
             return copy
         }
     }
@@ -180,7 +189,7 @@ object TypingStats {
         synchronized(lock) {
             data = TypingStatsData()
             dirty = false
-            lastTypedAt = 0; burstChars = 0; burstMs = 0
+            clock = TypingSpeedClock()
             clearPendingLocked()
         }
         io.execute { runCatching { file()?.delete() } }
@@ -201,18 +210,8 @@ object TypingStats {
         return (Math.floorMod(local, 86_400_000L) / 3_600_000L).toInt()
     }
 
-    private const val MIN_BURST_MS = 20_000L
-    private const val MIN_BURST_CHARS = 20L
-
     private fun clearPendingLocked() {
         pendingKeys = 0; pendingDeletes = 0; pendingPicks = 0; pendingFirstPicks = 0
-    }
-
-    private fun finishBurstLocked() {
-        if (burstMs >= MIN_BURST_MS && burstChars >= MIN_BURST_CHARS) {
-            TypingStatsData.speedOf(burstChars, burstMs)?.let { if (it > data.bestSpeed) data.bestSpeed = it }
-        }
-        burstChars = 0; burstMs = 0
     }
 
     private fun file(): File? = appContext?.filesDir?.let { File(it, FILE_NAME) }

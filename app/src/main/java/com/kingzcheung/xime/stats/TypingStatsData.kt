@@ -28,13 +28,19 @@ class TypingStatsData {
         const val ASSOC_CHARS = 6
         /** 选了输入法纠正过拼写的候选的次数。 */
         const val CORRECTIONS = 7
-        /** 连续打字的时间（两次上屏间隔不超过 [TypingStatsData.ACTIVE_GAP_MS] 才算）。 */
+        /** 旧算法（1.16 以前）的打字时间：只看两次上屏的间隔，速度偏高（11-27），不再记、不再拿来算速度，只进「输入时长」。 */
         const val ACTIVE_MS = 8
-        /** 连续打字时间里打出的字，和 [ACTIVE_MS] 一起算速度。 */
+        /** 旧算法的字数，同 [ACTIVE_MS]，不再记。 */
         const val ACTIVE_CHARS = 9
         /** 用屏幕键盘打出的字（不含语音、手写、实体键盘），算码长用。 */
         const val KEY_CHARS = 10
-        const val SIZE = 11
+        /** 打字时间（1.16 起，见 [TypingSpeedClock]）：按键、点候选、上屏之间不超过 5 秒的时间。 */
+        const val TYPE_MS = 11
+        /** 这段时间里打出来、算进速度的字（不含语音、粘贴、联想、表情、短语）。 */
+        const val TYPE_CHARS = 12
+        /** 整段上屏（1.16 起，见 [TypingSpeedClock.isBulk]）：按键少、一下出一大段的，不进字数，单独记。 */
+        const val BULK = 13
+        const val SIZE = 14
     }
 
     /** 输入方式，顺序就是存储顺序，只能往后加。 */
@@ -60,14 +66,17 @@ class TypingStatsData {
         /** 用过的天数，和最后用的那天（日序号），一起算天数。 */
         const val DAYS = 8
         const val LAST_DAY = 9
-        const val SIZE = 10
+        /** 同 [Day.TYPE_MS]、[Day.TYPE_CHARS]；旧的 [ACTIVE_MS]、[ACTIVE_CHARS] 不再记、不再算速度。 */
+        const val TYPE_MS = 10
+        const val TYPE_CHARS = 11
+        const val SIZE = 12
     }
 
     /** 一种「语言 · 方案 · 布局」的累计；[label] 是最近一次记录时的名字，只来自内置名称，不含用户输入。 */
     class ComboStats(val id: String, var label: String, val counts: LongArray = LongArray(Combo.SIZE)) {
         val chars: Long get() = counts[Combo.CHARS]
         val days: Long get() = counts[Combo.DAYS]
-        fun speed(): Long? = speedOf(counts[Combo.ACTIVE_CHARS], counts[Combo.ACTIVE_MS])
+        fun speed(): Long? = speedOf(counts[Combo.TYPE_CHARS], counts[Combo.TYPE_MS])
         fun keysPerChar(): Double? {
             val c = counts[Combo.KEY_CHARS]
             if (c < 50) return null
@@ -88,8 +97,10 @@ class TypingStatsData {
     val fixes = LongArray(Fix.entries.size)
     /** [typed * 26 + intended]：想按 intended，按成了 typed。 */
     val wrongPairs = LongArray(26 * 26)
-    /** 最快纪录，字/分钟。 */
+    /** 最快纪录，字/分钟（1.16 起的算法，存在 best2 一行）。 */
     var bestSpeed = 0L
+    /** 1.16 以前算的最快纪录（偏高），只为原样存回文件，不显示。 */
+    var legacyBestSpeed = 0L
     /** 最多的一天：字数和那天的日序号。 */
     var bestDayChars = 0L
     var bestDay = 0
@@ -177,6 +188,7 @@ class TypingStatsData {
             a.label = b.label
         }
         out.bestSpeed = maxOf(bestSpeed, other.bestSpeed)
+        out.legacyBestSpeed = maxOf(legacyBestSpeed, other.legacyBestSpeed)
         out.recomputeBestDay()
         if (other.bestDayChars > out.bestDayChars) { out.bestDayChars = other.bestDayChars; out.bestDay = other.bestDay }
         return out
@@ -187,7 +199,7 @@ class TypingStatsData {
         days.forEach { (k, v) -> out.days[k] = v.copyOf() }
         total.copyInto(out.total); hours.copyInto(out.hours); sources.copyInto(out.sources)
         fixes.copyInto(out.fixes); wrongPairs.copyInto(out.wrongPairs)
-        out.bestSpeed = bestSpeed; out.bestDayChars = bestDayChars; out.bestDay = bestDay
+        out.bestSpeed = bestSpeed; out.legacyBestSpeed = legacyBestSpeed; out.bestDayChars = bestDayChars; out.bestDay = bestDay
         combos.forEach { (id, c) -> out.combos[id] = c.copy() }
         return out
     }
@@ -216,10 +228,13 @@ class TypingStatsData {
     /** 某天的平均速度（字/分钟）；连续打字不到半分钟时没有意义，返回 null。 */
     fun speed(dayIndex: Int): Long? {
         val d = days[dayIndex] ?: return null
-        return speedOf(d[Day.ACTIVE_CHARS], d[Day.ACTIVE_MS])
+        return speedOf(d[Day.TYPE_CHARS], d[Day.TYPE_MS])
     }
 
-    fun overallSpeed(): Long? = speedOf(total[Day.ACTIVE_CHARS], total[Day.ACTIVE_MS])
+    fun overallSpeed(): Long? = speedOf(total[Day.TYPE_CHARS], total[Day.TYPE_MS])
+
+    /** 累计输入时长：旧算法记下的加上新算法记下的。 */
+    fun typingMs(): Long = total[Day.ACTIVE_MS] + total[Day.TYPE_MS]
 
     /** 平均码长：一个字按几下键（不算删除键）。字太少时返回 null。 */
     fun keysPerChar(): Double? {
@@ -257,7 +272,8 @@ class TypingStatsData {
         append("fixes=").append(fixes.joinToString(",")).append('\n')
         append("pairs=").append(wrongPairs.indices.filter { wrongPairs[it] > 0 }
             .joinToString(",") { "$it:${wrongPairs[it]}" }).append('\n')
-        append("best=").append(bestSpeed).append(',').append(bestDayChars).append(',').append(bestDay).append('\n')
+        append("best=").append(legacyBestSpeed).append(',').append(bestDayChars).append(',').append(bestDay).append('\n')
+        append("best2=").append(bestSpeed).append('\n')
         // c/<id>=计数;名字。id 只有字母数字和 /_.-，名字是内置名称。
         combos.forEach { (id, c) ->
             append("c/").append(id).append('=').append(c.counts.joinToString(",")).append(';')
@@ -268,8 +284,6 @@ class TypingStatsData {
 
     companion object {
         const val KEEP_DAYS = 400
-        /** 两次上屏间隔超过这么久算停下来了，不进打字时间。 */
-        const val ACTIVE_GAP_MS = 8_000L
         /** 输入方式种类的上限，防止异常情况下文件无限变大。 */
         const val MAX_COMBOS = 64
 
@@ -298,10 +312,11 @@ class TypingStatsData {
                             if (index in out.wrongPairs.indices) out.wrongPairs[index] = n.toLong()
                         }
                         key == "best" -> value.split(',').let {
-                            out.bestSpeed = it.getOrNull(0)?.toLongOrNull() ?: 0
+                            out.legacyBestSpeed = it.getOrNull(0)?.toLongOrNull() ?: 0
                             out.bestDayChars = it.getOrNull(1)?.toLongOrNull() ?: 0
                             out.bestDay = it.getOrNull(2)?.toIntOrNull() ?: 0
                         }
+                        key == "best2" -> out.bestSpeed = value.trim().toLongOrNull() ?: 0
                         key.startsWith("c/") -> {
                             val id = key.substring(2)
                             val semi = value.indexOf(';')
