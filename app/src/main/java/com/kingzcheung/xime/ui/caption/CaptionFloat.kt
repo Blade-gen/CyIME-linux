@@ -2,12 +2,24 @@ package com.kingzcheung.xime.ui.caption
 
 import android.content.Context
 
+/** A window the floating bar can be drawn in (public: the services implementing it are). */
+interface CaptionFloatHost {
+    fun canFloat(): Boolean
+    fun showFloat(c: CaptionController)
+    fun hideFloat()
+}
+
 /**
  * Captions that keep going over other apps after leaving the caption page (user 2026-10-25,
  * setting 「后台浮窗」). The bar is the call caption bar, shown by [CallCaptionService]: its
  * accessibility window is what lets it keep the microphone in the background, so the float needs
  * that service switched on. The caption page hands its own controller over, so the lines and
  * people carry on unchanged, and takes it back when it is opened again.
+ *
+ * 悬浮字幕 (user 11-20): captions of the phone's own sound ([CaptionSource.Playback]) always float
+ * when the page is left, whatever 「后台浮窗」 says — floating over a video is what they are for. They
+ * need no microphone in the background, so without the call caption service the capture service
+ * draws the same bar in an ordinary overlay window (「显示在其他应用上层」).
  *
  * One bar at a time: when a call starts, the call bar takes over and this one pauses and hides;
  * after hang-up it resumes (see [CallCaptionService]).
@@ -26,18 +38,35 @@ internal object CaptionFloat {
     /** The caption page exists (it may be in the background); set by [CaptionActivity]. */
     @Volatile var pageAlive = false
 
-    /** The connected call caption service, the only place the float can be drawn. */
+    /** The caption page is on screen; set by [CaptionActivity]. */
+    @Volatile var pageVisible = false
+
+    /** The caption page's controller while the page exists. */
+    @Volatile var pageController: CaptionController? = null
+
+    /** The connected call caption service: floats both sources, and pauses the bar during calls. */
     @Volatile var service: CallCaptionService? = null
+
+    /** The running playback capture service: floats the phone's-sound captions in an overlay window. */
+    @Volatile var overlayHost: CaptionCaptureService? = null
 
     /** The caption page's controller while it floats (also while a call has paused it). */
     var controller: CaptionController? = null
         private set
 
+    /** Where the bar is shown now. */
+    private var shownOn: CaptionFloatHost? = null
+
     /** The page is leaving; true when its captions now float (so the page must not pause or release them). */
     fun takeOver(context: Context, page: CaptionController): Boolean {
-        val host = service ?: return false
-        if (!isOn(context)) return false
+        val playback = page.source == CaptionSource.Playback
+        if (!playback && !isOn(context)) return false
+        // The microphone keeps working in the background only beside the accessibility window.
+        val host: CaptionFloatHost = service?.takeIf { it.canFloat() }
+            ?: (if (playback) overlayHost?.takeIf { it.canFloat() } else null)
+            ?: return false
         controller = page
+        shownOn = host
         host.showFloat(page)
         return true
     }
@@ -46,14 +75,42 @@ internal object CaptionFloat {
     fun giveBack(): CaptionController? {
         val c = controller ?: return null
         controller = null
-        service?.hideFloat()
+        shownOn?.hideFloat()
+        shownOn = null
         return c
     }
 
     /** Closed from the bar: captions stop; the page continues them when it is opened again. */
     fun closed() {
+        shownOn = null
         val c = controller ?: return
         controller = null
-        if (pageAlive) { c.resumeOnForeground = true; c.pause() } else c.release()
+        // Nothing floats any more: the capture grant (and the system's capture icon) goes too; the page asks again.
+        if (pageAlive) { c.resumeOnForeground = true; c.pause(); c.releaseCapture() } else c.release()
+    }
+
+    /** Stopped from the notification or the tile: the bar goes away like its own ×. */
+    fun closeFrom(context: Context) {
+        shownOn?.hideFloat()
+        closed()
+    }
+
+    /**
+     * The 「悬浮字幕」 tile, after the system said yes: the captions start on the phone's sound and float
+     * over the current app. An open caption page lends its own controller, so there is one session.
+     */
+    fun startPlayback(context: Context) {
+        val app = context.applicationContext ?: context
+        val page = pageController
+        val c = controller ?: page ?: CaptionController(app)
+        c.chooseSource(CaptionSource.Playback)
+        if (controller !== c && !(c === page && pageVisible) && !takeOver(app, c)) {
+            if (c !== page) c.release()
+            CaptionCapture.stop(app)
+            CaptionCapture.askOverlay(app)
+            return
+        }
+        c.resumeOnForeground = false
+        c.start()
     }
 }

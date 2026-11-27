@@ -2,13 +2,10 @@ package com.kingzcheung.xime.ui.caption
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
-import android.graphics.PixelFormat
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
-import android.util.TypedValue
-import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -37,7 +34,7 @@ import com.kingzcheung.xime.platform.AndroidPlatform
  * goes away on hang-up. It reads no window content; it only watches the audio mode and route.
  * Only the other party is captioned: it listens only on speakerphone and hides the holder's own voice.
  */
-class CallCaptionService : AccessibilityService(), LifecycleOwner, SavedStateRegistryOwner {
+class CallCaptionService : AccessibilityService(), LifecycleOwner, SavedStateRegistryOwner, CaptionFloatHost {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var audio: AudioManager
     private var controller: CaptionController? = null
@@ -52,6 +49,7 @@ class CallCaptionService : AccessibilityService(), LifecycleOwner, SavedStateReg
     // The caption page's captions floating after it was left (see [CaptionFloat]).
     private var floatController: CaptionController? = null
     private var floatOverlay: View? = null
+    private var floatParams: WindowManager.LayoutParams? = null
     /** A call paused the floating captions; they go on after hang-up. */
     private var floatResumeAfterCall = false
 
@@ -116,8 +114,10 @@ class CallCaptionService : AccessibilityService(), LifecycleOwner, SavedStateReg
         }
     }
 
-    /** The caption page left with 「后台浮窗」 on: its captions go on in a bar here. */
-    fun showFloat(c: CaptionController) {
+    override fun canFloat(): Boolean = true
+
+    /** The caption page left with 「后台浮窗」 on (or listening to the phone's sound): its captions go on in a bar here. */
+    override fun showFloat(c: CaptionController) {
         main.post {
             floatController = c
             if (inCall) {
@@ -127,7 +127,7 @@ class CallCaptionService : AccessibilityService(), LifecycleOwner, SavedStateReg
         }
     }
 
-    fun hideFloat() {
+    override fun hideFloat() {
         main.post {
             removeFloatOverlay()
             floatController = null
@@ -142,12 +142,22 @@ class CallCaptionService : AccessibilityService(), LifecycleOwner, SavedStateReg
             CaptionFloat.closed()
         }) ?: return
         floatOverlay = added.first
+        floatParams = added.second
     }
 
     private fun removeFloatOverlay() {
         val view = floatOverlay ?: return
         runCatching { (getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(view) }
         floatOverlay = null
+        floatParams = null
+    }
+
+    /** Turned to landscape over a video: the floating bar narrows and centres (see [CaptionBarWindow]). */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val view = floatOverlay ?: return
+        val params = floatParams ?: return
+        if (CaptionBarWindow.fit(this, params)) runCatching { (getSystemService(Context.WINDOW_SERVICE) as WindowManager).updateViewLayout(view, params) }
     }
 
     /**
@@ -213,16 +223,7 @@ class CallCaptionService : AccessibilityService(), LifecycleOwner, SavedStateReg
     /** The subtitle bar at the bottom of the screen, for call captions or the floating caption page. */
     private fun addBar(c: CaptionController, floating: Boolean, onClose: () -> Unit): Pair<View, WindowManager.LayoutParams>? {
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        fun dp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt()
-        val layout = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT).apply {
-            gravity = Gravity.BOTTOM
-            y = dp(if (floating) 80f else 120f) // above the call buttons / the navigation bar
-            horizontalMargin = 0.03f
-        }
+        val layout = CaptionBarWindow.params(this, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, floating)
         lateinit var view: ComposeView
         view = ComposeView(this).apply {
             setViewTreeLifecycleOwner(this@CallCaptionService)
@@ -236,7 +237,11 @@ class CallCaptionService : AccessibilityService(), LifecycleOwner, SavedStateReg
                     },
                     onClose = onClose,
                     floating = floating,
-                    onOpen = if (floating) ({ CaptionActivity.open(this@CallCaptionService) }) else null)
+                    onOpen = if (floating) ({ CaptionActivity.open(this@CallCaptionService) }) else null,
+                    onCompact = if (floating) ({ on ->
+                        CaptionBarWindow.compact(this@CallCaptionService, layout, on)
+                        runCatching { wm.updateViewLayout(view, layout) }
+                    }) else null)
             }
         }
         runCatching { wm.addView(view, layout) }.onFailure { FileLogger.e(TAG, "overlay failed", it); return null }

@@ -58,6 +58,8 @@ enum class PlatformFeature(val minSdk: Int, val label: String) {
     PER_APP_LANGUAGE(Build.VERSION_CODES.TIRAMISU, "应用内单独选界面语言"),
     BATCH_COMPONENT_STATE(Build.VERSION_CODES.TIRAMISU, "一次切换多个启动图标"),
     TILE_PENDING_INTENT(Build.VERSION_CODES.UPSIDE_DOWN_CAKE, "快捷开关用 PendingIntent 打开页面"),
+    PLAYBACK_CAPTURE(Build.VERSION_CODES.Q, "抓手机里播放的声音（悬浮字幕）"),
+    SCREEN_CAPTURE_CONFIG(Build.VERSION_CODES.UPSIDE_DOWN_CAKE, "抓声音的系统确认框直接给整屏"),
     INSTALL_SOURCE(Build.VERSION_CODES.R, "读安装来源（F-Droid 装的不在应用里更新）"),
     CURRENT_INPUT_METHOD(Build.VERSION_CODES.UPSIDE_DOWN_CAKE, "默认输入法设置读不到时问系统当前输入法"),
     FOREGROUND_SERVICE_TYPE(Build.VERSION_CODES.Q, "前台服务声明类型（首次准备词库的 dataSync 服务）"),
@@ -202,6 +204,10 @@ object AndroidPlatform {
     val batchComponentState: Boolean = has(PlatformFeature.BATCH_COMPONENT_STATE)
     @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     val tilePendingIntent: Boolean = has(PlatformFeature.TILE_PENDING_INTENT)
+    @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES.Q)
+    val playbackCapture: Boolean = has(PlatformFeature.PLAYBACK_CAPTURE)
+    @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    val screenCaptureConfig: Boolean = has(PlatformFeature.SCREEN_CAPTURE_CONFIG)
     @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES.R)
     val installSource: Boolean = has(PlatformFeature.INSTALL_SOURCE)
     @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)

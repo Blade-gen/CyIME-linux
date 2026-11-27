@@ -11,6 +11,9 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- 「用蓝牙耳机的麦克风」（#309）打开耳机通话声道要用；普通权限，安装时自动给。 -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- 悬浮字幕：听手机里放的声音要系统确认后挂一个前台服务；没开通话字幕时字幕条画在「显示在其他应用上层」窗口里 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- 通讯录插件：只在打开插件时申请，读到的只在内存里 -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.CAMERA" />
@@ -374,6 +377,20 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
+        <!-- 悬浮字幕：弹系统确认框的透明页、拿着确认的前台服务、下拉快捷开关「悬浮字幕」（跟字幕插件一起开关，CaptionPlugin） -->
+        <activity android:name="com.kingzcheung.xime.ui.caption.CaptionCaptureActivity"
+            android:exported="false" android:excludeFromRecents="true"
+            android:taskAffinity="cyime.caption.capture"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <service android:name="com.kingzcheung.xime.ui.caption.CaptionCaptureService"
+            android:exported="false" android:foregroundServiceType="mediaProjection" />
+        <service android:name="com.kingzcheung.xime.ui.caption.FloatCaptionTileService"
+            android:exported="true" android:label="悬浮字幕" android:icon="@drawable/ic_caption_notification"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
         <!-- 下拉快捷开关里的“字幕” -->
         <service android:name="com.kingzcheung.xime.ui.caption.CaptionTileService"
             android:exported="true" android:label="字幕" android:icon="@drawable/caption_launcher_foreground"

@@ -95,11 +95,45 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
         // An error (e.g. the previous language's model missing) must not keep the new language from starting.
         else if (status == Status.Error) start()
     }
+    /**
+     * Where the captions listen (悬浮字幕, 11-20): the microphone, as always, unless the user picks the
+     * phone's own sound. Not remembered: each page starts on the microphone, so the system's capture
+     * dialog never appears unasked.
+     */
+    var source by mutableStateOf(CaptionSource.Mic); private set
+    fun chooseSource(next: CaptionSource) {
+        if (next == source) return
+        if (next == CaptionSource.Playback && !CaptionCapture.supported) return
+        source = next
+        quiet = false
+        val running = status == Status.Listening || status == Status.Starting
+        if (running) pause()
+        if (next == CaptionSource.Mic) releaseCapture()
+        if (running || status == Status.Error) start()
+    }
+    /** The system's capture dialog is up: the page going to the background for it is not "leaving". */
+    var awaitingGrant = false; private set
+    /** Captions of the phone's sound: nothing has played for a while (the floating bar shrinks). */
+    var quiet by mutableStateOf(false); private set
+    /** Lets go of the capture grant (and the system's capture icon); the next start asks again. */
+    fun releaseCapture() { if (source == CaptionSource.Playback) CaptionCapture.stop(app) }
+    private val captureLost: () -> Unit = {
+        if (source == CaptionSource.Playback && (status == Status.Listening || status == Status.Starting))
+            fail("系统停掉了抓手机声音（比如锁屏或点了系统的停止），点「重新开始」再开")
+    }
+    init { CaptionCapture.addLostListener(captureLost) }
     fun turnReplyCard(flipped: Boolean) { replyFlipped = flipped; flipMemory.write(flipped) }
     private val transcript = CaptionTranscript()
     private val recorder = CaptionRecorder(
         onChunk = { pcm -> client.push(pcm) },
-        onLevel = { level -> if (level > .002f) lastLoudAt = SystemClock.elapsedRealtime(); main.post { amplitude = level } },
+        onLevel = { level ->
+            if (level > .002f) lastLoudAt = SystemClock.elapsedRealtime()
+            main.post {
+                amplitude = level
+                val hushed = source == CaptionSource.Playback && SystemClock.elapsedRealtime() - lastLoudAt > QUIET_MS
+                if (hushed != quiet) quiet = hushed
+            }
+        },
         onFailure = { message -> main.post { fail(message) } },
         onChunkRead = { peak -> chunks++; if (peak > peakSinceLog) peakSinceLog = peak },
         onSpectrum = { frames -> frames.forEachIndexed { k, bands -> main.postDelayed({ if (status == Status.Listening) spectrum = bands }, k * 33L) } })
@@ -161,7 +195,8 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
     private val firstPartialAt = HashMap<Long, Long>()
     private val muteCheck = object : Runnable {
         override fun run() {
-            micMuted = status == Status.Listening && SystemClock.elapsedRealtime() - lastLoudAt > 15_000
+            // The phone's own sound is silent whenever nothing plays; that is not a muted microphone.
+            micMuted = source == CaptionSource.Mic && status == Status.Listening && SystemClock.elapsedRealtime() - lastLoudAt > 15_000
             main.postDelayed(this, 5_000)
         }
     }
@@ -173,6 +208,24 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
 
     fun start() {
         if (status == Status.Starting || status == Status.Listening) return
+        if (source == CaptionSource.Playback && CaptionCapture.projection == null) {
+            // The phone's sound needs the system's yes first (every time on Android 14+).
+            status = Status.Starting
+            message = "在系统的确认框里点「开始」"
+            awaitingGrant = true
+            CaptionCapture.request(app) { granted ->
+                awaitingGrant = false
+                if (status != Status.Starting) {
+                    // Closed meanwhile: a late yes must not leave the capture running with nobody listening.
+                    if (granted && status == Status.Idle) CaptionCapture.stop(app)
+                    return@request // closed or paused meanwhile
+                }
+                status = Status.Paused
+                if (!granted) { source = CaptionSource.Mic; FileLogger.i(TAG, "capture refused, back to mic") }
+                start()
+            }
+            return
+        }
         status = Status.Starting
         message = "正在加载语音模型…"
         micMuted = false
@@ -194,7 +247,9 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
                     if (client.isHeld()) HELD_FOR_DICTATION else "语音模型启动失败" }
                 // Closed or paused while the model loaded: the page already stopped the recorder, so
                 // a microphone opened now would stay on with nobody to close it.
-                check(startUnlessStale({ epoch == sessionEpoch }, recorder::start, recorder::stop)) { "麦克风启动失败" }
+                val grant = if (source == CaptionSource.Playback) checkNotNull(CaptionCapture.projection) { "系统停掉了抓手机声音，点「重新开始」再开" } else null
+                check(startUnlessStale({ epoch == sessionEpoch }, { recorder.start(grant) }, recorder::stop)) {
+                    if (grant != null) "抓手机声音启动失败" else "麦克风启动失败" }
             }
             main.post {
                 if (epoch != sessionEpoch) return@post
@@ -205,7 +260,7 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
                     main.removeCallbacks(muteCheck); main.postDelayed(muteCheck, 5_000)
                     main.removeCallbacks(diagnostics); main.postDelayed(diagnostics, 5_000)
                     recordingCallback?.let { callback -> audioManager.registerAudioRecordingCallback(callback, main) }
-                    FileLogger.i(TAG, "session started speakerModel=${speakerModelReady}")
+                    FileLogger.i(TAG, "session started speakerModel=${speakerModelReady} source=$source")
                 }.onFailure { if (it.message == HELD_FOR_DICTATION) hold() else fail(it.message ?: "字幕启动失败") }
             }
         }
@@ -253,6 +308,8 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
             return
         }
         if (status != Status.Listening && status != Status.Starting) return
+        // Still waiting on the system's capture dialog: nothing runs yet; its answer finds the page paused.
+        if (awaitingGrant) { status = Status.Paused; message = ""; return }
         ++sessionEpoch
         recorder.stop()
         stopDiagnostics()
@@ -271,6 +328,7 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
         stopDiagnostics()
         main.removeCallbacks(muteCheck)
         status = Status.Idle
+        releaseCapture()
         io.execute { client.cancel(); client.resetSpeakers(); client.unbind() }
         scope.cancel()
     }
@@ -758,6 +816,7 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
     }
 
     fun release() {
+        CaptionCapture.removeLostListener(captureLost)
         exit()
         io.shutdown()
     }
@@ -776,6 +835,8 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
         const val SESSION_STRIDE = 1_000_000_000_000_000L
         const val MAX_LINES = 400
         private const val AUTO_SAVE_DELAY_MS = 3_000L
+        /** Phone's sound silent this long: the floating bar shrinks to a small pill. */
+        private const val QUIET_MS = 4_000L
         const val SAVE_FOLDER = "CyIME字幕"
         val FONT_SP = intArrayOf(24, 32, 44)
         val FONT_LABEL = arrayOf("大", "特大", "巨大")

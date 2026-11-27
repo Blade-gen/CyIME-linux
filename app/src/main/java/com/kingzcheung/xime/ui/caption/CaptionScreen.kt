@@ -439,13 +439,22 @@ private fun SlimRail(controller: CaptionController, onSave: () -> Unit, onExit: 
     }
 }
 
-/** The status line itself; [language] null hides the language button (one language offered). */
+/**
+ * The status line itself; [language] null hides the language button (one language offered), [source]
+ * null hides 「听哪里」 (Android 9 cannot hear the phone's own sound).
+ */
 @Composable
-internal fun StatusRow(language: String?, dotColor: Color, text: String, onPickLanguage: () -> Unit, ribbon: @Composable (Dp) -> Unit) {
+internal fun StatusRow(language: String?, dotColor: Color, text: String, onPickLanguage: () -> Unit,
+    source: String? = null, onPickSource: () -> Unit = {}, ribbon: @Composable (Dp) -> Unit) {
     Row(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         // 听哪种语言：放在状态这一行最前面，一眼看得到、一点就换；字幕区和按钮都不挤。
         if (language != null) {
             CaptionButton("$language ▾", height = 40.dp, fontSize = 17.sp, onClick = onPickLanguage)
+            Spacer(Modifier.width(10.dp))
+        }
+        // 听哪里（悬浮字幕 11-20）：和语言同样的按钮，紧挨着。
+        if (source != null) {
+            CaptionButton("$source ▾", height = 40.dp, fontSize = 17.sp, onClick = onPickSource)
             Spacer(Modifier.width(10.dp))
         }
         Box(Modifier.size(12.dp).clip(CircleShape).background(dotColor))
@@ -461,8 +470,18 @@ internal fun StatusRow(language: String?, dotColor: Color, text: String, onPickL
 private fun RailStatus(controller: CaptionController, ribbon: @Composable (Dp) -> Unit) {
     val (dotColor, text) = statusOf(controller)
     var choosing by remember { mutableStateOf(false) }
+    var choosingSource by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     StatusRow(controller.language.label.takeIf { CaptionLanguage.supported.size > 1 }, dotColor, text,
-        onPickLanguage = { choosing = true }, ribbon = ribbon)
+        onPickLanguage = { choosing = true },
+        source = sourceLabel(controller.source).takeIf { CaptionCapture.supported }, onPickSource = { choosingSource = true },
+        ribbon = ribbon)
+    if (choosingSource) SourceDialog(controller.source, onPick = { picked ->
+        choosingSource = false
+        // Floating over a video needs a window over other apps: ask for it first, then pick again.
+        if (picked == CaptionSource.Playback && !CaptionCapture.canFloat(context)) CaptionCapture.askOverlay(context)
+        else controller.chooseSource(picked)
+    }, onDismiss = { choosingSource = false })
     if (choosing) LanguageDialog(controller.language, missing = { controller.missingModel(it)?.second },
         onPick = { picked ->
             controller.chooseLanguage(picked)
@@ -470,6 +489,32 @@ private fun RailStatus(controller: CaptionController, ribbon: @Composable (Dp) -
             if (controller.missingModel(picked) != null) controller.downloadLanguage(picked)
             choosing = false
         }, onDismiss = { choosing = false })
+}
+
+private fun sourceLabel(source: CaptionSource) = when (source) {
+    CaptionSource.Mic -> "周围"
+    CaptionSource.Playback -> "手机声音"
+}
+
+/** 听哪里：两个整行大按钮（和选语言同一个样子），当前的那个打勾。 */
+@Composable
+private fun SourceDialog(current: CaptionSource, onPick: (CaptionSource) -> Unit, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(28.dp), color = captionDialogColor(), contentColor = MaterialTheme.colorScheme.onSurface) {
+            Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("字幕听哪里的声音？", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                for ((source, hint) in listOf(
+                    CaptionSource.Mic to "用麦克风，和以前一样",
+                    CaptionSource.Playback to "视频、直播、网课、会议；离开字幕页会浮在上面")) {
+                    val chosen = source == current
+                    CaptionButton((if (chosen) "✓ " else "") + (if (source == CaptionSource.Mic) "周围的人说话" else "手机里放的声音"),
+                        Modifier.fillMaxWidth(), emphasis = if (chosen) CaptionEmphasis.Primary else CaptionEmphasis.Normal) { onPick(source) }
+                    Text(hint, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+                }
+                BigButton("取消", Modifier.fillMaxWidth(), outlined = true, onClick = onDismiss)
+            }
+        }
+    }
 }
 
 /** 字幕语言：三个整行大按钮，当前的那个打勾；没下载的模型写明要下多大。 */
@@ -502,6 +547,7 @@ private val RAIL_BUTTON = 48.dp
 private fun statusOf(controller: CaptionController) = when {
     controller.micTaken -> MaterialTheme.colorScheme.error to "麦克风被别的应用占着（比如带声音的录屏），这会儿听不到"
     controller.micMuted -> MaterialTheme.colorScheme.error to "手机的麦克风被关了，请家人看一下"
+    controller.quiet && controller.status == CaptionController.Status.Listening -> MaterialTheme.colorScheme.outline to "手机这会儿没在放声音"
     controller.status == CaptionController.Status.Listening -> MaterialTheme.colorScheme.primary to "正在听"
     controller.status == CaptionController.Status.Starting -> MaterialTheme.colorScheme.tertiary to controller.message.ifEmpty { "正在准备…" }
     controller.status == CaptionController.Status.Paused -> MaterialTheme.colorScheme.outline to "已暂停"

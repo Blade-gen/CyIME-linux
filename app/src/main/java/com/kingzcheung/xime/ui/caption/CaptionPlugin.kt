@@ -55,11 +55,11 @@ object CaptionPlugin {
         else if (was) runCatching { CaptionLauncherIcon.setEnabled(app, false) }
     }
 
-    /** 下拉快捷开关和通话字幕（无障碍服务）跟着插件出现、消失。 */
+    /** 下拉快捷开关（字幕、悬浮字幕）和通话字幕（无障碍服务）跟着插件出现、消失。 */
     private fun setComponents(context: Context, on: Boolean) {
         val state = if (on) PackageManager.COMPONENT_ENABLED_STATE_DEFAULT else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
         val pm = context.packageManager
-        for (component in listOf(CaptionTileService::class.java, CallCaptionService::class.java)) {
+        for (component in listOf(CaptionTileService::class.java, FloatCaptionTileService::class.java, CallCaptionService::class.java)) {
             val name = ComponentName(context, component)
             runCatching {
                 if (pm.getComponentEnabledSetting(name) != state) pm.setComponentEnabledSetting(name, state, PackageManager.DONT_KILL_APP)

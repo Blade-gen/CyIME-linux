@@ -68,11 +68,13 @@ class CaptionActivity : ComponentActivity() {
         // Captions floating from an earlier page carry on here instead of starting over.
         controller = CaptionFloat.giveBack() ?: CaptionController(this)
         CaptionFloat.pageAlive = true
+        CaptionFloat.pageController = controller
         setContent { com.kingzcheung.xime.ui.i18n.ProvideUiTranslations { CaptionScreen(controller, onExit = { exitRequested = true; finish() }) }}
     }
 
     override fun onStart() {
         super.onStart()
+        CaptionFloat.pageVisible = true
         CaptionFloat.giveBack()
         controller.refreshCallCaption()
         if (PermissionHelper.hasRecordAudioPermission(this)) {
@@ -87,20 +89,26 @@ class CaptionActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        CaptionFloat.pageVisible = false
+        // The system's capture dialog covered the page: nothing to pause or float yet.
+        if (controller.awaitingGrant) { super.onStop(); return }
         val active = controller.status == CaptionController.Status.Listening || controller.status == CaptionController.Status.Starting ||
             controller.status == CaptionController.Status.Held
-        // 「后台浮窗」 on: the captions go on in a bar over other apps (needs the call caption service).
+        // 「后台浮窗」 on, or listening to the phone's sound: the captions go on in a bar over other apps.
         if (active && !exitRequested && CaptionFloat.takeOver(this, controller)) { super.onStop(); return }
         // Background: release the microphone; resume on return.
         if (active) {
             controller.resumeOnForeground = true
             controller.pause()
+            // Not floating: no capture grant (or system capture icon) left on behind the page.
+            controller.releaseCapture()
         }
         super.onStop()
     }
 
     override fun onDestroy() {
         CaptionFloat.pageAlive = false
+        if (CaptionFloat.pageController === controller) CaptionFloat.pageController = null
         // Still floating (the page was swiped away): the bar owns the captions now.
         if (CaptionFloat.controller !== controller) controller.release()
         super.onDestroy()
