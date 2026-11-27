@@ -3317,7 +3317,9 @@ private fun ClipboardSearchResults(
 /**
  * 「键盘滑动」移光标：在键盘上横着滑过 60dp 后按格移动光标。字母键盘（含九键、笔画）和数字页、常用符号页共用这一套；
  * 以前只有字母键盘接了，切到数字页、常用符号页就滑不动（用户反馈 10-31「左右快捷横移在部分界面不可用」）。
- * [suppressCursorMove] 由页面里的语言键、退格左滑等置位，这一下手势不再当成移光标。
+ * [suppressCursorMove] 由页面里的 Shift、语言键、退格左滑等置位，按在这些键上的那根手指不当成移光标。
+ * 一指按住 Shift、另一指在键盘上滑是选中文字，同长按空格移光标（用户 11-22）；跟哪根手指见 [KeyboardSwipeFingers]。
+ * 只认真按着的 Shift：单次大写（含句首自动大写）亮着时滑动照旧只移光标，不变成选中。
  */
 @Composable
 private fun keyboardSwipeCursor(onCursorMove: ((Int) -> Unit)?, inputPreferences: KeyboardInputPreferences,
@@ -3328,46 +3330,76 @@ private fun keyboardSwipeCursor(onCursorMove: ((Int) -> Unit)?, inputPreferences
     if (onCursorMove == null || inputPreferences.cursorGesture != CursorGestureMode.KEYBOARD) return Modifier
     return Modifier.pointerInput(inputPreferences.cursorStepDp, inputPreferences.cursorSwipeLines, cursorUnitPx) {
         val fallbackStepPx = inputPreferences.cursorStepDp * cursorUnitPx
-        val activationThresholdPx = 60.dp.toPx()
+        val activationThresholdPx = KEYBOARD_SWIPE_CURSOR_START_DP.dp.toPx()
         awaitEachGesture {
             suppressCursorMove.value = false
-            val down = awaitFirstDown(requireUnconsumed = false)
+            val first = awaitFirstDown(requireUnconsumed = false)
+            val fingers = KeyboardSwipeFingers<androidx.compose.ui.input.pointer.PointerId>()
+            fingers.onEvent(listOf(first.id), suppressCursorMove.value, active = false)
+            var trackedId = fingers.tracked
+            var origin = first.position
             var isCursorGesture = false
-            val cursorSteps = CursorStepAccumulator(fallbackStepPx)
-            var lastX = down.position.x
-
-            do {
-                val event = awaitPointerEvent()
-                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                val dx = change.position.x - down.position.x
-                val dy = change.position.y - down.position.y
-
-                if (!change.pressed) {
-                    if (isCursorGesture) {
-                        event.changes.forEach { it.consume() }
-                        SpaceAfterCursorGuard.mark(change.uptimeMillis)
-                    }
-                    break
+            var cursorSteps = CursorStepAccumulator(fallbackStepPx)
+            var lastX = first.position.x
+            fun stopCursor(uptimeMillis: Long?) {
+                if (isCursorGesture) {
+                    uptimeMillis?.let { SpaceAfterCursorGuard.mark(it) }
+                    SpaceCursorShift.end()
                 }
-                if (suppressCursorMove.value || change.isConsumed) break
-                if (abs(dx) > abs(dy) * 4f) {
+                isCursorGesture = false
+            }
 
-                    if (!isCursorGesture && abs(dx) > activationThresholdPx) {
-                        isCursorGesture = true
-                        lastX = change.position.x
-                        CursorLineMetrics.request()
+            try {
+                do {
+                    val event = awaitPointerEvent()
+                    val downs = event.changes.filter { it.pressed && !it.previousPressed }
+                    fingers.onEvent(downs.map { it.id }, suppressCursorMove.value, isCursorGesture)
+                    if (fingers.tracked != trackedId) {
+                        trackedId = fingers.tracked
+                        downs.firstOrNull { it.id == trackedId }?.let {
+                            origin = it.position
+                            lastX = it.position.x
+                            cursorSteps = CursorStepAccumulator(fallbackStepPx)
+                        }
                     }
+                    val change = trackedId?.let { id -> event.changes.firstOrNull { it.id == id } }
+                    if (change != null && change !in downs) {
+                        val dx = change.position.x - origin.x
+                        val dy = change.position.y - origin.y
+                        if (!change.pressed) {
+                            if (isCursorGesture) event.changes.forEach { it.consume() }
+                            stopCursor(change.uptimeMillis)
+                            fingers.release(change.id)
+                            trackedId = null
+                        } else if (change.isConsumed) {
+                            // 键自己接走了这根手指（退格左滑、角标上下滑等）：这根不再移光标，同原来。
+                            stopCursor(null)
+                            fingers.release(change.id)
+                            trackedId = null
+                        } else if (keyboardSwipeHorizontal(dx, dy)) {
+                            if (!isCursorGesture && kotlin.math.abs(dx) > activationThresholdPx) {
+                                isCursorGesture = true
+                                lastX = change.position.x
+                                // 按住 Shift 滑是选中；单次大写不算（见上）。
+                                SpaceCursorShift.begin(oneShotShift = false)
+                                CursorLineMetrics.request()
+                            }
 
-                    if (isCursorGesture) {
-                        event.changes.forEach { it.consume() }
-                        cursorSteps.stepPx = lineCursorStepPx(cursorRootView.width / 2f,
-                            inputPreferences.cursorSwipeLines, CursorLineMetrics.charsPerLine, fallbackStepPx, cursorUnitPx)
-                        val steps = cursorSteps.move(change.position.x - lastX)
-                        lastX = change.position.x
-                        if (steps != 0) currentOnCursorMove.value?.invoke(steps)
+                            if (isCursorGesture) {
+                                event.changes.forEach { it.consume() }
+                                cursorSteps.stepPx = lineCursorStepPx(cursorRootView.width / 2f,
+                                    inputPreferences.cursorSwipeLines, CursorLineMetrics.charsPerLine, fallbackStepPx, cursorUnitPx)
+                                val steps = cursorSteps.move(change.position.x - lastX)
+                                lastX = change.position.x
+                                if (steps != 0) currentOnCursorMove.value?.invoke(steps)
+                            }
+                        }
                     }
-                }
-            } while (true)
+                    // 还有手指按着（比如按住 Shift 的那根）就接着等：松开滑动的手指再滑一次照样能移、能选。
+                } while (event.changes.any { it.pressed })
+            } finally {
+                if (isCursorGesture) SpaceCursorShift.end()
+            }
         }
     }
 }

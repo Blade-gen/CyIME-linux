@@ -212,9 +212,14 @@ fun SpaceKeyButton(
                 spaceBounds = it.boundsInRoot()
             }
             .pointerInput(holdAction, settings.cursorStepDp, settings.cursorSwipeLines, cursorUnitPx, settings.spaceHoldDelayMs,
-                settings.voiceSwipeCancel) {
+                settings.voiceSwipeCancel, settings.cursorGesture) {
                 val step = settings.cursorStepDp * cursorUnitPx
                 val tapTolerance = maxOf(viewConfiguration.touchSlop, 24.dp.toPx())
+                // 开着「键盘面板滑动光标」（长按空格这时是连续空格或语音）：空格也是键盘的一块，不长按直接横滑同样移光标，
+                // 距离、方向判断和在别的键上滑一样（用户 11-22：长按空格给了语音，还想要空格滑动移光标）。
+                // 以前空格自己接住触摸，在空格上横滑什么都不做（不出空格，也不移光标）。
+                val swipeCursorOn = settings.cursorGesture == CursorGestureMode.KEYBOARD
+                val swipeStartPx = KEYBOARD_SWIPE_CURSOR_START_DP.dp.toPx()
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     down.consume()
@@ -232,6 +237,8 @@ fun SpaceKeyButton(
                     val swipeUp = currentSwipeUp?.takeIf { !endsLock && !guarded }
                     var held = false
                     var movedBeforeHold = false
+                    // 这一下是不长按直接横滑移光标（见 swipeCursorOn）。
+                    var swipeCursor = false
                     // 按住说话（用户 10-30：长按开了语音松手不停，和点麦克风是两回事）：这次长按开的语音，松手就结束并上屏。
                     var startedVoice = false
                     var lastX = down.position.x
@@ -337,6 +344,27 @@ fun SpaceKeyButton(
                                 movedBeforeHold = true
                                 timer.cancel()
                             }
+                            // 只在长按还没到点时接：到点开了语音以后，左右挪照旧是滑到右上角锁定、上滑取消，长按时长和锁定都不变。
+                            if (swipeCursorOn && !held && !swipeCursor && !endsLock && keyboardSwipeCursorStarts(
+                                    change.position.x - down.position.x, change.position.y - down.position.y, swipeStartPx)) {
+                                swipeCursor = true
+                                movedBeforeHold = true
+                                timer.cancel()
+                                // 按住 Shift 滑是选中；单次大写不算，同键盘上滑（见 SpaceCursorShift）。
+                                SpaceCursorShift.begin(oneShotShift = false)
+                                CursorLineMetrics.request()
+                                gapLightTrigger.cursorAt(change.position.x)
+                            } else if (swipeCursor) {
+                                cursorSteps.stepPx = lineCursorStepPx(view.rootView.width / 2f, settings.cursorSwipeLines,
+                                    CursorLineMetrics.charsPerLine, step, cursorUnitPx)
+                                val steps = cursorSteps.move(dx)
+                                gapLightTrigger.cursorAt(change.position.x)
+                                if (steps != 0) {
+                                    gapLightTrigger.cursorStep()
+                                    onMove?.invoke(steps)
+                                    SpaceAfterCursorGuard.mark(change.uptimeMillis)
+                                }
+                            }
                             if (cursorActive) {
                                 cursorSteps.stepPx = lineCursorStepPx(view.rootView.width / 2f, settings.cursorSwipeLines,
                                     CursorLineMetrics.charsPerLine, step, cursorUnitPx)
@@ -367,7 +395,7 @@ fun SpaceKeyButton(
                         }
                     } finally {
                         KeyPressOrder.end(press)
-                        if (cursorActive) {
+                        if (cursorActive || swipeCursor) {
                             SpaceAfterCursorGuard.mark(android.os.SystemClock.uptimeMillis())
                             SpaceCursorShift.end()
                         }
