@@ -14,6 +14,7 @@ data class TypingStatsCombo(val id: String, val label: String) {
         /**
          * 由当前状态拼出一种输入方式。参数都是内置 ID 和名称，调用方负责把自建布局标成 [customLayout]。
          * [lettersDirect] 为真时（英文、西班牙语）方案就是「直接输入」，名字里不写方案。
+         * [asciiInOtherLanguage] 为真时是在中文等语言里切到英文打的字母：记到「英文」那一行，不算进中文的字数和码长。
          */
         fun of(
             source: TypingStatsData.Source,
@@ -23,11 +24,16 @@ data class TypingStatsCombo(val id: String, val label: String) {
             customLayout: Boolean,
             lettersDirect: Boolean,
             hardwareKeyboard: Boolean,
+            asciiInOtherLanguage: Boolean = false,
         ): TypingStatsCombo {
             val lang = clean(languageId)
             return when {
                 source == TypingStatsData.Source.VOICE -> VOICE
                 source == TypingStatsData.Source.HANDWRITING -> TypingStatsCombo("hand/$lang", "$languageName · 手写")
+                asciiInOtherLanguage -> if (hardwareKeyboard) TypingStatsCombo("hw/en", "英文 · 实体键盘") else {
+                    val layout = if (customLayout) CUSTOM_LAYOUT_ID else normalizeLayout(layoutId)
+                    TypingStatsCombo("kb/en/direct/$layout", "英文 · " + if (customLayout) CUSTOM_LAYOUT_LABEL else layoutName)
+                }
                 hardwareKeyboard -> if (lettersDirect) TypingStatsCombo("hw/$lang", "$languageName · 实体键盘")
                     else TypingStatsCombo("hw/$lang/${clean(schemeId)}", "$languageName · $schemeName · 实体键盘")
                 else -> {
@@ -50,7 +56,10 @@ data class TypingStatsCombo(val id: String, val label: String) {
                 .joinToString("").ifEmpty { "_" }
 
         /** 拉丁字母语言按字母算速度，单位写「字母/分」；其他写「字/分」。 */
-        fun speedUnit(id: String): String =
-            if (id.startsWith("kb/en/") || id.startsWith("kb/es/") || id == "hw/en" || id == "hw/es") "字母/分" else "字/分"
+        fun speedUnit(id: String): String = countUnit(id) + "/分"
+
+        /** 拉丁字母语言的字数其实是字母数，写「字母」；其他写「字」。 */
+        fun countUnit(id: String): String =
+            if (id.startsWith("kb/en/") || id.startsWith("kb/es/") || id == "hw/en" || id == "hw/es") "字母" else "字"
     }
 }

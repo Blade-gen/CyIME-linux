@@ -309,7 +309,7 @@ private fun ComboSpeedCard(stats: TypingStatsData) {
                         }
                     }
                 }
-                Text("速度按连续输入时间计算，语音不计速度。", style = MaterialTheme.typography.bodySmall,
+                Text("字数是上屏的字（含标点），之后删掉的不扣，粘贴不算。速度按连续输入时间计算，语音不计速度。", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                     TextButton(onClick = { TypingStatsShare.shareText(context, stats, version) }) { Text("分享文字") }

@@ -6310,7 +6310,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             // 用户自建的布局名字是用户写的，不进统计；内置字母布局（Colemak 等）照常记名字。
             customLayout = layout.id.startsWith("custom_pinyin_"),
             lettersDirect = profile.language.typesLettersDirectly && profile.scheme == com.kingzcheung.xime.settings.InputScheme.DIRECT,
-            hardwareKeyboard = !softKeyboard)
+            hardwareKeyboard = !softKeyboard,
+            // 中文（日文、韩文……）里切到英文打的字母记到「英文」，以前一个字母算一个中文字、还算进中文码长。
+            asciiInOtherLanguage = source == com.kingzcheung.xime.stats.TypingStatsData.Source.ENGLISH &&
+                !profile.language.typesLettersDirectly)
         typingStatsComboProfile = profile
         typingStatsComboKey = key
         typingStatsComboValue = combo

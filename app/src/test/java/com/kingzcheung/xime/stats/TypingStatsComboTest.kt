@@ -11,8 +11,8 @@ import org.junit.Test
 class TypingStatsComboTest {
     private fun combo(source: Source = Source.PINYIN, lang: String = "zh", langName: String = "中文",
         scheme: String = "pinyin", schemeName: String = "拼音", layout: String = "qwerty", layoutName: String = "26键",
-        custom: Boolean = false, direct: Boolean = false, hardware: Boolean = false) =
-        TypingStatsCombo.of(source, lang, langName, scheme, schemeName, layout, layoutName, custom, direct, hardware)
+        custom: Boolean = false, direct: Boolean = false, hardware: Boolean = false, ascii: Boolean = false) =
+        TypingStatsCombo.of(source, lang, langName, scheme, schemeName, layout, layoutName, custom, direct, hardware, ascii)
 
     @Test
     fun combosSeparateLanguageSchemeAndLayout() {
@@ -39,6 +39,12 @@ class TypingStatsComboTest {
         assertEquals(TypingStatsCombo("hand/zh", "中文 · 手写"), combo(Source.HANDWRITING, layout = "handwriting"))
         assertEquals(TypingStatsCombo("hw/zh/pinyin", "中文 · 拼音 · 实体键盘"), combo(hardware = true))
         assertEquals(TypingStatsCombo("hw/en", "英文 · 实体键盘"), combo(Source.ENGLISH, "en", "英文", "direct", "直接输入", direct = true, hardware = true))
+        // 中文里切到英文打的字母记到「英文」那一行（和英文键盘同一行），不算中文字
+        assertEquals(TypingStatsCombo("kb/en/direct/qwerty_14", "英文 · 14键"),
+            combo(Source.ENGLISH, scheme = "double_pinyin", schemeName = "双拼", layout = "qwerty_14", layoutName = "14键", ascii = true))
+        assertEquals(TypingStatsCombo("kb/en/direct/qwerty", "英文 · 26键"), combo(Source.ENGLISH, ascii = true))
+        assertEquals(TypingStatsCombo("hw/en", "英文 · 实体键盘"), combo(Source.ENGLISH, hardware = true, ascii = true))
+        assertEquals("字母/分", TypingStatsCombo.speedUnit(combo(Source.ENGLISH, ascii = true).id))
         // id 里只留安全字符，存盘的一行不会被拆坏
         assertEquals("kb/zh/pinyin/a_b_c", combo(layout = "a=b\nc").id)
     }
@@ -101,7 +107,7 @@ class TypingStatsComboTest {
         assertEquals("""
             我的 CyIME 打字速度(手机)
             中文 · 拼音 · 26键：62 字/分，码长 2.8，使用 12 天，3.4 万 字
-            英文 · 26键：180 字母/分，使用 3 天，2,000 字
+            英文 · 26键：180 字母/分，使用 3 天，2,000 字母
             语音：使用 2 天，900 字
             仅含统计数字，不含输入内容 · CyIME 1.15.40
         """.trimIndent(), text)

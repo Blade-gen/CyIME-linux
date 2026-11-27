@@ -63,12 +63,12 @@ object TypingStatsText {
     fun speedText(c: TypingStatsData.ComboStats): String? =
         c.speed()?.let { "$it ${TypingStatsCombo.speedUnit(c.id)}" }
 
-    /** 速度下面的一行小字：码长、首选率、天数、字数。没有的项不写。 */
+    /** 速度下面的一行小字：码长、首选率、天数、字数（字母语言写字母数）。没有的项不写。 */
     fun comboDetail(c: TypingStatsData.ComboStats): String = listOfNotNull(
         c.keysPerChar()?.let { "码长 " + String.format(java.util.Locale.US, "%.1f", it) },
         c.firstPickRate()?.let { "首选 " + percent(it) },
         "使用 ${c.days} 天",
-        "${count(c.chars)} 字",
+        "${count(c.chars)} ${TypingStatsCombo.countUnit(c.id)}",
     ).joinToString(" · ")
 
     /**
