@@ -1,7 +1,7 @@
 CyIME is an Android input method made by Cyletix, running on the Rime engine. The goal is the best open-source keyboard there is: dictionaries, handwriting, voice, photo text recognition and live captions all run on the phone, so everything works offline.
 
 Highlights:
-* Everything offline - the full package bundles voice, handwriting, prediction and the 9-key phrase model
+* Everything offline - the full package bundles voice, handwriting, prediction and the sentence model
 * Its own 9-key model - type a whole sentence and pick words key by key
 * Many ways to type - 26-key Pinyin, 9-key, 14-key; six Shuangpin layouts (Xiaohe, Shoudao, Ziranma and more) plus your own; Wubi, stroke, Cangjie, Zhuyin; Japanese, English and Spanish
 * Handwriting - several Chinese, English or Japanese characters at once, math formulas as LaTeX, S Pen support

@@ -231,8 +231,8 @@ object SetupGuidePlanner {
         SpeechModelCatalog.ZIPFORMER -> "另一个边说边出字的中文模型"
         SpeechModelCatalog.ZIPFORMER_JA_INT8, SpeechModelCatalog.ZIPFORMER_JA -> "日语专用语音模型"
         BuiltinModelCatalog.SPEAKER_MODEL -> "字幕：分清谁在说话"
-        CandidateModelCatalog.NGRAM -> "整句组词(完整)"
-        CandidateModelCatalog.NGRAM_SMALL -> "整句组词(精简)"
+        CandidateModelCatalog.NGRAM -> "整句模型(完整)"
+        CandidateModelCatalog.NGRAM_SMALL -> "整句模型(精简)"
         CandidateModelCatalog.GRAMMAR -> "九键语法增强(旧)"
         HANDWRITING -> "手写识别"
         else -> id
@@ -529,8 +529,8 @@ object SetupGuidePlanner {
         SpeechModelCatalog.XASR -> "已经下好了，留着：语音设置「说完后」里可以选它整句定稿。"
         SpeechModelCatalog.ZIPFORMER_JA_INT8, SpeechModelCatalog.ZIPFORMER_JA -> "你已经给日语选了它，保留。"
         BuiltinModelCatalog.SPEAKER_MODEL -> "字幕里分清是谁在说话。"
-        CandidateModelCatalog.NGRAM -> "九键、全拼和双拼按整句常用说法组词，长句一次打对的更多。"
-        CandidateModelCatalog.NGRAM_SMALL -> "九键、全拼和双拼按整句组词；比完整版小一半，九键首选略差一点。"
+        CandidateModelCatalog.NGRAM -> "九键、14 键、26 键、双拼都用：按常用说法给整句排序，长句一次打对的更多。"
+        CandidateModelCatalog.NGRAM_SMALL -> "九键、14 键、26 键、双拼都用；比完整版小一半，九键首选略差一点。"
         HANDWRITING -> "手写输入要用，只有 7 MB。"
         else -> ""
     }
@@ -567,7 +567,7 @@ object SetupGuidePlanner {
         BuiltinModelCatalog.SPEAKER_MODEL -> "不用字幕。"
         CandidateModelCatalog.NGRAM, CandidateModelCatalog.NGRAM_SMALL ->
             if (t9Model == null) "不用拼音打字。" else "只用一档，两档二选一。"
-        CandidateModelCatalog.GRAMMAR -> if (t9Model == null) "不用拼音打字。" else "有了整句组词，它就不再起作用。"
+        CandidateModelCatalog.GRAMMAR -> if (t9Model == null) "不用拼音打字。" else "有了整句模型，它就不再起作用。"
         else -> ""
     }
 
@@ -580,8 +580,8 @@ object SetupGuidePlanner {
         SpeechModelCatalog.ZIPFORMER_JA_INT8 -> "Zipformer · 日语轻量"
         SpeechModelCatalog.ZIPFORMER_JA -> "Zipformer · 日语原版"
         BuiltinModelCatalog.SPEAKER_MODEL -> "声纹模型"
-        CandidateModelCatalog.NGRAM -> "词组模型(完整)"
-        CandidateModelCatalog.NGRAM_SMALL -> "词组模型(精简)"
+        CandidateModelCatalog.NGRAM -> "整句模型(完整)"
+        CandidateModelCatalog.NGRAM_SMALL -> "整句模型(精简)"
         CandidateModelCatalog.GRAMMAR -> "九键语法增强"
         HANDWRITING -> "手写模型"
         else -> ""
@@ -594,7 +594,7 @@ object SetupGuidePlanner {
         SpeechModelCatalog.SENSEVOICE, SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.XASR, SpeechModelCatalog.ZIPFORMER,
         SpeechModelCatalog.ZIPFORMER_JA_INT8, SpeechModelCatalog.ZIPFORMER_JA -> "语音"
         BuiltinModelCatalog.SPEAKER_MODEL -> "字幕"
-        CandidateModelCatalog.NGRAM, CandidateModelCatalog.NGRAM_SMALL, CandidateModelCatalog.GRAMMAR -> "整句组词"
+        CandidateModelCatalog.NGRAM, CandidateModelCatalog.NGRAM_SMALL, CandidateModelCatalog.GRAMMAR -> "整句"
         HANDWRITING -> "手写"
         else -> ""
     }

@@ -131,7 +131,7 @@ internal fun PerformanceCostTotalSection(
         }
         device.t9Model?.takeIf { t9Model }?.let { PerformanceCosts.describe(it, device) }?.let { text ->
             CostDivider()
-            SettingsListRow("九键词组模型", text, modifier = Modifier.testTag("perf-cost-t9-model"))
+            SettingsListRow("整句模型", text, modifier = Modifier.testTag("perf-cost-t9-model"))
         }
         device.voiceResident?.takeIf { voiceResident }?.let { PerformanceCosts.describe(it, device) }?.let { text ->
             CostDivider()

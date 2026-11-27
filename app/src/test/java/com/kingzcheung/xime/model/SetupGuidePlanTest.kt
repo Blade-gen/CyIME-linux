@@ -418,7 +418,7 @@ class SetupGuidePlanTest {
     @Test fun donePageNamesTheModelsBeingDownloaded() {
         assertEquals("语音、手写模型", SetupGuidePlanner.kindsText(listOf(SpeechModelCatalog.SENSEVOICE,
             SpeechModelCatalog.PARAFORMER, SetupGuidePlanner.HANDWRITING)))
-        assertEquals("整句组词模型", SetupGuidePlanner.kindsText(listOf(CandidateModelCatalog.NGRAM)))
+        assertEquals("整句模型", SetupGuidePlanner.kindsText(listOf(CandidateModelCatalog.NGRAM)))
         assertEquals("模型", SetupGuidePlanner.kindsText(listOf("unknown")))
     }
 

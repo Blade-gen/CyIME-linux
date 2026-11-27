@@ -45,14 +45,14 @@ internal class WordNgram private constructor(private val map: ByteBuffer) : Word
     init {
         val magic = ByteArray(8).also { for (i in 0 until 8) it[i] = map.get(i) }.toString(Charsets.US_ASCII)
         compact = magic == "CYT9NGR3"
-        require(compact || magic == "CYT9NGR2") { "不是九键词组模型" }
-        require(map.getInt(8) == if (compact) 3 else 2) { "九键词组模型版本不对" }
+        require(compact || magic == "CYT9NGR2") { "不是整句模型" }
+        require(map.getInt(8) == if (compact) 3 else 2) { "整句模型版本不对" }
         words = map.getInt(12)
         capacity = map.getLong(40)
-        require(capacity > 0 && capacity and (capacity - 1) == 0L) { "九键词组模型损坏" }
+        require(capacity > 0 && capacity and (capacity - 1) == 0L) { "整句模型损坏" }
         unseenLower = map.getFloat(48).toDouble()
         unseenMl = map.getFloat(52).toDouble()
-        fun off(at: Int) = map.getLong(at).also { require(it in 0..map.capacity()) { "九键词组模型损坏" } }.toInt()
+        fun off(at: Int) = map.getLong(at).also { require(it in 0..map.capacity()) { "整句模型损坏" } }.toInt()
         if (compact) {
             shift = map.getInt(56)
             hashOffset = off(64); wordOffset = off(72); beginOffset = off(80); nextOffset = off(88)
@@ -151,7 +151,7 @@ internal class WordNgram private constructor(private val map: ByteBuffer) : Word
         private const val LOG_SCALE = 1024.0
 
         fun open(file: File): WordNgram = RandomAccessFile(file, "r").use { raf ->
-            require(raf.length() in 144 until Int.MAX_VALUE) { "九键词组模型大小不对" }
+            require(raf.length() in 144 until Int.MAX_VALUE) { "整句模型大小不对" }
             WordNgram(raf.channel.map(FileChannel.MapMode.READ_ONLY, 0, raf.length()).order(ByteOrder.LITTLE_ENDIAN))
         }
     }

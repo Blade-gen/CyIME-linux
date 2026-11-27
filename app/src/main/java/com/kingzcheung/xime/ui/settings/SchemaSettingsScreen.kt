@@ -170,7 +170,7 @@ fun SchemaSettingsContent(
                     // 九键、生僻词明显更准；雾凇原版、白霜、朙月都不如自带。别让人为了准确率去导入。
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        "推荐自带拼音，装上词组模型后更准。",
+                        "推荐自带拼音，装上整句模型后更准。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

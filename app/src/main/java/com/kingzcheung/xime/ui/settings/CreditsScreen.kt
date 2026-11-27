@@ -52,7 +52,7 @@ object Credits {
         "词库与数据" to listOf(
             CreditItem("雾凇拼音", "iDvel", "拼音词库和方案", "GPL-3.0", "https://github.com/iDvel/rime-ice"),
             CreditItem("万象语言模型", "amzxyz", "九键语法增强", "CC BY 4.0", "https://github.com/amzxyz/RIME-LMDG"),
-            CreditItem("LCCC 中文对话语料", "清华大学 CoAI 小组", "训练九键词组模型和联想", "MIT",
+            CreditItem("LCCC 中文对话语料", "清华大学 CoAI 小组", "训练整句模型和联想", "MIT",
                 "https://github.com/thu-coai/CDial-GPT"),
             CreditItem("azooKey 词典", "Miwa / Ensan", "日语词库", "Apache-2.0",
                 "https://github.com/azooKey/azooKey_dictionary_storage"),
