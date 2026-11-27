@@ -1628,10 +1628,12 @@ fun KeyboardView(
             // 「拼音显示声调」：双拼显示按键时拼音是按键不是拼法，不标。
             val preeditToneData = rememberPreeditToneData(inputPreferences.preeditTones &&
                 !(correctionScheme != null && doublePinyinKeysShown))
-            // 「显示自造词角标」关着时不画小圆点，候选宽度也按没角标算；学习照常。
-            val learnedMarkVisible = rememberLearnedMarkVisible()
+            // 「学习标记」选了关时不画，候选宽度也按没标记算；学习照常。选了笔画小铅笔，否则小圆点。
+            val learnedMarkStyle = rememberLearnedMarkStyle()
             androidx.compose.runtime.CompositionLocalProvider(
-                LocalLearnedCandidates provides if (learnedMarkVisible) cs.learnedCandidates else emptySet(),
+                LocalLearnedCandidates provides if (learnedMarkStyle != com.kingzcheung.xime.settings.LearnedMarkStyle.OFF)
+                    cs.learnedCandidates else emptySet(),
+                LocalLearnedMarkPen provides (learnedMarkStyle == com.kingzcheung.xime.settings.LearnedMarkStyle.PEN),
                 LocalCorrectedCandidates provides correctionMarks,
                 LocalPreeditLineCorrections provides if (lineCorrected) allCorrectionMarks else emptyMap(),
                 LocalPreeditToneData provides preeditToneData,

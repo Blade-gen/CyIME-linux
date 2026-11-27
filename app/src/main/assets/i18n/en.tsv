@@ -4316,3 +4316,8 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 九键按整句常用说法组词，长句更容易一次打对；需要整句模型	9-key builds words by whole-sentence usage, so long sentences come out right more often; needs the sentence model
 只用 26 键、14 键或手写；拼音照样用整句模型，新下的用精简档	Only QWERTY, 14-key or handwriting; pinyin still uses the sentence model, new downloads use the compact version
 只用 26 键、14 键或手写，不留整句模型	Only QWERTY, 14-key or handwriting; no sentence model kept
+学习标记	Learned-word mark
+笔	Pen
+点	Dot
+关	Off
+学过的词在候选右上角做个记号，只是显示，照常学习。	Marks learned words at the top right of candidates. Display only; learning continues.

@@ -654,6 +654,36 @@ internal fun LiquidGlassStrengthChoice(
     }
 }
 
+/**
+ * 「学习标记」三选一（智能预测）：笔／点／关，默认点（用户 11-27）。
+ * 卡片里用键盘上同一个候选画一个学过的词，标记的大小、位置和键盘上一样。
+ */
+@Composable
+internal fun LearnedMarkChoice(
+    current: com.kingzcheung.xime.settings.LearnedMarkStyle,
+    onChoose: (com.kingzcheung.xime.settings.LearnedMarkStyle) -> Unit,
+) {
+    Column(Modifier.settingsSearchAnchor("学习标记").fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("学习标记", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+        Row(Modifier.fillMaxWidth().choiceCardRowHeight(72.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.kingzcheung.xime.settings.LearnedMarkStyle.entries.forEach { style ->
+                IllustratedChoiceCard(style.label, current == style, onClick = { onChoose(style) },
+                    modifier = Modifier.weight(1f), tag = "learned-mark-style:${style.id}", illustrationPadding = 6.dp) {
+                    androidx.compose.runtime.CompositionLocalProvider(com.kingzcheung.xime.ui.keyboard.LocalLearnedMarkPen provides
+                        (style == com.kingzcheung.xime.settings.LearnedMarkStyle.PEN)) {
+                        com.kingzcheung.xime.ui.keyboard.CandidateItem("加群", 0, {}, MaterialTheme.colorScheme.onSurface,
+                            accentColor = MaterialTheme.colorScheme.primary, fontSize = 18.sp,
+                            learned = style != com.kingzcheung.xime.settings.LearnedMarkStyle.OFF, interactive = false)
+                    }
+                }
+            }
+        }
+        Text("学过的词在候选右上角做个记号，只是显示，照常学习。", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 /** [LiquidGlassStrengthChoice] 卡片里的两个键。键色取图例的键色（当前主题的真键盘），深浅跟着它。 */
 @Composable
 internal fun LiquidGlassStrengthIllustration(strength: com.kingzcheung.xime.ui.theme.LiquidGlassStrength) {

@@ -1295,6 +1295,9 @@ internal fun candidateTwoLineTextStyle(primary: TextStyle, fontSize: androidx.co
 
 /** 当前候选中用户以前打过的词（按文字），由键盘根部提供。 */
 internal val LocalLearnedCandidates = androidx.compose.runtime.compositionLocalOf<Set<String>> { emptySet() }
+
+/** 「学习标记」选了笔：学过的词画小铅笔；否则画小圆点（默认）。 */
+internal val LocalLearnedMarkPen = androidx.compose.runtime.compositionLocalOf { false }
 internal val LocalCorrectedCandidates = androidx.compose.runtime.compositionLocalOf<Map<String, String>> { emptyMap() }
 internal val LocalCorrectionFullScheme = androidx.compose.runtime.compositionLocalOf<com.kingzcheung.xime.settings.DoublePinyinScheme?> { null }
 /** 「紧贴候选上方」小签用的纠错读音：不受「显示纠错标记」影响，由键盘根部提供。 */
@@ -1558,28 +1561,27 @@ fun CandidateItem(
             style = primaryStyle,
             overflow = TextOverflow.Ellipsis,
         )
+        val followed = correction.isNotEmpty() || comment.isNotEmpty()
         if (learned) {
-            // 不占宽度：画在字的右上角外面、候选自己的留白里，候选之间的距离和没有角标时一样（用户 11-19：编辑按钮太宽）。
-            // 11-25 他：小铅笔缩到字高 0.3 看不出是铅笔，像一道斜线，难看；改成一个实心小圆点（同 Windows）。
-            androidx.compose.foundation.layout.Box(
-                modifier = Modifier.align(Alignment.Top)
-                    .layout { measurable, constraints ->
-                        val placeable = measurable.measure(constraints)
-                        // 角标比右边留白宽时往左挪进字的右上角一点，不超出候选（候选外面会被裁掉）。
-                        val shift = minOf(0, with(this) { horizontalPadding.roundToPx() } - placeable.width)
-                        // 再往上抬到候选顶边（用掉上面 2dp 留白），落在字形上方的空里，不压字的右上角（用户 11-23：0.4 倍挡住了字）。
-                        val lift = with(this) { CANDIDATE_ITEM_VERTICAL_PADDING.roundToPx() }
-                        layout(0, placeable.height) { placeable.place(shift, -lift) }
+            // 画在字的右边外面、空出一点，不压字（用户 11-27：不要跟这个词重叠；以前候选留白不够时往字里挪，压到字的右上角）。
+            // 先用候选右边自己的留白，不够才把候选加宽一点，候选之间的距离尽量和没标记时一样（用户 11-19：编辑按钮太宽）。
+            // 11-25 小铅笔缩到字高 0.3 像一道斜线，改成了实心小圆点；11-27 他要笔／点／关自己选，笔比原来大一点。
+            val pen = LocalLearnedMarkPen.current
+            val markModifier = Modifier.align(Alignment.Top)
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    val box = learnedMarkBox(fontSize, pen)
+                    layout(learnedMarkReservedPx(fontSize, pen, horizontalPadding, followed), placeable.height) {
+                        placeable.place((learnedMarkGap(fontSize) - box.inset.toPx()).roundToInt(), box.top.toPx().roundToInt())
                     }
-                    .size(with(LocalDensity.current) { learnedMarkSize(fontSize).toDp() })
-                    .padding(with(LocalDensity.current) { (learnedMarkSize(fontSize) * 0.2f).toDp() })
-                    .background(accentColor, androidx.compose.foundation.shape.CircleShape)
-                    .testTag("candidate-learned:$index"),
-            )
+                }
+                .size(with(LocalDensity.current) { learnedMarkBox(fontSize, pen).size.toDp() })
+                .testTag("candidate-learned:$index")
+            if (pen) androidx.compose.material3.Icon(Icons.Filled.Edit, contentDescription = null, tint = accentColor, modifier = markModifier)
+            else androidx.compose.foundation.layout.Box(markModifier.background(accentColor, androidx.compose.foundation.shape.CircleShape))
         }
-        if (correction.isNotEmpty() || comment.isNotEmpty()) {
-            // 后面跟着注释时让出角标那一点，免得压到注释。
-            Spacer(modifier = Modifier.width(if (learned) learnedCommentGap(fontSize) else 3.dp))
+        if (followed) {
+            Spacer(modifier = Modifier.width(3.dp))
             val commentColor = if (isSelected) selectedTextColor.copy(alpha = if (opaqueComment) 1f else 0.6f) else textColor.copy(alpha = if (opaqueComment) 1f else 0.5f)
             Text(
                 text = if (correction.isNotEmpty()) correctionAnnotatedString(correction, commentColor, LocalCorrectionFullScheme.current)
@@ -1598,19 +1600,44 @@ fun CandidateItem(
 }
 
 /**
- * 「打过的词」小圆点所在方块的边长（点的直径是它的 0.6）（字高的 0.3：四分之一看不清，0.4 挡住字的右上角，用户 11-23）。
- * 图标不占宽度，只在后面有注释时让出 [learnedCommentGap]。
+ * 学习标记看得见的那部分有多大（跟着候选字号）：点的直径是字高 0.18（11-23 定的大小，没变）；
+ * 笔是 0.3，原来缩小后的笔只有 0.225，像一道斜线（用户 11-27：再稍微大一点点）。
  */
-internal fun learnedMarkSize(fontSize: androidx.compose.ui.unit.TextUnit): androidx.compose.ui.unit.TextUnit =
-    (fontSize.value * LEARNED_MARK_RATIO).sp
+internal fun learnedMarkSize(fontSize: androidx.compose.ui.unit.TextUnit, pen: Boolean = false): androidx.compose.ui.unit.TextUnit =
+    (fontSize.value * if (pen) LEARNED_PEN_RATIO else LEARNED_DOT_RATIO).sp
 
-/** 有角标的候选后面跟注释时，字和注释之间的空：角标宽再留 1dp。画和量候选宽度共用。 */
-internal fun learnedCommentGap(fontSize: androidx.compose.ui.unit.TextUnit): androidx.compose.ui.unit.Dp =
-    maxOf(3.dp, fontSize.value.dp * LEARNED_MARK_RATIO + 1.dp)
+/**
+ * 画标记用的方块：[size] 边长，[inset] 方块左边到看得见的标记的空（铅笔图标四边各空 3/24），
+ * [top] 方块顶边离字行顶边多远（点往下放一点，落在汉字顶端那一带；不抬进候选上面的留白，免得被候选的圆角切掉）。
+ */
+internal class LearnedMarkBox(val size: androidx.compose.ui.unit.TextUnit, val inset: androidx.compose.ui.unit.TextUnit,
+    val top: androidx.compose.ui.unit.TextUnit)
 
-private const val LEARNED_MARK_RATIO = 0.3f
+internal fun learnedMarkBox(fontSize: androidx.compose.ui.unit.TextUnit, pen: Boolean): LearnedMarkBox =
+    if (pen) {
+        val box = learnedMarkSize(fontSize, true).value * 24f / 18f
+        LearnedMarkBox(box.sp, (box * 3f / 24f).sp, 0.sp)
+    } else LearnedMarkBox(learnedMarkSize(fontSize), 0.sp, (fontSize.value * 0.06f).sp)
 
-/** 候选上下的留白；角标抬进上面这段留白里。 */
+/** 字和标记之间的空：字高 0.1，至少 1.5dp。 */
+internal fun androidx.compose.ui.unit.Density.learnedMarkGap(fontSize: androidx.compose.ui.unit.TextUnit): Float =
+    maxOf((fontSize.value * 0.1f).sp.toPx(), 1.5.dp.toPx())
+
+/**
+ * 有学习标记的候选在字后面多占的宽（像素）。画和量候选宽度共用，两边一样才不会量少了被栏边切掉。
+ * 后面跟着拼音／纠错时整个让出来（再空 3dp 才是注释）；不跟时先用候选右边的留白 [padding]，不够的才加。
+ */
+internal fun androidx.compose.ui.unit.Density.learnedMarkReservedPx(fontSize: androidx.compose.ui.unit.TextUnit, pen: Boolean,
+    padding: androidx.compose.ui.unit.Dp, followed: Boolean): Int {
+    val advance = learnedMarkGap(fontSize) + learnedMarkSize(fontSize, pen).toPx()
+    val extra = if (followed) advance else maxOf(0f, advance - padding.toPx())
+    return kotlin.math.ceil(extra - 0.01f).toInt().coerceAtLeast(0)
+}
+
+private const val LEARNED_DOT_RATIO = 0.18f
+private const val LEARNED_PEN_RATIO = 0.3f
+
+/** 候选上下的留白。 */
 private val CANDIDATE_ITEM_VERTICAL_PADDING = 2.dp
 
 /** 候选后面那段小字：有纠错显示纠错，否则显示注释（和 [CandidateItem] 一致）。 */
@@ -2389,10 +2416,11 @@ internal fun FixedCandidateStrip(
         val viewport = remember(candidates, shownComments) { CandidateStripViewport() }
         // 小图标、纠错和画出来的一样算进宽度，否则放不下的最后一个候选也算「显示了」，「下一项」移到它时被栏边切掉。
         val learnedCandidates = LocalLearnedCandidates.current
+        val learnedPen = LocalLearnedMarkPen.current
         val correctedCandidates = shownCorrections(LocalCorrectedCandidates.current, commentsShown)
         val fullCorrectionScheme = LocalCorrectionFullScheme.current
         val twoLineHeight = LocalCandidateRowHeight.current - 4.dp
-        val window = remember(twoLineHeight, viewport, all, candidates.size, shownComments, commentsAreGlosses, scrollable, focused, selectedIndex, fontSize, density, measurer, textWidths, inheritedTextStyle, showNumberLabels, itemSpacing, itemPadding, constraints.maxWidth, AppFonts.candidateFontFamily, AppFonts.commentFontFamily, localGap, learnedCandidates, correctedCandidates, fullCorrectionScheme, firstScreenOnly) {
+        val window = remember(twoLineHeight, viewport, all, candidates.size, shownComments, commentsAreGlosses, scrollable, focused, selectedIndex, fontSize, density, measurer, textWidths, inheritedTextStyle, showNumberLabels, itemSpacing, itemPadding, constraints.maxWidth, AppFonts.candidateFontFamily, AppFonts.commentFontFamily, localGap, learnedCandidates, learnedPen, correctedCandidates, fullCorrectionScheme, firstScreenOnly) {
             val bodyWidths = HashMap<Int, Int>()
             fun bodyWidth(index: Int): Int = bodyWidths.getOrPut(index) {
                 val numbered = index < candidates.size
@@ -2401,20 +2429,23 @@ internal fun FixedCandidateStrip(
                     candidatePrimaryTextStyle(fontSize, AppFonts.candidateFontFamily, index == selectedIndex))
                 primary + with(density) { 2 * itemPadding.roundToPx() }
             }
+            // 学习标记画在字后面，不往字里挪，量宽度时一样算上（[learnedMarkReservedPx]）。
+            fun markWidth(index: Int, followed: Boolean): Int =
+                if (index < candidates.size && all[index] in learnedCandidates)
+                    with(density) { learnedMarkReservedPx(fontSize, learnedPen, itemPadding, followed) } else 0
             val fullWidths = HashMap<Int, Int>()
             fun widthAt(index: Int): Int = fullWidths.getOrPut(index) {
                 val secondaryText = candidateSecondaryText(shownComments.getOrElse(index) { "" },
                     if (index < candidates.size) correctedCandidates[all[index]].orEmpty() else "", fullCorrectionScheme)
                 val secondary = if (secondaryText.isEmpty()) 0 else textWidths.of(secondaryText,
                     inheritedTextStyle.merge(TextStyle(fontSize = (fontSize.value * 11f / 19f).sp,
-                        fontWeight = FontWeight.Normal, fontFamily = AppFonts.commentFontFamily))) + with(density) {
-                        (if (index < candidates.size && all[index] in learnedCandidates) learnedCommentGap(fontSize) else 3.dp).roundToPx() }
-                bodyWidth(index) + secondary
+                        fontWeight = FontWeight.Normal, fontFamily = AppFonts.commentFontFamily))) + with(density) { 3.dp.roundToPx() }
+                bodyWidth(index) + markWidth(index, secondaryText.isNotEmpty()) + secondary
             }
             // 纠错标记和拼音仍要完整。只有释义可以越过本段右边界。
             val glossBodyWidthAt: ((Int) -> Int?)? = if (commentsAreGlosses && shownComments.isNotEmpty()) { index ->
                 if (index !in candidates.indices || shownComments.getOrNull(index).isNullOrEmpty() || !correctedCandidates[all[index]].isNullOrEmpty()) null
-                else bodyWidth(index)
+                else bodyWidth(index) + markWidth(index, true)
             } else null
             fun measureFit(index: Int): CandidateFit? {
                 val full = widthAt(index)

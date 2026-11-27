@@ -503,6 +503,7 @@ object SettingsPreferences {
     const val KEY_CANDIDATE_COMMENT_CONTENT = "candidate_comment_content"
     const val KEY_SHOW_CORRECTION_MARKS = "show_correction_marks"
     const val KEY_SHOW_LEARNED_MARK = "show_learned_mark"
+    const val KEY_LEARNED_MARK_STYLE = "learned_mark_style"
     const val KEY_SHOW_CANDIDATE_CANCEL_BUTTON = "show_candidate_cancel_button"
     const val KEY_ASSOCIATION_CANCEL_CROSS = "association_cancel_cross"
     const val KEY_HANDWRITING_WUBI_HINTS = "handwriting_wubi_hints"
@@ -616,6 +617,22 @@ object SettingsPreferences {
 
     fun setShowLearnedMark(context: Context, show: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_SHOW_LEARNED_MARK, show).apply()
+    }
+
+    /**
+     * 「学习标记」画成什么（用户 11-27：笔／点／关自己选）：点是默认（11-25 起的样子），关就是 [KEY_SHOW_LEARNED_MARK] 关着，
+     * 所以以前关掉的人还是关；笔另记一个值，关了再开回到上次选的样子。
+     */
+    fun learnedMarkStyle(context: Context): LearnedMarkStyle = when {
+        !showLearnedMark(context) -> LearnedMarkStyle.OFF
+        getPrefs(context).getString(KEY_LEARNED_MARK_STYLE, null) == LearnedMarkStyle.PEN.id -> LearnedMarkStyle.PEN
+        else -> LearnedMarkStyle.DOT
+    }
+
+    fun setLearnedMarkStyle(context: Context, style: LearnedMarkStyle) {
+        val edit = getPrefs(context).edit().putBoolean(KEY_SHOW_LEARNED_MARK, style != LearnedMarkStyle.OFF)
+        if (style != LearnedMarkStyle.OFF) edit.putString(KEY_LEARNED_MARK_STYLE, style.id)
+        edit.apply()
     }
 
     fun candidateCommentMode(context: Context): CandidateCommentMode {
@@ -1884,3 +1901,8 @@ object SettingsPreferences {
  * [CLOSE]「经典」= 右 × 先关候选／联想，同一处再点收起键盘。后两种展开候选靠左右滑。
  */
 enum class CandidateRightKey { EXPAND, HIDE, CLOSE }
+
+/** 候选上「学过的词」的标记（设置 › 智能预测 › 学习标记），见 [SettingsPreferences.learnedMarkStyle]。 */
+enum class LearnedMarkStyle(val id: String, val label: String) {
+    PEN("pen", "笔"), DOT("dot", "点"), OFF("off", "关")
+}

@@ -95,20 +95,24 @@ internal fun rememberCorrectionMarksVisible(): Boolean {
 }
 
 @Composable
-internal fun rememberLearnedMarkVisible(): Boolean {
+internal fun rememberLearnedMarkStyle(): com.kingzcheung.xime.settings.LearnedMarkStyle {
     val context = LocalContext.current
     val preferences = remember(context) { SettingsPreferences.getPrefsPublic(context) }
-    var visible by remember(preferences) { mutableStateOf(SettingsPreferences.showLearnedMark(context)) }
+    var style by remember(preferences) { mutableStateOf(SettingsPreferences.learnedMarkStyle(context)) }
     DisposableEffect(preferences) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == null || key == SettingsPreferences.KEY_SHOW_LEARNED_MARK)
-                visible = SettingsPreferences.showLearnedMark(context)
+            if (key == null || key == SettingsPreferences.KEY_SHOW_LEARNED_MARK || key == SettingsPreferences.KEY_LEARNED_MARK_STYLE)
+                style = SettingsPreferences.learnedMarkStyle(context)
         }
         preferences.registerOnSharedPreferenceChangeListener(listener)
         onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    return visible
+    return style
 }
+
+@Composable
+internal fun rememberLearnedMarkVisible(): Boolean =
+    rememberLearnedMarkStyle() != com.kingzcheung.xime.settings.LearnedMarkStyle.OFF
 
 @Composable
 internal fun rememberDoublePinyinKeysShown(): Boolean {

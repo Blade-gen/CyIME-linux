@@ -6,6 +6,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.settings.SettingsPreferences
+import com.kingzcheung.xime.settings.LearnedMarkStyle
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -29,5 +32,23 @@ class LearnedMarkSwitchTest {
         rule.runOnIdle { SettingsPreferences.setShowLearnedMark(context, true) }
         rule.waitForIdle()
         rule.onNodeWithText("mark on").assertExists()
+    }
+
+    /** 用户 11-27：笔／点／关自己选，默认点；以前关掉的还是关，关了再开回到上次选的样子。 */
+    @Test fun penDotOrOffDefaultDot() {
+        val context = rule.activity
+        assertEquals(LearnedMarkStyle.DOT, SettingsPreferences.learnedMarkStyle(context))
+        rule.setContent { Text("mark " + rememberLearnedMarkStyle().id) }
+        rule.onNodeWithText("mark dot").assertExists()
+        rule.runOnIdle { SettingsPreferences.setLearnedMarkStyle(context, LearnedMarkStyle.PEN) }
+        rule.waitForIdle()
+        rule.onNodeWithText("mark pen").assertExists()
+        rule.runOnIdle { SettingsPreferences.setLearnedMarkStyle(context, LearnedMarkStyle.OFF) }
+        rule.waitForIdle()
+        rule.onNodeWithText("mark off").assertExists()
+        assertFalse(SettingsPreferences.showLearnedMark(context))
+        rule.runOnIdle { SettingsPreferences.setShowLearnedMark(context, true) }
+        rule.waitForIdle()
+        rule.onNodeWithText("mark pen").assertExists()
     }
 }

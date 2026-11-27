@@ -1,5 +1,7 @@
 package com.kingzcheung.xime.ui.keyboard
 
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -18,10 +20,23 @@ class CandidateItemWidthTest {
     }
 
     @Test fun learnedMarkScalesWithCandidateFont() {
-        // 用户 11-23：0.25 看不清、0.4 挡字，取字高的 0.3（20sp 时 6sp），仍不占候选宽度。
-        assertEquals(6f, learnedMarkSize(20.sp).value, 0.001f)
-        // 跟着注释时字和注释之间让出角标：20sp 时 7dp，小字不少于原来的 3dp。
-        assertEquals(7f, learnedCommentGap(20.sp).value, 0.001f)
-        assertEquals(3f, learnedCommentGap(5.sp).value, 0.001f)
+        // 点的直径字高 0.18（11-23 定的，20sp 时 3.6）；笔 0.3，比原来缩小后的笔（0.225）大一点（用户 11-27）。
+        assertEquals(3.6f, learnedMarkSize(20.sp).value, 0.001f)
+        assertEquals(6f, learnedMarkSize(20.sp, pen = true).value, 0.001f)
+    }
+
+    @Test fun learnedMarkSitsAfterTheTextAndWidensOnlyWhatThePaddingLacks() {
+        // 用户 11-27：标记不压字。字后面空字高 0.1（20sp 时 2）再画标记，候选右边 4dp 留白不够的才加宽。
+        with(Density(1f)) {
+            assertEquals(2f, learnedMarkGap(20.sp), 0.001f)
+            assertEquals(1.5f, learnedMarkGap(10.sp), 0.001f)
+            assertEquals(2, learnedMarkReservedPx(20.sp, false, 4.dp, followed = false)) // 2 + 3.6 − 4 = 1.6
+            assertEquals(4, learnedMarkReservedPx(20.sp, true, 4.dp, followed = false)) // 2 + 6 − 4
+            // 「候选词间距加宽」留白够了就一点不加
+            assertEquals(0, learnedMarkReservedPx(20.sp, true, 12.dp, followed = false))
+            // 后面跟拼音时整个让出来，拼音不压标记
+            assertEquals(6, learnedMarkReservedPx(20.sp, false, 4.dp, followed = true))
+            assertEquals(8, learnedMarkReservedPx(20.sp, true, 4.dp, followed = true))
+        }
     }
 }
