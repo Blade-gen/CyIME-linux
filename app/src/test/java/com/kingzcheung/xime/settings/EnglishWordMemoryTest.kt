@@ -124,4 +124,10 @@ class EnglishWordMemoryTest {
         assertTrue(BackupManager.isRimePersonalFile(EnglishWordMemory.FILE_NAME))
         assertTrue(BackupManager.isRimePersonalFile(EnglishWordMemory.DEMOTED_FILE_NAME))
     }
+
+    @Test
+    fun backupIncludesDeletedCandidateLists() {
+        assertTrue(BackupManager.isRimePersonalFile("t9-suppressed-v1.txt"))
+        assertTrue(BackupManager.isRimePersonalFile("cyime-hidden-candidates.txt"))
+    }
 }
