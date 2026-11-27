@@ -16,6 +16,11 @@ import android.view.inputmethod.EditorInfo
  * 设置里打开「回车发送」（默认关，用户 11-05）后，应用自己把回车设成发送的框里普通回车执行发送、键面写发送，
  * 应用没设的框照样换行。
  *
+ * 多行的搜索框（应用声明搜索／前往，但系统对所有多行框都加「回车不做动作」，键面写换行）发回车键，不上屏 "\n"：
+ * TextView 先把回车键交给应用的回车监听，应用拿它去搜索；应用不接，TextView 自己换行，和上屏 "\n" 一样。
+ * 上屏的 "\n" 应用的回车监听收不到，只会多出一行（11-27 群友 moto g100：知乎搜索框按回车换行，不搜索）。
+ * 提示文字写着「搜索」的多行框同样处理。聊天框声明的是发送或不声明，不受影响。
+ *
  * Shift+回车：换行，不管输入框声明了什么动作（用户 11-04）：多行框声明完成、搜索也换行，单行的发送框也换行。
  * 终端发 Shift+回车键，由终端自己处理；没有换行可言的单行框、数字框照普通回车。
  *
@@ -46,13 +51,23 @@ internal object EnterKeyAction {
         return action.takeIf { imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION == 0 && it in actions }
     }
 
-    /** [appSend]：设置「回车发送」开着。 */
-    fun enter(imeOptions: Int, inputType: Int, terminal: Boolean, appSend: Boolean = false): Plan {
+    /** [appSend]：设置「回车发送」开着。[hint]：输入框的提示文字，认搜索框用。 */
+    fun enter(imeOptions: Int, inputType: Int, terminal: Boolean, appSend: Boolean = false, hint: CharSequence? = null): Plan {
         editorAction(imeOptions)?.let { return EditorAction(it) }
         if (terminal) return EnterKey
         if (appSend && appDeclaresSend(imeOptions)) return EditorAction(EditorInfo.IME_ACTION_SEND)
+        if (isMultiLineText(inputType) && isSearchField(imeOptions, hint)) return EnterKey
         return if (isMultiLineText(inputType) || isSendTextField(imeOptions, inputType)) Newline else EnterKey
     }
+
+    /** 搜索框：声明了搜索／前往（被「回车不做动作」盖住的也算），或提示文字写着搜索。 */
+    fun isSearchField(imeOptions: Int, hint: CharSequence?): Boolean {
+        val action = imeOptions and EditorInfo.IME_MASK_ACTION
+        return action == EditorInfo.IME_ACTION_SEARCH || action == EditorInfo.IME_ACTION_GO ||
+            hint != null && searchHint.containsMatchIn(hint.take(64))
+    }
+
+    private val searchHint = Regex("""搜索|搜尋|搜寻|検索|검색|\bsearch\b""", RegexOption.IGNORE_CASE)
 
     fun shiftEnter(imeOptions: Int, inputType: Int, terminal: Boolean): Plan {
         if (terminal) return ShiftEnterKey

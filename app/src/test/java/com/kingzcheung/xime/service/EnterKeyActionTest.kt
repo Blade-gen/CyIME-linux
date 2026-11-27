@@ -27,6 +27,25 @@ class EnterKeyActionTest {
         assertEquals("换行", EnterKeyAction.label(send or noEnter))
     }
 
+    @Test fun multiLineSearchBoxSendsTheEnterKey() {
+        // 11-27 群友 moto g100 知乎：多行搜索框（声明搜索，系统加了回车不做动作），上屏换行时应用收不到回车，只多一行。
+        // 发回车键：TextView 先交给应用的回车监听去搜索，应用不接再自己换行。
+        val search = EditorInfo.IME_ACTION_SEARCH
+        assertEquals(EnterKey, EnterKeyAction.enter(search or noEnter, multiLine, terminal = false))
+        assertEquals(EnterKey, EnterKeyAction.enter(EditorInfo.IME_ACTION_GO or noEnter, multiLine, terminal = false))
+        assertEquals(EnterKey, EnterKeyAction.enter(EditorInfo.IME_ACTION_UNSPECIFIED, multiLine, false, hint = "搜索你感兴趣的内容"))
+        assertEquals(EnterKey, EnterKeyAction.enter(EditorInfo.IME_ACTION_UNSPECIFIED, multiLine, false, hint = "Search messages"))
+        // 键面照旧写换行；单行搜索框照旧执行搜索。
+        assertEquals("换行", EnterKeyAction.label(search or noEnter))
+        assertEquals(EditorAction(search), EnterKeyAction.enter(search, multiLine, terminal = false))
+        // 聊天框、评论框不受影响：照旧上屏换行。
+        assertEquals(Newline, EnterKeyAction.enter(send or noEnter, multiLine, false, hint = "发消息"))
+        assertEquals(Newline, EnterKeyAction.enter(EditorInfo.IME_ACTION_DONE or noEnter, multiLine, false, hint = "说点什么，友善发言"))
+        assertEquals(Newline, EnterKeyAction.enter(EditorInfo.IME_ACTION_UNSPECIFIED, multiLine, false, hint = "research notes"))
+        // Shift+回车照旧换行。
+        assertEquals(Newline, EnterKeyAction.shiftEnter(search or noEnter, multiLine, terminal = false))
+    }
+
     @Test fun declaredActionRunsAndMatchesTheKeyFace() {
         assertEquals(EditorAction(EditorInfo.IME_ACTION_SEARCH), EnterKeyAction.enter(EditorInfo.IME_ACTION_SEARCH, text, false))
         assertEquals("搜索", EnterKeyAction.label(EditorInfo.IME_ACTION_SEARCH))
