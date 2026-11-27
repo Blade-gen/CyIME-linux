@@ -1,5 +1,13 @@
 # CyIME 词库/排序回归用例。每个新报告先加一行再修。列：id 键盘(26/14/9/win26) 输入 期望(前缀!表示首选不能是它) 名次上限(期望须在前几位) 来源 日期 备注
 id	keyboard	input	expect	top_k	source	date	note
+contrib-zhegeshi	26	zhegeshi	这个是	1	用户贡献	2026-11-27	补前首选 这个事
+contrib-lide	26	lide	里的	1	用户贡献	2026-11-27	补前首选 离得
+contrib-moban	26	moban	模板	1	用户贡献	2026-11-27	补前首选 末班；词库只有 mu ban
+contrib-muban	26	muban	模板	1	对照	2026-11-27	原读音仍第一
+contrib-bengtie	26	bengtie	崩铁	1	用户贡献	2026-11-27	新词，补前 蹦+铁
+contrib-leiyuansheng	26	leiyuansheng	类原生	1	用户贡献	2026-11-27	新词
+contrib-qianwen	26	qianwen	千问	2	用户贡献	2026-11-27	新词，按新词公式排在 前文 后面
+contrib-ctl-zhegeshi	26	zhegeshi	这个事	2	对照	2026-11-27	补后仍前二
 hc-jidao	26	jidao	记到	2	user	2026-11-26	他报 寄到 几道 挤到 都在 记到 前；语料次数 寄到 2726 > 记到 2332，所以要求前二
 hc-jidao-ctl	26	jidao	寄到	1	对照	2026-11-26	次数最多的仍排第一
 hc-14-jidao	14	JUDAO	记到	2	user	2026-11-26	同上，14 键
