@@ -1393,6 +1393,21 @@ index 8a854007..cd8eb067 100644
    // if predictive is true, do an expand search with limit,
    // otherwise do an exact match.
    // return num of matching keys.
+diff --git a/src/rime/dict/level_db.cc b/src/rime/dict/level_db.cc
+index 9a2eb3de..cf253009 100644
+--- a/src/rime/dict/level_db.cc
++++ b/src/rime/dict/level_db.cc
+@@ -21,7 +21,9 @@ struct LevelDbCursor {
+ 
+   LevelDbCursor(leveldb::DB* db) {
+     leveldb::ReadOptions options;
+-    options.fill_cache = false;
++    // CyIME: keep the blocks a lookup seeks in leveldb's block cache (its default 8 MB, which Fetch
++    // already fills). Without it every seek read and decompressed its block again: a third of the
++    // per-key time with 100 thousand learned words.
+     iterator = db->NewIterator(options);
+   }
+ 
 diff --git a/src/rime/dict/string_table.cc b/src/rime/dict/string_table.cc
 index e8a03dd8..b8ffdd1a 100644
 --- a/src/rime/dict/string_table.cc
