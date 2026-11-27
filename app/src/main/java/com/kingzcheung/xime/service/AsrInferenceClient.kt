@@ -20,6 +20,7 @@ class AsrInferenceClient(context: Context) {
 
     companion object {
         private const val TAG = "AsrInferenceClient"
+        private const val START_FAILURE_WAIT_MS = 500
     }
 
     interface AsrCallback {
@@ -30,6 +31,9 @@ class AsrInferenceClient(context: Context) {
 
     @Volatile private var service: IInferenceAsrService? = null
     @Volatile private var sessionFailure: String? = null
+    /** 上一次 [startAsr] 没起来的原因（给用户看的话，见 SpeechStartProblems）；起来了或被新会话顶掉时是 null。 */
+    @Volatile var startProblem: String? = null
+        private set
     private var binding: Binding? = null
 
     private val callbackGeneration = java.util.concurrent.atomic.AtomicLong()
@@ -136,8 +140,12 @@ class AsrInferenceClient(context: Context) {
 
     suspend fun startAsr(modelId: String, callback: AsrCallback, language: InputLanguage? = null): Boolean = withContext(Dispatchers.IO) {
         val token = callbackGeneration.incrementAndGet()
+        startProblem = null
         try {
-            if (!ensureBound()) return@withContext false
+            if (!ensureBound()) {
+                startProblem = com.kingzcheung.xime.speech.SpeechStartProblems.SERVICE_UNAVAILABLE
+                return@withContext false
+            }
             if (callbackGeneration.get() != token) return@withContext false
             sessionFailure = null
             val active = Session(token, callbackStub(callback, token))
@@ -148,13 +156,32 @@ class AsrInferenceClient(context: Context) {
             if (callbackGeneration.get() != token) {
                 remote.cancelAsr(active.callback.asBinder())
                 false
-            } else ready
+            } else {
+                if (!ready) startProblem = awaitStartFailure(token) ?: com.kingzcheung.xime.speech.SpeechStartProblems.UNKNOWN
+                ready
+            }
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
         } catch (e: Exception) {
             FileLogger.e(TAG, "startAsr failed", e)
             callbackGeneration.compareAndSet(token, token + 1)
+            // 语音进程在加载模型时没了（内存不够被收回、模型文件坏了崩掉）：调用这头只看到连接断了。
+            startProblem = if (e is android.os.DeadObjectException) com.kingzcheung.xime.speech.SpeechStartProblems.PROCESS_DIED
+                else com.kingzcheung.xime.speech.SpeechStartProblems.UNKNOWN
             false
         }
+    }
+
+    /**
+     * 服务那头先发 onError（单向回调）再返回 false，回调可能比返回值晚到：稍等一下拿到它说的原因，
+     * 免得只能报「启动失败」。
+     */
+    private suspend fun awaitStartFailure(token: Long): String? {
+        repeat(START_FAILURE_WAIT_MS / 10) {
+            sessionFailure?.let { return it }
+            if (callbackGeneration.get() != token) return null
+            kotlinx.coroutines.delay(10)
+        }
+        return sessionFailure
     }
 
     fun pushAsrAudio(audioData: ByteArray) {

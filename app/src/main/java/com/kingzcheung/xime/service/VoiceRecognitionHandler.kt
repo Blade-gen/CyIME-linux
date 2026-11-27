@@ -703,7 +703,9 @@ class VoiceRecognitionHandler(
     fun showVoiceNotice(message: String) {
         mainHandler.removeCallbacks(clearVoiceNotice)
         onStateChanged(getState().copy(voiceNotice = message))
-        mainHandler.postDelayed(clearVoiceNotice, 5000)
+        // 带「点这里去设置」的多留一会儿，来得及点（11-25）。
+        mainHandler.postDelayed(clearVoiceNotice,
+            if (com.kingzcheung.xime.speech.SpeechStartProblems.opensSettings(message)) 10_000 else 5000)
     }
 
     private fun handleAmplitudeUpdate(amplitude: Float) {

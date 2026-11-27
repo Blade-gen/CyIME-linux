@@ -161,8 +161,7 @@ class AsrInferenceService : Service() {
             recorders.remove(callback.asBinder())?.close("replaced", "")
             return try {
                 val manager = AsrModelManager(this@AsrInferenceService)
-                val chosen = manager.selection(modelId, language)
-                check(chosen.ready) { "所选语音模型尚未完整下载" }
+                val chosen = startSelection(manager, modelId, language)
                 // 整句定稿只用于中文（规则见 SpeechModelSelection.wholeSentenceApplies，设置页同一条）：
                 // 语音页选了 X-ASR 且已下载时用它定稿（代替 SenseVoice），否则用 SenseVoice。
                 val wholeSentence = wholeSentenceFinal &&
@@ -217,11 +216,12 @@ class AsrInferenceService : Service() {
             } catch (e: Exception) {
                 FileLogger.e("AsrInferenceService", "startAsr failed", e)
                 recorders.remove(callback.asBinder())?.close("start_failed", "")
-                if (generation.get() == token) callback.onError(e.message ?: "离线语音模型加载失败")
+                if (generation.get() == token) callback.onError(startFailureMessage(e))
                 scheduleRelease()
                 false
             } catch (e: LinkageError) {
-                if (generation.get() == token) callback.onError("识别运行库无法加载：${e.message}")
+                FileLogger.e("AsrInferenceService", "startAsr runtime missing", e)
+                if (generation.get() == token) callback.onError(com.kingzcheung.xime.speech.SpeechStartProblems.runtimeMissing(e.message))
                 scheduleRelease()
                 false
             }
@@ -438,3 +438,19 @@ class AsrInferenceService : Service() {
         super.onDestroy()
     }
 }
+
+/** 已经换成用户能看懂的话的启动失败（见 [com.kingzcheung.xime.speech.SpeechStartProblems]）。 */
+private class SpeechStartProblem(message: String) : IllegalStateException(message)
+
+/** 这次要用的模型：不支持这门语言、没下载完时直接说清，并指向语音设置。 */
+internal fun startSelection(manager: AsrModelManager, modelId: String, language: InputLanguage?): AsrModelManager.Selection {
+    val chosen = try { manager.selection(modelId, language) } catch (e: IllegalArgumentException) {
+        throw SpeechStartProblem(language?.let { com.kingzcheung.xime.speech.SpeechStartProblems.languageUnsupported(it.displayName) }
+            ?: com.kingzcheung.xime.speech.SpeechStartProblems.loadFailed(e.message))
+    }
+    if (!chosen.ready) throw SpeechStartProblem(com.kingzcheung.xime.speech.SpeechStartProblems.modelMissing(language?.displayName))
+    return chosen
+}
+
+internal fun startFailureMessage(error: Exception): String =
+    if (error is SpeechStartProblem) error.message.orEmpty() else com.kingzcheung.xime.speech.SpeechStartProblems.loadFailed(error.message)

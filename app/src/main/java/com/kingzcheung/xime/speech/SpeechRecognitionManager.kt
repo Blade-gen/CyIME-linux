@@ -163,7 +163,7 @@ class SpeechRecognitionManager(
                             loadPending = false
                             stopAfterLoad = false
                             releasePreStart()
-                            errorCallback?.invoke("语音引擎没能启动：本地语音模型没下载或加载失败，请到 设置 → 语音转文本 检查模型", true)
+                            errorCallback?.invoke(SpeechStartProblems.NOT_READY, true)
                             setState(RecognitionState.ERROR)
                         }
                         return@Thread
@@ -647,7 +647,9 @@ class SpeechRecognitionManager(
         private fun reportFailure(error: Exception, duringDelivery: Boolean = false) {
             if (!cancelRequested && !released && (duringDelivery || !stopRequested)) mainHandler.post {
                 if (!released && session == sessionId) {
-                    errorCallback?.invoke("录音已停止：${error.message.orEmpty()}", true)
+                    // 没起来就不是「录音已停止」：直接说没起来的原因和去哪弄好（11-25 用户）。
+                    errorCallback?.invoke(if (error is SpeechStartFailure) error.message.orEmpty()
+                        else "录音已停止：${error.message.orEmpty()}", true)
                     setState(RecognitionState.ERROR)
                 }
             }
@@ -666,7 +668,7 @@ class SpeechRecognitionManager(
                 attempted = true
                 backendOperationStartedAt = System.nanoTime()
                 // The later failure line replaces the backend's toast/notice, so it must carry the backend's reason.
-                check(currentBackend.start(language)) { callbacks.reportedError ?: "启动语音引擎失败" }
+                if (!currentBackend.start(language)) throw SpeechStartFailure(callbacks.reportedError ?: SpeechStartProblems.UNKNOWN)
                 backendOperationStartedAt = 0L
                 FileLogger.i(TAG, "ASR backend ready session=$session elapsedMs=${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - requestedAt)}")
                 while (!cancelRequested && !released) {
@@ -682,9 +684,8 @@ class SpeechRecognitionManager(
                                 val prefix = callbacks.parts
                                 if (cancelRequested || released) break
                                 callbacks = SegmentCallbacks(prefix, chunk.language).also { it.bind() }
-                                check(currentBackend.start(chunk.language)) {
-                                    callbacks.reportedError ?: "无法切换到${chunk.language.displayName}语音，请检查该语言模型"
-                                }
+                                if (!currentBackend.start(chunk.language)) throw SpeechStartFailure(callbacks.reportedError
+                                    ?: "无法切换到${chunk.language.displayName}语音，请检查该语言模型。${SpeechStartProblems.OPEN_SETTINGS}")
                             }
                             activeLanguage = chunk.language
                         }
@@ -878,3 +879,6 @@ class SpeechRecognitionManager(
         )
     }
 }
+
+/** 识别后端没起来（不是录到一半停的）：提示直接说原因，不加「录音已停止」。 */
+internal class SpeechStartFailure(message: String) : IllegalStateException(message)

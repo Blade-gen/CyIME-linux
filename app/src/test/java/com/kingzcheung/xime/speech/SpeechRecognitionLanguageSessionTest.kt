@@ -489,11 +489,13 @@ class SpeechRecognitionLanguageSessionTest {
         f.backend.allowClose.countDown()
         f.manager.startRecognition(InputLanguage.CHINESE)
         f.session()
-        f.await { f.errors.any { it.startsWith("录音已停止") } && f.microphones.single().released.get() }
+        f.await { f.errors.any { it.contains(reason) } && f.microphones.single().released.get() }
 
         // The toast and keyboard notice show the last error; it must still say why, not only "启动语音引擎失败".
         assertTrue(f.errors.toString(), f.errors.last().contains(reason))
         assertTrue(f.errors.toString(), f.errors.none { it.contains("启动语音引擎失败") })
+        // 没起来不说「录音已停止」（11-25 用户：只说失败，不知道咋回事）。
+        assertTrue(f.errors.toString(), f.errors.none { it.startsWith("录音已停止") })
     }
 
     @Test fun cancellingQueuedRecordingDoesNotLetThirdRecordingBypassTheOriginalBackendStop() = Fixture().use { f ->
@@ -630,7 +632,7 @@ class SpeechRecognitionLanguageSessionTest {
         blockedStart.countDown()
         f.await { f.errors.isNotEmpty() && f.backend.completedStops.get() == 1 }
 
-        assertTrue(f.errors.single().contains("启动语音引擎失败"))
+        assertEquals(SpeechStartProblems.UNKNOWN, f.errors.single())
         assertEquals(RecognitionState.ERROR, f.manager.getState())
         assertEquals(1, f.microphones.single().releases.get())
         assertTrue(f.backend.audio.isEmpty())

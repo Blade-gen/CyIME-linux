@@ -4114,6 +4114,20 @@ Rime 官方五笔86，支持拼音反查。	Official Rime Wubi 86 with pinyin lo
 上下滑输入符号的距离	Swipe distance for symbols
 长句拖选改局部	Drag to edit long sentences
 首选有 5 个字以上时，按住拖过一段就只改这一段；按住不拖照旧出固定、删除	When the first candidate has 5 or more characters, hold and drag across part of it to change only that part; holding without dragging still opens pin and delete
+# 语音起不来的原因（SpeechStartProblems，11-25）
+{0}语音模型还没下载（或没下载完），下载好才能说话。点这里去设置	The {0} voice model isn't downloaded (or is incomplete). Download it to use voice. Tap here for settings
+语音模型还没下载（或没下载完），下载好才能说话。点这里去设置	The voice model isn't downloaded (or is incomplete). Download it to use voice. Tap here for settings
+现在选的语音模型不支持{0}，换一个支持的模型。点这里去设置	The selected voice model doesn't support {0}; choose one that does. Tap here for settings
+语音模型加载出错（{0}），文件可能坏了，删掉重新下载这个模型。点这里去设置	The voice model failed to load ({0}); its files may be damaged. Delete and download it again. Tap here for settings
+语音模型加载出错，文件可能坏了，删掉重新下载这个模型。点这里去设置	The voice model failed to load; its files may be damaged. Delete and download it again. Tap here for settings
+语音识别运行库加载不了（{0}），请重新安装 CyIME 再试；还不行请把手机型号反馈给我们	The speech runtime can't be loaded ({0}). Reinstall CyIME and try again; if it still fails, tell us your phone model
+语音识别运行库加载不了，请重新安装 CyIME 再试；还不行请把手机型号反馈给我们	The speech runtime can't be loaded. Reinstall CyIME and try again; if it still fails, tell us your phone model
+语音服务没能启动：系统可能拦了 CyIME 在后台启动，请在手机设置里允许 CyIME 自启动、后台运行后再试	The voice service couldn't start: the system may be blocking CyIME from starting in the background. Allow CyIME to auto-start and run in the background, then try again
+语音进程加载模型时退出了：可能内存不够，关掉几个应用再试；还不行就删掉重新下载语音模型。点这里去设置	The voice process quit while loading the model, possibly from low memory. Close some apps and try again; if it still fails, delete and re-download the voice model. Tap here for settings
+本地语音已关闭，又没有能用的在线语音。点这里去设置	Local voice is off and no online voice is available. Tap here for settings
+语音没能准备好：本地语音模型还没下载好，或在线语音没配置。点这里去设置	Voice isn't ready: the local voice model isn't downloaded yet, or online voice isn't set up. Tap here for settings
+语音引擎没能启动，再按一次试试；还不行请到语音设置里检查模型是否下载完整。点这里去设置	The voice engine couldn't start. Try again; if it still fails, check in voice settings that the model is fully downloaded. Tap here for settings
+无法切换到{0}语音，请检查该语言模型。点这里去设置	Can't switch to {0} voice; please check that language's model. Tap here for settings
 你现在用九键：打开上面的开关，按数字时才按模糊音出字；不开只在左侧读音里多给近音	You are on the nine-key layout: turn on the switch above so fuzzy pinyin applies to the digits you type; otherwise it only adds similar readings to the left column
 ，其中 {0} 个没写拼音，按内置词库注上	; {0} had no pinyin and were read from the built-in dictionary
 ，{0} 个单字内置词库里已有	; {0} single characters are already in the built-in dictionary

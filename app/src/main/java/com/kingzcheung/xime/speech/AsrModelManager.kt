@@ -96,7 +96,7 @@ class AsrModelManager(private val context: Context) {
 
     fun selection(mode: String = getSelectedModelId(), language: InputLanguage? = null): Selection {
         if (language != null) require(SpeechLanguages.supports(mode, language)) {
-            "所选模型不支持${language.displayName}语音"
+            SpeechStartProblems.languageUnsupported(language.displayName)
         }
         // SenseVoice's automatic language detection turns short, phone-quality Mandarin into Japanese
         // (2026-10-18: up to 23% of 0.5 s telephone-band clips with "auto", none with "zh"). Chinese and
@@ -141,7 +141,7 @@ class AsrModelManager(private val context: Context) {
     /** Called on the speech worker: model file checks/migration never enter the key path. */
     fun selectionForLanguage(language: InputLanguage): Selection {
         val mode = getSelectedModelId(language)
-        return selection(mode, language).also { check(it.ready) { "所选${language.displayName}语音模型尚未完整下载，请在模型管理中下载" } }
+        return selection(mode, language).also { check(it.ready) { SpeechStartProblems.modelMissing(language.displayName) } }
     }
 
     private val preferences get() = context.getSharedPreferences("asr_model", Context.MODE_PRIVATE)

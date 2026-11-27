@@ -2462,10 +2462,17 @@ fun KeyboardView(
         }
 
         state.voiceNotice?.let { notice ->
+            // 语音没起来、原因是模型没下载或坏了：点这行提示直接打开 设置 → 语音转文本 去下载（11-25 用户）。
+            val opensSettings = com.kingzcheung.xime.speech.SpeechStartProblems.opensSettings(notice)
             Box(Modifier.matchParentSize().then(Modifier.zIndex(21f)), contentAlignment = Alignment.TopCenter) {
-                Text(notice, color = keyTextColor, fontSize = 13.sp, maxLines = 2,
+                Text(notice, color = keyTextColor, fontSize = 13.sp, maxLines = 3,
                     modifier = Modifier.padding(8.dp).background(keyboardBgColor.copy(alpha = 0.95f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 12.dp, vertical = 6.dp).testTag("voice-notice"))
+                        .then(if (opensSettings) Modifier.clickable {
+                            keyboardContext.startActivity(com.kingzcheung.xime.service.settingsActivityIntent(keyboardContext,
+                                com.kingzcheung.xime.ui.settings.SettingsRoutes.SpeechToText))
+                        } else Modifier)
+                        .padding(horizontal = 12.dp, vertical = 6.dp).testTag("voice-notice"),
+                    textDecoration = if (opensSettings) androidx.compose.ui.text.style.TextDecoration.Underline else null)
             }
         }
 

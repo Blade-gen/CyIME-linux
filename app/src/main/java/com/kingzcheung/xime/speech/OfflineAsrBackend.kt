@@ -152,10 +152,14 @@ class OfflineAsrBackend(
 
     @Synchronized
     override fun start(language: InputLanguage): Boolean {
-        if (!initialized || retired) return false
+        if (!initialized || retired) {
+            errorCallback?.invoke(SpeechStartProblems.LOCAL_OFF)
+            return false
+        }
         sessionGeneration.incrementAndGet()
         cancelIdleUnbind()
         sessionActive = true
+        var problem: String? = null
         val started = try {
             val modelManager = AsrModelManager(context)
             val selection = modelManager.selectionForLanguage(language)
@@ -167,12 +171,15 @@ class OfflineAsrBackend(
             // 每次会话开始都重新 startAsr：服务端会重置语音会话并重设回调，
             // 否则 preload 预热时 stop() 清空的 callback 会导致 partial 结果丢失
             runBlocking {
-                if (!client.ensureBound()) return@runBlocking false
+                if (!client.ensureBound()) {
+                    problem = SpeechStartProblems.SERVICE_UNAVAILABLE
+                    return@runBlocking false
+                }
                 client.setKeepModelAlive(SettingsPreferences.isSttKeepEngineAlive(context))
                 client.setSaveTuningAudio(SettingsPreferences.isSttDebugRecord(context))
                 client.setWholeSentenceFinal(wholeSentence)
                 client.setWholeSentenceFinalizer(SettingsPreferences.getSttWholeFinalizer(context))
-                client.startAsr(selection.mode, asrCallback, language)
+                client.startAsr(selection.mode, asrCallback, language).also { if (!it) problem = client.startProblem }
             }
         } catch (e: InterruptedException) {
             // 快速取消竞态：stopRecognition/cancelRecognition 会 interrupt 录音线程，
@@ -180,12 +187,17 @@ class OfflineAsrBackend(
             // 不打 E 级日志（避免"启动引擎失败"误报污染排查）
             Thread.currentThread().interrupt()
             FileLogger.d(TAG, "start aborted: recording cancelled before engine started")
+            problem = null
             false
         } catch (e: Exception) {
             FileLogger.e(TAG, "start failed", e)
-            errorCallback?.invoke(e.message ?: "离线语音启动失败")
+            // 选模型这一步的话已经说清原因（没下载、不支持这门语言）；别的异常按加载出错说。
+            problem = if (e is IllegalStateException || e is IllegalArgumentException) e.message ?: SpeechStartProblems.UNKNOWN
+                else SpeechStartProblems.loadFailed(e.message)
             false
         }
+        // 当场报出原因：录音线程马上拿它当失败提示，不能等服务那头的单向回调。
+        if (!started) problem?.let { errorCallback?.invoke(it) }
         if (!started) { sessionActive = false; scheduleIdleUnbind() }
         return started
     }
