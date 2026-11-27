@@ -224,11 +224,34 @@ def wiki(source, output, opencc_dir, min_chars=2, max_chars=60):
     print(json.dumps({"source": str(source), "pages": pages, "kept": kept, "runs": runs, "chars": chars}))
 
 
-def vocab(dict_dir, output, max_len):
+# CyIME's own word tables next to cn_dicts/ (generated rime_ice dir). Without them the model's vocabulary missed words
+# the lexicon has (2026-11-23: 76 of 426 current phrases such as 显眼包、数字游民 were in the lexicon but not the model).
+OWN_TABLES = ("cyime_terms",)
+
+
+def vocab(dict_dir, output, max_len, drop_fragments=0, split_particles=None, keep=None):
+    """drop_fragments N (experiment, 2026-11-24): leave out of the model's word list the dictionary entries that are
+    one of the N most frequent characters (8105 weights) joined to another word of the list (我就, 也是, 也打, 去喝,
+    我就去 = 我 + 就去; 了吧 at the end). The corpus is cut with this list, and with those entries in it the common
+    characters were almost never counted on their own, so text built from them scored as rare. The engine splits
+    words the model lacks into model words, so the dictionary itself is unchanged. CyIME's own tables are kept.
+
+    split_particles PATH (2026-11-24): also leave out every entry that is another entry of the list followed by a
+    sentence-final particle from PATH (app/data/sentence_final_particles.txt: 吗 吧 呢 嘛 啊…), so the particle is always
+    counted on its own. Before, 的吗/真的吗 were whole words while 的嘛 was cut 的+嘛, so at a sentence end the two
+    particles were counted in different ways and 嘛 won 失效的嘛 over 失效的吗.
+
+    keep PATH (2026-11-25): one word per line (# comments) added to the list like CyIME's own tables, presence only,
+    and never dropped by the two options above. First use: the x没x questions (做没做, 交没交作业), which the corpus
+    otherwise cut as 做|没做, so the model never counted 做 after 做没 and spelled them with rare words."""
     counts = {}
-    for table in TABLES:
+    kept_tables = {}
+    paths = [(table, Path(dict_dir) / f"{table}.dict.yaml") for table in TABLES]
+    paths += [(table, Path(dict_dir).parent / f"{table}.dict.yaml") for table in OWN_TABLES
+              if (Path(dict_dir).parent / f"{table}.dict.yaml").is_file()]
+    for table, path in paths:
         body = False
-        for line in open(Path(dict_dir) / f"{table}.dict.yaml", encoding="utf-8"):
+        for line in open(path, encoding="utf-8"):
             if line.startswith("..."):
                 body = True
                 continue
@@ -239,14 +262,41 @@ def vocab(dict_dir, output, max_len):
             if not HAN_RUN.fullmatch(text) or len(text) > max_len:
                 continue
             weight = int(fields[-1]) if len(fields) >= 3 and fields[-1].isdigit() else 0
-            # ext/tencent carry a flat placeholder (100), not a frequency: presence only.
+            # ext/tencent carry a flat placeholder (100), not a frequency, and cyime_terms hand-set ranks: presence only.
             if table not in ("8105", "base"):
                 weight = 0
             counts[text] = max(counts.get(text, 0), weight)
+            if table in OWN_TABLES:
+                kept_tables[text] = True
+    if keep:
+        for line in open(keep, encoding="utf-8"):
+            text = line.strip().split("\t")[0]
+            if text and not text.startswith("#") and HAN_RUN.fullmatch(text) and len(text) <= max_len:
+                counts.setdefault(text, 0)
+                kept_tables[text] = True
+    dropped = 0
+    if drop_fragments > 0:
+        chars = sorted(((w, t) for t, w in counts.items() if len(t) == 1), reverse=True)
+        top = {t for _, t in chars[:drop_fragments]}
+        fragments = [t for t in counts if len(t) >= 2 and t not in kept_tables and (
+            (t[0] in top and t[1:] in counts) or (t[-1] in top and t[:-1] in counts))]
+        for t in fragments:
+            del counts[t]
+        dropped = len(fragments)
+    split = 0
+    if split_particles:
+        particles = {line.strip() for line in open(split_particles, encoding="utf-8")
+                     if line.strip() and not line.startswith("#")}
+        endings = [t for t in counts if len(t) >= 2 and t not in kept_tables
+                   and t[-1] in particles and t[:-1] in counts]
+        for t in endings:
+            del counts[t]
+        split = len(endings)
     with open(output, "w", encoding="utf-8") as writer:
         for text, weight in counts.items():
             writer.write(f"{text}\t{weight}\n")
-    print(json.dumps({"words": len(counts), "with_counts": sum(1 for w in counts.values() if w > 0)}))
+    print(json.dumps({"words": len(counts), "with_counts": sum(1 for w in counts.values() if w > 0),
+                      "dropped_fragments": dropped, "split_particles": split}))
 
 
 def readings(dict_dir):
@@ -327,6 +377,9 @@ if __name__ == "__main__":
     t = sub.add_parser("text"); t.add_argument("source"); t.add_argument("output"); t.add_argument("--t2s")
     w = sub.add_parser("wiki"); w.add_argument("source"); w.add_argument("output"); w.add_argument("--t2s", required=True)
     v = sub.add_parser("vocab"); v.add_argument("dict_dir"); v.add_argument("output"); v.add_argument("--max-len", type=int, default=12)
+    v.add_argument("--drop-fragments", type=int, default=0, help="experiment: see vocab(); 0 keeps every entry")
+    v.add_argument("--split-particles", help="sentence-final particle list (app/data/sentence_final_particles.txt): see vocab()")
+    v.add_argument("--keep", help="extra words to add and never drop, one per line: see vocab()")
     d = sub.add_parser("dev"); d.add_argument("segmented"); d.add_argument("dict_dir"); d.add_argument("output_dir")
     d.add_argument("--count", type=int, default=400); d.add_argument("--min-chars", type=int, default=4)
     d.add_argument("--max-chars", type=int, default=12)
@@ -339,6 +392,6 @@ if __name__ == "__main__":
     elif args.command == "wiki":
         wiki(args.source, args.output, args.t2s)
     elif args.command == "vocab":
-        vocab(args.dict_dir, args.output, args.max_len)
+        vocab(args.dict_dir, args.output, args.max_len, args.drop_fragments, args.split_particles, args.keep)
     else:
         dev(args.segmented, args.dict_dir, args.output_dir, args.count, args.min_chars, args.max_chars, args.raw)
