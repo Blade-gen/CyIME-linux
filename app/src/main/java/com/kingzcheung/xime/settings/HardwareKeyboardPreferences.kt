@@ -37,6 +37,11 @@ data class HardwareKeyboardOptions(
     val toolbarClipboard: Boolean = true,
     val toolbarVoice: Boolean = true,
     val toolbarHandwriting: Boolean = true,
+    /**
+     * 鼠标侧键（外接鼠标的用户，11-26）：打字时「后退」删一个字母，「前进」等于按空格；没在打字时照旧交给系统。
+     * 默认关（和原来一样，后退 = 返回）。不管接没接实体键盘都起作用。
+     */
+    val mouseSideButtons: Boolean = false,
 )
 
 /** 实体键盘浮窗可以固定的四条边；[key] 是存在设置里的值。 */
@@ -72,6 +77,7 @@ object HardwareKeyboardPreferences {
             toolbarClipboard = p.getBoolean(PREFIX + "toolbar_clipboard", true),
             toolbarVoice = p.getBoolean(PREFIX + "toolbar_voice", true),
             toolbarHandwriting = p.getBoolean(PREFIX + "toolbar_handwriting", true),
+            mouseSideButtons = p.getBoolean(PREFIX + "mouse_side_buttons", false),
         )
     }
     private const val PASSTHROUGH_APPS = "passthrough_apps"
@@ -113,7 +119,7 @@ object HardwareKeyboardPreferences {
         require(key in setOf("ctrl_space", "shift_tap", "follow_cursor", "avoid_editor", "dock_edge",
             "page_minus_equals", "page_brackets", "page_comma_period", "bottom_bar", "association_in_window",
             "game_passthrough", "tool_shortcuts", "lock_position",
-            "toolbar_emoji", "toolbar_clipboard", "toolbar_voice", "toolbar_handwriting"))
+            "toolbar_emoji", "toolbar_clipboard", "toolbar_voice", "toolbar_handwriting", "mouse_side_buttons"))
         SettingsPreferences.getPrefsPublic(context).edit().putBoolean(PREFIX + key, enabled).apply()
     }
 }

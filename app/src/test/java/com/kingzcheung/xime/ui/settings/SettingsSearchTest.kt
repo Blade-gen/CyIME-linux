@@ -109,6 +109,8 @@ class SettingsSearchTest {
         assertTrue("靠边停靠" in titles("扶窗"))
         assertTrue("游戏直通" in titles("打游戏"))
         assertTrue("游戏直通" in titles("WASD"))
+        assertTrue("鼠标侧键" in titles("鼠标"))
+        assertTrue("鼠标侧键" in titles("侧键"))
         assertTrue("显示模式" in titles("夜间模式"))
         assertTrue("玻璃效果" in titles("毛玻璃"))
         assertTrue("卡片显示行数" in titles("剪切板"))

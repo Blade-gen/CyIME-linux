@@ -3689,7 +3689,31 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         keyCode == KeyEvent.KEYCODE_BACK && event != null && event.isFromSource(android.view.InputDevice.SOURCE_MOUSE) &&
             ::keyboardContainer.isInitialized && keyboardContainer.mouseOverKeyboard
 
+    /** 鼠标侧键这一下按下时已经换成打字动作：抬起也吃掉，不再交给系统。 */
+    private val mouseSideButtonKeys = mutableSetOf<Int>()
+
+    /**
+     * 「鼠标侧键」开着、正在打字时，鼠标的后退键（KEYCODE_BACK）删一个字母，前进键（KEYCODE_FORWARD）等于空格
+     * （外接鼠标的用户，11-26）。没在打字、开关关着时返回 null，照旧交给系统。
+     * 系统把右键设成「返回」时右键也是这个返回键，分不出来，打字时一样删一个字母。
+     */
+    private fun mouseSideButtonAction(keyCode: Int, event: KeyEvent?): String? {
+        if (event == null || !event.isFromSource(android.view.InputDevice.SOURCE_MOUSE) ||
+            !uiState.value.hardwareOptions.mouseSideButtons || !keyRouter.hardwareComposing()) return null
+        return when (keyCode) {
+            KeyEvent.KEYCODE_BACK -> "delete"
+            KeyEvent.KEYCODE_FORWARD -> "space"
+            else -> null
+        }
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        mouseSideButtonAction(keyCode, event)?.let { action ->
+            mouseSideButtonKeys += keyCode
+            // 按住后退键连删，和按住删除键一样；前进键只算一下，免得按住连上屏。
+            if (event?.repeatCount == 0 || action == "delete") keyRouter.handleKeyPress(action, false)
+            return true
+        }
         if (isMouseBackOverKeyboard(keyCode, event)) return true
         noteTypedHardwareKeyboard(keyCode, event)
         syncPhysicalShift(keyCode, event, down = true)
@@ -3889,6 +3913,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if (mouseSideButtonKeys.remove(keyCode)) return true
         if (isMouseBackOverKeyboard(keyCode, event)) return true
         syncPhysicalShift(keyCode, event, down = false)
         if (settingsPreviewEditor) {

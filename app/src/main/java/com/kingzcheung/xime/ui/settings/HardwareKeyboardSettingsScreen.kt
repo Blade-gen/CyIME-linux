@@ -85,6 +85,11 @@ fun HardwareKeyboardSettingsContent(onBack: () -> Unit) {
             HardwareOption("剪贴板", "浮窗上放剪贴板按钮", options.toolbarClipboard) { save("toolbar_clipboard", it) }
             HardwareOption("语音", "浮窗上放语音按钮", options.toolbarVoice) { save("toolbar_voice", it) }
             HardwareOption("手写", "浮窗上放手写按钮，手写板里可切公式", options.toolbarHandwriting) { save("toolbar_handwriting", it) }
+            Text("鼠标", style = MaterialTheme.typography.titleMedium)
+            HardwareOption("鼠标侧键", "打字时后退键删一个字母，前进键等于空格", options.mouseSideButtons) {
+                save("mouse_side_buttons", it)
+            }
+            Text("滚轮滚动候选和分类栏；右键等于长按。", style = MaterialTheme.typography.bodyMedium)
             Text("游戏", style = MaterialTheme.typography.titleMedium)
             HardwareOption("游戏直通", "在游戏里不弹键盘，按键直接给游戏",
                 options.gamePassthrough) { save("game_passthrough", it) }

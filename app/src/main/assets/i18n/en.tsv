@@ -4291,3 +4291,7 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 已下载，点这里到「关于」安装	Downloaded. Tap here to install it from “About”
 新内容：{0}	What's new: {0}
 现在是 {0}，点这里看更新内容	You have {0}. Tap here to see what's new
+鼠标	Mouse
+鼠标侧键	Mouse side buttons
+打字时后退键删一个字母，前进键等于空格	While typing, Back deletes a letter and Forward works like Space
+滚轮滚动候选和分类栏；右键等于长按。	The wheel scrolls candidates and category bars; right-click works like a long press.
