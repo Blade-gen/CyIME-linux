@@ -8,6 +8,7 @@ import android.util.Log
 import com.kingzcheung.xime.clipboard.ClipboardManager
 import com.kingzcheung.xime.plugin.SecureValueCipher
 import com.kingzcheung.xime.plugin.core.api.ClipboardProfile
+import com.kingzcheung.xime.webdav.WebDav
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,7 +28,8 @@ import java.util.UUID
  * 跨网络同步（经用户自己的网盘），和「手机与电脑互联」一起开着时才跑：
  * 本机复制的上传；打开键盘时拉一次，键盘开着时每 [INTERVAL_MS] 再拉一次（不在后台常驻轮询）。
  * 收到的按 [ClipboardClock] 的序号规则写进剪贴板（和局域网同一套，同一条两条路都到只写一次），不再上传。
- * 账号密码和组密钥用 Android Keystore 加密保存（[SecureValueCipher]），不写日志。
+ * 网盘账号用「WebDAV 同步与备份」那一处（[WebDav.config]，只填一次，密码在那边用 Keystore 加密）；
+ * 组密钥用 Android Keystore 加密保存（[SecureValueCipher]）。都不写日志。
  */
 object ClipboardRelayChannel {
     /** 键盘开着时多久拉一次。坚果云免费账号约 30 分钟 600 次请求，电脑 10 秒一次后给手机留足余量。 */
@@ -39,6 +41,7 @@ object ClipboardRelayChannel {
     private const val TAG = "ClipboardRelay"
 
     private lateinit var prefs: SharedPreferences
+    private lateinit var appContext: Context
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val lock = Mutex()
     private var clipboard: ClipboardManager? = null
@@ -61,17 +64,18 @@ object ClipboardRelayChannel {
 
     fun initialize(context: Context) {
         if (::prefs.isInitialized) return
-        prefs = context.applicationContext.getSharedPreferences("clipboard_relay", Context.MODE_PRIVATE)
+        appContext = context.applicationContext
+        prefs = appContext.getSharedPreferences("clipboard_relay", Context.MODE_PRIVATE)
         _configured.value = isConfigured()
         _enabled.value = prefs.getBoolean(KEY_ENABLED, false) && _configured.value
         if (_enabled.value) _status.value = "已开启，等打开键盘时连接网盘"
     }
 
-    private fun isConfigured() = prefs.getString(KEY_URL, "").orEmpty().isNotEmpty() &&
+    private fun isConfigured() = WebDav.isConfigured(appContext) &&
         prefs.getString(KEY_GROUP, "").orEmpty().isNotEmpty() && prefs.getString(KEY_KEY, "").orEmpty().isNotEmpty()
 
-    val url: String get() = if (::prefs.isInitialized) prefs.getString(KEY_URL, "").orEmpty() else ""
-    val user: String get() = if (::prefs.isInitialized) prefs.getString(KEY_USER, "").orEmpty() else ""
+    /** 网盘地址：和备份共用「WebDAV 同步与备份」里填的那一个。 */
+    val url: String get() = if (::appContext.isInitialized) WebDav.config(appContext).url else ""
 
     /** 别的设备加入这个同步组用的同步码。它就是钥匙，只在用户点「显示同步码」时给。 */
     fun code(): String? {
@@ -85,9 +89,9 @@ object ClipboardRelayChannel {
 
     private fun createSync(): RelaySync? {
         val key = openKey() ?: return null
-        val password = prefs.getString(KEY_PASSWORD, null)?.let(SecureValueCipher::decrypt) ?: return null
+        val account = WebDav.config(appContext).takeIf { it.configured && it.password.isNotEmpty() } ?: return null
         val group = prefs.getString(KEY_GROUP, "").orEmpty()
-        val store = runCatching { WebDavRelayStore(url, group, user, password) }.getOrNull() ?: return null
+        val store = runCatching { WebDavRelayStore(account.url, group, account.user, account.password) }.getOrNull() ?: return null
         return RelaySync(store, key, group, deviceId(), prefs.getLong(KEY_SEEN, 0))
     }
 
@@ -96,14 +100,17 @@ object ClipboardRelayChannel {
     }
 
     /**
-     * 保存网盘账号（填了同步码就加入那个组，否则沿用或新建一个组），先连一次确认能读写，再开始。
-     * 失败抛 [IllegalArgumentException] 或 [RelayFailure]，消息可以直接给用户看。
+     * 用「WebDAV 同步与备份」里的网盘账号开始同步（填了同步码就加入那个组，否则沿用或新建一个组），
+     * 先连一次确认能读写，再开始。失败抛 [IllegalArgumentException] 或 [RelayFailure]，消息可以直接给用户看。
      */
-    suspend fun configure(context: Context, url: String, user: String, password: String, code: String) {
+    suspend fun configure(context: Context, code: String) {
         initialize(context)
-        val address = url.trim()
-        if (!address.startsWith("https://", ignoreCase = true)) throw IllegalArgumentException("请填网盘的 WebDAV 地址，以 https:// 开头。")
-        if (user.isBlank() || password.isEmpty()) throw IllegalArgumentException("请填网盘账号和密码（坚果云要用「应用密码」）。")
+        val account = WebDav.config(context)
+        val address = account.url.trim()
+        if (!account.configured || account.user.isBlank() || account.password.isEmpty())
+            throw IllegalArgumentException("先在「WebDAV 同步与备份」填好网盘地址、账号和应用密码。")
+        if (!address.startsWith("https://", ignoreCase = true))
+            throw IllegalArgumentException("网盘地址要以 https:// 开头，在「WebDAV 同步与备份」里改。")
         val joined = code.trim().takeIf { it.isNotEmpty() }?.let(RelayCode::parse)
         val group: String
         val key: ByteArray
@@ -113,13 +120,12 @@ object ClipboardRelayChannel {
             group = if (keep != null) prefs.getString(KEY_GROUP, "").orEmpty() else UUID.randomUUID().toString()
             key = keep ?: ByteArray(RelayEnvelope.KEY_SIZE).also(SecureRandom()::nextBytes)
         }
-        val store = WebDavRelayStore(address, group, user.trim(), password)
+        val store = WebDavRelayStore(address, group, account.user, account.password)
         store.ensureFolder()
         store.list()
         lock.withLock {
             val sameGroup = prefs.getString(KEY_GROUP, "") == group
-            val editor = prefs.edit().putString(KEY_URL, address).putString(KEY_USER, user.trim())
-                .putString(KEY_PASSWORD, SecureValueCipher.encrypt(password)).putString(KEY_GROUP, group)
+            val editor = prefs.edit().putString(KEY_GROUP, group)
                 .putString(KEY_KEY, SecureValueCipher.encrypt(Base64.getEncoder().encodeToString(key)))
                 .putBoolean(KEY_ENABLED, true)
             // 换了组：之前见过的序号不算数，从头看。
@@ -133,6 +139,21 @@ object ClipboardRelayChannel {
         }
         succeed("已连接网盘")
         if (visible) pollSoon(force = true)
+    }
+
+    /** 「WebDAV 同步与备份」里改了网盘账号：开着的跨网络同步换用新账号，键盘开着就马上连一次。 */
+    fun accountChanged(context: Context) {
+        initialize(context)
+        scope.launch {
+            lock.withLock {
+                _configured.value = isConfigured()
+                _enabled.value = prefs.getBoolean(KEY_ENABLED, false) && _configured.value
+                sync = if (clipboard != null && _enabled.value) createSync() else null
+                retryAt = Long.MIN_VALUE
+                if (!_enabled.value) { _status.value = "未开启"; _failed.value = false }
+            }
+            if (_enabled.value && visible) pollSoon(force = true)
+        }
     }
 
     fun setEnabled(context: Context, on: Boolean) {
@@ -237,9 +258,6 @@ object ClipboardRelayChannel {
     }
 
     private const val KEY_ENABLED = "enabled"
-    private const val KEY_URL = "url"
-    private const val KEY_USER = "user"
-    private const val KEY_PASSWORD = "password"
     private const val KEY_GROUP = "group"
     private const val KEY_KEY = "group_key"
     private const val KEY_DEVICE = "device_id"

@@ -13,7 +13,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.kingzcheung.xime.clipboard.sync.ClipboardRelayChannel
 import com.kingzcheung.xime.clipboard.sync.RelayFailure
@@ -24,9 +23,10 @@ import kotlinx.coroutines.launch
 /**
  * 跨网络同步（用户 11-26 选定只经自己的网盘 WebDAV）：不在同一个 Wi-Fi 时，电脑、手机、平板经网盘里的
  * 加密文件同步复制的文字。和上面的「同步剪贴板」一起工作：开这里会一并打开同步剪贴板。
+ * 网盘账号只在「WebDAV 同步与备份」填一处（11-27），这里只选新建还是加入（同步码）。
  */
 @Composable
-fun ClipboardRelayPanel() {
+fun ClipboardRelayPanel(onOpenWebDav: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     remember { ClipboardRelayChannel.initialize(context) }
@@ -36,9 +36,9 @@ fun ClipboardRelayPanel() {
     val failed by ClipboardRelayChannel.failed.collectAsState()
     val scanned by ClipboardRelayChannel.scannedCode.collectAsState()
     var editing by remember { mutableStateOf(false) }
-    var url by remember { mutableStateOf(ClipboardRelayChannel.url.ifEmpty { ClipboardRelayChannel.DEFAULT_URL }) }
-    var user by remember { mutableStateOf(ClipboardRelayChannel.user) }
-    var password by remember { mutableStateOf("") }
+    // 从「WebDAV 同步与备份」回来时这一页重新组合，账号跟着刷新。
+    val account = remember { com.kingzcheung.xime.webdav.WebDav.config(context) }
+    val accountReady = account.configured && account.user.isNotBlank() && account.password.isNotEmpty()
     var code by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -68,15 +68,16 @@ fun ClipboardRelayPanel() {
                     }
                 })
             }
-            if (editing) {
-                if (code.isNotEmpty()) Text("已填好同步码，再填你自己的网盘账号就能加入。", style = MaterialTheme.typography.bodyMedium)
-                OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("网盘地址") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("relay-url"))
-                OutlinedTextField(value = user, onValueChange = { user = it }, label = { Text("网盘账号") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("relay-user"))
-                OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("密码") }, singleLine = true,
-                    supportingText = { Text("坚果云要用「安全选项」里生成的应用密码") },
-                    visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth().testTag("relay-password"))
+            if (editing && !accountReady) {
+                Text("先在「WebDAV 同步与备份」填好网盘地址、账号和应用密码，这里不用再填。", style = MaterialTheme.typography.bodyMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = onOpenWebDav, modifier = Modifier.weight(1f).testTag("relay-open-webdav")) { Text("去填网盘账号") }
+                    TextButton(onClick = { editing = false; error = null; code = "" }) { Text("取消") }
+                }
+            } else if (editing) {
+                Text("网盘：${account.user} · ${android.net.Uri.parse(account.url).host ?: account.url}",
+                    style = MaterialTheme.typography.bodyMedium)
+                if (code.isNotEmpty()) Text("已填好同步码，保存就能加入。", style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("同步码（可选）") }, singleLine = true,
                     supportingText = { Text("加入别的设备的同步：在那台设备点「显示同步码」，用上面的「扫码连接电脑」扫，或粘贴到这里。不填就新建。") },
                     modifier = Modifier.fillMaxWidth().testTag("relay-code"))
@@ -85,15 +86,15 @@ fun ClipboardRelayPanel() {
                         saving = true; error = null
                         scope.launch {
                             try {
-                                ClipboardRelayChannel.configure(context, url, user, password, code)
+                                ClipboardRelayChannel.configure(context, code)
                                 turnOnClipboardSync()
-                                editing = false; password = ""; code = ""
+                                editing = false; code = ""
                             } catch (e: IllegalArgumentException) { error = e.message }
                             catch (e: RelayFailure) { error = e.message }
                             finally { saving = false }
                         }
                     }) { Text(if (saving) "正在连接网盘…" else "保存并连接") }
-                    TextButton(enabled = !saving, onClick = { editing = false; error = null; password = ""; code = "" }) { Text("取消") }
+                    TextButton(enabled = !saving, onClick = { editing = false; error = null; code = "" }) { Text("取消") }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             } else if (enabled) {
@@ -103,7 +104,7 @@ fun ClipboardRelayPanel() {
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { showCode = ClipboardRelayChannel.code() }, modifier = Modifier.testTag("relay-show-code")) { Text("显示同步码") }
-                    TextButton(onClick = { editing = true; error = null }) { Text("修改网盘账号") }
+                    TextButton(onClick = onOpenWebDav) { Text("修改网盘账号") }
                 }
             }
         }

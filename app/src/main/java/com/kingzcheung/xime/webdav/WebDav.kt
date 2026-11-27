@@ -1,6 +1,7 @@
 package com.kingzcheung.xime.webdav
 
 import android.content.Context
+import com.kingzcheung.xime.plugin.SecureValueCipher
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -10,13 +11,16 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 /**
- * 内置 WebDAV（坚果云、Nextcloud、群晖、Alist 等）：剪贴板同步 + 备份恢复，默认关（用户 11-25「你都写上了」）。
+ * 内置 WebDAV（坚果云、Nextcloud、群晖、Alist 等）：网盘账号只填这一处，剪贴板跨网络同步
+ * （[com.kingzcheung.xime.clipboard.sync.ClipboardRelayChannel]）和备份恢复都用它，默认关（用户 11-25「你都写上了」）。
+ * 剪贴板只走加密的跨网络同步一条（11-27）：下面的明文 `clipboard/current.json` 传输（[WebDavClipboardTransport]）
+ * 不再出现在界面和同步服务列表里，代码留着。
  *
  * 远端目录 {服务器}/{文件夹}/：
  * - `clipboard/current.json`：剪贴板，和以前的 WebDAV 同步插件、ximed 同一个格式，老用户的文件接着用；
  * - `backups/CyIME备份-*.zip`：和「导出备份」同一个包。
  *
- * 账号密码只存本机（webdav_sync.xml，不进备份包、不进系统云备份）。
+ * 账号只存本机（webdav_sync.xml，不进备份包、不进系统云备份），密码用 Android Keystore 加密后再存（[SecureValueCipher]）。
  */
 object WebDav {
     const val ID = "cyime.webdav"
@@ -38,15 +42,19 @@ object WebDav {
 
     fun config(context: Context): Config = prefs(context).let {
         Config(it.getString(KEY_URL, "").orEmpty().trim(), it.getString(KEY_USER, "").orEmpty().trim(),
-            it.getString(KEY_PASSWORD, "").orEmpty(), it.getString(KEY_FOLDER, DEFAULT_FOLDER).orEmpty().trim())
+            it.getString(KEY_PASSWORD, null)?.takeIf { p -> p.isNotEmpty() }?.let(SecureValueCipher::decrypt).orEmpty(),
+            it.getString(KEY_FOLDER, DEFAULT_FOLDER).orEmpty().trim())
     }
 
     fun save(context: Context, config: Config) {
         prefs(context).edit().putString(KEY_URL, config.url.trim()).putString(KEY_USER, config.user.trim())
-            .putString(KEY_PASSWORD, config.password).putString(KEY_FOLDER, config.folder.trim()).apply()
+            .putString(KEY_PASSWORD, if (config.password.isEmpty()) "" else SecureValueCipher.encrypt(config.password))
+            .putString(KEY_FOLDER, config.folder.trim()).apply()
     }
 
-    fun isConfigured(context: Context): Boolean = config(context).configured
+    /** 只看地址，不解密码。 */
+    fun isConfigured(context: Context): Boolean =
+        prefs(context).getString(KEY_URL, "").orEmpty().trim().let { it.startsWith("http://") || it.startsWith("https://") }
 
     @Volatile private var transport: WebDavClipboardTransport? = null
 

@@ -134,7 +134,7 @@ fun ClipboardSyncSettingsContent(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             WindowsDevicesPanel()
-            ClipboardRelayPanel()
+            ClipboardRelayPanel(onOpenWebDav = onOpenWebDav)
             androidx.compose.material3.TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "收起手动连接与其他服务" else "备用：手动连接与其他服务") }
             if (advanced) {
             Text("连电脑用上面的“扫码连接电脑”。",
@@ -188,10 +188,10 @@ fun ClipboardSyncSettingsContent(
                 SettingsItem(
                     icon = Icons.TwoTone.Sync,
                     title = "WebDAV 同步与备份",
-                    subtitle = "坚果云等网盘，不用装插件；剪贴板同步和云端备份共用",
+                    subtitle = "网盘账号填这里，跨网络同步和云端备份共用",
                     onClick = onOpenWebDav,
                     showArrow = true,
-                    status = if (com.kingzcheung.xime.webdav.WebDav.syncesClipboard(context)) "已开" else null,
+                    status = if (com.kingzcheung.xime.webdav.WebDav.isConfigured(context)) "已填" else null,
                 )
             })
             Button(onClick = onNavigateToPlugins) { Text("管理其他同步服务") }

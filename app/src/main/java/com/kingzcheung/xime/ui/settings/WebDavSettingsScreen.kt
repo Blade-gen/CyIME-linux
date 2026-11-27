@@ -12,7 +12,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.twotone.ContentPaste
 import androidx.compose.material.icons.twotone.Person
-import androidx.compose.material.icons.twotone.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,7 +41,6 @@ import com.kingzcheung.xime.settings.BackupManager
 import com.kingzcheung.xime.ui.i18n.Text
 import com.kingzcheung.xime.webdav.WebDav
 import com.kingzcheung.xime.webdav.WebDavBackup
-import com.kingzcheung.xime.webdav.WebDavClipboardTransport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -51,7 +49,8 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 内置 WebDAV（11-25 他：「那你赶紧做呀 你都写上了」）：填一次服务器，剪贴板同步和云端备份都用它。默认什么都不开。
+ * 内置 WebDAV（11-25 他：「那你赶紧做呀 你都写上了」）：填一次网盘账号，剪贴板跨网络同步和云端备份都用它。默认什么都不开。
+ * 剪贴板同步的开关在「剪贴板同步 › 跨网络同步」，这里只填账号（11-27：只留加密的那一条，账号只填一处）。
  * 账号密码只存本机，不进备份包。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -65,7 +64,6 @@ fun WebDavSettingsContent(onBack: () -> Unit) {
     var password by remember { mutableStateOf(saved.password) }
     var folder by remember { mutableStateOf(saved.folder.ifBlank { WebDav.DEFAULT_FOLDER }) }
     var configured by remember { mutableStateOf(saved.configured) }
-    var syncClipboard by remember { mutableStateOf(WebDav.syncesClipboard(context)) }
     var includePersonal by remember { mutableStateOf(BackupChoices.includePersonal(context)) }
     var includeClipboardHistory by remember { mutableStateOf(BackupChoices.includeClipboardHistory(context)) }
     var busy by remember { mutableStateOf<String?>(null) }
@@ -164,6 +162,7 @@ fun WebDavSettingsContent(onBack: () -> Unit) {
                             val config = WebDav.Config(url.trim(), user.trim(), password, folder.trim().ifBlank { WebDav.DEFAULT_FOLDER })
                             WebDav.save(context, config)
                             configured = config.configured
+                            com.kingzcheung.xime.clipboard.sync.ClipboardRelayChannel.accountChanged(context)
                             run("test") {
                                 val problem = withContext(Dispatchers.IO) {
                                     com.kingzcheung.xime.webdav.WebDavClient(config).test()
@@ -174,20 +173,6 @@ fun WebDavSettingsContent(onBack: () -> Unit) {
                     }
                     if (busy == "test") Text("正在连接…", style = MaterialTheme.typography.bodySmall)
                 }
-            })
-
-            SettingsSection(title = "剪贴板", content = {
-                SettingsToggleItem(
-                    icon = Icons.TwoTone.Sync,
-                    title = "同步剪贴板",
-                    subtitle = "复制的文字放到网盘上，别的设备打开键盘时拉下来（单条最多 ${WebDavClipboardTransport.MAX_TEXT_BYTES / 1024} KB）",
-                    checked = syncClipboard,
-                    onCheckedChange = { on ->
-                        if (on && !configured) message = "先填好服务器并保存"
-                        else { WebDav.setSyncClipboard(context, on); syncClipboard = on }
-                    },
-                )
-                if (syncClipboard) ClipboardPullIntervalSetting()
             })
 
             SettingsSection(title = "云端备份", content = {
