@@ -44,8 +44,19 @@ internal class ImeDistanceBackspace(private val service: XimeInputMethodService,
             if (document == null && code == null) {
                 if (count == 0) return@postRimeJob
                 val candidates = service.candidateState.value
-                if (composing == true && !initial.isAsciiMode && !initial.inputProfile.capabilities.japaneseConversion) {
+                val pinyin = composing == true && !initial.isAsciiMode && !initial.inputProfile.capabilities.japaneseConversion
+                if (pinyin) {
                     if (service.t9PartialSegments.isEmpty()) code = DragCode.open(engine, initial, forward)
+                    if (distanceDragClearsWholeComposition(pinyin, codeOpened = code != null, forward = forward)) {
+                        // 已经选定了一段（九键首选拖选重选、长按分词重选、点过左栏读音）：编码里有锁定的部分，按距离一个个删
+                        // 放不回去，以前这时滑动什么都不做，只能一下下点删除（11-26 平板）。往左滑就和上滑清空一样清掉
+                        // 整段输入，下滑能撤回。往右滑（删光标后面）照旧不动。
+                        invalid = true
+                        withContext(Dispatchers.Main) {
+                            if (current() && service.editorConnection() === ic) service.keyboardCallbacks?.onKeyPress?.invoke("clear_all", false)
+                        }
+                        return@postRimeJob
+                    }
                 } else if (composing == false && !candidates.isComposing && candidates.inputText.isEmpty() &&
                     candidates.preeditText.isEmpty() && service.t9PartialSegments.isEmpty()) {
                     withContext(Dispatchers.Main) {
@@ -148,3 +159,10 @@ internal class DragCode private constructor(
         }
     }
 }
+
+/**
+ * 删除键滑动删编码时，编码按距离删不了（有锁定的一段：九键重选、长按分词重选、选过读音）：往左滑整段清空。
+ * 只管拼音输入中；英文直出、日语、往右删都不走这里。
+ */
+internal fun distanceDragClearsWholeComposition(pinyinComposing: Boolean, codeOpened: Boolean, forward: Boolean): Boolean =
+    pinyinComposing && !codeOpened && !forward
