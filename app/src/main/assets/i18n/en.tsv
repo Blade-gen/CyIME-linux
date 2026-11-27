@@ -4295,3 +4295,24 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 鼠标侧键	Mouse side buttons
 打字时后退键删一个字母，前进键等于空格	While typing, Back deletes a letter and Forward works like Space
 滚轮滚动候选和分类栏；右键等于长按。	The wheel scrolls candidates and category bars; right-click works like a long press.
+# 整句模型改名（11-27）
+整句模型(完整，203 MB)	Sentence model (full, 203 MB)
+九键、14 键、26 键、双拼都用：按常用说法给整句排序，长句更准。推荐。	Used by 9-key, 14-key, QWERTY and Shuangpin: ranks whole sentences by common phrasing for better long input. Recommended.
+整句模型(精简，105 MB)	Sentence model (compact, 105 MB)
+已停用，请改装整句模型。来源：RIME-LMDG，CC-BY-4.0。	Retired; please install the sentence model instead. Source: RIME-LMDG, CC-BY-4.0.
+整句模型(完整)	Sentence model (full)
+整句模型(精简)	Sentence model (compact)
+九键、14 键、26 键、双拼都用：按常用说法给整句排序，长句一次打对的更多。	Used by 9-key, 14-key, QWERTY and Shuangpin: ranks whole sentences by common phrasing, so more long sentences come out right the first time.
+九键、14 键、26 键、双拼都用；比完整版小一半，九键首选略差一点。	Used by 9-key, 14-key, QWERTY and Shuangpin; half the size of the full version, slightly weaker 9-key top picks.
+有了整句模型，它就不再起作用。	With the sentence model it no longer has any effect.
+不是整句模型	Not a sentence model
+整句模型版本不对	Wrong sentence model version
+整句模型损坏	Sentence model is damaged
+整句模型大小不对	Sentence model has the wrong size
+训练整句模型和联想	Trained the sentence model and prediction
+整句模型	Sentence model
+语音、整句、联想用哪些模型，删掉用不到的	Which models voice, sentences and prediction use; delete the ones you don't need
+推荐自带拼音，装上整句模型后更准。	The built-in pinyin is recommended; it's more accurate with the sentence model.
+九键按整句常用说法组词，长句更容易一次打对；需要整句模型	9-key builds words by whole-sentence usage, so long sentences come out right more often; needs the sentence model
+只用 26 键、14 键或手写；拼音照样用整句模型，新下的用精简档	Only QWERTY, 14-key or handwriting; pinyin still uses the sentence model, new downloads use the compact version
+只用 26 键、14 键或手写，不留整句模型	Only QWERTY, 14-key or handwriting; no sentence model kept
