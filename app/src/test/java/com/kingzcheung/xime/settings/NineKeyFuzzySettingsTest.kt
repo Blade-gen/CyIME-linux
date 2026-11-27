@@ -47,6 +47,8 @@ class NineKeyFuzzySettingsTest {
         val double = File(dir, "$doubleNine.custom.yaml")
         val personal = "patch:\n  \"menu/page_size\": 12\n"
         full.writeText(personal)
+        // 笔画编码显示成笔画现在默认开，会给 stroke 写一份补丁；这条只看模糊音，先关掉。
+        SpellingPatches.setStrokeGlyphPreedit(app, false)
         assertFalse(SpellingPatches.sync(app, dir))
         for (group in listOf(SpellingPatches.Fuzzy.S, SpellingPatches.Fuzzy.IN)) SpellingPatches.setFuzzy(app, group, true)
         assertTrue(SpellingPatches.sync(app, dir))
