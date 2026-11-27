@@ -1984,8 +1984,8 @@ class RimeEngine {
         nativeSetCandidatePinnedAt(text, place)
     }
 
-    /** 一条固定：编码（九键是数字）、词、第几位（0 排第一）。 */
-    internal data class Pin(val code: String, val text: String, val place: Int)
+    /** 一条固定：编码（九键是数字）、词、第几位（0 排第一）、固定时的方案（1.16 起记，旧的为空）。 */
+    internal data class Pin(val code: String, val text: String, val place: Int, val schema: String = "")
 
     /** 设置页（我的短语）列出的固定。 */
     @androidx.annotation.WorkerThread
@@ -1993,7 +1993,7 @@ class RimeEngine {
         if (!isInitialized || nativeIsMaintaining()) emptyList()
         else nativeListPins().mapNotNull { line ->
             val parts = line.split('\t')
-            if (parts.size < 3) null else Pin(parts[0], parts[1], parts[2].toIntOrNull() ?: 0)
+            if (parts.size < 3) null else Pin(parts[0], parts[1], parts[2].toIntOrNull() ?: 0, parts.getOrNull(3).orEmpty())
         }
     }
 

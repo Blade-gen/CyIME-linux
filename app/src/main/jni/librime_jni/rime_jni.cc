@@ -1340,10 +1340,14 @@ public:
         return cyime::pins::IsPinned(code, text) ? 1 : 0;
     }
 
+    static std::string SessionSchemaId(rime::Session* session) {
+        return session && session->schema() ? session->schema()->schema_id() : std::string();
+    }
+
     bool setCandidatePinned(const std::string& text, bool pinned) {
         if (!rime || !session_id_ || text.empty()) return false;
         auto session = rime::Service::instance().GetSession(static_cast<rime::SessionId>(session_id_));
-        return session && cyime::pins::SetPinned(session->context(), text, pinned);
+        return session && cyime::pins::SetPinned(session->context(), text, pinned, SessionSchemaId(session.get()));
     }
 
     // 长按卡片：{固定状态（-1 不能固定、0 没固定、1 已固定）, 固定在第几位（0 排第一）, 现在排第几（0 没找到）}。
@@ -1360,7 +1364,7 @@ public:
     bool setCandidatePinnedAt(const std::string& text, int place) {
         if (!rime || !session_id_ || text.empty()) return false;
         auto session = rime::Service::instance().GetSession(static_cast<rime::SessionId>(session_id_));
-        return session && cyime::pins::SetPinnedAt(session->context(), text, place);
+        return session && cyime::pins::SetPinnedAt(session->context(), text, place, SessionSchemaId(session.get()));
     }
 
     // Erases the user dictionary records of the words `candidate` is made of (its own entry, or a
@@ -2864,14 +2868,14 @@ Java_com_kingzcheung_xime_rime_RimeEngine_nativeUnpinCode(JNIEnv* env, jobject, 
     return cyime::pins::UnpinCode(CandidateUtf8(env, code), CandidateUtf8(env, text)) ? JNI_TRUE : JNI_FALSE;
 }
 
-// 所有固定，一条一行："编码<TAB>词<TAB>第几位（0 排第一）"。
+// 所有固定，一条一行："编码<TAB>词<TAB>第几位（0 排第一）<TAB>方案（旧固定为空）"。
 JNIEXPORT jobjectArray JNICALL
 Java_com_kingzcheung_xime_rime_RimeEngine_nativeListPins(JNIEnv* env, jobject) {
     const auto pins = cyime::pins::All();
     auto strings = env->FindClass("java/lang/String");
     auto result = env->NewObjectArray(pins.size(), strings, nullptr);
     for (size_t i = 0; i < pins.size(); ++i) {
-        auto line = CandidateString(env, pins[i].code + "\t" + pins[i].text + "\t" + std::to_string(pins[i].place));
+        auto line = CandidateString(env, pins[i].code + "\t" + pins[i].text + "\t" + std::to_string(pins[i].place) + "\t" + pins[i].schema);
         env->SetObjectArrayElement(result, i, line);
         env->DeleteLocalRef(line);
     }

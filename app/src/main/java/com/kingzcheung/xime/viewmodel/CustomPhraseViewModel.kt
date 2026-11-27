@@ -3,9 +3,14 @@ package com.kingzcheung.xime.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.kingzcheung.xime.settings.ChineseSchemas
 import com.kingzcheung.xime.settings.DictEntry
+import com.kingzcheung.xime.settings.DoublePinyinScheme
 import com.kingzcheung.xime.settings.PersonalDictManager
 import com.kingzcheung.xime.settings.PhraseLineBreaks
+import com.kingzcheung.xime.settings.PinGroups
+import com.kingzcheung.xime.settings.SchemaManager
+import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.rime.RimeConfigHelper
 import com.kingzcheung.xime.rime.RimeEngine
 import kotlinx.coroutines.Dispatchers
@@ -32,12 +37,16 @@ data class CustomPhraseUiState(
     val editPlace: String = "",
     /** 固定的词（长按候选固定的、短语填了第几位的），按编码排。 */
     val pins: List<PinnedWord> = emptyList(),
+    /** 设置页列的固定：按输入方式分组，我的短语带出的几条合成一行。 */
+    val pinRows: List<PinGroups.Row> = emptyList(),
+    /** 当前方案的组名，给「当前方案」筛选用。 */
+    val currentPinGroup: String = "",
     /** 从文件导入短语以后的结果（#298）；没导入过是 null。 */
     val importMessage: String? = null,
 )
 
 /** 一条固定：编码（九键是数字）、词、第几位（0 排第一）。 */
-data class PinnedWord(val code: String, val word: String, val place: Int)
+data class PinnedWord(val code: String, val word: String, val place: Int, val schema: String = "")
 
 /** 「固定在第几位」能填的范围，和引擎（candidate_pins.h kMaxPlace）一致。 */
 internal const val MAX_PHRASE_PLACE = 27
@@ -84,16 +93,29 @@ class CustomPhraseViewModel(application: Application) : AndroidViewModel(applica
 
     /** 固定的词从引擎读（cyime_pins.txt 由引擎管，长按固定和这里改的是同一份）。读不到就空着。 */
     private suspend fun loadPins() {
-        val pins = withContext(Dispatchers.IO) {
+        val entries = _uiState.value.entries
+        val loaded = withContext(Dispatchers.IO) {
             try {
                 if (!RimeConfigHelper.prepareEngine(context)) return@withContext null
-                RimeEngine.getInstance().listPins().map { PinnedWord(it.code, it.text, it.place) }
+                val pins = RimeEngine.getInstance().listPins().map { PinnedWord(it.code, it.text, it.place, it.schema) }
                     .sortedWith(compareBy({ it.code }, { it.place }))
+                // 组名用方案文件里的名字（小鹤双拼等），九键、14 键等用内置名，和「语言与方案」页一致。
+                val fileNames = runCatching { SchemaManager.discoverSchemas(context).associate { it.schemaId to it.name } }
+                    .getOrDefault(emptyMap())
+                val name: (String) -> String = { id ->
+                    ChineseSchemas.displayName(id, fileNames[id] ?: DoublePinyinScheme.BUILTINS.firstOrNull { it.id == id }?.name ?: id)
+                }
+                // 只算词对得上固定的短语，导入了几千条短语也不慢。
+                val pinnedWords = pins.mapTo(HashSet()) { it.word }
+                val phraseCodes = entries.filter { it.word in pinnedWords }.groupBy { it.word }
+                    .mapValues { (_, same) -> same.flatMapTo(HashSet()) { PersonalDictManager.phraseTypedCodes(context, it.code) } }
+                val rows = PinGroups.rows(pins.map { PinGroups.Pin(it.code, it.word, it.place, it.schema) }, phraseCodes, name)
+                Triple(pins, rows, name(SettingsPreferences.getCurrentSchema(context)))
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) { null }
         } ?: return
-        _uiState.update { it.copy(pins = pins) }
+        _uiState.update { it.copy(pins = loaded.first, pinRows = loaded.second, currentPinGroup = loaded.third) }
     }
 
     private fun pinKey(code: String) = code.trim().filterNot { it == ' ' || it == '\'' }
@@ -124,12 +146,15 @@ class CustomPhraseViewModel(application: Application) : AndroidViewModel(applica
         loadPins()
     }
 
-    /** 固定的词那一组里点「取消」。 */
-    fun unpin(pin: PinnedWord) {
+    /** 固定的词那一组里点「取消」：短语合成的一行，几个键盘下的固定一起取消。 */
+    fun unpin(row: PinGroups.Row) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 try {
-                    if (RimeConfigHelper.prepareEngine(context)) RimeEngine.getInstance().unpinCode(pin.code, pin.word)
+                    if (RimeConfigHelper.prepareEngine(context)) {
+                        val engine = RimeEngine.getInstance()
+                        row.pins.forEach { engine.unpinCode(it.code, it.word) }
+                    }
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {}

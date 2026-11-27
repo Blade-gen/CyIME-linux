@@ -21,12 +21,12 @@ namespace cyime::pins {
 namespace {
 using namespace rime;
 
-constexpr char kHeader[] = "# CyIME pinned candidates 1: code<TAB>text<TAB>pinned at (Unix seconds)[<TAB>place]";
+constexpr char kHeader[] = "# CyIME pinned candidates 1: code<TAB>text<TAB>pinned at (Unix seconds)[<TAB>place[<TAB>schema]]";
 // How far down the list a pinned word is looked for. The menu of a code rarely goes this deep.
 constexpr size_t kScan = 200;
-constexpr size_t kMaxPins = 5000, kMaxCode = 64, kMaxText = 256;
+constexpr size_t kMaxPins = 5000, kMaxCode = 64, kMaxText = 256, kMaxSchema = 64;
 
-struct Pin { std::string text; long long time = 0; int place = 0; };
+struct Pin { std::string text; long long time = 0; int place = 0; std::string schema; };
 
 std::mutex mutex;
 std::map<std::string, std::vector<Pin>> pins;  // code -> pins, first pinned first
@@ -62,21 +62,26 @@ void Load() {
         line.substr(first + 1, second == std::string::npos ? std::string::npos : second - first - 1);
     long long time = 0;
     int place = 0;
+    std::string schema;
     if (second != std::string::npos) {
       const auto third = line.find('\t', second + 1);
+      const auto fourth = third == std::string::npos ? third : line.find('\t', third + 1);
       try {
         time = std::stoll(line.substr(second + 1, third == std::string::npos ? std::string::npos : third - second - 1));
-        if (third != std::string::npos) place = std::stoi(line.substr(third + 1));
+        if (third != std::string::npos)
+          place = std::stoi(line.substr(third + 1, fourth == std::string::npos ? std::string::npos : fourth - third - 1));
       } catch (...) { time = -1; }
+      if (fourth != std::string::npos) schema = line.substr(fourth + 1);
     }
     auto& list = pins[NormalizeCode(code)];
     if (!Valid(code, text) || time < 0 || place < 0 || place > kMaxPlace || count >= kMaxPins ||
+        schema.size() > kMaxSchema || schema.find('\t') != std::string::npos ||
         std::any_of(list.begin(), list.end(), [&](const Pin& pin) { return pin.text == text; })) {
       if (list.empty()) pins.erase(NormalizeCode(code));
       unreadable.push_back(line);
       continue;
     }
-    list.push_back({text, time, place});
+    list.push_back({text, time, place, schema});
     ++count;
   }
   for (auto& [code, list] : pins)
@@ -95,7 +100,9 @@ bool Save() {
     for (const auto& [code, list] : pins)
       for (const auto& pin : list) {
         out << code << '\t' << pin.text << '\t' << pin.time;
-        if (pin.place > 0) out << '\t' << pin.place;  // front pins keep the old three columns
+        // Front pins without a schema keep the old three columns; a schema needs the place column before it.
+        if (pin.place > 0 || !pin.schema.empty()) out << '\t' << pin.place;
+        if (!pin.schema.empty()) out << '\t' << pin.schema;
         out << '\n';
       }
     out.flush();
@@ -197,8 +204,9 @@ class PinFilter : public Filter {
 
 // Adds, moves (place changed) or removes the pin of `text` for `code` and saves. `place` -1 removes.
 // True when the pins now are as requested.
-bool Change(const std::string& code, const std::string& text, int place) {
-  if (!Valid(code, text) || place < -1 || place > kMaxPlace) return false;
+bool Change(const std::string& code, const std::string& text, int place, const std::string& schema = {}) {
+  if (!Valid(code, text) || place < -1 || place > kMaxPlace || schema.size() > kMaxSchema ||
+      schema.find_first_of("\t\r\n") != std::string::npos) return false;
   std::lock_guard<std::mutex> lock(mutex);
   auto& list = pins[code];
   const auto existing = std::find_if(list.begin(), list.end(), [&](const Pin& pin) { return pin.text == text; });
@@ -209,6 +217,8 @@ bool Change(const std::string& code, const std::string& text, int place) {
   }
   const auto before = list;
   const auto countBefore = count;
+  // Moving a pin to another place keeps the schema it was first pinned in when none is given now.
+  const auto pinnedIn = !schema.empty() || existing == list.end() ? schema : existing->schema;
   if (existing != list.end()) { list.erase(existing); --count; }
   // One place holds one word: a word fixed at a place another pin of this code holds replaces that pin, which
   // goes back to its learned order. Pushing it one place down instead (as before) made both cards wrong: the new
@@ -223,7 +233,7 @@ bool Change(const std::string& code, const std::string& text, int place) {
     // Later than every pin of this code, so a clock set back still appends.
     long long time = static_cast<long long>(std::time(nullptr));
     for (const auto& pin : list) time = std::max(time, pin.time);
-    list.push_back({text, time, place});
+    list.push_back({text, time, place, pinnedIn});
     ++count;
   }
   if (list.empty()) pins.erase(code);
@@ -298,26 +308,26 @@ int MenuPlace(Context* context, const std::string& text) {
 }
 
 namespace {
-bool SetActive(Context* context, const std::string& text, int place) {
+bool SetActive(Context* context, const std::string& text, int place, const std::string& schema) {
   const auto code = ActiveCode(context);
   if (!Valid(code, text)) return false;
   if (place >= 0 && MenuPlace(context, text) == 0) return false;
-  if (!Change(code, text, place)) return false;
+  if (!Change(code, text, place, schema)) return false;
   context->RefreshNonConfirmedComposition();
   return true;
 }
 }  // namespace
 
-bool SetPinned(Context* context, const std::string& text, bool pinned) {
-  return SetActive(context, text, pinned ? 0 : -1);
+bool SetPinned(Context* context, const std::string& text, bool pinned, const std::string& schema) {
+  return SetActive(context, text, pinned ? 0 : -1, schema);
 }
 
-bool SetPinnedAt(Context* context, const std::string& text, int place) {
-  return place >= 1 && SetActive(context, text, place);
+bool SetPinnedAt(Context* context, const std::string& text, int place, const std::string& schema) {
+  return place >= 1 && SetActive(context, text, place, schema);
 }
 
-bool PinCode(const std::string& code, const std::string& text, int place) {
-  return place >= 0 && Change(NormalizeCode(code), text, place);
+bool PinCode(const std::string& code, const std::string& text, int place, const std::string& schema) {
+  return place >= 0 && Change(NormalizeCode(code), text, place, schema);
 }
 
 bool UnpinCode(const std::string& code, const std::string& text) {
@@ -328,7 +338,7 @@ std::vector<Entry> All() {
   std::vector<Entry> entries;
   std::lock_guard<std::mutex> lock(mutex);
   for (const auto& [code, list] : pins)
-    for (const auto& pin : list) entries.push_back({code, pin.text, pin.place});
+    for (const auto& pin : list) entries.push_back({code, pin.text, pin.place, pin.schema});
   return entries;
 }
 
