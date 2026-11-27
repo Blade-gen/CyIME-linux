@@ -281,6 +281,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("工具快捷键", hardware, SettingsRoutes.HardwareKeyboard, "快捷键 ctrl alt 标点 剪贴板 语音 alt+v alt+h sym 符号键 关闭快捷键 快捷键冲突"),
         SettingsSearchEntry("候选翻页", hardware, SettingsRoutes.HardwareKeyboard, "翻页 上一页 下一页 减号 等号 中括号 逗号 句号"),
         SettingsSearchEntry("浮窗位置", hardware, SettingsRoutes.HardwareKeyboard, "固定 顶部 底部 左侧 右侧 上下左右 乱飘 乱跑 挡住输入框 遮挡 浮窗 浮条 工具条 位置 注音"),
+        SettingsSearchEntry("浮窗按钮", hardware, SettingsRoutes.HardwareKeyboard, "浮窗 浮条 工具条 按钮 自定义 表情 剪贴板 语音 手写 公式 latex 手写笔"),
         SettingsSearchEntry("候选跟随光标", hardware, SettingsRoutes.HardwareKeyboard, "候选 跟随 光标 浮窗 浮条 位置"),
         SettingsSearchEntry("联想也显示在候选窗", hardware, SettingsRoutes.HardwareKeyboard, "联想 候选 位置 浮窗 工具条 跳 换位置 便携键盘 蓝牙键盘"),
         SettingsSearchEntry("自动避开输入区域", hardware, SettingsRoutes.HardwareKeyboard, "避让 遮挡 输入框 浮窗 浮条"),

@@ -29,6 +29,14 @@ data class HardwareKeyboardOptions(
     val fixedEdge: HardwareToolbarEdge? = null,
     /** 单独选了直通的应用包名（#265）：接着实体键盘时不显示工具条，按键直接给应用。默认空。 */
     val passthroughApps: Set<String> = emptySet(),
+    /**
+     * 浮窗上放哪些按钮（11-27 群友：接着实体键盘想一键进手写写公式；他：浮窗要不要直接自定义）。
+     * 默认都放；语音还要「语音转文本」开着才有。展开屏幕键盘和语言键一直在，不能关。
+     */
+    val toolbarEmoji: Boolean = true,
+    val toolbarClipboard: Boolean = true,
+    val toolbarVoice: Boolean = true,
+    val toolbarHandwriting: Boolean = true,
 )
 
 /** 实体键盘浮窗可以固定的四条边；[key] 是存在设置里的值。 */
@@ -60,6 +68,10 @@ object HardwareKeyboardPreferences {
             lockPosition = p.getBoolean(PREFIX + "lock_position", false),
             fixedEdge = HardwareToolbarEdge.fromKey(p.getString(PREFIX + FIXED_EDGE, null)),
             passthroughApps = p.getStringSet(PREFIX + PASSTHROUGH_APPS, null)?.toSet().orEmpty(),
+            toolbarEmoji = p.getBoolean(PREFIX + "toolbar_emoji", true),
+            toolbarClipboard = p.getBoolean(PREFIX + "toolbar_clipboard", true),
+            toolbarVoice = p.getBoolean(PREFIX + "toolbar_voice", true),
+            toolbarHandwriting = p.getBoolean(PREFIX + "toolbar_handwriting", true),
         )
     }
     private const val PASSTHROUGH_APPS = "passthrough_apps"
@@ -87,7 +99,8 @@ object HardwareKeyboardPreferences {
     fun set(context: Context, key: String, enabled: Boolean) {
         require(key in setOf("ctrl_space", "shift_tap", "follow_cursor", "avoid_editor", "dock_edge",
             "page_minus_equals", "page_brackets", "page_comma_period", "bottom_bar", "association_in_window",
-            "game_passthrough", "tool_shortcuts", "lock_position"))
+            "game_passthrough", "tool_shortcuts", "lock_position",
+            "toolbar_emoji", "toolbar_clipboard", "toolbar_voice", "toolbar_handwriting"))
         SettingsPreferences.getPrefsPublic(context).edit().putBoolean(PREFIX + key, enabled).apply()
     }
 }

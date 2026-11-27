@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.outlined.Gesture
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.semantics.selected
@@ -125,6 +126,11 @@ internal fun HardwareKeyboardToolbar(
     accentColor: Color = contentColor,
     onVoice: (() -> Unit)? = null,
     voiceActive: Boolean = false,
+    /** 浮窗上的「手写」：打开屏幕上的手写板（能切公式）。null 时不放这个按钮。 */
+    onHandwriting: (() -> Unit)? = null,
+    /** 「物理键盘 › 浮窗按钮」里关掉的按钮不放。 */
+    showEmoji: Boolean = true,
+    showClipboard: Boolean = true,
     /** Bottom-docked style: Samsung-like edge-to-edge strip instead of the floating long bar. */
     samsungBottomBar: Boolean = false,
     onHideKeyboard: (() -> Unit)? = null,
@@ -171,8 +177,11 @@ internal fun HardwareKeyboardToolbar(
         val density = LocalDensity.current
         // Keep normal margins when possible; do not shrink a 48dp recovery key merely for margins.
         val usableWidth = if (maxWidth >= 104.dp) maxWidth - 16.dp else maxWidth
+        val auxiliaryCount = listOf(showEmoji, showClipboard, onVoice != null, onHandwriting != null).count { it }
         val vertical = hardwareToolbarIsVertical(maxWidth.value, maxHeight.value, position, dockAtEdge)
         val mode = if (vertical) HardwareToolbarMode.FULL else hardwareToolbarMode(usableWidth.value)
+        // 窄窗口下面那一排（184 宽）放四个 48 的按钮放不下，这时改成 40。
+        val auxSize = if (mode == HardwareToolbarMode.COMPACT && auxiliaryCount > 3) 40.dp else 48.dp
         // Current language and keyboard recovery remain direct actions at every width.
         // The whole surface already drags; the narrow form does not need a separate handle.
         val essentialStacked = mode == HardwareToolbarMode.KEYBOARD_ONLY && usableWidth < 96.dp
@@ -180,7 +189,7 @@ internal fun HardwareKeyboardToolbar(
         val padding = if (hasHandle || (mode == HardwareToolbarMode.KEYBOARD_ONLY && usableWidth >= 104.dp)) 4.dp else 0.dp
         val buttonSize = minOf(48.dp, usableWidth).coerceAtLeast(0.dp)
         val horizontalWidth = when (mode) {
-            HardwareToolbarMode.FULL -> if (onVoice != null) 272.dp else 232.dp
+            HardwareToolbarMode.FULL -> hardwareToolbarFullLengthDp(auxiliaryCount).dp
             HardwareToolbarMode.COMPACT -> 184.dp
             HardwareToolbarMode.KEYBOARD_ONLY -> if (essentialStacked) buttonSize else buttonSize * 2 + padding * 2
         }
@@ -276,7 +285,7 @@ internal fun HardwareKeyboardToolbar(
                     }
                     hardwareToolbarIsVertical(maxWidth.value, maxHeight.value, target, true) -> {
                         val w = 56.dp.roundToPx()
-                        val h = (if (onVoice != null) 272.dp else 232.dp).roundToPx().coerceAtMost(constraints.maxHeight)
+                        val h = hardwareToolbarFullLengthDp(auxiliaryCount).dp.roundToPx().coerceAtMost(constraints.maxHeight)
                         val x = if (target.xFraction == 0f) margin else constraints.maxWidth - w - margin
                         val travel = (constraints.maxHeight - h).coerceAtLeast(0)
                         val m = margin.coerceAtMost(travel / 2)
@@ -357,13 +366,17 @@ internal fun HardwareKeyboardToolbar(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             val auxiliaryActions: @Composable () -> Unit = {
-                HardwareToolbarAction(Icons.Default.EmojiEmotions, "表情", "hardware-toolbar-emoji", protectedContentColor,
+                if (showEmoji) HardwareToolbarAction(Icons.Default.EmojiEmotions, "表情", "hardware-toolbar-emoji", protectedContentColor, auxSize,
                     onClick = { moreExpanded = false; onEmoji() })
-                HardwareToolbarAction(Icons.Default.ContentPaste, "剪贴板", "hardware-toolbar-clipboard", protectedContentColor,
+                if (showClipboard) HardwareToolbarAction(Icons.Default.ContentPaste, "剪贴板", "hardware-toolbar-clipboard", protectedContentColor, auxSize,
                     onClick = { moreExpanded = false; onClipboard() })
                 onVoice?.let { voice ->
-                    HardwareToolbarAction(Icons.Default.Mic, "语音输入", "hardware-toolbar-voice", protectedContentColor,
+                    HardwareToolbarAction(Icons.Default.Mic, "语音输入", "hardware-toolbar-voice", protectedContentColor, auxSize,
                         active = voiceActive, onClick = { moreExpanded = false; voice() })
+                }
+                onHandwriting?.let { hand ->
+                    HardwareToolbarAction(Icons.Outlined.Gesture, "手写", "hardware-toolbar-handwriting", protectedContentColor, auxSize,
+                        onClick = { moreExpanded = false; hand() })
                 }
             }
             val actions: @Composable () -> Unit = {

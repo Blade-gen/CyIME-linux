@@ -4185,3 +4185,8 @@ WebDAV 同步与备份	WebDAV sync and backup
 已上传到网盘	Uploaded to cloud drive
 已从网盘取回新内容	Fetched new content from cloud drive
 网盘已连通	Cloud drive reachable
+浮窗按钮	Toolbar buttons
+浮窗上放表情按钮	Show the emoji button on the toolbar
+浮窗上放剪贴板按钮	Show the clipboard button on the toolbar
+浮窗上放语音按钮	Show the voice button on the toolbar
+浮窗上放手写按钮，手写板里可切公式	Show the handwriting button on the toolbar; the pad can switch to formulas

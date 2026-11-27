@@ -78,6 +78,13 @@ fun HardwareKeyboardSettingsContent(onBack: () -> Unit) {
                 lockMessage = fixedNote) { save("lock_position", it) }
             Text(if (options.lockPosition || options.fixedEdge != null) "长按语言键选择语言。" else "拖动浮条可移动位置；长按语言键选择语言。",
                 style = MaterialTheme.typography.bodyMedium)
+            // 浮窗上放哪些按钮（11-27）：展开屏幕键盘、语言键一直在。
+            Text("浮窗按钮", style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.settingsSearchAnchor("浮窗按钮", bleed = 8.dp, bleedVertical = 4.dp).fillMaxWidth())
+            HardwareOption("表情", "浮窗上放表情按钮", options.toolbarEmoji) { save("toolbar_emoji", it) }
+            HardwareOption("剪贴板", "浮窗上放剪贴板按钮", options.toolbarClipboard) { save("toolbar_clipboard", it) }
+            HardwareOption("语音", "浮窗上放语音按钮", options.toolbarVoice) { save("toolbar_voice", it) }
+            HardwareOption("手写", "浮窗上放手写按钮，手写板里可切公式", options.toolbarHandwriting) { save("toolbar_handwriting", it) }
             Text("游戏", style = MaterialTheme.typography.titleMedium)
             HardwareOption("游戏直通", "在游戏里不弹键盘，按键直接给游戏",
                 options.gamePassthrough) { save("game_passthrough", it) }

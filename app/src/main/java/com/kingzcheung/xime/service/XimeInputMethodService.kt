@@ -2688,11 +2688,14 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                 frostedGlass = glass,
                                 selectedTextColor = hardwarePalette.selectedText,
                                 accentColor = hardwarePalette.accent,
-                                onShowKeyboard = { showScreenKeyboardFromHardware() },
+                                onShowKeyboard = { showPlainScreenKeyboardFromHardware() },
                                 onEmoji = { showScreenKeyboardFromHardware(OverlayRoute.Emoji) },
                                 onClipboard = { showScreenKeyboardFromHardware(OverlayRoute.Clipboard()) },
-                                // 「语音转文本」关着时物理键盘工具条不放麦克风。
-                                onVoice = if (state.isSttEnabled) ({ handleHardwareTool(HardwareToolShortcut.MICROPHONE) }) else null,
+                                // 「语音转文本」关着时物理键盘工具条不放麦克风；「浮窗按钮」里关掉的也不放。
+                                onVoice = if (state.isSttEnabled && state.hardwareOptions.toolbarVoice) ({ handleHardwareTool(HardwareToolShortcut.MICROPHONE) }) else null,
+                                onHandwriting = if (state.hardwareOptions.toolbarHandwriting) ({ openHandwritingFromHardware() }) else null,
+                                showEmoji = state.hardwareOptions.toolbarEmoji,
+                                showClipboard = state.hardwareOptions.toolbarClipboard,
                                 voiceActive = state.isVoiceMode,
                                 onSwitchLanguage = { switchHardwareLanguage() },
                                 languageLabel = hardwareLanguage,
@@ -4677,6 +4680,32 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         hardwareKeyboardDisplay = hardwareKeyboardDisplay.showOnScreen()
         if (route == null) keyboardViewModel.closeOverlay() else keyboardViewModel.showOverlay(route)
         applyCompactMode()
+    }
+
+    /**
+     * 实体键盘浮窗上的「手写」：进手写板，再把屏幕键盘放出来（11-27 群友：接着键盘时手写数学公式转 LaTeX，
+     * 手写板右上角有「公式」）。手写模型没装、这种语言不能手写时 toggleHandwriting 自己提示，屏幕键盘不放出来。
+     */
+    private fun openHandwritingFromHardware() {
+        if (!hasHardwareKeyboard || inputReadiness.ticket() == null) return
+        val handwriting = KeyboardPage.Main(com.kingzcheung.xime.keyboard.MainType.HANDWRITING)
+        if (keyboardViewModel.page.value != handwriting) {
+            schemaController.toggleHandwriting()
+            hardwareHandwritingOpened = keyboardViewModel.page.value == handwriting
+        }
+        if (keyboardViewModel.page.value == handwriting) showScreenKeyboardFromHardware()
+    }
+
+    /** 浮窗上的「手写」临时进的手写板；收回浮窗后点「展开屏幕键盘」时先退出，回到普通键盘（11-27）。 */
+    private var hardwareHandwritingOpened = false
+
+    /** 浮窗上的「展开屏幕键盘」：放出普通键盘。手写只在点「手写」时进，上次从浮窗进的手写这时退出。 */
+    private fun showPlainScreenKeyboardFromHardware() {
+        if (hardwareHandwritingOpened) {
+            hardwareHandwritingOpened = false
+            if (keyboardViewModel.exitTemporaryHandwriting()) com.kingzcheung.xime.handwriting.HandwritingEngine.release()
+        }
+        showScreenKeyboardFromHardware()
     }
 
     /** Collapse only the surface: the current composing text and candidate session stay alive. */
