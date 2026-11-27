@@ -2668,6 +2668,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                     keyRouter.moveHardwareCandidate(1)
                                 }
                             }
+                            // 鼠标滚轮在候选上滚一格 = 翻一页（外接鼠标的用户，11-26）。
+                            val wheelPageHardwareCandidates: (Int) -> Unit = { direction ->
+                                if (cand.hasSameSelectionSource(candidateState.value)) {
+                                    keyRouter.wheelPageHardwareCandidates(direction)
+                                }
+                            }
                             // 浮条、候选卡谁挡住了正在打的字：两者一起变淡（用户 11-20，见 HardwareBarSteady.kt）。
                             var toolbarCoversTyping by remember { mutableStateOf(false) }
                             var cardCoversTyping by remember { mutableStateOf(false) }
@@ -2709,6 +2715,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                     typingEditor = state.editorBounds,
                                     overlapFaded = toolbarCoversTyping,
                                     onCoversTyping = { cardCoversTyping = it },
+                                    onWheelPage = wheelPageHardwareCandidates.takeUnless { hardwareCandidates.association },
                                 )
                             }
                             HardwareKeyboardToolbar(
@@ -2759,7 +2766,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                         nextHardwareCandidate.takeUnless { hardwareCandidates.association },
                                         showNumberLabels = hardwareNumbers,
                                         commentsAreGlosses = hardwareGlosses && !hardwareCandidates.association,
-                                        onShown = { words, count -> keyRouter.reportHardwareShown(words, count) })
+                                        onShown = { words, count -> keyRouter.reportHardwareShown(words, count) },
+                                        onWheelPage = wheelPageHardwareCandidates.takeUnless { hardwareCandidates.association })
                                   }
                                 },
                                 showCandidatesWhenFloating = hardwareCandidates.association && !state.hardwareOptions.associationInWindow,

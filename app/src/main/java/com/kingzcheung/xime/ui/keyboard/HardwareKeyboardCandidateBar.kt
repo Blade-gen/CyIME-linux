@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.ui.keyboard
 
+import com.kingzcheung.xime.ui.common.wheelSteps
 import android.graphics.Rect
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.filled.ExpandLess
@@ -104,8 +105,12 @@ fun HardwareKeyboardCandidateBar(
     typingEditor: HardwareCursorAnchor? = null,
     overlapFaded: Boolean = false,
     onCoversTyping: (Boolean) -> Unit = {},
+    /** 鼠标滚轮在候选卡上滚一格：-1 上一页，+1 下一页（和 - = 翻页一样）；null = 不接滚轮。 */
+    onWheelPage: ((Int) -> Unit)? = null,
 ) {
     val reportBounds by rememberUpdatedState(onBoundsChanged)
+    val wheelPage by rememberUpdatedState(onWheelPage)
+    val wheelStep = remember { { direction: Int -> wheelPage?.invoke(direction); Unit } }
     val reportPreeditBounds by rememberUpdatedState(onPreeditBoundsChanged)
     val reportCovers by rememberUpdatedState(onCoversTyping)
     // 贴底时拼音画在浮条里候选左边（见 HardwareBarSteady.kt）：浮在浮条上方正好压在 App 的输入框上，
@@ -260,6 +265,7 @@ fun HardwareKeyboardCandidateBar(
                 val shape = RoundedCornerShape(HardwareCandidateCornerRadius)
                 Box(Modifier.width(contentWidth).clip(shape)
                     .then(surface?.invoke() ?: Modifier.background(cardBackgroundColor))
+                    .wheelSteps(wheelStep.takeIf { onWheelPage != null })
                     .testTag("hardware-candidate-card")
                     .onGloballyPositioned { reportBounds(it.boundsInWindow().toAndroidBounds()) }
                     // 展开、收起和屏幕键盘的候选展开同一套动效：卡片高度按面板时长过渡，内容交叉淡入（用户 10-21）。
@@ -339,12 +345,16 @@ internal fun HardwareCandidateRow(
     commentsAreGlosses: Boolean = false,
     /** 画了哪些候选、其中前几个完整显示（窄工具条放不下 10 个时翻页按它走）。 */
     onShown: ((List<String>, Int) -> Unit)? = null,
+    /** 鼠标滚轮在这一行上滚一格：-1 上一页，+1 下一页；null = 不接滚轮（候选卡里由卡片接）。 */
+    onWheelPage: ((Int) -> Unit)? = null,
 ) {
     val protectedVisuals = visuals.withTextSurface(LocalFrostedTextSurface.current)
     val context = LocalContext.current
     val shownWords = candidates.take(MAX_VISIBLE_CANDIDATES)
     val reportShown by rememberUpdatedState(onShown)
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    val wheelPage by rememberUpdatedState(onWheelPage)
+    val wheelStep = remember { { direction: Int -> wheelPage?.invoke(direction); Unit } }
+    Row(Modifier.wheelSteps(wheelStep.takeIf { onWheelPage != null }), verticalAlignment = Alignment.CenterVertically) {
         FixedCandidateStrip(shownWords, comments = comments,
             visuals = protectedVisuals,
             // 只在这一行从第一个排起时报（高亮把这一行往后挪了就是空表，不算）。

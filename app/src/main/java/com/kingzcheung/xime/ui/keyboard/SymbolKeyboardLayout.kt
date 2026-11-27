@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.ui.keyboard
 
+import com.kingzcheung.xime.ui.common.wheelPages
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -263,6 +264,7 @@ fun SymbolKeyboardLayout(
                     Modifier.fillMaxSize().padding(scaledKeyVisualPadding())
                         .clip(RoundedCornerShape(LocalKeyCornerRadius.current))
                         .background(categoryColor)
+                        .wheelPages(pagerState)
                         .horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

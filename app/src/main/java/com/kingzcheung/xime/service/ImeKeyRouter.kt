@@ -505,6 +505,21 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         }
     }
 
+    /** 鼠标滚轮在实体键盘候选上滚一格：和 - = 翻页一样（展开页开着时滚展开页）。 */
+    internal fun wheelPageHardwareCandidates(direction: Int) {
+        if (direction == 0) return
+        postRimeJob {
+            if (hasPendingCandidateCommit) return@postRimeJob
+            if (service.keyboardViewModel.candidatePageExpanded.value) {
+                withEditor { service.expandedPageScroll(direction) }
+            } else {
+                pageHardwareCandidates(service.candidateState.value, direction)
+                withEditor { service.updateUI() }
+            }
+            withEditor { publishHardwareCandidateSelection() }
+        }
+    }
+
     internal fun hardwareCandidateHighlight(
         state: CandidateState,
         english: Boolean,

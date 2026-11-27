@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.ui.keyboard
 
+import com.kingzcheung.xime.ui.common.wheelPages
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -133,7 +134,7 @@ private fun EmojiContent(
     }
     Column(Modifier.fillMaxSize().onPlaced { panelCoords[0] = it }) {
         ExpressionPanelBar(textColor, { onEmojiSelect("delete") }, leadingTabs) {
-            LazyRow(Modifier.weight(1f).testTag("emoji-categories"), state = tabs,
+            LazyRow(Modifier.weight(1f).wheelPages(pager).testTag("emoji-categories"), state = tabs,
                 horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 itemsIndexed(categories) { index, category ->
                     val samePlugin = category.isPlugin && categories.count { it.isPlugin && it.pluginId == category.pluginId } > 1

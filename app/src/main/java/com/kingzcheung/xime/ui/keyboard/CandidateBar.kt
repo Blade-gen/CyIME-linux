@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.ui.keyboard
 
+import com.kingzcheung.xime.ui.common.wheelScroll
 import com.kingzcheung.xime.service.displaySelection
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -793,7 +794,7 @@ fun CandidateBar(
                 val rowAssociation = if (associationShown < displayAssociation.size)
                     displayAssociation.subList(0, associationShown) else displayAssociation
                 LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().wheelScroll(candidateListState),
                     state = candidateListState,
                     flingBehavior = rememberCandidateFlingBehavior(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -2653,7 +2654,7 @@ private fun ScrollableCandidateRow(
     // 候选栏不要边缘拉伸回弹（这个文件里的几条横滑行都一样）：回弹没收完时，列表把每次按下都当成接着滑，
     // 点候选选不上，按着时栏尾藏起来的半截候选还会露出来（用户录屏 11-05：有的手机回弹一直收不完，
     // 横滑一下才恢复）。
-    LazyRow(Modifier.fillMaxWidth().testTag("candidate-scroll-row"), state = listState,
+    LazyRow(Modifier.fillMaxWidth().wheelScroll(listState).testTag("candidate-scroll-row"), state = listState,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(end = tailPadding),
         flingBehavior = if (longVisible) freeFling else snapFling,
         overscrollEffect = null,
