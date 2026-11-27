@@ -392,6 +392,7 @@ class RimeEngine {
                         this.sharedDataDir = sharedDataDir
                         nativeInstallSignalHandler(userDataDir)
                         notifyDeploymentStatus(true, "正在加载输入法引擎...")
+                        nativeSetDistributionVersion(com.kingzcheung.xime.BuildConfig.VERSION_NAME)
                         nativeInitialize(userDataDir, sharedDataDir)
                         mergedAlphabet = null
                         sessionReplaced()
@@ -1455,6 +1456,8 @@ class RimeEngine {
 
     // Native 方法声明
     private external fun nativeInitialize(userDataDir: String, sharedDataDir: String)
+    /** 方案 Lua 看到的平台版本（万象输入统计「平台：CyIME 1.16.0」），在 [nativeInitialize] 之前设。 */
+    private external fun nativeSetDistributionVersion(version: String)
     private external fun nativeInstallSignalHandler(userDataDir: String)
     private external fun nativeSetVerboseLogging(enabled: Boolean)
     private external fun nativeCreateSession(): Boolean

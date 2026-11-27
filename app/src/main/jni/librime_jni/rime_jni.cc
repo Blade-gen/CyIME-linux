@@ -141,6 +141,12 @@ public:
         return instance;
     }
 
+    // 应用的版本号（versionName），nativeInitialize 之前由 RimeEngine 设；没设时（电脑上的回放工具）写 dev。
+    std::string distribution_version_ = "dev";
+    void setDistributionVersion(const char* version) {
+        if (version && *version) distribution_version_ = version;
+    }
+
     void startup(const char* user_data_dir, const char* shared_data_dir) {
         if (!rime) {
             LOGE("Rime API not available");
@@ -159,10 +165,12 @@ public:
         traits.user_data_dir = user_data_dir;
         traits.log_dir = log_dir.c_str();
         traits.min_log_level = 1;
-        traits.app_name = "rime.kime";
-        traits.distribution_name = "Xime";
-        traits.distribution_code_name = "kime";
-        traits.distribution_version = "1.0.0";
+        traits.app_name = "rime.kime";  // 只用来给 glog 日志文件起名（FileLogger、日志页按 rime.kime 认），不改
+        // 方案里的 Lua 读得到（rime_api.get_distribution_code_name/version），万象的输入统计就显示「平台：…」：
+        // 以前是上游留下的 Xime / kime 1.0.0（11-26 他：「这个kime是什么? 我不是CyIME吗?」）。版本号由应用传进来。
+        traits.distribution_name = "CyIME";
+        traits.distribution_code_name = "CyIME";
+        traits.distribution_version = distribution_version_.c_str();
 
         LOGI("Setting up Rime with shared_data_dir=%s, user_data_dir=%s, log_dir=%s", 
              shared_data_dir, user_data_dir, log_dir.c_str());
@@ -2197,6 +2205,15 @@ Java_com_kingzcheung_xime_rime_RimeEngine_nativeInitialize(
 
     env->ReleaseStringUTFChars(user_data_dir, user_dir);
     env->ReleaseStringUTFChars(shared_data_dir, shared_dir);
+}
+
+JNIEXPORT void JNICALL
+Java_com_kingzcheung_xime_rime_RimeEngine_nativeSetDistributionVersion(JNIEnv* env, jobject, jstring version) {
+    if (!version) return;
+    const char* value = env->GetStringUTFChars(version, nullptr);
+    if (!value) return;
+    Rime::Instance().setDistributionVersion(value);
+    env->ReleaseStringUTFChars(version, value);
 }
 
 // 创建会话（startup 只初始化引擎，session 延迟创建）
