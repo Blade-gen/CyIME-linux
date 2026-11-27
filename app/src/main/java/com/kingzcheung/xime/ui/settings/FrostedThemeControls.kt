@@ -33,10 +33,15 @@ internal fun FrostedThemeControls(config: FrostedGlassConfig, isDark: Boolean,
     }
     Column(verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 8.dp)) {
         if (!compact) Text(if (isDark) "深色玻璃效果" else "浅色玻璃效果", style = MaterialTheme.typography.titleMedium)
+        // 系统中途关掉模糊（多半是省电模式）时滑条照样能调，存下的值等模糊回来就用上；下面写出是谁关的、怎么打开（11-25 群友反馈）。
+        val context = LocalContext.current
+        val blurOff = if (blurAvailable) null else remember(blurAvailable) { blurOffReason(context) }
         GlassSlider("模糊强度", "${config.blurRadiusDp.roundToInt()} dp" +
-            if (blurAvailable) "" else " · 当前系统不可用", config.blurRadiusDp, 0f..40f, enabled = blurAvailable) {
+            if (blurOff == null) "" else " · 现在没有模糊", config.blurRadiusDp, 0f..40f, enabled = AndroidPlatform.windowBlur) {
             onChange(config.copy(blurRadiusDp = it.roundToInt().toFloat()))
         }
+        if (blurOff != null) Text(blurOff, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         // 白色玻璃底色最少 WHITE_GLASS_PANEL_OPACITY（见 FrostedKeyColors），没拖过时写出实际值；
         // 在浅色页拖过就按滑条显示，工具栏也跟着（lightPanelCustom）。
         val whiteGlassFloor = com.kingzcheung.xime.ui.keyboard.WHITE_GLASS_PANEL_OPACITY
@@ -95,4 +100,25 @@ private fun rememberCrossWindowBlurAvailable(): Boolean {
         }
     }
     return available || SamsungWindowBlur.isAvailable
+}
+
+/**
+ * 系统为什么不给窗口模糊。安卓 12 起系统在这几种情况下关掉所有应用的窗口模糊（isCrossWindowBlurEnabled 变 false）：
+ * 省电模式、开发者选项「停用窗口级模糊」、正在用硬件通道播放视频，还有机器本身不支持。前两种能查到，直接说怎么打开。
+ */
+internal fun blurOffReason(context: android.content.Context): String {
+    if (!AndroidPlatform.windowBlur) return "安卓 12 起系统才支持窗口模糊，这台手机的系统用不了"
+    val powerSave = runCatching {
+        context.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true
+    }.getOrDefault(false)
+    val developerOff = runCatching {
+        android.provider.Settings.Global.getInt(context.contentResolver, "disable_window_blurs", 0) != 0
+    }.getOrDefault(false)
+    return blurOffText(powerSave, developerOff)
+}
+
+internal fun blurOffText(powerSave: Boolean, developerOff: Boolean): String = when {
+    powerSave -> "省电模式开着，系统把所有应用的模糊都关了；关掉省电模式就恢复，调好的强度会保留"
+    developerOff -> "开发者选项里开了「停用窗口级模糊」，关掉它就恢复，调好的强度会保留"
+    else -> "系统暂时关了模糊（比如正在播放视频，或这台手机不支持），恢复后自动用上调好的强度"
 }

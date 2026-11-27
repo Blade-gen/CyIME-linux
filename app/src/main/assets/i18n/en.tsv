@@ -1807,6 +1807,11 @@ ing 放在 Shift 键上	ing on the Shift key
 浅色玻璃效果	Light glass effect
 模糊强度	Blur strength
  · 当前系统不可用	 · not available on this system
+ · 现在没有模糊	 · blur is off now
+安卓 12 起系统才支持窗口模糊，这台手机的系统用不了	Window blur needs Android 12 or later; this system cannot use it
+省电模式开着，系统把所有应用的模糊都关了；关掉省电模式就恢复，调好的强度会保留	Battery saver is on, so the system turned blur off for every app. Turn battery saver off to get it back; your strength is kept
+开发者选项里开了「停用窗口级模糊」，关掉它就恢复，调好的强度会保留	"Disable window blurs" is on in Developer options. Turn it off to get blur back; your strength is kept
+系统暂时关了模糊（比如正在播放视频，或这台手机不支持），恢复后自动用上调好的强度	The system has turned blur off for now (for example while a video plays, or this phone does not support it). Your strength applies when it comes back
 背景不透明度	Background opacity
 按键不透明度	Key opacity
  · 实际 {0}%	 · actual {0}%
