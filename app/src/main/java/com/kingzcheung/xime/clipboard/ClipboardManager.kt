@@ -241,6 +241,11 @@ class ClipboardManager private constructor(private val context: Context) {
                         images.dismissPreview()
                         return
                     }
+                    // 关了「最近截图」：系统截屏顺手放进剪贴板的截图也不记（#688 #604），自己复制的图片照常记。
+                    if (!images.recentScreenshotsWanted() && context.isSystemScreenshotClip(Uri.parse(imageSource.uri), clipData.description.label)) {
+                        images.dismissPreview()
+                        return
+                    }
                     fun mimeOf(source: CopiedImageSource) = source.resolvedMime?.takeIf { it.startsWith("image/") } ?: imageMime ?: "image/png"
                     // 一次复制了几张图（相册多选）：每张都记进图片历史，只给第一张弹提示（#174）。
                     images.capture(Uri.parse(imageSource.uri), clipData.description.timestamp, mimeOf(imageSource),
@@ -1094,3 +1099,13 @@ internal enum class ClipPrivacy { NORMAL, SECRET, PRIVATE }
 /** 一条复制里的一项：文字、链接、intent 各自原样，[coerce] 交给系统转成文字（只在前面都没有时才调）。 */
 internal class ClipPart(val text: CharSequence?, val uri: String?, val intentUri: String?,
     val coerce: () -> CharSequence? = { null })
+
+/** 这张复制的图是不是系统截屏时自动放进剪贴板的（见 [ScreenshotImageSource.isSystemScreenshotClip]）。 */
+internal fun Context.isSystemScreenshotClip(uri: Uri, label: CharSequence?): Boolean {
+    val name = runCatching {
+        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull()
+    return ScreenshotImageSource.isSystemScreenshotClip(uri.authority, label, name)
+}

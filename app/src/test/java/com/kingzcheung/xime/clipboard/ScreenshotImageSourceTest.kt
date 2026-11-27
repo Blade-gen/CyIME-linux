@@ -86,4 +86,16 @@ class ScreenshotImageSourceTest {
         assertTrue(filter.arguments.contains("screen\\_shot%"))
         assertEquals(filter.arguments.size, filter.selection.count { it == '?' })
     }
+
+    @Test
+    fun systemScreenshotClipIsRecognisedButOwnCopiesAreNot() {
+        // 截屏预览里「复制」、MIUI 截屏自动复制：来源或文件名是截图（#688 #604）
+        assertTrue(ScreenshotImageSource.isSystemScreenshotClip("com.android.systemui.fileprovider", null, "Screenshot_20261127-203011.png"))
+        assertTrue(ScreenshotImageSource.isSystemScreenshotClip("com.miui.screenshot.fileprovider", null, null))
+        assertTrue(ScreenshotImageSource.isSystemScreenshotClip("com.example", "截屏", null))
+        // 自己在相册、聊天里复制的图片照常记
+        assertFalse(ScreenshotImageSource.isSystemScreenshotClip("media", null, "IMG_20261127_203011.jpg"))
+        assertFalse(ScreenshotImageSource.isSystemScreenshotClip("com.tencent.mm.external.fileprovider", "", "mmexport1764240000000.jpg"))
+        assertFalse(ScreenshotImageSource.isSystemScreenshotClip(null, null, null))
+    }
 }

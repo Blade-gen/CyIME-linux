@@ -74,4 +74,17 @@ internal object ScreenshotImageSource {
         }
         return QueryFilter("(${terms.joinToString(" OR ")})", arguments)
     }
+
+    /**
+     * 系统截屏时自己把截图放进剪贴板的那一下（不少手机截屏会这样，#688 #604）：按图片来源、复制标签、文件名认。
+     * 关了「最近截图」时这种不记进剪贴板；用户在相册里自己复制的照片（文件名、来源都不像截图）照常记。
+     */
+    fun isSystemScreenshotClip(authority: String?, label: CharSequence?, displayName: String?): Boolean {
+        val source = authority?.lowercase(Locale.ROOT).orEmpty()
+        if ("screenshot" in source || "screencapture" in source || "screenrecorder" in source) return true
+        val tag = label?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        if (tag.isNotEmpty() && namePrefixes.any { tag.startsWith(it) }) return true
+        // 安卓 13 起截屏预览里的「复制」走 systemui 的 FileProvider，文件名就是截图名。
+        return matches(displayName, null, null)
+    }
 }
