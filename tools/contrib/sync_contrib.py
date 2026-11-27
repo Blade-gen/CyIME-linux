@@ -11,6 +11,8 @@
 4. 滑行：合并 glide/v1 内的练习，按贡献者与样本编号去重 → D:/CyIME-Data/glide_contrib/samples.jsonl。
 5. 打错的句子：词库数据集 typo/v1 下的上报交给 tools/typo_reports/ingest.py，先过评测排除表
    （D:/CyIME-Data/typo_reports/exclude-list.txt）→ D:/CyIME-Data/typo_reports/。没有排除表清单就跳过。
+6. 问题反馈：词库数据集 feedback/v1 下的反馈交给 tools/feedback/unpack_feedback.py，一份一个文件夹
+   → D:/CyIME-Data/feedback/（index.md 是总表，按反馈编号找）。
 兼容原接收端的无版本手写与词库目录。数据只放 D:/CyIME-Data。
 
 用法：python tools/contrib/sync_contrib.py [--no-replay] [--skip-download]
@@ -146,6 +148,9 @@ def main(argv=None) -> int:
                        check=True)
     else:
         print(f"打错的句子：没有评测排除表清单 {typo_list}，不整理（防止评测句子混进训练）")
+
+    subprocess.run([sys.executable, str(ROOT / "tools/feedback/unpack_feedback.py"), "--cloud", str(dict_cloud / "feedback"),
+                    "--out", str(DATA / "feedback")], check=True)
     return 0
 
 

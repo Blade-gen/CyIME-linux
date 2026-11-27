@@ -2,24 +2,16 @@ package com.kingzcheung.xime.report
 
 import android.content.Context
 import androidx.annotation.WorkerThread
-import com.kingzcheung.xime.handwriting.training.HandwritingContribution
 import com.kingzcheung.xime.settings.IncognitoState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
-import java.util.zip.GZIPOutputStream
 
 /**
  * 「打错的句子」：在输入法里一点就能把打错的句子交给作者，不用到群里 @ 人。
@@ -37,7 +29,6 @@ import java.util.zip.GZIPOutputStream
 object TypoReports {
     const val PREF_RECORDING = "typo_report_recording"
     const val BUTTON_ID = "typo_report"
-    const val UPLOAD_URL = HandwritingContribution.UPLOAD_URL
     const val MAX_KEPT = 100
     const val KEEP_DAYS = 14
     const val MAX_UPLOAD = 100
@@ -136,7 +127,7 @@ object TypoReports {
         return id
     }
 
-    fun uploadAvailable(): Boolean = UPLOAD_URL.isNotEmpty()
+    fun uploadAvailable(): Boolean = ContribUpload.available()
 
     /** 要上传或分享的内容：一行一条 JSON。 */
     fun encode(context: Context, reports: List<TypoReport>, appVersion: String): String {
@@ -147,23 +138,10 @@ object TypoReports {
     /** 上传选中的几条，成功后从手机上删掉。在 IO 线程调用；接收端回 ok 才算成功，否则抛异常（页面提示改用分享）。 */
     @WorkerThread
     fun upload(context: Context, reports: List<TypoReport>, appVersion: String) {
-        check(uploadAvailable()) { "还不能上传" }
         check(consented(context)) { "还没同意" }
-        val body = gzip(encode(context, reports, appVersion).toByteArray(Charsets.UTF_8))
+        val body = ContribUpload.gzip(encode(context, reports, appVersion).toByteArray(Charsets.UTF_8))
         check(body.size <= MAX_UPLOAD_BYTES) { "太多了，请分几次传" }
-        val request = Request.Builder().url(UPLOAD_URL)
-            .header("User-Agent", "CyIME/$appVersion")
-            .header("X-CyIME-Writer", writerId(context))
-            .header("X-CyIME-Format", "${TypoReport.FORMAT}/${TypoReport.VERSION}")
-            .post(body.toRequestBody("application/gzip".toMediaType()))
-            .build()
-        client.newCall(request).execute().use { response ->
-            val receipt = runCatching { JSONObject(response.body.string()) }.getOrNull()
-            if (!response.isSuccessful || receipt?.optBoolean("ok") != true || receipt.optInt("count", 0) < 1) {
-                throw IllegalStateException(receipt?.optString("error")?.takeIf { it.isNotBlank() }
-                    ?: "上传未获确认（${response.code}）")
-            }
-        }
+        ContribUpload.post(body, "${TypoReport.FORMAT}/${TypoReport.VERSION}", writerId(context), appVersion)
         remove(reports.map { it.id }.toSet())
     }
 
@@ -244,18 +222,4 @@ object TypoReports {
     private fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())
 
     private fun newId(): String = UUID.randomUUID().toString().replace("-", "").take(12)
-
-    private val client by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .build()
-    }
-
-    private fun gzip(bytes: ByteArray): ByteArray {
-        val out = ByteArrayOutputStream()
-        GZIPOutputStream(out).use { it.write(bytes) }
-        return out.toByteArray()
-    }
 }

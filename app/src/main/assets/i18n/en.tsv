@@ -4221,3 +4221,59 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 改想打的句子	Edit the sentence you meant
 删掉这条	Delete this item
 会把勾选的这几条发给作者，只用来改进打字：打的字母或数字、出来的句子、想打的句子、候选栏前几个、输入方式、哪一天、应用版本和一个随机编号。不发你在哪个应用里打的、前后文字和几点钟。	The ticked items are sent to the author only to improve typing: the letters or digits typed, the sentence that came out, the sentence you meant, the top candidates, input method, date, app version and a random ID. The app you typed in, surrounding text and time of day are not sent.
+CyIME 默认使用本地输入与识别。主动启用在线语音或其他联网服务时，相应音频或文本会发送给您选择的服务商。手写贡献和贡献滑行轨迹须同意 CC0 1.0 才能向魔搭上传。手写包含题目、笔迹、时间、识别结果（如有）、机型、版本及随机编号。滑行只在「贡献滑行轨迹」页开启贡献时发送题目、布局、轨迹及随机编号，平时打字不记录。贡献样本可公开使用。在「贡献词库」页分享或上传时，只有列表里勾选的词、拼音和次数，用于改进 CyIME 词库。在「打错的句子」页上传或分享时，只有勾选的那几条：按键、出来的句子、想打的句子、当时候选栏前几个、输入方式、日期、版本及随机编号，用于改进打字；「自动记下打错的句子」默认关闭，记下的只存在本机。在「问题反馈」页上传或分享时，只有你写的问题、勾选的日志、机型、系统、键盘设置、用过键盘的应用名、版本及随机编号，用于查问题；录日志要自己点开始，日志里打的字在记下之前就换成记号，录下的只存在本机。平时手写和打字的原文不会自动上传。	CyIME uses on-device input and recognition by default. When you turn on online voice or other network services, the related audio or text is sent to the provider you choose. Handwriting and glide-path contributions require agreeing to CC0 1.0 before uploading to ModelScope. Handwriting includes prompts, strokes, timing, recognition results (if any), device model, version and a random ID. Glide data is only sent when contribution is turned on in “Contribute glide paths”, with prompts, layout, paths and a random ID; everyday typing isn't recorded. Contributed samples may be used publicly. When sharing or uploading from “Contribute dictionary”, only the ticked words, pinyin and counts in the list are sent, to improve CyIME's dictionary. When uploading or sharing from “Typos to report”, only the ticked items are sent: the keys, the sentence that came out, the sentence you meant, the top candidates at the time, input method, date, version and a random ID, to improve typing; “Record typos automatically” is off by default and what it records stays on this device. When uploading or sharing from “Report a problem”, only what you wrote, the ticked logs, device model, system, keyboard settings, names of the apps where you used the keyboard, version and a random ID are sent, to track down the problem; logging only starts when you tap Start, typed text is replaced by placeholders before it is written, and logs stay on this device. What you normally handwrite and type is never uploaded automatically.
+问题反馈	Report a problem
+录日志	Log
+开始记录了。把问题弄出来一次，再点菜单里的「录日志」结束	Logging started. Make the problem happen once, then tap “Log” in the menu again to stop
+这次没有录到日志	Nothing was logged this time
+还没有记下东西	Nothing recorded yet
+删掉 {0} 段	Delete {0}
+填写问题（不带日志）	Describe the problem (no logs)
+填写问题，带上 {0} 段日志	Describe the problem with {0} logs
+只记键盘自己的运行情况：用到哪些功能、出了什么错、在哪个应用里用的。你打的字在记下来之前就换成了「〔3字〕」这样的记号；无痕和密码框里不记。录下的只存在这台手机上，点上传才发出去。	Only the keyboard's own activity is logged: which features were used, what went wrong and which app it was used in. What you type is replaced by placeholders like “〔3字〕” before it is written; nothing is logged in incognito or password fields. Logs stay on this phone until you tap Upload.
+还没有录下的日志	No logs yet
+录下的日志（已选 {0} / {1} 段）	Logs ({0} / {1} selected)
+删掉选中的 {0} 段日志？	Delete the {0} selected logs?
+只删这台手机上的，删了找不回来。	They are only deleted from this phone, and can't be recovered.
+删掉	Delete
+遇到问题？录下来发给作者	Ran into a problem? Record it for the author
+1. 点「开始记录」\n2. 去把问题弄出来一次\n3. 回到这里点「结束」，写一句出了什么问题，点上传	1. Tap “Start logging”\n2. Make the problem happen once\n3. Come back, tap “Stop”, write what went wrong and upload
+也可以在键盘菜单里点「录日志」开始、结束。	You can also start and stop with “Log” in the keyboard menu.
+开始记录	Start logging
+问题偶尔才出？一直记着	Only happens now and then? Keep logging
+正在记录 · {0}	Logging · {0}
+去把问题弄出来一次，再回来点「结束」。	Make the problem happen once, then come back and tap “Stop”.
+结束，填写问题	Stop and describe the problem
+一直记着 · 已开 {0}	Keep logging · on for {0}
+只留最近一段。问题出现后回到这里点「存下刚才这段」；闪退、卡死时会自动存一段。{0}后自动关。	Only the most recent part is kept. When the problem happens, come back and tap “Save what just happened”; a part is also saved automatically after a crash or freeze. Turns off by itself in {0}.
+存下刚才这段，填写问题	Save what just happened and describe it
+关掉一直记着	Stop keep logging
+手动录	Manual
+一直记着	Keep logging
+出错时自动存	Saved on error
+已上传	Uploaded
+看看内容	View
+填写问题	Describe the problem
+分享问题反馈	Share problem report
+出了什么问题	What went wrong
+比如：在微信里用九键，打着打着候选栏不见了	e.g. In WeChat with the 9-key layout, the candidate bar disappeared while typing
+怎么弄出来的（可以不写）	How to make it happen (optional)
+别写手机号、密码这类信息。	Don't include phone numbers, passwords or similar.
+一起发的日志	Logs to send
+没有录下的日志，也可以只发文字。	No logs recorded; you can send just the text.
+还会自动带上：{0}	Also attached automatically: {0}
+键盘设置 {0} 项	{0} keyboard settings
+看看要发的全部内容	View everything that will be sent
+要发的内容	What will be sent
+会把这份反馈发给作者，只用来查问题：你写的问题、勾选的日志、机型和系统、键盘设置、在哪些应用里用过键盘（应用名）、应用版本和一个随机编号。日志里没有你打的字：文字在记下来之前就换成了「〔3字〕」这样的记号。	This report is sent to the author only to track down the problem: what you wrote, the ticked logs, device model and system, keyboard settings, the names of the apps where you used the keyboard, app version and a random ID. The logs contain nothing you typed: text is replaced by placeholders like “〔3字〕” before it is written.
+传好了，谢谢	Sent, thank you
+反馈编号	Report number
+到群里说这个编号，作者就能找到这份反馈和日志。	Mention this number in the group and the author can find this report and its logs.
+复制编号	Copy number
+正在读…	Loading…
+太长了，这里只显示最后一部分；发出去的是整份。	Too long; only the last part is shown here. The whole thing is sent.
+关上	Close
+太大了，请少选几段	Too large; pick fewer logs
+{0} 分 {1} 秒	{0} min {1} s
+{0} 小时 {1} 分	{0} h {1} min
+{0} 天 {1} 小时	{0} d {1} h

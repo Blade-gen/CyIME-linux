@@ -4082,6 +4082,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             lastEditorIdentity?.let { (pkg, field, _) -> pkg?.takeIf { it.isNotEmpty() }?.let { VoiceFieldKey(it, field) } },
             attribute.voiceFieldKey())
         lastEditorIdentity = identity
+        // 调试级（开发版调试日志、「问题反馈」录日志时才写）：换到哪个应用、什么输入框。不含文字。
+        FileLogger.i("InputLifecycle") {
+            "start app=${attribute?.packageName} inputType=0x${Integer.toHexString(attribute?.inputType ?: 0)} " +
+                "imeOptions=0x${Integer.toHexString(attribute?.imeOptions ?: 0)} restarting=$restarting sameField=$sameField"
+        }
         // Search belongs to the field it was opened in; another field starts without it.
         if (!sameField) closeClipboardSearch(openBoard = false)
         // 换了输入框：上一处刚上屏的词不再跟着退格减学习。
@@ -6329,6 +6334,30 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 combo.id, combo.label)
         }
         schemaController.openSettings(com.kingzcheung.xime.ui.settings.SettingsRoutes.TypoReport)
+    }
+
+    /**
+     * 菜单「录日志」（问题反馈）：没在录就开始手动录，提示去把问题弄出来；正在手动录就结束，打开「问题反馈」填问题；
+     * 一直记着时存下刚才这段再打开。整理日志在页面里做（后台线程）。
+     */
+    internal fun onFeedbackLogButton() {
+        val feedback = com.kingzcheung.xime.feedback.Feedbacks
+        feedback.init(this)
+        when (feedback.live.value?.mode) {
+            null -> {
+                feedback.startManual(this)
+                Toast.makeText(this, com.kingzcheung.xime.ui.i18n.UiTexts.text(this,
+                    "开始记录了。把问题弄出来一次，再点菜单里的「录日志」结束"), Toast.LENGTH_LONG).show()
+            }
+            com.kingzcheung.xime.feedback.Recording.Mode.MANUAL -> {
+                feedback.pendingAction = com.kingzcheung.xime.feedback.Feedbacks.Action.FINISH
+                schemaController.openSettings(com.kingzcheung.xime.ui.settings.SettingsRoutes.Feedback)
+            }
+            else -> {
+                feedback.pendingAction = com.kingzcheung.xime.feedback.Feedbacks.Action.SAVE_RECENT
+                schemaController.openSettings(com.kingzcheung.xime.ui.settings.SettingsRoutes.Feedback)
+            }
+        }
     }
 
     /** 打出来的汉字按当前输入语言的写法标上（和键盘上一样，见 inputTextLocaleTag）；粘贴的原文不标。 */

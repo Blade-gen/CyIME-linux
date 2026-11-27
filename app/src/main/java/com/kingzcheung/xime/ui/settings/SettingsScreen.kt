@@ -357,6 +357,7 @@ fun SettingsScreen(
                 onNavigateToCredits = { navController.navigate(SettingsRoutes.Credits) },
                 onNavigateToReleaseNotes = { navController.navigate(SettingsRoutes.ReleaseNotes) },
                 onNavigateToLogViewer = { navController.navigate(SettingsRoutes.LogViewer) },
+                onNavigateToFeedback = { navController.navigate(SettingsRoutes.Feedback) },
                 onNavigateToStorageSpace = { navController.navigate(SettingsRoutes.StorageSpace) }
             )
         }
@@ -372,6 +373,9 @@ fun SettingsScreen(
                 onNavigateToModels = { navController.navigate(SettingsRoutes.ModelLocal) },
                 onNavigateToPerformance = { navController.navigate(SettingsRoutes.Performance) }
             )
+        }
+        composable(SettingsRoutes.Feedback) {
+            FeedbackScreen(onBack = { navController.popBackStack() })
         }
         composable(SettingsRoutes.LogViewer) {
             LogViewerScreen(

@@ -3,6 +3,7 @@ package com.kingzcheung.xime.util
 import android.content.Context
 import android.util.Log
 import com.kingzcheung.xime.BuildConfig
+import com.kingzcheung.xime.feedback.FeedbackRecorder
 import com.kingzcheung.xime.settings.SettingsPreferences
 import java.io.BufferedWriter
 import java.io.File
@@ -68,6 +69,8 @@ object FileLogger {
                 .lowercase().filter { it.isLetterOrDigit() }.let { if (it.isEmpty()) "" else "-$it" }
             
             openLogFile()
+            // 「问题反馈」录日志：每个进程都跟着 files/feedback/live/ACTIVE 开关（见 FeedbackRecorder）。
+            runCatching { FeedbackRecorder.init(context.filesDir, processSuffix) }
             cleanOldLogs()
             cleanRimeLogs(context)
             cleanOrphanedLogs()
@@ -146,31 +149,39 @@ object FileLogger {
         verboseLoggingEnabled = enabled
     }
     
-    fun isVerboseLoggingEnabled(): Boolean = BuildConfig.DEBUG && verboseLoggingEnabled
+    /**
+     * 要不要拼调试级日志：开发版开了调试日志，或者用户在「问题反馈」里正在录日志（公开版也录，
+     * 只写进录制文件，过 LogRedactor 去掉文字，不进平时的日志文件、不进 logcat）。
+     */
+    fun isVerboseLoggingEnabled(): Boolean = debugVerbose() || FeedbackRecorder.capturing
+
+    private fun debugVerbose(): Boolean = BuildConfig.DEBUG && verboseLoggingEnabled
+
+    private fun verbose(level: Char, tag: String, message: String) {
+        if (debugVerbose()) {
+            when (level) { 'V' -> Log.v(tag, message); 'D' -> Log.d(tag, message); else -> Log.i(tag, message) }
+            writeToFile(level.toString(), tag, message)
+        }
+        if (FeedbackRecorder.capturing) FeedbackRecorder.offer(level, tag, message)
+    }
 
     fun v(tag: String, message: String) {
-        if (!isVerboseLoggingEnabled()) return
-        Log.v(tag, message)
-        writeToFile("V", tag, message)
+        if (isVerboseLoggingEnabled()) verbose('V', tag, message)
     }
-    
+
     fun d(tag: String, message: String) {
-        if (!isVerboseLoggingEnabled()) return
-        Log.d(tag, message)
-        writeToFile("D", tag, message)
+        if (isVerboseLoggingEnabled()) verbose('D', tag, message)
     }
-    
+
     fun i(tag: String, message: String) {
-        if (!isVerboseLoggingEnabled()) return
-        Log.i(tag, message)
-        writeToFile("I", tag, message)
+        if (isVerboseLoggingEnabled()) verbose('I', tag, message)
     }
 
     /** 高频路径先检查开关，关闭时连字符串插值也不执行。 */
     inline fun i(tag: String, message: () -> String) {
         if (isVerboseLoggingEnabled()) i(tag, message())
     }
-    
+
     fun w(tag: String, message: String, throwable: Throwable? = null) {
         Log.w(tag, message, throwable)
         val fullMessage = if (throwable != null) {
@@ -203,6 +214,9 @@ object FileLogger {
     
     private fun writeToFile(level: String, tag: String, message: String) {
         if (!isInitialized) return
+        if (level != "V" && level != "D" && level != "I" && FeedbackRecorder.capturing) {
+            FeedbackRecorder.offer(level[0], tag, message)
+        }
         try {
             val timestamp = dateFormat.format(LocalDateTime.now())
             val logLine = "$timestamp [$level] $tag: $message\n"

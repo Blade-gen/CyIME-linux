@@ -3521,7 +3521,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             val result = service.rimeEngine.forgetCandidateAtRevision(engineIndex, snapshot.engineRevision)
             FileLogger.i(
                 XimeInputMethodService.TAG,
-                "ForgetCandidate: text='$text' display=$displayIndex engine=$engineIndex result=$result"
+                "ForgetCandidate: len=${text.length} display=$displayIndex engine=$engineIndex result=$result"
             )
             if (result == 2 && demoteEnglishWord(text)) return@postRimeJob
             if (result != 0) {
@@ -3680,7 +3680,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             val result = service.rimeEngine.forgetCandidateAtRevision(globalIndex, snapshot.engineRevision, global = true)
             FileLogger.i(
                 "ImeKeyRouter",
-                "forgetCandidateGlobal: text='$text' index=$globalIndex result=$result"
+                "forgetCandidateGlobal: len=${text.length} index=$globalIndex result=$result"
             )
             if (result == 2 && demoteEnglishWord(text)) return@postRimeJob
             if (result == 0) return@postRimeJob
@@ -3700,7 +3700,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         postRimeJob {
             if (!snapshot.hasSameSelectionSource(service.candidateState.value)) return@postRimeJob
             val done = service.rimeEngine.setCandidatePinnedAtRevision(text, pinned, snapshot.engineRevision)
-            FileLogger.i(XimeInputMethodService.TAG, "PinCandidate: text='$text' pinned=$pinned result=$done")
+            FileLogger.i(XimeInputMethodService.TAG, "PinCandidate: len=${text.length} pinned=$pinned result=$done")
             if (done) {
                 withEditor { service.updateUI() }
             } else if (pinned) {
@@ -3720,7 +3720,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         postRimeJob {
             if (!snapshot.hasSameSelectionSource(service.candidateState.value)) return@postRimeJob
             val done = service.rimeEngine.setCandidatePinnedAtPlace(text, place, snapshot.engineRevision)
-            FileLogger.i(XimeInputMethodService.TAG, "PinCandidateAt: text='$text' place=$place result=$done")
+            FileLogger.i(XimeInputMethodService.TAG, "PinCandidateAt: len=${text.length} place=$place result=$done")
             if (done) {
                 withEditor { service.updateUI() }
             } else {
