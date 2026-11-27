@@ -19,8 +19,8 @@ internal object VoiceUserWords {
     private val running = AtomicBoolean(false)
 
     fun refreshIfStale(context: Context) {
-        val app = context.applicationContext
-        val file = File(app.filesDir, VoiceWords.USER_FILE)
+        val app = context.applicationContext ?: return
+        val file = File(app.filesDir ?: return, VoiceWords.USER_FILE)
         if (file.isFile && System.currentTimeMillis() - file.lastModified() < REFRESH_MS) return
         if (!running.compareAndSet(false, true)) return
         Thread({
