@@ -10,7 +10,7 @@ import java.nio.file.Files
 
 /**
  * #214：九键上 高兴 4269464 和 高中 42694664、行 9464 和 中 94664 划出来是同一条线，首选只能按词频猜，猜错的一直错。
- * 点过一次备选就记住，下次划同一条线先出点过的词。
+ * 点过一次备选就记住，下次划同一条线给点过的词加一份习惯权重（GlideRanking.HABIT），没有前文时它排第一。
  */
 class T9GlideMemoryTest {
     private val w = 120f
@@ -26,6 +26,13 @@ class T9GlideMemoryTest {
     private val codeEntries = T9Glide.codeEntries(entries)
     private val index = codeEntries.toMap()
     private val wordOf: (String) -> String? = { code -> index[code]?.let { words.getOrNull(it) } }
+    /** 和上线一样：一个数字串上各拼音最常用的词，最多 4 个。 */
+    private val wordsOnCode: Map<String, List<String>> = HashMap<String, MutableList<String>>().apply {
+        this@T9GlideMemoryTest.entries.forEachIndexed { i, syllables ->
+            val code = T9Glide.digits(syllables.joinToString("")) ?: return@forEachIndexed
+            getOrPut(code) { ArrayList() }.let { if (it.size < 4) it += words[i] }
+        }
+    }
     private val lines = T9Glide.lines(codeEntries.map { it.first })
     private val decoder = GlideDecoder(T9Glide.keyboard(keys), codeEntries.map { it.first }, T9Glide.MAX_ENDPOINT)
 
@@ -45,11 +52,17 @@ class T9GlideMemoryTest {
         return xs.toFloatArray() to ys.toFloatArray()
     }
 
-    private fun glide(digits: String, preferred: String?): Pair<String, List<String>> {
+    /** 和 GlideLexicon.t9Glide 一样：前 8 名加同一条线上的词，按习惯重排（这里没有前文）。 */
+    private fun rank(digits: String, preferred: String?): List<String> {
         val (xs, ys) = trace(digits)
-        val found = decoder.decode(xs, ys, limit = 3).map { it.word }
-        val line = GlideDecoder.collapseRepeats(found.first())
-        val ranked = T9GlideMemory.promote(found, preferred, lines[line].orEmpty(), wordOf)
+        val decoded = decoder.decode(xs, ys, limit = GlideLexicon.T9_RANK_POOL)
+        val pool = (decoded + decoded.flatMap { decoder.sameShape(it) }).distinctBy { it.word }
+            .sortedWith(compareBy<GlideCandidate> { it.cost }.thenBy { it.word })
+        return GlideRanking.rerank(pool, { wordsOnCode[it].orEmpty() }, null, preferred).map { it.word }
+    }
+
+    private fun glide(digits: String, preferred: String?): Pair<String, List<String>> {
+        val ranked = rank(digits, preferred)
         return ranked.first() to T9Glide.alternatives(ranked, { lines[it].orEmpty() }, wordOf).take(2)
     }
 
@@ -62,17 +75,15 @@ class T9GlideMemoryTest {
         val (after, afterAlternatives) = glide("4269464", "高兴")
         assertEquals("4269464", after)
         assertTrue(afterAlternatives.toString(), "高中" in afterAlternatives)
-        // 行 和 中 同理。
+        // 行 和 中 同理；晚安 和 早餐 也是。
         assertEquals("9464", glide("9464", "行").first)
+        assertEquals("92626", glide("92626", "晚安").first)
     }
 
-    @Test fun unknownOrUnreachableChoiceChangesNothing() {
-        val (xs, ys) = trace("4269464")
-        val found = decoder.decode(xs, ys, limit = 3).map { it.word }
-        val line = lines[GlideDecoder.collapseRepeats(found.first())].orEmpty()
-        assertEquals(found, T9GlideMemory.promote(found, null, line, wordOf))
-        assertEquals(found, T9GlideMemory.promote(found, "不在这条线上", line, wordOf))
-        assertEquals(found, T9GlideMemory.promote(found, wordOf(found.first()), line, wordOf))
+    @Test fun unknownOrAlreadyFirstChoiceChangesNothing() {
+        val plain = rank("4269464", null)
+        assertEquals(plain, rank("4269464", "不在这条线上"))
+        assertEquals(plain, rank("4269464", wordOf(plain.first())))
     }
 
     @Test fun choicesPersistAndOldOnesAreDropped() {

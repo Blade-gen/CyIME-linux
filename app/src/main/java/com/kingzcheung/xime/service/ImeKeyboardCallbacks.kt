@@ -104,6 +104,22 @@ internal fun rememberImeKeyboardCallbacks(
                 if (service.t9PartialSegments.isNotEmpty() || service.candidateState.value.inputText.isEmpty()) ""
                 else T9GlideAlternatives.digitsOf(service.sessionController.engineInput).orEmpty()
             },
+            glideLeftContext = glide@{
+                // 连着划几个词时前面几个还在组合里：光标前的组合文字（输入框里显示的编码）去掉，换成组合排第一的那句。
+                if (service.isSecretEditor()) return@glide null
+                val before = runCatching {
+                    service.currentInputConnection?.getTextBeforeCursor(24, android.view.inputmethod.InputConnection.GET_TEXT_WITH_STYLES)
+                }.getOrNull() ?: return@glide null
+                val composingStart = (before as? android.text.Spanned)?.let { text ->
+                    text.getSpans(0, text.length, Any::class.java)
+                        .filter { text.getSpanFlags(it) and android.text.Spanned.SPAN_COMPOSING != 0 }
+                        .minOfOrNull { text.getSpanStart(it) }
+                }?.takeIf { it >= 0 } ?: before.length
+                val committed = before.subSequence(0, composingStart).toString()
+                val state = service.candidateState.value
+                if (state.inputText.isEmpty() && service.t9PartialSegments.isEmpty()) committed
+                else committed + service.t9PartialSegments.joinToString("") { it.text } + state.candidates.firstOrNull().orEmpty()
+            },
             inputCommands = service.inputCommands,
             onT9UnconsumedDelete = service.keyRouter::processDeleteKey,
             onRetryRejectedCommit = service.keyRouter::retryRejectedCommit,

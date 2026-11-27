@@ -94,10 +94,12 @@ object GlideLexicon {
         xs: FloatArray, ys: FloatArray, left: String? = null): List<GlideCandidate> = decodeOrEmpty {
         if (!chinese) return@decodeOrEmpty decodeTrimmingTail(xs, ys, keyboard.keyUnit, decoder(context, keyboard)::decode)
         val candidates = decodeTrimmingTail(xs, ys, keyboard.keyUnit, chineseDecoder(context, keyboard, doublePinyin)::decode)
-        // 中文按前文重排（[ChineseGlideContext]）；没有前文就不碰词组模型。
+        // 中文按前文重排（[GlideRanking]）；没有前文就不碰词组模型。
         if (left.isNullOrEmpty() || candidates.size < 2) candidates
-        else ChineseGlideContext.rerank(candidates, left, chineseWordOf(context, doublePinyin),
-            ChineseGlideContext.model(context.applicationContext.filesDir))
+        else ChineseGlideContext.model(context.applicationContext.filesDir)?.let { lm ->
+            val wordOf = chineseWordOf(context, doublePinyin)
+            GlideRanking.rerank(candidates, { code -> listOfNotNull(wordOf(code)) }, GlideContextScorer(lm, left))
+        } ?: candidates
     }
 
     /** 中文滑行编码（全拼或双拼）→ 它最常用的词；全拼、各双拼方案各一份。两份词表行数对不上时一律查不到。 */
@@ -185,28 +187,32 @@ object GlideLexicon {
     /**
      * 九键滑行：[t9Digits] 的数字串，再加同一笔排在其后的 [alternatives] 个编码各自最常用的词（#214）。
      * 九键上只差连按同一个键的词划出来是同一条线（高兴 4269464 和 高中 42694664、晚安 92626 和 早餐 926226），
-     * 只能靠词频分先后，而几份词频在这几对上都不可靠；首选照常打入，这几个词放进候选栏首选之后，点了直接上屏。
-     * [before] 是这一笔之前组合里已有的数字（没有就是空）：同一条线上按它挑编码（[T9Glide.preferJoint]，
+     * 只能靠词频分先后，而几份词频在这几对上都不可靠。这些词连同形状相近的几个编码一起按前文 [left]（光标前的字）
+     * 和上次在这条线上点过的词重排（[GlideRanking]），首选照常打入，其余放进候选栏首选之后，点了直接上屏。
+     * [before] 是这一笔之前组合里已有的数字（没有就是空）：重排后同一条线上再按它挑编码（[T9Glide.preferJoint]，
      * 先打 hua 再划 xing 出 滑行 不出 华中），备选给的是整个组合的词（[T9Glide.alternativeChoices]）。
-     * 词表读不出时没有备选，数字串照常。须在后台线程调用。
+     * 没装词组模型、没有前文、没点过时按形状和词频。词表读不出时没有备选，数字串照常。须在后台线程调用。
      */
     fun t9Glide(context: Context, keys: Map<Char, LetterKeyRect>, xs: FloatArray, ys: FloatArray,
         dictionary: Boolean, doublePinyin: DoublePinyinScheme?, alternatives: Int = T9_ALTERNATIVES,
-        before: String = ""): T9GlideResult {
+        before: String = "", left: String? = null): T9GlideResult {
         if (dictionary) {
             val decoder = cachedDecoder(if (doublePinyin == null) "t9" else "t9sp", doublePinyin, T9Glide.keyboard(keys),
                 T9Glide.MAX_ENDPOINT, minPath = T9Glide.MIN_PATH) { t9Codes(context, doublePinyin).index.keys.toList() }
-            val found = decoder.decode(xs, ys, limit = 1 + alternatives.coerceAtLeast(0)).map { it.word }
-            if (found.isNotEmpty()) {
-                // 这条线上次点过备选的，先出点过的那个词（[T9GlideMemory]）；记不住、查不到时照旧。
-                val remembered = runCatching {
-                    val codes = t9Codes(context, doublePinyin)
-                    val line = GlideDecoder.collapseRepeats(found.first())
-                    T9GlideMemory.promote(found, T9GlideMemory.preferred(context.filesDir, line),
-                        codes.lines[line].orEmpty(), t9WordOf(context, doublePinyin))
-                }.getOrElse { found }
+            val decoded = decoder.decode(xs, ys, limit = maxOf(T9_RANK_POOL, 1 + alternatives.coerceAtLeast(0)))
+            if (decoded.isNotEmpty()) {
+                val reranked = runCatching {
+                    // 同一条线上的词形状一样，不一定都进了前几名：补进来一起比。
+                    val pool = (decoded + decoded.flatMap { decoder.sameShape(it) }).distinctBy { it.word }
+                    val line = GlideDecoder.collapseRepeats(decoded.first().word)
+                    val scorer = left?.takeIf { it.isNotEmpty() }?.let { text ->
+                        ChineseGlideContext.model(context.applicationContext.filesDir)?.let { GlideContextScorer(it, text) }
+                    }
+                    GlideRanking.rerank(pool.sortedWith(compareBy<GlideCandidate> { it.cost }.thenBy { it.word }),
+                        t9WordsOf(context, doublePinyin), scorer, T9GlideMemory.preferred(context.filesDir, line))
+                }.getOrElse { decoded }.map { it.word }
                 // 前面已有组合时，同一条线上挑能和它连成词的编码；连不成照旧。
-                val ranked = if (before.isEmpty()) remembered else runCatching {
+                val ranked = if (before.isEmpty()) reranked else runCatching {
                     val codes = t9Codes(context, doublePinyin)
                     val entries = pinyin(context)
                     // 词表第几项各音节的数字（双拼按方案换码）；有换不了的音节时为空。
@@ -218,8 +224,8 @@ object GlideLexicon {
                             }
                         }
                     }
-                    T9Glide.preferJoint(remembered, before, { codes.shapes[it].orEmpty() }, { codes.index[it] }, syllableDigits)
-                }.getOrElse { remembered }
+                    T9Glide.preferJoint(reranked, before, { codes.shapes[it].orEmpty() }, { codes.index[it] }, syllableDigits)
+                }.getOrElse { reranked }
                 val words = if (alternatives <= 0) emptyList() else runCatching {
                     val codes = t9Codes(context, doublePinyin)
                     val syllableWords = t9SyllableWords(context, doublePinyin)
@@ -234,6 +240,28 @@ object GlideLexicon {
             }
         }
         return T9GlideResult(T9Glide.turnDigits(xs, ys, keys), emptyList())
+    }
+
+    /** 九键编码 → 这个数字串上的几个词（各拼音最常用的那个，按常用程度，最多 [T9_WORDS_PER_CODE] 个）：行 和 应 都是 9464。 */
+    private val t9Words = HashMap<Any, Map<String, List<String>>>()
+
+    private fun t9WordsOf(context: Context, doublePinyin: DoublePinyinScheme?): (String) -> List<String> {
+        val map = synchronized(this) {
+            val key: Any = doublePinyin ?: "t9"
+            t9Words[key] ?: run {
+                val entries = pinyin(context); val words = pinyinWords(context)
+                val out = HashMap<String, MutableList<String>>()
+                if (words.size == entries.size) entries.forEachIndexed { index, syllables ->
+                    val letters = if (doublePinyin == null) syllables.joinToString("")
+                        else syllables.map { doublePinyin.code(it) ?: return@forEachIndexed }.joinToString("")
+                    val code = T9Glide.digits(letters) ?: return@forEachIndexed
+                    val list = out.getOrPut(code) { ArrayList(2) }
+                    if (list.size < T9_WORDS_PER_CODE) list += words[index]
+                }
+                out.also { t9Words[key] = it }
+            }
+        }
+        return { map[it].orEmpty() }
     }
 
     /** 九键编码 → 它最常用的词；两份词表行数对不上（不是同一次生成的）时一律查不到。 */
@@ -277,6 +305,12 @@ object GlideLexicon {
 
     /** 九键滑行在首选之后给几个备选（同一条线上的单音节另可再补一个，见 [T9Glide.alternativesWithSyllable]）。 */
     const val T9_ALTERNATIVES = 2
+    /**
+     * 九键滑行拿识别结果的前几名（再加同一条线上的词，不用另算形状）按前文、习惯重排。
+     * 取 8 名时模拟考卷首选只多 0.5 个点，每笔却多算约 0.9 ms，所以和备选一样取 3 名。
+     */
+    const val T9_RANK_POOL = 3
+    private const val T9_WORDS_PER_CODE = 4
 
     private fun cachedDecoder(kind: String, source: Any?, keyboard: GlideKeyboard,
         maxEndpoint: Float = GlideDecoder.MAX_ENDPOINT, syllables: (() -> List<String>)? = null,

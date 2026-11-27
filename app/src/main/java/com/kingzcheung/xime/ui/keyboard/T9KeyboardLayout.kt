@@ -286,12 +286,14 @@ private fun T9KeyboardSwipeOverlay(
                 val doublePinyin = glideDoublePinyin
                 // 这一笔之前组合里已有的数字，同一条线按它挑（他 11-23：先打 hua 再划 xing 永远出 zhong）。在主线程读。
                 val before = runCatching { callbacks.t9GlideComposition() }.getOrNull().orEmpty()
+                // 前文在主线程读（[KeyboardCallbacks.glideLeftContext]），识别和按前文排序在后台。
+                val left = if (dictionary) runCatching { callbacks.glideLeftContext() }.getOrNull() else null
                 glideScope.launch {
                     // 很短又认不出：快打时手指一抖被当成了滑行，按点了起点那个键算，不吞这一下（用户 11-11）。
                     val glide = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                         runCatching {
                             com.kingzcheung.xime.glide.GlideLexicon.t9Glide(glideContext, keys, xs, ys, dictionary, doublePinyin,
-                                before = before)
+                                before = before, left = left)
                         }.getOrNull()
                     }
                     val digits = glide?.digits.orEmpty()

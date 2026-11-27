@@ -87,6 +87,17 @@ class GlideDecoder(
 
     val size: Int get() = templates.size
 
+    /** 合并相邻重复字母后的写法 → 这样写的词（按词频）；九键同一条线的词形状完全一样。 */
+    private val byShape: Map<String, List<Template>> by lazy { templates.groupBy { it.shape } }
+
+    /**
+     * 和 [candidate] 形状完全一样（只差连按同一个键）的词表词，按同一笔的形状代价加各自的词频先验算代价；不含它自己。
+     * 九键滑行按前文、习惯重排时，这些词识别本身分不出来，都要拿来比（#214）。
+     */
+    fun sameShape(candidate: GlideCandidate): List<GlideCandidate> =
+        byShape[collapseRepeats(candidate.word)].orEmpty().filter { it.word != candidate.word }
+            .map { GlideCandidate(it.word, candidate.shape + it.prior * PRIOR_WEIGHT, candidate.shape) }
+
     /** [xs]/[ys] 为与键中心同一坐标系的轨迹点；轨迹过短或没有足够接近的词时返回空表。 */
     fun decode(xs: FloatArray, ys: FloatArray, limit: Int = 6): List<GlideCandidate> {
         if (xs.size < 2 || xs.size != ys.size) return emptyList()

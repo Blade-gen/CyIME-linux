@@ -34,6 +34,8 @@ data class KeyboardCallbacks(
      * 同一条线上的编码按它挑（[com.kingzcheung.xime.glide.T9Glide.preferJoint]）。
      */
     val t9GlideComposition: () -> String = { "" },
+    /** 滑行（九键、中文 26 键）按前文排序用的上文：光标前已上屏的字，正在组合时再接上组合里排第一的那句；null 表示未知。 */
+    val glideLeftContext: () -> String? = { null },
     val inputCommands: com.kingzcheung.xime.rime.InputCommandQueue? = null,
     val onT9UnconsumedDelete: (suspend (com.kingzcheung.xime.keyboard.RepeatInput?) -> Unit)? = null,
     val onKeyPressDown: ((String) -> Unit)? = null,
