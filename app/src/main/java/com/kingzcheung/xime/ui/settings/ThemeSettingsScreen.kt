@@ -164,8 +164,17 @@ private fun ThemeSettingsPage(
             
             item {
                 SettingsSection(title = "材质效果") {
+                    // 开着玻璃却看不出模糊的两种情况直接写在这里（11-26 OPPO 用户：「玻璃效果不生效」）：
+                    // 背景是「我的图片」时图本来就不模糊；系统不给窗口模糊时只剩半透明。
+                    val blurAvailable = rememberCrossWindowBlurAvailable()
                     SettingsToggleItem(icon = Icons.TwoTone.BlurOn, title = "玻璃效果",
-                        subtitle = "键盘变成半透明玻璃，换主题时保留", checked = glass.dark.enabled,
+                        subtitle = when {
+                            !glass.dark.enabled -> "键盘变成半透明玻璃，换主题时保留"
+                            uiState.colorTheme == com.kingzcheung.xime.ui.theme.CustomImageTheme.ID ->
+                                "背景是我的图片：图保持清楚，只有按键半透明"
+                            !blurAvailable -> "系统没开窗口模糊：只半透明，不模糊"
+                            else -> "键盘变成半透明玻璃，换主题时保留"
+                        }, checked = glass.dark.enabled,
                         onCheckedChange = { enabled ->
                             changeAppearance(context, onThemeChanged) {
                                 FrostedGlassPreferences.saveProfiles(context, glass.withEnabled(enabled))

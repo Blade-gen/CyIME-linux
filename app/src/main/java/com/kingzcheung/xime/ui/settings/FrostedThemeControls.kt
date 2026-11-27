@@ -36,11 +36,16 @@ internal fun FrostedThemeControls(config: FrostedGlassConfig, isDark: Boolean,
         // 系统中途关掉模糊（多半是省电模式）时滑条照样能调，存下的值等模糊回来就用上；下面写出是谁关的、怎么打开（11-25 群友反馈）。
         val context = LocalContext.current
         val blurOff = if (blurAvailable) null else remember(blurAvailable) { blurOffReason(context) }
-        GlassSlider("模糊强度", "${config.blurRadiusDp.roundToInt()} dp" +
-            if (blurOff == null) "" else " · 现在没有模糊", config.blurRadiusDp, 0f..40f, enabled = AndroidPlatform.windowBlur) {
+        // 「我的图片」开玻璃时背景图保持清楚（959b56d5c，用户 10-31），模糊对它不起作用：写明，免得拖了半天以为坏了。
+        val ownImage = themeId == com.kingzcheung.xime.ui.theme.CustomImageTheme.ID
+        GlassSlider("模糊强度", "${config.blurRadiusDp.roundToInt()} dp" + when {
+            ownImage -> " · 我的图片不模糊"
+            blurOff != null -> " · 现在没有模糊"
+            else -> ""
+        }, config.blurRadiusDp, 0f..40f, enabled = AndroidPlatform.windowBlur && !ownImage) {
             onChange(config.copy(blurRadiusDp = it.roundToInt().toFloat()))
         }
-        if (blurOff != null) Text(blurOff, style = MaterialTheme.typography.bodySmall,
+        if (blurOff != null && !ownImage) Text(blurOff, style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         // 白色玻璃底色最少 WHITE_GLASS_PANEL_OPACITY（见 FrostedKeyColors），没拖过时写出实际值；
         // 在浅色页拖过就按滑条显示，工具栏也跟着（lightPanelCustom）。
@@ -83,8 +88,13 @@ private fun GlassSlider(label: String, valueLabel: String, value: Float,
     }
 }
 
+/**
+ * 系统现在给不给跨窗口模糊（键盘后面的应用能不能被模糊）。系统设置改了会跟着变。
+ * 原生安卓在省电模式、开发者选项「允许窗口级模糊」关掉时不给；有的机型出厂就不给（厂商没开
+ * SurfaceFlinger 的背景模糊，部分 ColorOS、OriginOS 中低端机就这样，未逐台核实），这时玻璃只剩半透明，键盘里没法自己补出模糊。
+ */
 @Composable
-private fun rememberCrossWindowBlurAvailable(): Boolean {
+internal fun rememberCrossWindowBlurAvailable(): Boolean {
     if (!AndroidPlatform.windowBlur) return false
     val context = LocalContext.current
     val manager = remember(context) { context.getSystemService(android.view.WindowManager::class.java) }
