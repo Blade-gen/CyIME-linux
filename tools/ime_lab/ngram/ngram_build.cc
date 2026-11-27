@@ -592,6 +592,10 @@ int main(int argc, char** argv) {
   tables.tri_begin = std::move(tri_begin);
   tables.tri_next = std::move(tri_next);
   tables.tri_logp = std::move(tri_logp);
+  // The merged count files are as large as the corpus counts and nothing reads them again: remove them so repeated
+  // builds do not pile them up in --tmp (2026-11-25: the PC's D: drive filled during the v10 runs).
+  std::remove(merged.c_str());
+  if (trigrams) std::remove(tmerged.c_str());
   cyime_t9_ngram::WriteStats stats;
   if (!cyime_t9_ngram::WriteModel(argv[3], tables, format, &stats)) {
     std::cerr << "cannot write " << argv[3] << " (format " << format << ")\n";
