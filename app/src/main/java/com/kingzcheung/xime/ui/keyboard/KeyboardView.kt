@@ -672,7 +672,17 @@ fun KeyboardView(
         val candidateZoom = candidateTextZoom(rememberCandidateTextSize())
         // 拼音贴在键盘上沿（小标签、方块）时让应用的输入框往上让开那一截，见 PreeditTabInsets；悬浮键盘不占应用的地方，不用让。
         // 整行排在键盘里、键盘本身加高了（state.preeditStripDp），不用再另让。
-        val tabReservePx = if (inputPreferences.preeditOnTopLine && !state.isFloatingMode &&
+        // 只在小签露出时让，收起后再留一会儿才放（11-27 他：不打字时上面空着一条白带）。
+        val tabShowing = PreeditTabInsets.showing > 0
+        var tabHeld by remember { mutableStateOf(false) }
+        LaunchedEffect(tabShowing) {
+            if (tabShowing) tabHeld = true
+            else if (tabHeld) {
+                kotlinx.coroutines.delay(PREEDIT_TAB_RESERVE_HOLD_MS)
+                tabHeld = false
+            }
+        }
+        val tabReservePx = if ((tabShowing || tabHeld) && inputPreferences.preeditOnTopLine && !state.isFloatingMode &&
             inputPreferences.preeditStyle != com.kingzcheung.xime.settings.SettingsPreferences.PREEDIT_STYLE_STRIP) {
             val tabHeight = if (inputPreferences.preeditStyle == com.kingzcheung.xime.settings.SettingsPreferences.PREEDIT_STYLE_BLOCK)
                 PREEDIT_BLOCK_HEIGHT else PREEDIT_TAB_HEIGHT

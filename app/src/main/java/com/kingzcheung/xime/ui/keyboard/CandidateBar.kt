@@ -584,6 +584,7 @@ fun CandidateBar(
                     floatingPreeditColor(themeSurface, visuals.preeditBackgroundColor), hidden, previewPrefs.preeditAlign)
             }
             // 整行排进了上面那一行时不再另弹小窗。
+            if (pinyinTabMode && !stripInRow) PreeditTabShownMarker()
             PreeditBubbleHost(pinyinTabMode && !stripInRow) { hidden ->
                 // 首选是纠错来的：小签显示纠正后的读音，改动的字母标红。
                 val tabColor = preeditTabColor(themeSurface)
@@ -1310,10 +1311,25 @@ internal const val PREEDIT_TAB_TEXT_SP = 16f
 /**
  * 拼音贴在键盘上沿时（小标签、方块、整行），输入框要往上让开这么多像素（11-21 他：「还是挡住的,根本没抬高输入框」）。
  * 只由输入法自己的 [KeyboardView] 写，[com.kingzcheung.xime.service.XimeInputMethodService.onComputeInsets] 读：
- * 固定键盘报给应用的顶线往上提这一截。选了这三种就一直留着，不是打字时才留，免得每打一个词应用就上下跳一次。
+ * 固定键盘报给应用的顶线往上提这一截。只在小签真的露出来时留（11-27 他：不打字时键盘上面空着一条白带）；
+ * 小签收起后再等 [PREEDIT_TAB_RESERVE_HOLD_MS] 才放掉，连着打字时应用不会每个词上下跳一次。
+ * [showing] 是正在露出的小签个数，由 [PreeditTabShownMarker] 增减，[KeyboardView] 据此算 [reservePx]。
  */
 internal object PreeditTabInsets {
     @Volatile var reservePx: Int = 0
+    var showing by androidx.compose.runtime.mutableIntStateOf(0)
+}
+
+/** 小签收起后输入框空位再留多久（毫秒）：连着打下一个词时不让应用来回跳。 */
+internal const val PREEDIT_TAB_RESERVE_HOLD_MS = 1500L
+
+/** 小签露出期间在 [PreeditTabInsets.showing] 里记一个，离开组合（收起、键盘关掉）时减掉。 */
+@Composable
+private fun PreeditTabShownMarker() {
+    DisposableEffect(Unit) {
+        PreeditTabInsets.showing++
+        onDispose { PreeditTabInsets.showing-- }
+    }
 }
 
 /** 「整行」时键盘加高的那一行有多高（dp，真实尺寸，不跟候选栏放大）。和小签同高，字 16sp，点得到。 */
