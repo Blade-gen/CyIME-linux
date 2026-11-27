@@ -105,6 +105,7 @@ val prepareChineseDictionaries by tasks.registering {
     val extraMixedWords = file("data/cyime_mixed_words.tsv")
     inputs.file(extraMixedWords)
     inputs.property("particleShortcuts", 2)
+    inputs.property("meltEngMixedLetterWords", 1)
     inputs.property("pinyinFinalNe", 1)
     inputs.property("pinyin26WordModel", 5)
     inputs.property("pinyinUAsV", 1)
@@ -517,6 +518,18 @@ val prepareChineseDictionaries by tasks.registering {
         }
         val mixedFloors = extraMixed.associate { it[0] to it[2].toLong() }
         fun mixedWeight(word: String) = maxOf(mixedWeights[word] ?: 1L, mixedFloors[word] ?: 1L)
+        // The letters-only ones (CyIME, Cyletix, CySync, PPT, PDF) also go into melt_eng, the English that Chinese
+        // 26 keys type without mixed input (off by default): 11-26 他「CyIME这个词英文打不出来」— before they were only
+        // in cn_en (mixed input on) and the English words scheme. Spelled as in the file; melt_eng derives the
+        // lowercase code. Words upstream already has are left alone.
+        run {
+            val enExt = File(root, "en_dicts/en_ext.dict.yaml")
+            val known = listOf("en_ext", "en").flatMap { File(root, "en_dicts/$it.dict.yaml").readLines() }
+                .map { it.substringBefore('\t') }.toSet()
+            val rows = extraMixed.map { it[0] }.filter { w -> w.all { it in 'A'..'Z' || it in 'a'..'z' } && w !in known }
+                .map { w -> w + "\t" + w + "\t" + mixedWeight(w) }
+            if (rows.isNotEmpty()) enExt.appendText((if (enExt.readText().endsWith("\n")) "" else "\n") + rows.joinToString("\n", postfix = "\n"))
+        }
         // cn_en.txt's lines, then the words it lacks, as "text<TAB>code".
         fun mixedSourceLines(): List<String> =
             File(root, "en_dicts/cn_en.txt").readLines() + extraMixed.map { it[0] + "\t" + it[1] }
