@@ -235,6 +235,10 @@ object SpellingPatches {
         return id in doublePinyinSchemas(context) || DoublePinyinScheme.splitLayoutVariant(id) != null || DoublePinyinSchemes.isT9(id) || DoublePinyinSchemes.isK14(id)
     }
 
+    /** 现在用的是不是中文九键（全拼或双拼的九键）。 */
+    fun usingNineKey(context: Context): Boolean = InputProfiles.describe(SettingsPreferences.getCurrentSchema(context))
+        .let { it.language == InputLanguage.CHINESE && it.layout.kind == LayoutKind.T9 }
+
     /** 设置页改完开关后在后台线程调用：写补丁，有改动就通知输入法重新部署。 */
     @Synchronized fun apply(context: Context) {
         if (!sync(context)) return

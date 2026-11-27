@@ -496,6 +496,8 @@ internal fun FuzzyPinyinSection() {
     val usingDoublePinyin = remember { runCatching { SpellingPatches.usingDoublePinyin(context) }.getOrDefault(false) }
     // 「模糊音也用于双拼」默认开；11-01 起只给关掉过它的人显示，好让他们开回来（用户 11-01 批准）。
     val showDoublePinyinSwitch = remember { !doublePinyin }
+    // 正在用九键、开了模糊音组却没开「九键按数字也模糊」：按数字时候选不模糊，只在左栏多给近音读音（11-25 群友「模糊音设置无效」）。
+    val usingNineKey = remember { runCatching { SpellingPatches.usingNineKey(context) }.getOrDefault(false) }
     Column(Modifier.settingsSearchAnchor("模糊音")) {
         SettingsSection(title = "模糊音", content = {
             Text("九键点左侧读音时，颜色浅的是相近读音。14 键双拼不适用。",
@@ -515,6 +517,10 @@ internal fun FuzzyPinyinSection() {
                     PerformanceCostTotalNote(enabled.mapTo(linkedSetOf()) { com.kingzcheung.xime.settings.PerformanceCosts.Item.t9Fuzzy(it) },
                         label = "性能开销(已开的 ${enabled.size} 组合计)", tag = "t9-fuzzy-digits")
                 })
+            if (usingNineKey && !t9Digits && enabled.isNotEmpty()) Text(
+                "你现在用九键：打开上面的开关，按数字时才按模糊音出字；不开只在左侧读音里多给近音",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp).testTag("fuzzy-nine-key-hint"))
             if (showDoublePinyinSwitch) {
                 HorizontalDivider()
                 SettingsToggleItem(Icons.TwoTone.Hearing, "模糊音也用于双拼",
