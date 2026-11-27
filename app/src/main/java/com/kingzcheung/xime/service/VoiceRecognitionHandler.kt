@@ -136,6 +136,8 @@ class VoiceRecognitionHandler(
 
         val languages = getState().voiceKeyboardLanguages
         val language = languages.recognitionLanguage
+        // 语音参考的用户词：过时了就在后台重写，下一次加载识别模型时用上（VoiceUserWords）。
+        VoiceUserWords.refreshIfStale(context)
         if (inputLanguage != null && inputLanguage != language) endInputSession()
         // 上一次会话若还在收尾等待中（快速再次开始），直接废弃收尾状态。那份最终结果会随新会话作废，先把已显示的字上屏，
         // 免得它留在组字区里被这一次的临时结果盖掉（2026-11-16 用户：重按会盖掉前一次）。

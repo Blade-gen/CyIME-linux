@@ -9,6 +9,10 @@ private const val XASR_MIN_SAMPLES = 4000
 
 /** Official sherpa-onnx 1.13.8, matching ASRInput. Each recognizer has one owning worker. */
 internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManager.Selection) : LocalSpeechEngine {
+    private val filesDir: File = context.filesDir
+    private val noBackupDir: File = context.noBackupFilesDir
+    /** X-ASR 用束搜索带用户词（[VoiceWords]）时的热词串；加载 X-ASR 时定下，空串 = 贪心、无热词（与以前相同）。 */
+    private var xasrHotwords = ""
     private var online: OnlineRecognizer? = null
     private var offline: OfflineRecognizer? = null
     /** Japanese captions: SenseVoice in Japanese, used only for its punctuation (see projectPunctuation). */
@@ -160,7 +164,7 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
         if (japanese) return refine(samples)
         val xasr = selection.finalizerDir?.let { dir -> finalizer ?: createXasr(dir).also { finalizer = it } }
         val recognizer = xasr ?: refiner()
-        val s = recognizer.createStream()
+        val s = if (xasr != null && xasrHotwords.isNotEmpty()) recognizer.createStream(xasrHotwords) else recognizer.createStream()
         try {
             s.acceptWaveform(if (xasr != null && samples.size < XASR_MIN_SAMPLES) samples.copyOf(XASR_MIN_SAMPLES) else samples, 16000)
             recognizer.decode(s)
@@ -238,11 +242,20 @@ internal class SherpaSpeechEngine(context: Context, val selection: AsrModelManag
     // The X-ASR int8 export aborts in its encoder (Reshape) on inputs of 40.2 s or more (2026-10-30 scan,
     // 25–48 s in 0.16 s steps; none below). Whole-sentence regions stop at 30 s and re-read blocks at 28 s.
     // It also fails (Conv input shape) below 1440 samples, so shorter input is padded with silence.
-    private fun createXasr(dir: File) = OfflineRecognizer(config = OfflineRecognizerConfig(modelConfig = OfflineModelConfig(
-        transducer = OfflineTransducerModelConfig(requireFile(dir, "encoder-epoch-99-avg-1.int8.onnx"),
-            requireFile(dir, "decoder-epoch-99-avg-1.onnx"), requireFile(dir, "joiner-epoch-99-avg-1.int8.onnx")),
-        tokens = requireFile(dir, "tokens.txt"), numThreads = 2, provider = "cpu"),
-        decodingMethod = "greedy_search"))
+    // 用户词（VoiceWords）：有词且 bpe.model 能导出 bpe.vocab 时改用束搜索 + 每次识别带热词。2026-11-15 合成语音
+    // 测评（asr-lexicon-1115）：300 个用户词召回 137→197，对照句字错率 5.97→6.01、无误加，每句多约 25 ms。
+    private fun createXasr(dir: File): OfflineRecognizer {
+        val words = if (selection.recognitionLanguage == "zh") VoiceWords.forFiles(filesDir) else emptyList()
+        val vocab = if (words.isEmpty()) null else File(dir, "bpe.model").takeIf { it.isFile }?.let { BpeVocab.fileFor(it, noBackupDir) }
+        xasrHotwords = if (vocab != null) VoiceWords.transducerHotwords(words) else ""
+        return OfflineRecognizer(config = OfflineRecognizerConfig(modelConfig = OfflineModelConfig(
+            transducer = OfflineTransducerModelConfig(requireFile(dir, "encoder-epoch-99-avg-1.int8.onnx"),
+                requireFile(dir, "decoder-epoch-99-avg-1.onnx"), requireFile(dir, "joiner-epoch-99-avg-1.int8.onnx")),
+            tokens = requireFile(dir, "tokens.txt"), numThreads = 2, provider = "cpu",
+            modelingUnit = if (vocab != null) "bpe" else "", bpeVocab = vocab?.absolutePath ?: ""),
+            decodingMethod = if (vocab != null) "modified_beam_search" else "greedy_search",
+            hotwordsScore = VoiceWords.CELL_SCORE))
+    }
     private fun createSenseVoice(dir: File) = OfflineRecognizer(config = OfflineRecognizerConfig(modelConfig = OfflineModelConfig(
         senseVoice = OfflineSenseVoiceModelConfig(
             model = requireFile(dir, "model.int8.onnx"), language = selection.recognitionLanguage, useInverseTextNormalization = true),

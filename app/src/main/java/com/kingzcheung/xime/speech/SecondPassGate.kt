@@ -9,16 +9,18 @@ import java.text.Normalizer
  * 两遍文字按字对齐，逐处看第二遍改了哪些字。同样字数、只改汉字的地方，在左右各 [CONTEXT] 个字的上下文里，
  * 用九键词组模型（词三元，按最好的分词）给两种写法打分：第二遍多出模型没见过的词，或分数比第一遍低（低过
  * [MARGIN]），这一处就换回第一遍的字。数字、英文、增字漏字照旧采用第二遍。第二遍的标点和断句保持不变。
- * 词组模型没装时不把关（与以前相同）。
+ * 词组模型没装时不把关（与以前相同）。第二遍在这一处写出了用户词（[VoiceWords]，第一遍没有）时直接采用第二遍：
+ * 用户词多半是词组模型没见过的专有名词，不能因为「没见过」被换回去。
  */
-internal class SecondPassGate(private val model: WordLanguageModel) {
+internal class SecondPassGate(private val model: WordLanguageModel, private val userWords: () -> Collection<String> = { emptyList() }) {
     /** 第二遍文字，被否决的改动换回第一遍的字。 */
     fun merge(first: String, second: String): String {
         if (first.isBlank() || second.isBlank()) return second
         val f = units(first); val s = units(second)
         val changes = diffRegions(f.keys, s.keys)
         if (changes.isEmpty()) return second
-        val keepFirst = changes.filter { r -> !acceptSecond(f.keys, s.keys, r) }
+        val words by lazy(LazyThreadSafetyMode.NONE) { userWords() }
+        val keepFirst = changes.filter { r -> !acceptSecond(f.keys, s.keys, r, words) }
         if (keepFirst.isEmpty()) return second
         val out = StringBuilder(); var pos = 0
         for (r in keepFirst) {
@@ -32,7 +34,7 @@ internal class SecondPassGate(private val model: WordLanguageModel) {
         return out.toString()
     }
 
-    private fun acceptSecond(f: List<String>, s: List<String>, r: Region): Boolean {
+    private fun acceptSecond(f: List<String>, s: List<String>, r: Region, words: Collection<String>): Boolean {
         val firstSpan = f.subList(r.f0, r.f1); val secondSpan = s.subList(r.s0, r.s1)
         // 数字（SenseVoice 的数字转写）、英文：没有可比的词，信第二遍。
         if ((firstSpan + secondSpan).any { !isHan(it) }) return true
@@ -40,8 +42,11 @@ internal class SecondPassGate(private val model: WordLanguageModel) {
         if (firstSpan.size != secondSpan.size) return true
         val left = s.subList(maxOf(0, r.s0 - CONTEXT), r.s0).filter(::isHan).joinToString("")
         val right = s.subList(r.s1, minOf(s.size, r.s1 + CONTEXT)).filter(::isHan).joinToString("")
-        val a = score(left + secondSpan.joinToString("") + right)
-        val b = score(left + firstSpan.joinToString("") + right)
+        val second = left + secondSpan.joinToString("") + right
+        val first = left + firstSpan.joinToString("") + right
+        if (words.any { it in second && it !in first }) return true
+        val a = score(second)
+        val b = score(first)
         return a.unseen <= b.unseen && a.logp >= b.logp - MARGIN
     }
 
@@ -100,7 +105,7 @@ internal class SecondPassGate(private val model: WordLanguageModel) {
             if (!file.isFile) return null
             val key = "${file.absolutePath}:${file.length()}:${file.lastModified()}"
             cached?.let { if (it.first == key) return it.second }
-            return runCatching { SecondPassGate(WordNgram.open(file)) }.getOrNull()?.also { cached = key to it }
+            return runCatching { SecondPassGate(WordNgram.open(file)) { VoiceWords.forFiles(filesDir).map { it.text } } }.getOrNull()?.also { cached = key to it }
         }
     }
 }

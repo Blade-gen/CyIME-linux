@@ -30,6 +30,13 @@ class SecondPassGateTest {
         assertEquals("试了一下，浅绿米灰这些。", gate.merge("试了一下浅绿米灰这些", "试了一下，嵌绿米灰这些。"))
     }
 
+    @Test fun `a user word the second pass wrote is kept even though the model never saw it`() {
+        val withWords = SecondPassGate(model) { listOf("米灰", "嵌绿") }
+        assertEquals("试了一下，嵌绿米灰这些。", withWords.merge("试了一下浅绿米灰这些", "试了一下，嵌绿米灰这些。"))
+        // 第一遍已经有的用户词不算第二遍写出来的；其余照常把关。
+        assertEquals("帮我拿个快递吧。", SecondPassGate(model) { listOf("快递") }.merge("帮我拿个快递吧", "帮我那个快递吧。"))
+    }
+
     @Test fun `a correction the model prefers is taken`() {
         assertEquals("帮我拿个快递。", gate.merge("帮我那个快递", "帮我拿个快递。"))
     }
