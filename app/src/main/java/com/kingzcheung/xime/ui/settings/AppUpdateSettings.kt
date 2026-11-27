@@ -1,9 +1,15 @@
 package com.kingzcheung.xime.ui.settings
 
 import android.widget.Toast
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.twotone.NewReleases
@@ -17,6 +23,8 @@ import androidx.compose.material3.MaterialTheme
 import com.kingzcheung.xime.ui.i18n.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,11 +34,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.unit.dp
 import com.kingzcheung.xime.BuildConfig
 import com.kingzcheung.xime.update.AppRelease
 import com.kingzcheung.xime.update.AppUpdateState
 import com.kingzcheung.xime.update.AppUpdater
+import com.kingzcheung.xime.update.ReleaseNoteMarkdown
 import com.kingzcheung.xime.update.ReleaseNotes
 
 private val editionName: String get() = if (BuildConfig.BUNDLED_MODELS) "完整版" else "轻量版"
@@ -53,7 +63,7 @@ private fun updateSubtitle(state: AppUpdateState): String {
             else -> "已是最新：现在是 $current，最新正式版是 ${state.latest}"
         }
         is AppUpdateState.Available -> state.release.asset?.let { asset ->
-            "${state.release.version} $editionName ${formatModelMegabytes(asset.sizeBytes)}，点一下下载"
+            "${state.release.version} $editionName ${formatModelMegabytes(asset.sizeBytes)}，点一下看更新内容"
         } ?: if (AppUpdater.privateBuild) "${state.release.version} 已发布，点一下打开发布页"
         else "${state.release.version} 没有适合这台设备的安装包，点一下打开发布页"
         is AppUpdateState.Downloading -> {
@@ -85,12 +95,18 @@ internal fun AppUpdateSection() {
     val state by AppUpdater.state.collectAsState()
     var autoCheck by remember { mutableStateOf(AppUpdater.isAutoCheckEnabled(context)) }
     var notesPrompt by remember { mutableStateOf(ReleaseNotes.isPromptEnabled(context)) }
-    var meteredConfirm by remember { mutableStateOf<AppRelease?>(null) }
-
-    fun startDownload(release: AppRelease) {
-        if (release.asset == null) uriHandler.openUri(release.pageUrl)
-        else if (AppUpdater.isMeteredNetwork(context)) meteredConfirm = release
-        else AppUpdater.download(context, release)
+    val prompt = rememberAppUpdatePrompt()
+    // 点「检查更新」查到新版本时直接弹出更新内容；自动检查查到的不弹，只在首页和这一行提示。
+    var checkingByHand by remember { mutableStateOf(false) }
+    LaunchedEffect(state) {
+        when (val current = state) {
+            AppUpdateState.Checking -> { checkingByHand = true }
+            is AppUpdateState.Available -> {
+                if (checkingByHand) prompt.notesFor = current.release
+                checkingByHand = false
+            }
+            else -> { checkingByHand = false }
+        }
     }
 
     SettingsSection(title = "版本更新") {
@@ -104,12 +120,12 @@ internal fun AppUpdateSection() {
             onClick = {
                 when (val current = state) {
                     AppUpdateState.Checking -> Unit
-                    is AppUpdateState.Available -> startDownload(current.release)
+                    is AppUpdateState.Available -> { prompt.notesFor = current.release }
                     is AppUpdateState.Downloading -> AppUpdater.cancelDownload()
                     is AppUpdateState.ReadyToInstall -> if (!AppUpdater.install(context, current.file)) {
                         com.kingzcheung.xime.ui.i18n.UiToast.makeText(context, "请允许 CyIME 安装应用，回来后再点一次「检查更新」", Toast.LENGTH_LONG).show()
                     }
-                    is AppUpdateState.Failed -> current.release?.let { startDownload(it) } ?: AppUpdater.check(context)
+                    is AppUpdateState.Failed -> current.release?.let { prompt.startDownload(context, uriHandler, it) } ?: AppUpdater.check(context)
                     else -> AppUpdater.check(context)
                 }
             },
@@ -146,35 +162,135 @@ internal fun AppUpdateSection() {
         )
     }
 
-    meteredConfirm?.let { release ->
+    AppUpdatePromptDialogs(prompt)
+}
+
+/** 更新内容弹窗和移动数据确认，关于页和设置首页共用。 */
+@Stable
+internal class AppUpdatePrompt {
+    /** 正在给用户看更新内容的版本。 */
+    var notesFor by mutableStateOf<AppRelease?>(null)
+    var meteredFor by mutableStateOf<AppRelease?>(null)
+
+    /** 开始下载：没有适合的安装包（或自用版）去发布页；用移动数据时先问。 */
+    fun startDownload(context: android.content.Context, uriHandler: UriHandler, release: AppRelease) {
+        if (release.asset == null) uriHandler.openUri(release.pageUrl)
+        else if (AppUpdater.isMeteredNetwork(context)) meteredFor = release
+        else AppUpdater.download(context, release)
+    }
+}
+
+@Composable
+internal fun rememberAppUpdatePrompt(): AppUpdatePrompt = remember { AppUpdatePrompt() }
+
+@Composable
+internal fun AppUpdatePromptDialogs(prompt: AppUpdatePrompt) {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    prompt.notesFor?.let { release ->
+        AppUpdateNotesDialog(
+            release = release,
+            onUpdate = {
+                prompt.notesFor = null
+                AppUpdater.clearSkip(context)
+                prompt.startDownload(context, uriHandler, release)
+            },
+            onLater = { prompt.notesFor = null },
+            onSkip = {
+                prompt.notesFor = null
+                AppUpdater.skip(context, release.version)
+            },
+        )
+    }
+    prompt.meteredFor?.let { release ->
         AlertDialog(
-            onDismissRequest = { meteredConfirm = null },
+            onDismissRequest = { prompt.meteredFor = null },
             title = { Text("用移动数据下载？") },
             text = { Text("现在用的是移动数据，${release.version} $editionName 安装包约 ${formatModelMegabytes(release.asset?.sizeBytes ?: 0L)}。") },
             confirmButton = {
                 TextButton(onClick = {
-                    meteredConfirm = null
+                    prompt.meteredFor = null
                     AppUpdater.download(context, release)
                 }) { Text("下载") }
             },
             dismissButton = {
-                TextButton(onClick = { meteredConfirm = null }) { Text("等 Wi-Fi") }
+                TextButton(onClick = { prompt.meteredFor = null }) { Text("等 Wi-Fi") }
             }
         )
     }
 }
 
-/** 设置首页顶上的新版本提示，点了去关于页下载安装。 */
+/**
+ * 下载前先看这一版（和中间跳过的几版）改了什么，再选「更新」「稍后」「跳过此版本」。
+ * 说明取自发布页正文；取不到时给发布页链接。
+ */
 @Composable
-internal fun AppUpdateHomeNotice(release: AppRelease, onOpen: () -> Unit) {
+private fun AppUpdateNotesDialog(release: AppRelease, onUpdate: () -> Unit, onLater: () -> Unit, onSkip: () -> Unit) {
+    val uriHandler = LocalUriHandler.current
+    val current = BuildConfig.VERSION_NAME
+    val notes = release.notes
+    AlertDialog(
+        onDismissRequest = onLater,
+        title = { Text("CyIME ${release.version} 可以更新") },
+        text = {
+            Column(
+                modifier = Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    if (notes.size > 1) "现在是 $current，中间还有 ${notes.size - 1} 个版本，新的在前，点版本号展开"
+                    else if (notes.isNotEmpty()) "现在是 $current，下面是这一版改了什么"
+                    else "现在是 $current，最新版是 ${release.version}",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                release.asset?.let { asset ->
+                    Text("安装包约 ${formatModelMegabytes(asset.sizeBytes)}", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (notes.isEmpty()) {
+                    Text("没取到这一版的更新内容，点这里打开发布页查看",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable { uriHandler.openUri(release.pageUrl) })
+                }
+                notes.forEachIndexed { index, note ->
+                    ReleaseNoteCard(note, current, initiallyExpanded = index == 0)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onUpdate) { Text(if (release.asset == null) "去发布页" else "更新") }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onSkip) { Text("跳过此版本") }
+                TextButton(onClick = onLater) { Text("稍后") }
+            }
+        },
+    )
+}
+
+/**
+ * 设置首页顶上的新版本提示。查到新版本时点了先看更新内容，在弹窗里选更新；正在下或已下好时点了去关于页。
+ */
+@Composable
+internal fun AppUpdateHomeNotice(state: AppUpdateState, release: AppRelease, onShowNotes: () -> Unit, onOpenAbout: () -> Unit) {
+    val summary = remember(release) { release.notes.firstOrNull()?.let { ReleaseNoteMarkdown.summary(it.markdown, maxChars = 40) }.orEmpty() }
+    val subtitle = when (state) {
+        is AppUpdateState.Downloading ->
+            if (state.total > 0) "正在下载 ${(state.downloaded * 100 / state.total).coerceIn(0, 100)}%，点这里到「关于」查看"
+            else "正在下载，点这里到「关于」查看"
+        is AppUpdateState.ReadyToInstall -> "已下载，点这里到「关于」安装"
+        else -> if (summary.isNotEmpty()) "新内容：$summary" else "现在是 ${BuildConfig.VERSION_NAME}，点这里看更新内容"
+    }
     SettingsSection(title = "版本更新") {
         SettingsItem(
             icon = Icons.TwoTone.SystemUpdate,
             title = "CyIME ${release.version} 可以更新",
-            subtitle = "现在是 ${BuildConfig.VERSION_NAME}，点这里到「关于」下载安装",
+            subtitle = subtitle,
             status = "新版本",
             statusTone = SettingsStatusTone.OK,
-            onClick = onOpen,
+            onClick = if (state is AppUpdateState.Available) onShowNotes else onOpenAbout,
             showArrow = true,
         )
     }

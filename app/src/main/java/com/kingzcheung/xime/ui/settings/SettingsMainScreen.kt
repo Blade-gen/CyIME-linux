@@ -111,6 +111,9 @@ fun SettingsMainContent(
     val waitingModelBytes by com.kingzcheung.xime.model.DefaultModelInstaller.waitingForWifiBytes.collectAsState()
     val updateState by com.kingzcheung.xime.update.AppUpdater.state.collectAsState()
     LaunchedEffect(Unit) { com.kingzcheung.xime.update.AppUpdater.checkIfDue(context) }
+    val skippedUpdate by com.kingzcheung.xime.update.AppUpdater.skipped.collectAsState()
+    val updatePrompt = rememberAppUpdatePrompt()
+    AppUpdatePromptDialogs(updatePrompt)
     var showReleaseNotesNotice by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         showReleaseNotesNotice = withContext(Dispatchers.IO) { com.kingzcheung.xime.update.ReleaseNotes.shouldPromptNow(context) }
@@ -167,7 +170,17 @@ fun SettingsMainContent(
                     )
                 })
             }
-            pendingUpdate(updateState)?.let { release -> item { AppUpdateHomeNotice(release, onNavigateToAbout) } }
+            pendingUpdate(updateState)
+                // 跳过的版本不在首页提示；已经开始下载的照常显示进度。
+                ?.takeIf { updateState !is com.kingzcheung.xime.update.AppUpdateState.Available ||
+                    !com.kingzcheung.xime.update.AppUpdater.isSkipped(it, skippedUpdate) }
+                ?.let { release ->
+                    item {
+                        AppUpdateHomeNotice(updateState, release,
+                            onShowNotes = { updatePrompt.notesFor = release },
+                            onOpenAbout = onNavigateToAbout)
+                    }
+                }
             if (showReleaseNotesNotice) item {
                 ReleaseNotesHomeNotice(
                     onOpen = {

@@ -17,6 +17,11 @@ data class AppRelease(
     val pageUrl: String,
     /** 这台设备该装的安装包（同版本类型、同架构）；发布里没有时为 null，只能去发布页。 */
     val asset: AppReleaseAsset?,
+    /**
+     * 这一版和中间跳过的各版的发布说明（Release 正文，即 docs/<x.y.z>.md），新的在前；
+     * 只收比现在装的新的版本，见 [AppUpdateCatalog.latest] 的 current。取不到时为空。
+     */
+    val notes: List<ReleaseNote> = emptyList(),
 )
 
 data class AppReleaseAsset(
@@ -93,11 +98,19 @@ object AppUpdateCatalog {
     /**
      * 发布列表里版本号最大的 Android 正式版。[full] 是否完整版（内置模型），[abis] 设备支持的架构，按偏好排序；
      * 安装包按这两项挑，找不到时退到 universal，再没有就只给发布页。
+     * 给了 [current]（现在装的版本）时，[AppRelease.notes] 收齐比它新、到最新这一版为止的各版说明，让用户更新前先看改了什么。
      */
-    fun latest(releasesJson: String, full: Boolean, abis: List<String>): AppRelease? {
+    fun latest(releasesJson: String, full: Boolean, abis: List<String>, current: String? = null): AppRelease? {
         val releases = json.parseToJsonElement(releasesJson) as? JsonArray ?: return null
-        return releases.mapNotNull { (it as? JsonObject)?.let { release -> parseRelease(release, full, abis) } }
-            .maxWithOrNull { a, b -> compareVersions(a.version, b.version) }
+        val parsed = releases.mapNotNull { (it as? JsonObject)?.let { release -> parseRelease(release, full, abis) } }
+        val newest = parsed.maxWithOrNull { a, b -> compareVersions(a.version, b.version) } ?: return null
+        if (current == null) return newest
+        val notes = parsed
+            .filter { isNewer(it.version, current) && compareVersions(it.version, newest.version) <= 0 }
+            .flatMap { it.notes }
+            .distinctBy { it.version }
+            .sortedWith { a, b -> compareVersions(b.version, a.version) }
+        return newest.copy(notes = notes)
     }
 
     private fun parseRelease(release: JsonObject, full: Boolean, abis: List<String>): AppRelease? {
@@ -116,7 +129,8 @@ object AppUpdateCatalog {
                 match.groupValues[2] to AppReleaseAsset(name, url, asset.number("size") ?: 0L, sha)
             }
         val chosen = (abis + "universal").firstNotNullOfOrNull { abi -> assets.firstOrNull { it.first == abi }?.second }
-        return AppRelease(version, tag, page, chosen)
+        val note = release.text("body")?.trim()?.takeIf { it.isNotEmpty() }?.let { ReleaseNote(version, it) }
+        return AppRelease(version, tag, page, chosen, listOfNotNull(note))
     }
 
     private fun JsonObject.text(key: String): String? =

@@ -4277,3 +4277,17 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 {0} 分 {1} 秒	{0} min {1} s
 {0} 小时 {1} 分	{0} h {1} min
 {0} 天 {1} 小时	{0} d {1} h
+{0} {1} {2}，点一下看更新内容	{0} {1} {2}. Tap to see what's new
+现在是 {0}，中间还有 {1} 个版本，新的在前，点版本号展开	You have {0}. {1} more versions came out in between; newest first, tap a version to expand it
+现在是 {0}，下面是这一版改了什么	You have {0}. Here is what changed in this version
+现在是 {0}，最新版是 {1}	You have {0}; the latest is {1}
+安装包约 {0}	Download size about {0}
+没取到这一版的更新内容，点这里打开发布页查看	Couldn't load what's new in this version. Tap here to open the release page
+去发布页	Open release page
+跳过此版本	Skip this version
+稍后	Later
+正在下载 {0}%，点这里到「关于」查看	Downloading {0}%. Tap here to see it in “About”
+正在下载，点这里到「关于」查看	Downloading. Tap here to see it in “About”
+已下载，点这里到「关于」安装	Downloaded. Tap here to install it from “About”
+新内容：{0}	What's new: {0}
+现在是 {0}，点这里看更新内容	You have {0}. Tap here to see what's new

@@ -124,7 +124,7 @@ private fun OpenIcon() {
 }
 
 @Composable
-private fun ReleaseNoteCard(note: ReleaseNote, current: String, initiallyExpanded: Boolean) {
+internal fun ReleaseNoteCard(note: ReleaseNote, current: String, initiallyExpanded: Boolean) {
     var expanded by remember(note.version) { mutableStateOf(initiallyExpanded) }
     val blocks = remember(note.markdown) { ReleaseNoteMarkdown.withoutTitle(ReleaseNoteMarkdown.blocks(note.markdown)) }
     val newer = AppUpdateCatalog.isNewer(note.version, current)

@@ -51,6 +51,8 @@ object AppUpdater {
     private const val PREFS = "app_update"
     private const val KEY_AUTO = "auto_check"
     private const val KEY_LAST_CHECK = "last_check_ms"
+    /** 用户点了「跳过此版本」的版本；不比它新的版本不在设置首页提示，关于页手动检查照常显示。 */
+    private const val KEY_SKIPPED = "skipped_version"
     private const val AUTO_INTERVAL_MS = 24L * 60 * 60 * 1000
     /** 下载前至少留出的余量，免得把存储塞满。 */
     private const val SPACE_MARGIN = 64L * 1024 * 1024
@@ -68,6 +70,7 @@ object AppUpdater {
 
     fun init(context: Context) {
         storeManaged = AppUpdateCatalog.isStoreInstaller(installerOf(context))
+        _skipped.value = prefs(context).getString(KEY_SKIPPED, null)
     }
 
     private fun installerOf(context: Context): String? = try {
@@ -83,6 +86,24 @@ object AppUpdater {
 
     private val _state = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
     val state: StateFlow<AppUpdateState> = _state
+
+    private val _skipped = MutableStateFlow<String?>(null)
+    /** 跳过的版本，见 [KEY_SKIPPED]。 */
+    val skipped: StateFlow<String?> = _skipped
+
+    fun isSkipped(release: AppRelease, skipped: String? = _skipped.value): Boolean =
+        skipped != null && AppUpdateCatalog.compareVersions(release.version, skipped) <= 0
+
+    fun skip(context: Context, version: String) {
+        prefs(context).edit().putString(KEY_SKIPPED, version).apply()
+        _skipped.value = version
+    }
+
+    fun clearSkip(context: Context) {
+        if (_skipped.value == null) return
+        prefs(context).edit().remove(KEY_SKIPPED).apply()
+        _skipped.value = null
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
@@ -165,7 +186,8 @@ object AppUpdater {
         client.newCall(builder.build()).execute().use { response ->
             if (!fromModelScope && (response.code == 403 || response.code == 429)) throw IOException("rate-limited")
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-            return AppUpdateCatalog.latest(response.body.string(), BuildConfig.BUNDLED_MODELS, Build.SUPPORTED_ABIS.toList())
+            return AppUpdateCatalog.latest(response.body.string(), BuildConfig.BUNDLED_MODELS, Build.SUPPORTED_ABIS.toList(),
+                current = BuildConfig.VERSION_NAME)
         }
     }
 
