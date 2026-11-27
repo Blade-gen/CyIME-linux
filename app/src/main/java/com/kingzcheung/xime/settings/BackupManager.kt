@@ -234,6 +234,19 @@ object BackupManager {
         output.use { writeLocalBackup(context, it, includePersonal, clipboard) }
     }.onFailure { Log.e(TAG, "exportTo failed", it) }
 
+    /** 备份包字节，内容和「导出备份」一样（WebDAV 上传用）。 */
+    fun archiveBytes(context: Context, includePersonal: Boolean, includeClipboardHistory: Boolean): ByteArray {
+        val clipboard = clipboardBackupJson(context, includeClipboardHistory)
+        return java.io.ByteArrayOutputStream().also { writeLocalBackup(context, it, includePersonal, clipboard) }.toByteArray()
+    }
+
+    /** 从别处（WebDAV）下载的备份包：太大或不是 CyIME 备份时拒绝，和 [readBackup] 同一条规矩。 */
+    fun checkDownloadedBackup(bytes: ByteArray): ByteArray {
+        require(bytes.size <= MAX_ARCHIVE_BYTES) { "备份文件过大" }
+        require(isCyimeBackup(bytes)) { "这个文件不是 CyIME 备份" }
+        return bytes
+    }
+
     /** 读取用户选择的备份包；不是 CyIME 备份时拒绝，避免把任意 zip 解进 rime 目录。 */
     fun readBackup(context: Context, uri: Uri): Result<ByteArray> = runCatching {
         val bytes = context.contentResolver.openInputStream(uri)?.use { input ->

@@ -317,6 +317,7 @@ fun SettingsScreen(
             ClipboardSyncSettingsContent(
                 onBack = { navController.popBackStack() },
                 onNavigateToPlugins = { navController.navigate(SettingsRoutes.Plugins) },
+                onOpenWebDav = { navController.navigate(SettingsRoutes.WebDav) },
             )
         }
         composable(SettingsRoutes.ClipboardPanel) {
@@ -339,7 +340,11 @@ fun SettingsScreen(
             OtherSettingsContent(onBack = { navController.popBackStack() }, onNavigateToRoute = { navController.navigate(it) })
         }
         composable(SettingsRoutes.Backup) {
-            BackupSettingsContent(onBack = { navController.popBackStack() })
+            BackupSettingsContent(onBack = { navController.popBackStack() },
+                onOpenWebDav = { navController.navigate(SettingsRoutes.WebDav) })
+        }
+        composable(SettingsRoutes.WebDav) {
+            WebDavSettingsContent(onBack = { navController.popBackStack() })
         }
         composable(SettingsRoutes.About) {
             AboutContent(

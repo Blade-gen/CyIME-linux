@@ -56,6 +56,7 @@ import com.kingzcheung.xime.plugin.core.runtime.PluginManager
 fun ClipboardSyncSettingsContent(
     onBack: () -> Unit,
     onNavigateToPlugins: () -> Unit,
+    onOpenWebDav: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -182,6 +183,16 @@ fun ClipboardSyncSettingsContent(
                     onBack = {}, embedded = true
                 )
             }
+            SettingsSection(title = "WebDAV", content = {
+                SettingsItem(
+                    icon = Icons.TwoTone.Sync,
+                    title = "WebDAV 同步与备份",
+                    subtitle = "坚果云等网盘，不用装插件；剪贴板同步和云端备份共用",
+                    onClick = onOpenWebDav,
+                    showArrow = true,
+                    status = if (com.kingzcheung.xime.webdav.WebDav.syncesClipboard(context)) "已开" else null,
+                )
+            })
             Button(onClick = onNavigateToPlugins) { Text("管理其他同步服务") }
             if (activePlugin != null && activePlugin?.first != com.kingzcheung.xime.clipboard.sync.WindowsDevices.ID) SettingsSection(title = "同步开关", content = {
                 SettingsToggleItem(
@@ -208,7 +219,7 @@ fun ClipboardSyncSettingsContent(
 
 /** #45：其他同步服务（WebDAV 等）多久拉一次，键盘开着时要不要一直拉。电脑同步靠推送，不用这两项。 */
 @Composable
-private fun ClipboardPullIntervalSetting() {
+internal fun ClipboardPullIntervalSetting() {
     val context = LocalContext.current
     var seconds by remember { mutableStateOf(SettingsPreferences.getClipboardSyncPullIntervalS(context)) }
     var keepPulling by remember { mutableStateOf(SettingsPreferences.isClipboardSyncKeepPulling(context)) }

@@ -4129,6 +4129,36 @@ Rime 官方五笔86，支持拼音反查。	Official Rime Wubi 86 with pinyin lo
 语音引擎没能启动，再按一次试试；还不行请到语音设置里检查模型是否下载完整。点这里去设置	The voice engine couldn't start. Try again; if it still fails, check in voice settings that the model is fully downloaded. Tap here for settings
 无法切换到{0}语音，请检查该语言模型。点这里去设置	Can't switch to {0} voice; please check that language's model. Tap here for settings
 你现在用九键：打开上面的开关，按数字时才按模糊音出字；不开只在左侧读音里多给近音	You are on the nine-key layout: turn on the switch above so fuzzy pinyin applies to the digits you type; otherwise it only adds similar readings to the left column
+# WebDAV 同步与备份（11-25）
+云端	Cloud
+WebDAV 云端备份	WebDAV cloud backup
+填一次服务器，备份传到网盘，剪贴板同步也能用	Set up a server once to upload backups to your cloud drive; clipboard sync can use it too
+备份只存到你选的位置；要传到网盘，用下面的 WebDAV。	Backups are saved only where you choose. To upload to a cloud drive, use WebDAV below.
+已设置	Set up
+未设置	Not set up
+云端还没有备份	No backups in the cloud yet
+云端有 {0} 份备份	{0} backups in the cloud
+从云端恢复	Restore from cloud
+「{0}」里的设置和词库会覆盖现在的，剪贴板记录会合并。	Settings and dictionaries in "{0}" will replace the current ones; clipboard history will be merged.
+删除云端备份	Delete cloud backup
+从网盘上删掉「{0}」，删了找不回来。	Delete "{0}" from the cloud drive. This cannot be undone.
+WebDAV 同步与备份	WebDAV sync and backup
+服务器	Server
+服务器地址	Server address
+账号	Account
+应用密码	App password
+网盘里的文件夹	Folder on the drive
+连不上：{0}	Can't connect: {0}
+已保存，连接正常	Saved, connection works
+保存并测试	Save and test
+正在连接…	Connecting…
+先填好服务器并保存	Fill in the server and save first
+云端备份	Cloud backup
+已上传「{0}」	Uploaded "{0}"
+上传备份	Upload backup
+正在处理…	Working…
+已开	On
+坚果云等网盘，不用装插件；剪贴板同步和云端备份共用	Jianguoyun and other WebDAV drives, no plugin needed; shared by clipboard sync and cloud backup
 ，其中 {0} 个没写拼音，按内置词库注上	; {0} had no pinyin and were read from the built-in dictionary
 ，{0} 个单字内置词库里已有	; {0} single characters are already in the built-in dictionary
 ，跳过 {0} 行（读不出拼音）	, {0} lines skipped (no pinyin could be found)

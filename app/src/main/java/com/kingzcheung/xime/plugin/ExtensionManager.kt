@@ -259,7 +259,11 @@ object ExtensionManager {
 
     fun getEnabledClipboardSyncPlugins(context: Context): List<Pair<String, ClipboardSyncPlugin>> {
         val native = com.kingzcheung.xime.clipboard.sync.WindowsDevices
-        return (if (native.paired.value != null) listOf(native.ID to native.transport) else emptyList()) + getClipboardSyncPlugins().mapNotNull { plugin ->
+        // 内置 WebDAV（填好服务器才算）排在电脑同步后面，插件前面。
+        val webDav = com.kingzcheung.xime.webdav.WebDav
+        val builtIn = (if (native.paired.value != null) listOf(native.ID to native.transport) else emptyList()) +
+            (if (webDav.isConfigured(context)) listOf(webDav.ID to webDav.clipboardTransport(context)) else emptyList())
+        return builtIn + getClipboardSyncPlugins().mapNotNull { plugin ->
             val pluginId = getPluginId(plugin)
             if (pluginId.isNotEmpty() && SettingsPreferences.isPluginEnabled(context, pluginId)) {
                 Pair(pluginId, plugin)

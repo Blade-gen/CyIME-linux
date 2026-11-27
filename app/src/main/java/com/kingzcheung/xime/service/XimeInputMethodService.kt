@@ -1566,11 +1566,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             val preferredId = SettingsPreferences.getClipboardSyncPluginId(this)
             val selected = enabled.firstOrNull { it.first == preferredId } ?: enabled.first()
             val nativeWindows = selected.first == com.kingzcheung.xime.clipboard.sync.WindowsDevices.ID
-            // 能力声明校验：未声明同步协议的插件不启动（manifest.capabilities.clipboard_sync.protocols）
+            val nativeWebDav = selected.first == com.kingzcheung.xime.webdav.WebDav.ID
+            // 能力声明校验：未声明同步协议的插件不启动（manifest.capabilities.clipboard_sync.protocols）；内置的两种不用声明。
             val syncCapabilities = ExtensionManager.getAllInstalledPlugins()
                 .firstOrNull { it.id == selected.first }
                 ?.capabilities?.clipboardSync
-            if (!nativeWindows && syncCapabilities?.protocols.isNullOrEmpty()) {
+            if (!nativeWindows && !nativeWebDav && syncCapabilities?.protocols.isNullOrEmpty()) {
                 FileLogger.w(TAG, "Clipboard sync plugin ${selected.first} 未声明同步协议，拒绝启动")
                 return
             }
@@ -1581,7 +1582,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 plugin,
                 pluginId = selected.first,
                 foregroundPollIntervalMs = if (nativeWindows) 2000 else syncCapabilities?.foregroundPollIntervalMs ?: 0,
-                maxTextBytes = if (nativeWindows) 65536 else syncCapabilities?.maxTextBytes ?: 0,
+                maxTextBytes = if (nativeWindows) 65536 else if (nativeWebDav) com.kingzcheung.xime.webdav.WebDavClipboardTransport.MAX_TEXT_BYTES
+                    else syncCapabilities?.maxTextBytes ?: 0,
                 pullIntervalMs = SettingsPreferences.getClipboardSyncPullIntervalS(this) * 1_000L,
                 keepPulling = SettingsPreferences.isClipboardSyncKeepPulling(this),
             )

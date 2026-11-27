@@ -15,6 +15,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.twotone.ContentPaste
 import androidx.compose.material.icons.twotone.Download
 import androidx.compose.material.icons.twotone.Person
+import androidx.compose.material.icons.twotone.Sync
 import androidx.compose.material.icons.twotone.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -53,7 +54,7 @@ import java.util.Locale
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BackupSettingsContent(onBack: () -> Unit) {
+fun BackupSettingsContent(onBack: () -> Unit, onOpenWebDav: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // 和其他开关一样记住选择（以前只存在页面状态里，退出再进来就变回关）。
@@ -215,7 +216,7 @@ fun BackupSettingsContent(onBack: () -> Unit) {
                             }
                         }
                         Text(
-                            text = "备份只存到你选的位置，不会上传。",
+                            text = "备份只存到你选的位置；要传到网盘，用下面的 WebDAV。",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.outline
                         )
@@ -227,6 +228,21 @@ fun BackupSettingsContent(onBack: () -> Unit) {
                             )
                         }
                     }
+                }
+            )
+
+            SettingsSection(
+                title = "云端",
+                content = {
+                    val configured = remember { com.kingzcheung.xime.webdav.WebDav.isConfigured(context) }
+                    SettingsItem(
+                        icon = Icons.TwoTone.Sync,
+                        title = "WebDAV 云端备份",
+                        subtitle = "填一次服务器，备份传到网盘，剪贴板同步也能用",
+                        onClick = onOpenWebDav,
+                        showArrow = true,
+                        status = if (configured) "已设置" else "未设置",
+                    )
                 }
             )
         }
