@@ -328,6 +328,7 @@ internal fun rememberImeKeyboardCallbacks(
             onHandwritingToggle = { service.schemaController.toggleHandwriting() },
             onToggleSchemaSwitch = { sw -> service.sessionController.toggleSchemaSwitch(sw) },
             onHideKeyboard = { service.hideKeyboard() },
+            onCancelSchemePreparing = { service.schemaController.cancelPendingSwitch() },
             onSwitchKeyboard = {
                 val imm = service.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
                 @Suppress("DEPRECATION")

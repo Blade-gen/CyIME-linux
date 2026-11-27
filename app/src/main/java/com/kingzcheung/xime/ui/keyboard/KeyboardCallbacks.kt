@@ -125,6 +125,8 @@ data class KeyboardCallbacks(
     val onToggleSchemaSwitch: ((SchemaSwitchUiState) -> Unit)? = null,
     val onHideKeyboard: (() -> Unit)? = null,
     val onSwitchKeyboard: (() -> Unit)? = null,
+    /** 「正在准备」时点「先不换」：不等了，留在现在的键盘。 */
+    val onCancelSchemePreparing: (() -> Unit)? = null,
     val onToolbarEditingAction: ((String) -> Unit)? = null,
     val onCommitImage: ((String) -> Unit)? = null,
     val onVoiceModeChange: ((Boolean) -> Unit)? = null,

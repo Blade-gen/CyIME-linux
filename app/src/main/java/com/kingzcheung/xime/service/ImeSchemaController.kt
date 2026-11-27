@@ -666,6 +666,8 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
     internal fun switchSchema(schemaId: String, stayInHandwriting: Boolean = true, quiet: Boolean = false,
                               fromPending: Boolean = false) {
         if (service.editorInputPolicy.locksNativeInput) return
+        // 等着换的方案还没好，用户又点了别的：不等了，「正在准备」跟着去掉。
+        if (!fromPending && pendingSchema != null && pendingSchema != schemaId) clearPending()
         if (schemaId == com.kingzcheung.xime.settings.InputModes.ENGLISH) {
             service.keyRouter.postRimeJob {
                 // 点的是「英文 · 直接输入」：记下这个选择，之后语言键切英文也用直接输入（不是单词方案）。
@@ -800,7 +802,19 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         service.uiState.value = service.uiState.value.copy(schemePreparing = schemeName(schemaId))
         pendingTimeout?.cancel()
         pendingTimeout = service.serviceScope.launch {
-            kotlinx.coroutines.delay(PENDING_SWITCH_LIMIT_MS)
+            // 不只等「方案应用完」和「键盘重新准备好」这两个通知：改模糊音、自定义布局是在输入队列里直接部署的，
+            // 两个通知都不发，以前要等满 3 分钟才报没换上（11-25 用户：改完模糊音点中文 26 键，一直「正在准备」）。
+            // 部署停了、键盘也能打字了就换。
+            val deadline = android.os.SystemClock.uptimeMillis() + PENDING_SWITCH_LIMIT_MS
+            while (pendingSchema == schemaId && android.os.SystemClock.uptimeMillis() < deadline) {
+                kotlinx.coroutines.delay(PENDING_POLL_MS)
+                if (pendingSchema == schemaId && pendingCanResume(com.kingzcheung.xime.rime.SchemaChangeApplier.applying.value,
+                        service.rimeEngine.isMaintaining(), service.uiState.value.isDeploying,
+                        service.inputReadiness.ticket() != null)) {
+                    resumePendingSwitch()
+                    return@launch
+                }
+            }
             if (pendingSchema == schemaId) failPending(schemaId, "准备了 3 分钟还没好，稍后再点一次")
         }
     }
@@ -810,6 +824,12 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         pendingTimeout?.cancel()
         pendingTimeout = null
         if (service.uiState.value.schemePreparing != null) service.uiState.value = service.uiState.value.copy(schemePreparing = null)
+    }
+
+    /** 「正在准备」里点了「先不换」。 */
+    internal fun cancelPendingSwitch() {
+        pendingSchema?.let { FileLogger.w(XimeInputMethodService.TAG, "pending switch to $it cancelled by user") }
+        clearPending()
     }
 
     private fun failPending(schemaId: String, reason: String) {
@@ -874,5 +894,14 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
     private companion object {
         /** 等部署最多这么久；首次编译大词库也就一两分钟。 */
         const val PENDING_SWITCH_LIMIT_MS = 180_000L
+        /** 等着的方案多久看一次部署停了没有。 */
+        const val PENDING_POLL_MS = 300L
     }
 }
+
+/**
+ * 点了还在部署的方案、等着换上时：没有方案在应用、引擎没在编译、键盘不在重新准备、按键能进队列，就可以换了。
+ * 不管这次部署是谁发起的（方案启停、模糊音、自定义布局、重新部署）。
+ */
+internal fun pendingCanResume(applying: Boolean, maintaining: Boolean, deploying: Boolean, inputReady: Boolean): Boolean =
+    !applying && !maintaining && !deploying && inputReady

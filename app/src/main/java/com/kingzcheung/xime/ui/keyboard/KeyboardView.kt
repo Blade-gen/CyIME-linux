@@ -2476,15 +2476,24 @@ fun KeyboardView(
             }
         }
 
-        // 点了还在部署的方案：只在键盘上方一行转圈说在准备，不盖住键盘；好了自动换上（用户 11-23）。
-        state.schemePreparing?.let { name ->
-            Box(Modifier.matchParentSize().then(Modifier.zIndex(21f)), contentAlignment = Alignment.TopCenter) {
-                Row(verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(8.dp).background(keyboardBgColor.copy(alpha = 0.95f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 12.dp, vertical = 6.dp).testTag("scheme-preparing")) {
-                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(14.dp), color = keyTextColor, strokeWidth = 2.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Text("正在准备「$name」，好了自动换上", color = keyTextColor, fontSize = 13.sp, maxLines = 1)
+        // 点了还在部署的方案：这块键盘就是那个方案在加载，和「正在加载词库」同一个样子，好了自动换上。
+        // 不再在别的键盘上方挂一行一直转的提示：翻到数字、符号、手写、语音、英文时不显示；点「先不换」留在原来的键盘（用户 11-25）。
+        state.schemePreparing?.takeIf {
+            schemePreparingShown(underlyingPage, overlayVisible, state.isVoiceMode, state.isHandwritingMode, state.isAsciiMode)
+        }?.let { name ->
+            Box(Modifier.matchParentSize().zIndex(21f).background(keyboardBgColor.copy(alpha = 0.97f))
+                .testTag("scheme-preparing").clickable {}, contentAlignment = Alignment.Center) {
+                Column(Modifier.padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("正在加载「$name」", color = keyTextColor, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(10.dp))
+                    androidx.compose.material3.LinearProgressIndicator(Modifier.width(180.dp),
+                        color = keyTextColor, trackColor = keyTextColor.copy(alpha = 0.18f))
+                    Spacer(Modifier.height(10.dp))
+                    Text("好了自动换上", color = keyTextColor.copy(alpha = 0.85f),
+                        style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
+                    if (callbacks.onCancelSchemePreparing != null) TextButton(onClick = { callbacks.onCancelSchemePreparing?.invoke() }) {
+                        Text("先不换", color = keyTextColor)
+                    }
                 }
             }
         }
@@ -3351,3 +3360,9 @@ private fun keyboardSwipeCursor(onCursorMove: ((Int) -> Unit)?, inputPreferences
 /** 工具栏上这个插件的按钮对应的面板正开着：再点是关，按钮亮着。 */
 internal fun toolPanelOpenFor(visible: Boolean, openPluginId: String, pluginId: String): Boolean =
     visible && openPluginId == pluginId
+
+/** 方案还在准备时，加载遮罩只盖在中文主键盘上；数字、符号、手写、语音、英文和其他面板照常用（用户 11-25）。 */
+internal fun schemePreparingShown(page: KeyboardPage, overlayVisible: Boolean, voiceMode: Boolean,
+    handwritingMode: Boolean, asciiMode: Boolean): Boolean =
+    page is KeyboardPage.Main && (page.type == MainType.FULL || page.type == MainType.STROKE) &&
+        !overlayVisible && !voiceMode && !handwritingMode && !asciiMode
