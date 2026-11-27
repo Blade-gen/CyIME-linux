@@ -236,6 +236,7 @@ class HardwareArrowNavigationImeTest {
             key.startsWith("selected_input_profile_") || key == LanguagePreferences.KEY ||
             key == "input_language_order" || key == "input_text_location" || key == "space_commit_association"
         val savedPrefs = prefs.all.filterKeys(::fixtureKey).mapValues { (_, value) -> if (value is Set<*>) value.toSet() else value }
+        markConnectedKeyboardsTyped(context)
         val oldIme = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
         assertTrue("The real engine must be prepared", RimeConfigHelper.prepareEngine(context))
         val engine = RimeEngine.getInstance()

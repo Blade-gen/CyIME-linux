@@ -50,6 +50,7 @@ class HardwareEnglishCandidateImeTest {
         val savedPreferences = prefs.all.filterKeys(::fixtureKey).mapValues { (_, value) ->
             if (value is Set<*>) value.toSet() else value
         }
+        markConnectedKeyboardsTyped(context)
         val oldIme = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
         val engine = RimeEngine.getInstance()
         assertTrue("The real input engine must be ready", RimeConfigHelper.prepareEngine(context))

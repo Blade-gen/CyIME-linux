@@ -496,23 +496,49 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private val hardwareInputManager by lazy { getSystemService(android.hardware.input.InputManager::class.java) }
     private val hardwareInputListener = object : android.hardware.input.InputManager.InputDeviceListener {
         override fun onInputDeviceAdded(deviceId: Int) = refresh()
-        override fun onInputDeviceRemoved(deviceId: Int) = refresh()
+        override fun onInputDeviceRemoved(deviceId: Int) {
+            typedHardwareDeviceIds -= deviceId
+            refresh()
+        }
         override fun onInputDeviceChanged(deviceId: Int) = refresh()
-        private fun refresh() {
-            val previous = hasHardwareKeyboard
-            updateHardwareKeyboardConnection()
-            if (previous != hasHardwareKeyboard) {
-                applyCompactMode()
-                requestHardwareCursorUpdates()
-                // 玩游戏途中接上实体键盘：已经弹出的键盘收起，按键交给游戏。
-                if (hardwareGamePassthrough && isInputViewShown) requestHideSelf(0)
-            }
+        private fun refresh() = refreshHardwareKeyboardConnection()
+    }
+
+    private fun refreshHardwareKeyboardConnection() {
+        val previous = hasHardwareKeyboard
+        updateHardwareKeyboardConnection()
+        if (previous != hasHardwareKeyboard) {
+            applyCompactMode()
+            requestHardwareCursorUpdates()
+            // 玩游戏途中接上实体键盘：已经弹出的键盘收起，按键交给游戏。
+            if (hardwareGamePassthrough && isInputViewShown) requestHideSelf(0)
         }
     }
 
+    /** 这次运行里已经确认过的设备 id：之后每一键不再去查设备。 */
+    private val typedHardwareDeviceIds = mutableSetOf<Int>()
+
     private fun updateHardwareKeyboardConnection() {
         val devices = hardwareInputManager.inputDeviceIds.map(hardwareInputManager::getInputDevice).filterNotNull()
-        hardwareKeyboardDisplay = hardwareKeyboardDisplay.withConnection(hasPhysicalTextKeyboard(devices))
+        hardwareKeyboardDisplay = hardwareKeyboardDisplay.withConnection(hasPhysicalTextKeyboard(devices,
+            com.kingzcheung.xime.settings.HardwareKeyboardPreferences.typedKeyboards(this)))
+    }
+
+    /**
+     * 一台只声明了字母键的设备第一次真打出字母、数字或空格：从这一键起算接了实体键盘（屏幕键盘缩成浮条），
+     * 记下来，下次一接上就是。车、遥控器、鼠标接收器只发方向、媒体、返回这类键，永远不会走到这里。
+     */
+    private fun noteTypedHardwareKeyboard(keyCode: Int, event: KeyEvent?) {
+        if (event == null || event.deviceId == android.view.KeyCharacterMap.VIRTUAL_KEYBOARD ||
+            event.deviceId in typedHardwareDeviceIds || !isTypingKey(keyCode)) return
+        val device = event.device ?: return
+        if (!isTextKeyboardCandidate(device)) return
+        val descriptor = device.descriptor?.takeIf { it.isNotEmpty() } ?: return
+        typedHardwareDeviceIds += event.deviceId
+        if (descriptor in com.kingzcheung.xime.settings.HardwareKeyboardPreferences.typedKeyboards(this)) return
+        com.kingzcheung.xime.settings.HardwareKeyboardPreferences.noteTypedKeyboard(this, descriptor)
+        debugLog("Hardware keyboard: first typing key from ${device.name}, counts as a physical keyboard now")
+        refreshHardwareKeyboardConnection()
     }
     private val hardwareToolbarPosition = mutableStateOf(HardwareToolbarPosition())
     /** 设置里固定了某一边就用那一边，否则用拖到的位置；拖到的位置照旧记着，改回自由拖动时还在原处。 */
@@ -3648,6 +3674,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        noteTypedHardwareKeyboard(keyCode, event)
         syncPhysicalShift(keyCode, event, down = true)
         if (settingsPreviewEditor) {
             if (keyCode == KeyEvent.KEYCODE_BACK) return true

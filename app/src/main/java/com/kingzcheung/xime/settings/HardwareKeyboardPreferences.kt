@@ -89,6 +89,19 @@ object HardwareKeyboardPreferences {
         val prefs = SettingsPreferences.getPrefsPublic(context)
         if (prefs.getString(PREFIX + LAST_APP, null) != packageName) prefs.edit().putString(PREFIX + LAST_APP, packageName).apply()
     }
+    private const val TYPED_DEVICES = "typed_devices"
+    /**
+     * 真从它打出过字母、数字或空格的实体键盘（InputDevice.descriptor）。只有这些才算接了实体键盘，
+     * 车、遥控器、鼠标接收器这类只声明了字母键的设备不算（见 hasPhysicalTextKeyboard）。
+     */
+    fun typedKeyboards(context: Context): Set<String> =
+        SettingsPreferences.getPrefsPublic(context).getStringSet(PREFIX + TYPED_DEVICES, null)?.toSet().orEmpty()
+    /** 记下一台打过字的键盘；存一份新的集合，不改 getStringSet 返回的那份。 */
+    fun noteTypedKeyboard(context: Context, descriptor: String) {
+        val prefs = SettingsPreferences.getPrefsPublic(context)
+        val devices = prefs.getStringSet(PREFIX + TYPED_DEVICES, null)?.toMutableSet() ?: mutableSetOf()
+        if (devices.add(descriptor)) prefs.edit().putStringSet(PREFIX + TYPED_DEVICES, devices).apply()
+    }
     private const val FIXED_EDGE = "fixed_edge"
     /** null = 自由拖动：删掉这个键，回到原来的默认。 */
     fun setFixedEdge(context: Context, edge: HardwareToolbarEdge?) {

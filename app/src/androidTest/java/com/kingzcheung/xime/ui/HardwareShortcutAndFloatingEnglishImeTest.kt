@@ -48,6 +48,7 @@ class HardwareShortcutAndFloatingEnglishImeTest {
         val savedPrefs = prefs.all.filterKeys(::fixtureKey).mapValues { (_, value) ->
             if (value is Set<*>) value.toSet() else value
         }
+        markConnectedKeyboardsTyped(context)
         val oldIme = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
         assertTrue("The real engine must be prepared", RimeConfigHelper.prepareEngine(context))
         val engine = RimeEngine.getInstance()

@@ -15,6 +15,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kingzcheung.xime.rime.RimeEngine
+import com.kingzcheung.xime.settings.HardwareKeyboardPreferences
+import com.kingzcheung.xime.settings.SettingsPreferences
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -27,6 +29,9 @@ class HardwareCursorTrackingImeTest {
     @Test fun nativeEditorCaretAndScrolledEditorMoveTheRealCandidateWindow() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         assumeTrue(context.resources.configuration.keyboard != Configuration.KEYBOARD_NOKEYS)
+        val typedPrefs = SettingsPreferences.getPrefsPublic(context)
+        val savedTyped = typedPrefs.getStringSet(HardwareKeyboardPreferences.PREFIX + "typed_devices", null)?.toSet()
+        markConnectedKeyboardsTyped(context)
         val oldIme = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
         val ime = "${context.packageName}/com.kingzcheung.xime.service.XimeInputMethodService"
         val density = context.resources.displayMetrics.density
@@ -123,6 +128,9 @@ class HardwareCursorTrackingImeTest {
         } finally {
             shell("input keyevent KEYCODE_ESCAPE")
             if (!oldIme.isNullOrBlank()) shell("ime set $oldIme")
+            typedPrefs.edit().apply {
+                if (savedTyped == null) remove(HardwareKeyboardPreferences.PREFIX + "typed_devices") else putStringSet(HardwareKeyboardPreferences.PREFIX + "typed_devices", savedTyped)
+            }.commit()
         }
     }
 
