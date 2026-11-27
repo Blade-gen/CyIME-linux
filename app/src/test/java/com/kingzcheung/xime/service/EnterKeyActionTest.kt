@@ -112,15 +112,35 @@ class EnterKeyActionTest {
         assertEquals(ShiftEnterKey, EnterKeyAction.shiftEnter(send, multiLine, terminal = true))
     }
 
-    /** 用户 11-05：「回车发送」打开时，应用自己设了回车发送的框里普通回车发送、键面写发送；默认关时不变。 */
-    @Test fun enterSendsSwitchFollowsTheAppOnlyWhenOn() {
+    /**
+     * 用户 11-05：「回车发送」打开时聊天框里普通回车发送、键面写发送；默认关时不变。
+     * 11-27 群友：开了开关回车没变发送——应用自己的回车发送关着时聊天框标了「回车不做动作」，以前不算。现在声明了发送就算，
+     * QQ、TIM 的聊天框（完成 + 回车不做动作）也算；别的应用的普通多行框照样换行。
+     */
+    @Test fun enterSendsSwitchWorksInChatBoxesWhenOn() {
         assertEquals(EditorAction(send), EnterKeyAction.enter(send, multiLine, terminal = false, appSend = true))
         assertEquals(EditorAction(send), EnterKeyAction.enter(send, text, terminal = false, appSend = true))
         assertEquals("发送", EnterKeyAction.label(send, appSend = true))
-        // 应用没设回车发送的聊天框（标了回车不做动作）、普通多行框：照样换行。
-        assertEquals(Newline, EnterKeyAction.enter(send or noEnter, multiLine, terminal = false, appSend = true))
-        assertEquals(Newline, EnterKeyAction.enter(EditorInfo.IME_ACTION_DONE or noEnter, multiLine, false, appSend = true))
-        assertEquals("换行", EnterKeyAction.label(send or noEnter, appSend = true))
+        // 应用自己的回车发送关着的聊天框（发送 + 回车不做动作）：也发送。
+        assertEquals(EditorAction(send), EnterKeyAction.enter(send or noEnter, multiLine, terminal = false, appSend = true))
+        assertEquals("发送", EnterKeyAction.label(send or noEnter, appSend = true, inputType = multiLine))
+        // QQ、TIM 聊天框（完成 + 回车不做动作）：发送；QQ 里的搜索框照旧搜索。
+        for (pkg in listOf("com.tencent.mobileqq", "com.tencent.tim")) {
+            assertEquals(EditorAction(send), EnterKeyAction.enter(EditorInfo.IME_ACTION_DONE or noEnter, multiLine, false,
+                appSend = true, packageName = pkg))
+            assertEquals("发送", EnterKeyAction.label(EditorInfo.IME_ACTION_DONE or noEnter, appSend = true,
+                inputType = multiLine, packageName = pkg))
+            assertEquals(EnterKey, EnterKeyAction.enter(EditorInfo.IME_ACTION_SEARCH or noEnter, multiLine, false,
+                appSend = true, packageName = pkg))
+        }
+        // 别的应用的普通多行框（备忘录、邮件正文）：照样换行。
+        assertEquals(Newline, EnterKeyAction.enter(EditorInfo.IME_ACTION_DONE or noEnter, multiLine, false, appSend = true,
+            packageName = "com.example.notes"))
+        assertEquals("换行", EnterKeyAction.label(EditorInfo.IME_ACTION_DONE or noEnter, appSend = true, inputType = multiLine,
+            packageName = "com.example.notes"))
+        // 开关关着：QQ 聊天框照样换行。
+        assertEquals(Newline, EnterKeyAction.enter(EditorInfo.IME_ACTION_DONE or noEnter, multiLine, false,
+            packageName = "com.tencent.mobileqq"))
         // 搜索框照旧搜索；终端照旧回车键；Shift+回车照旧换行；Ctrl+回车照旧发送。
         assertEquals(EditorAction(EditorInfo.IME_ACTION_SEARCH),
             EnterKeyAction.enter(EditorInfo.IME_ACTION_SEARCH, text, false, appSend = true))

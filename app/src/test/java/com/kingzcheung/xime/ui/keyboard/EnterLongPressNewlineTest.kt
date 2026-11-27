@@ -22,8 +22,8 @@ class EnterLongPressNewlineTest {
         assertNull(enterLongPressNewline(EnterKeyAction.label(EditorInfo.IME_ACTION_SEARCH, appSend = true), newline))
         assertNull(enterLongPressNewline(EnterKeyAction.label(EditorInfo.IME_ACTION_DONE, appSend = true), newline))
         assertNull(enterLongPressNewline(EnterKeyAction.label(EditorInfo.IME_ACTION_UNSPECIFIED, appSend = true), newline))
-        // 应用标了「回车不做动作」：回车不发送，也不加长按。
-        assertNull(enterLongPressNewline(EnterKeyAction.label(
+        // 聊天框标了「回车不做动作」（应用自己的回车发送关着）：开关开着也发送，长按换行（11-27）。
+        assertNotNull(enterLongPressNewline(EnterKeyAction.label(
             EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_ENTER_ACTION, appSend = true), newline))
         assertNotNull(enterLongPressNewline("发送", newline))
         assertNull(enterLongPressNewline("发送", null))
