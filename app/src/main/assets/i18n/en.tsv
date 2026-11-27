@@ -4192,3 +4192,10 @@ WebDAV 同步与备份	WebDAV sync and backup
 浮窗上放手写按钮，手写板里可切公式	Show the handwriting button on the toolbar; the pad can switch to formulas
 这一组没有固定的词	No pinned words in this group
 字母键盘（旧）	Letter keyboards (old)
+均分	Spread
+按钮少时的位置	When there are few buttons
+工具栏按钮位置	Toolbar button position
+按钮铺满整行。	Buttons fill the whole row.
+按钮不满一行时靠左，多到要滑动时照旧。	Few buttons sit on the left; a full, scrolling row is unchanged.
+按钮不满一行时居中，多到要滑动时照旧。	Few buttons sit in the middle; a full, scrolling row is unchanged.
+按钮不满一行时靠右，多到要滑动时照旧。	Few buttons sit on the right; a full, scrolling row is unchanged.

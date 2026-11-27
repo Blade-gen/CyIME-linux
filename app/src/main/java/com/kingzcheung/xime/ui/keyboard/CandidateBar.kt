@@ -2720,7 +2720,7 @@ private fun ToolbarHalf(
             persist(if (rightSide) left.map { it.item.id } + ids else ids + right.map { it.item.id })
         }
     }
-    ReorderableToolbar(mine, visuals.accentColor, save, modifier = Modifier.fillMaxSize()) { action ->
+    ReorderableToolbar(mine, visuals.accentColor, save, modifier = Modifier.fillMaxSize(), followAlignment = false) { action ->
         ToolbarActionButton(action, visuals, tint, amplitude, voiceState, modifier = Modifier.fillMaxWidth())
     }
 }

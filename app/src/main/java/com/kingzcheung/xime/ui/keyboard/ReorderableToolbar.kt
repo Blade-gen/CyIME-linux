@@ -34,7 +34,10 @@ import kotlin.math.abs
 @Composable
 internal fun ReorderableToolbar(
     actions: List<ToolbarAction>, accent: Color, onReorder: ((List<String>) -> Unit)?,
-    modifier: Modifier = Modifier, content: @Composable (ToolbarAction) -> Unit,
+    modifier: Modifier = Modifier,
+    /** 分体键盘左右两半各自均分，不跟「按钮对齐」设置（靠边会挤到中缝）。 */
+    followAlignment: Boolean = true,
+    content: @Composable (ToolbarAction) -> Unit,
 ) {
     val ids = actions.map { it.item.id }
     var order by remember { mutableStateOf(ids) }
@@ -123,17 +126,22 @@ internal fun ReorderableToolbar(
         val count = displayedOrder.size.coerceAtLeast(1)
         val minSlotPx = with(LocalDensity.current) { 36.dp.roundToPx() }
         val needsScroll = count * minSlotPx > constraints.maxWidth
-        val slotWidth = maxOf(maxWidth / count, 36.dp)
+        // 不满一行时按设置放：均分（默认）每格等宽铺满；靠左、居中、靠右每格固定宽，整组靠过去（ToolbarAlignment）。
+        val chosen = rememberToolbarAlignment()
+        val alignment = if (needsScroll || !followAlignment) ToolbarAlignment.SPREAD else chosen
+        val packed = alignment != ToolbarAlignment.SPREAD
+        val slotWidth = if (packed) ToolbarAlignment.packedSlot(maxWidth, count) else maxOf(maxWidth / count, 36.dp)
         Row(
             if (needsScroll) Modifier.horizontalScroll(scroll, enabled = inlineEditor?.dragging == null).widthIn(min = maxWidth)
             else Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            horizontalArrangement = alignment.arrangement,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             displayedOrder.forEach { id ->
                 val action = actions.firstOrNull { it.item.id == id } ?: return@forEach
                 key(id) {
-                    Box((if (needsScroll) Modifier.width(36.dp) else Modifier.weight(1f)).testTag("toolbar-slot")
+                    Box((if (needsScroll) Modifier.width(36.dp) else if (packed) Modifier.width(slotWidth) else Modifier.weight(1f))
+                        .testTag("toolbar-slot")
                         .onGloballyPositioned { bounds[id] = Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat())) },
                         contentAlignment = Alignment.Center) {
                         content(action)
