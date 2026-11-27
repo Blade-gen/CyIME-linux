@@ -19,7 +19,13 @@ object ContribUpload {
     const val URL = HandwritingContribution.UPLOAD_URL
     const val MAX_BYTES = 2L * 1024 * 1024
 
-    fun available(): Boolean = URL.isNotEmpty()
+    /**
+     * 接收端还没加上这两种格式（错字、问题反馈；receiver/ 的 app-typo、app-feedback 没重新部署）：先不显示「上传」，
+     * 只留「分享」，免得点了上传才报失败。接收端部署好、实测回 {"ok":true} 后改回 true。
+     */
+    const val RECEIVER_READY = false
+
+    fun available(): Boolean = RECEIVER_READY && URL.isNotEmpty()
 
     /** 发一份 gzip 好的内容；返回接收端的回执。 */
     @WorkerThread
