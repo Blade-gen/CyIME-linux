@@ -764,7 +764,11 @@ val prepareChineseDictionaries by tasks.registering {
             // Sixteen cost 14.5% of a key (exact instruction counts; 21.8% before Poet::MakeSentences stopped
             // rebuilding each line's context for every word), and the whole 2026-11-17 batch together is still 5.8%
             // under the engine it replaces.
-            "  max_sentences: 16\n  sentence_cutoff_threshold: 100\n" +
+            // 32 since 2026-11-28 (16 before): the word model only sees the sentences Rime makes by dictionary weight,
+            // and the right one was often ranked 17th or lower. tune-1127 (6457 SMS clauses, v10c, PC engine): first
+            // choice 4963 -> 4990 on full pinyin, 4973 -> 4999 on double pinyin (30 gained, 3 lost); per key +8% (64: +42
+            // sentences for +39% a key, 128: +45 for +92%).
+            "  max_sentences: 32\n  sentence_cutoff_threshold: 100\n" +
             // Sentences of short input (four syllables at most) choose from two words per span, not one: liangkuaile
             // could only be 两块 + 了, 凉快 never reached a sentence. And after the four n-best, four more whose words
             // before the last differ (the n-best is often one word with four last characters: 语言过 语言国 语言果
@@ -890,7 +894,9 @@ val prepareChineseDictionaries by tasks.registering {
             // one slip correction out of the first three, 4.0 none; 42 first choices gained (我妈/我吗, 又/有, 再/在).
             // 3.0 since 2026-11-17, with sixteen sentences and rescore_rime_weight 0.15: 6457 real SMS clauses 149 fixed
             // and 46 broken (4.0: 141 / 47; 0: 185 / 72); 26-key must-pass 1193: 996 pass (993 before), none broken.
-            "  near_homophone_penalty: 3.0\n" +
+            // 2.0 since 2026-11-28 with thirty-two sentences: tune-1127 first choice +9 on full and double pinyin
+            // (11 gained, 2 lost; 1.0: 25 gained, 9 lost).
+            "  near_homophone_penalty: 2.0\n" +
             // final_g_word_margin: a dictionary word read with the final g added (cyime_final_g_correction) leads the
             // sentence of the typed letters when the word model finds it more likely by this margin (ln 100, the
             // weight of a correction): 已安装 -14.8 against 一按转 -22.2. Of 68843 correctly typed short phrases 12
@@ -1035,7 +1041,7 @@ val prepareChineseDictionaries by tasks.registering {
             "  sentence_char_homophones: 4\n  sentence_position_penalty: -2.0\n" +
             "  sentence_position_final_only: [${particles.joinToString(", ")}]\n" +
             "  sentence_position_initial_only: [把, 被]\n" +
-            "  max_sentences: 16\n  sentence_cutoff_threshold: 100\n" +
+            "  max_sentences: 32\n  sentence_cutoff_threshold: 100\n" +
             "  sentence_word_homophones: 2\n  sentence_word_max_syllables: 4\n  sentence_other_prefixes: 4\n" +
             "  sentence_near_homophone_margin: 3.5\n  sentence_short_max_sentences: 32\n")
             .replace("  filters:\n", "  filters:\n    - cyime_candidate_policy\n")
@@ -1054,7 +1060,7 @@ val prepareChineseDictionaries by tasks.registering {
                 schema.replace("    - script_translator\n", "    - script_translator\n    - lua_translator@*cyime_rare_chars\n") +
                     "\ncyime_rare_double_pinyin: true\n" +
                     "\nt9:\n  sentence_rescore: true\n  rescore_keys_per_syllable: 2\n  ngram_model: t9_ngram\n" +
-                    "  ngram_sentence_start: false\n  rescore_rime_weight: 0.15\n  near_homophone_penalty: 3.0\n"
+                    "  ngram_sentence_start: false\n  rescore_rime_weight: 0.15\n  near_homophone_penalty: 2.0\n"
             })
         // Double pinyin after a pause (2026-11-16): one key left out, a key pressed twice, two keys swapped. A helper
         // prism spells every two-key code those ways as well; it is read only after a pause, and candidate_policy.cc
