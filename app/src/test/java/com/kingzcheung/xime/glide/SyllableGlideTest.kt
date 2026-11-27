@@ -95,6 +95,33 @@ class SyllableGlideTest {
         assertEquals(listOf("yin", "du", "yi").map { flypy.code(it) }, listOf("yb", "du", "yi"))
     }
 
+    /**
+     * 一笔划一整句（2026-11-28，他：「看看现在的 这 5 个字划不出来」）。手指整笔偏低、每个键再偏一点的轨迹，
+     * 原来只按音节认会认成 kankanxidanzai、kankanxianzaose 这样的串；现在词表里的词算一段、整笔的偏移先挪回去。
+     */
+    @Test fun wholeSentencesInOneStrokeSurviveAnOffsetFinger() {
+        val decoder = GlideDecoder(keyboard, pinyinCodes(entries, null), syllables = glideSyllables(entries, null))
+        val sentences = listOf("kan kan xian zai de", "wo ye bu zhi dao", "jin tian tian qi bu cuo", "ming tian zai shuo ba")
+        val misses = ArrayList<String>()
+        sentences.forEachIndexed { index, phrase ->
+            val code = code(phrase, null)
+            for (seed in 0 until 5) {
+                val random = Random(index * 31 + seed)
+                val centers = code.map { char -> keys.getValue(char).let { (it.x + it.width / 2) to (it.y + it.height / 2) } }
+                // 整笔偏低 0.25 个键宽，每个键再随机偏 ±0.15 个键宽；两键之间走直线。
+                val targets = centers.map { (x, y) -> (x + (random.nextFloat() - .5f) * 0.3f * unit) to (y + 0.25f * unit + (random.nextFloat() - .5f) * 0.3f * unit) }
+                val xs = ArrayList<Float>(); val ys = ArrayList<Float>()
+                targets.zipWithNext().forEach { (a, b) ->
+                    for (step in 0 until 10) { xs += a.first + (b.first - a.first) * step / 10f; ys += a.second + (b.second - a.second) * step / 10f }
+                }
+                xs += targets.last().first; ys += targets.last().second
+                val result = decoder.decode(xs.toFloatArray(), ys.toFloatArray()).map { it.word }
+                if (result.firstOrNull() != code) misses += "$phrase#$seed→${result.take(2)}"
+            }
+        }
+        assertTrue("20 条里认错 ${misses.size} 条：$misses", misses.size <= 3)
+    }
+
     @Test fun longRunsDecodeWithinTheLatencyBudget() {
         val decoder = GlideDecoder(keyboard, pinyinCodes(entries, flypy), syllables = glideSyllables(entries, flypy))
         val traces = (unlisted + common).mapIndexed { index, phrase -> trace(code(phrase, flypy), index) } +

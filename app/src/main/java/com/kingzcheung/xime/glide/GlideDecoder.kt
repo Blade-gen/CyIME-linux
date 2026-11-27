@@ -51,7 +51,7 @@ class GlideDecoder(
     /** 轨迹至少多长（键宽）才认；九键另给（[T9Glide.MIN_PATH]）。 */
     private val minPath: Float = MIN_PATH_KEYS,
 ) {
-    private val syllableGlide = syllables?.let { SyllableGlide(keyboard, it) }
+    private val syllableGlide = syllables?.let { SyllableGlide(keyboard, it, words) }
     /** [shape] 是合并相邻重复字母后的写法，形状相同的词只比一次。 */
     private class Template(val word: String, val shape: String, val prior: Float, val xs: FloatArray, val ys: FloatArray)
 
@@ -148,6 +148,7 @@ class GlideDecoder(
         }
         // 按音节认出的编码不在词表里时，与词表结果用同一把尺子（形状 + 起止点）比，词频按比词表最后一名还差算。
         // 直线路过的键加不加，形状几乎一样，按音节识别自己的名次（[SYLLABLE_RANK_COST]）分先后。
+        var longGeometry: Float? = null
         syllableGlide?.decode(xs, ys)?.forEachIndexed { rank, code ->
             if (code in known || code.length > MAX_WORD) return@forEachIndexed
             val shape = collapseRepeats(code)
@@ -159,9 +160,13 @@ class GlideDecoder(
             val start = hypot(sx[0] - tx[0], sy[0] - ty[0])
             val end = hypot(sx[last] - tx[last], sy[last] - ty[last])
             if (start > maxEndpoint || end > maxEndpoint) return@forEachIndexed
+            // 一笔划几个词的长编码：整笔只取 [SAMPLES] 个点，十几个键的形状比不准（对的那串常被判成差得远，或者和认错一个键的
+            // 那串分不出先后），所以不按形状筛，也不按形状重排：都用按音节识别第一名的形状代价，先后照它给的名次。
+            val long = shape.length > LONG_SHAPE_KEYS
             val dtw = shapes.getOrPut(shape) { dtw(sx, sy, tx, ty) }
-            if (dtw > MAX_SHAPE) return@forEachIndexed
-            val geometry = dtw + (start + end) / 2f * ENDPOINT_WEIGHT
+            if (!long && dtw > MAX_SHAPE) return@forEachIndexed
+            val own = dtw + (start + end) / 2f * ENDPOINT_WEIGHT
+            val geometry = if (long) longGeometry ?: own.coerceAtMost(MAX_SHAPE).also { longGeometry = it } else own
             results += GlideCandidate(code, geometry + UNLISTED_PRIOR * PRIOR_WEIGHT + rank * SYLLABLE_RANK_COST, geometry, listed = false)
         }
         return results.sortedWith(compareBy<GlideCandidate> { it.cost }.thenBy { it.word }).take(limit)
@@ -169,7 +174,7 @@ class GlideDecoder(
 
     companion object {
         const val SAMPLES = 32
-        const val MAX_WORD = 20
+        const val MAX_WORD = 40
         const val MIN_PATH_KEYS = 0.75f
         const val MAX_ENDPOINT = 1.0f
         const val MAX_SHAPE = 1.0f
@@ -181,6 +186,8 @@ class GlideDecoder(
         /** 词表外、按音节认出的编码的词频先验（词表内 0～1）。 */
         const val UNLISTED_PRIOR = 1.5f
         const val SYLLABLE_RANK_COST = 0.05f
+        /** 合并重复字母后超过这么多个键的编码算「长」：按音节识别的结果不再按整笔形状筛和重排。 */
+        const val LONG_SHAPE_KEYS = 8
 
         internal fun collapseRepeats(word: String): String = buildString {
             for (char in word) if (isEmpty() || last() != char) append(char)
