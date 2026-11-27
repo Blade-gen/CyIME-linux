@@ -12,10 +12,48 @@ import re
 from pathlib import Path
 
 HAN_RUN = re.compile(r"[㐀-䶿一-鿿〇]+")
+LATIN = re.compile(r"[A-Za-z]")
+FULLWIDTH = {c: c - 0xFEE0 for c in range(0xFF10, 0xFF5B) if chr(c - 0xFEE0).isalnum()}
+
+
+def is_mixed_word(text):
+    """A word of Han characters with Latin letters or digits in it (B站, T恤, 卡拉OK, 哆啦A梦), 2026-11-26."""
+    return bool(re.fullmatch(r"[㐀-䶿一-鿿〇A-Za-z0-9]+", text)) and bool(HAN_RUN.search(text)) and bool(LATIN.search(text))
+
+
+def mixed_matcher(path):
+    """Runs of Han characters that may contain the mixed words listed in path (first column; cn_en.txt,
+    data/cyime_mixed_word_counts.tsv). Before 2026-11-26 every run stopped at a Latin letter, so the model never
+    counted B站 or T恤 and a sentence with one could not be scored. A word matches in any letter case (b站 → B站)
+    and only where its letters are not part of a longer Latin word. Returns None without a list."""
+    if not path:
+        return None
+    words = {}
+    for line in open(path, encoding="utf-8"):
+        text = line.split("\t")[0].strip()
+        if text and not text.startswith("#") and is_mixed_word(text):
+            words.setdefault(text.lower(), text)
+    if not words:
+        return None
+    alt = []
+    for w in sorted(words.values(), key=len, reverse=True):
+        piece = re.escape(w)
+        if w[0].isascii(): piece = r"(?<![A-Za-z0-9])" + piece
+        if w[-1].isascii(): piece = piece + r"(?![A-Za-z0-9])"
+        alt.append(piece)
+    run = re.compile("(?:" + "|".join(alt) + r"|[㐀-䶿一-鿿〇])+", re.IGNORECASE)
+    word = re.compile("|".join(alt), re.IGNORECASE)
+
+    def runs(line):
+        out = []
+        for m in run.finditer(line.translate(FULLWIDTH)):
+            out.append(word.sub(lambda x: words[x.group(0).lower()], m.group(0)))
+        return out
+    return runs
 TABLES = ("8105", "base", "ext", "tencent", "others")
 
 
-def corpus(source, output, exclude=None, holdout_sessions=0, holdout_output=None, seed="20261018"):
+def corpus(source, output, exclude=None, holdout_sessions=0, holdout_output=None, seed="20261018", mixed=None):
     """LCCC dialogues (gzip JSONL, one utterance list per line) -> Han runs, one per line.
     exclude: file of sentences never to emit verbatim (evaluation items; see eval_exclude.py).
     holdout_sessions: that many dialogues, chosen by a salted hash of their position, go to
@@ -26,6 +64,7 @@ def corpus(source, output, exclude=None, holdout_sessions=0, holdout_output=None
         with open(exclude, encoding="utf-8") as lines:
             excluded = {line.strip() for line in lines if line.strip()}
     runs = utterances = chars = dropped = held = 0
+    find_runs = mixed_matcher(mixed) or HAN_RUN.findall
     holdout = open(holdout_output, "w", encoding="utf-8") if holdout_sessions and holdout_output else None
     with gzip.open(source, "rt", encoding="utf-8") as reader, open(output, "w", encoding="utf-8") as writer:
         for index, line in enumerate(reader):
@@ -48,7 +87,7 @@ def corpus(source, output, exclude=None, holdout_sessions=0, holdout_output=None
                 if not isinstance(utterance, str):
                     continue
                 utterances += 1
-                for run in HAN_RUN.findall(utterance.replace(" ", "")):
+                for run in find_runs(utterance.replace(" ", "")):
                     if run in excluded:
                         dropped += 1
                         continue
@@ -92,16 +131,17 @@ def t2s_converter(opencc_dir):
     return convert
 
 
-def text(source, output, opencc_dir=None):
+def text(source, output, opencc_dir=None, mixed=None):
     """Plain text lines (e.g. OPUS OpenSubtitles mono, gzip) -> Han runs, one per line.
     Some files marked simplified are traditional: with opencc_dir they are converted."""
     runs = lines = chars = 0
     convert = t2s_converter(opencc_dir) if opencc_dir else (lambda s: s)
+    find_runs = mixed_matcher(mixed) or HAN_RUN.findall
     opener = gzip.open if str(source).endswith(".gz") else open
     with opener(source, "rt", encoding="utf-8", errors="replace") as reader, open(output, "w", encoding="utf-8") as writer:
         for line in reader:
             lines += 1
-            for run in HAN_RUN.findall(convert(line.replace(" ", ""))):
+            for run in find_runs(convert(line.replace(" ", ""))):
                 writer.write(run + "\n")
                 runs += 1
                 chars += len(run)
@@ -268,10 +308,10 @@ def vocab(dict_dir, output, max_len, drop_fragments=0, split_particles=None, kee
             counts[text] = max(counts.get(text, 0), weight)
             if table in OWN_TABLES:
                 kept_tables[text] = True
-    if keep:
-        for line in open(keep, encoding="utf-8"):
+    for keep_path in ([keep] if isinstance(keep, str) else keep or []):
+        for line in open(keep_path, encoding="utf-8"):
             text = line.strip().split("\t")[0]
-            if text and not text.startswith("#") and HAN_RUN.fullmatch(text) and len(text) <= max_len:
+            if text and not text.startswith("#") and (HAN_RUN.fullmatch(text) or is_mixed_word(text)) and len(text) <= max_len:
                 counts.setdefault(text, 0)
                 kept_tables[text] = True
     dropped = 0
@@ -374,21 +414,24 @@ if __name__ == "__main__":
     c = sub.add_parser("corpus"); c.add_argument("source"); c.add_argument("output")
     c.add_argument("--exclude", help="sentences never emitted verbatim (eval_exclude.py output)")
     c.add_argument("--holdout-sessions", type=int, default=0); c.add_argument("--holdout-output")
+    c.add_argument("--mixed-words", help="keep these Latin+Han words (B站, T恤) inside runs: see mixed_matcher()")
     t = sub.add_parser("text"); t.add_argument("source"); t.add_argument("output"); t.add_argument("--t2s")
+    t.add_argument("--mixed-words", help="as for corpus")
     w = sub.add_parser("wiki"); w.add_argument("source"); w.add_argument("output"); w.add_argument("--t2s", required=True)
     v = sub.add_parser("vocab"); v.add_argument("dict_dir"); v.add_argument("output"); v.add_argument("--max-len", type=int, default=12)
     v.add_argument("--drop-fragments", type=int, default=0, help="experiment: see vocab(); 0 keeps every entry")
     v.add_argument("--split-particles", help="sentence-final particle list (app/data/sentence_final_particles.txt): see vocab()")
-    v.add_argument("--keep", help="extra words to add and never drop, one per line: see vocab()")
+    v.add_argument("--keep", action="append", help="extra words to add and never drop, one per line (repeatable; "
+                   "Latin+Han words such as B站 allowed): see vocab()")
     d = sub.add_parser("dev"); d.add_argument("segmented"); d.add_argument("dict_dir"); d.add_argument("output_dir")
     d.add_argument("--count", type=int, default=400); d.add_argument("--min-chars", type=int, default=4)
     d.add_argument("--max-chars", type=int, default=12)
     d.add_argument("--raw", action="store_true", help="input is unsegmented Han runs; split by dictionary greedy match")
     args = parser.parse_args()
     if args.command == "corpus":
-        corpus(args.source, args.output, args.exclude, args.holdout_sessions, args.holdout_output)
+        corpus(args.source, args.output, args.exclude, args.holdout_sessions, args.holdout_output, mixed=args.mixed_words)
     elif args.command == "text":
-        text(args.source, args.output, args.t2s)
+        text(args.source, args.output, args.t2s, args.mixed_words)
     elif args.command == "wiki":
         wiki(args.source, args.output, args.t2s)
     elif args.command == "vocab":
