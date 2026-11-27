@@ -1477,6 +1477,7 @@ class RimeEngine {
     private external fun nativeDeleteCandidateOnCurrentPage(index: Int): Boolean
     private external fun nativeDeleteCandidateByGlobalIndex(index: Int): Boolean
     private external fun nativeForgetCandidate(index: Int, global: Boolean): Int
+    private external fun nativeRefreshComposition(): Boolean
     private external fun nativeCandidatePinState(text: String): Int
     private external fun nativeSetCandidatePinned(text: String, pinned: Boolean): Boolean
     private external fun nativeCandidatePinInfo(text: String): IntArray?
@@ -1777,6 +1778,16 @@ class RimeEngine {
         if (!isCandidateRevisionCurrent(revision) || !isInitialized || !nativeHasSession() || nativeIsMaintaining()) return@locked 0
         candidateRevision.incrementAndGet()
         nativeForgetCandidate(index, global)
+    }
+
+    /**
+     * 同一个输入重新出候选：候选来源的文件改了（长按删掉的英文词记进 cyime_en_demoted.txt、忘掉回车记住的英文词）。
+     * 以前用 setInput(getInput())，同一串编码引擎不重翻，候选栏要再按一个键才变（11-26 平板：忘记 appoint）。
+     */
+    internal fun refreshComposition(): Boolean = locked {
+        if (!isInitialized || !nativeHasSession() || nativeIsMaintaining()) return@locked false
+        candidateRevision.incrementAndGet()
+        nativeRefreshComposition()
     }
 
     /**

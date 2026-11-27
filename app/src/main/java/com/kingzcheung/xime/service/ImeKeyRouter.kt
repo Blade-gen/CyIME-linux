@@ -3734,7 +3734,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         val rimeDir = com.kingzcheung.xime.settings.SchemaManager.getRimeDir(service)
         if (!com.kingzcheung.xime.settings.EnglishWordMemory.forget(rimeDir, text)) return false
         // Translate the same input again so the forgotten word leaves the menu.
-        service.rimeEngine.setInput(service.rimeEngine.getInput())
+        service.rimeEngine.refreshComposition()
         // 词库里也有这个词（回车打过的 appointment）：忘掉记录后它还在第一个，看起来删了没反应，要再删一次。
         // 这时直接按词库英文词处理，排到后面（再选它或回车打它就回来）。
         if (service.rimeEngine.getCandidates().any { it == text } && demoteEnglishWord(text)) return true
@@ -3752,7 +3752,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         if (!isRimeIceCapitalSchema(service.uiState.value.currentSchemaId)) return false
         val rimeDir = com.kingzcheung.xime.settings.SchemaManager.getRimeDir(service)
         if (!com.kingzcheung.xime.settings.EnglishWordMemory.demote(rimeDir, text)) return false
-        service.rimeEngine.setInput(service.rimeEngine.getInput())
+        service.rimeEngine.refreshComposition()
         withEditor { service.updateUI() }
         showForgetResult(text, 4)
         return true
