@@ -443,6 +443,48 @@ class PolicyTranslation : public Translation {
       // (2026-11-09's「a learned mixed word comes first」was removed on 2026-11-11: a pick raises its weight in the
       // user dictionary like any learned word, and the weight decides.)
     }
+    // 2026-11-27 GitHub #539「部分中英混合词优先级高于更常用的中文词」(26 keys without a word model: sx gave S形
+    // before 实现, xg X光 before 效果). cn_en's quality is that of a pinyin word typed in full (2.2, 2026-11-11), so the
+    // weight decides between B站 and 霸占 for bzhan. Typed only in part (sx of sxing) the mixed word is a completion and
+    // pays nothing for the letters left out, while a Chinese word read through initials pays for every syllable typed
+    // in part: S形 (2017, ln -10.81) came before 实现 (631251, ln -5.07, read through s + x -11.06). Such a completion
+    // now pays ln 0.5 (Rime's abbreviation penalty) for each of its Chinese characters, none of which is known to be
+    // typed in full, and follows every Chinese candidate of the whole input that still weighs more (S形 -11.50 after
+    // 实现; X光 -7.77 after 效果 习惯 性格 西瓜). Typed in full (bzhan, cluo) nothing changes, and one picked before
+    // keeps its place.
+    if (!numeric) {
+      auto mixed_completion = [&](const an<Candidate>& c) -> an<Phrase> {
+        if (c->start() != 0 || c->end() != end_) return nullptr;
+        const auto p = As<Phrase>(Candidate::GetGenuineCandidate(c));
+        if (!p || p->type() != "completion" || !p->language() || p->entry().commit_count > 0) return nullptr;
+        const auto& name = p->language()->name();
+        return name == "cyime_cn_en" || name == "en_dicts/cn_en" ? p : nullptr;
+      };
+      static const double kPartlyTyped = std::log(0.5);
+      auto heavier_chinese = [&](const an<Candidate>& c, double weight) {
+        if (c->start() != 0 || c->end() != end_ || mixed_completion(c)) return false;
+        const auto p = As<Phrase>(Candidate::GetGenuineCandidate(c));
+        return p && p->language() && p->language()->name() != "cyime_cn_en" &&
+               p->language()->name() != "en_dicts/cn_en" && !HanCharacters(p->text()).empty() && p->weight() > weight;
+      };
+      for (size_t i = 0; i < head_.size();) {
+        size_t last = i;
+        if (const auto p = mixed_completion(head_[i])) {
+          // HanCharacters() is empty for a text with letters, so the characters of S形 are counted here.
+          size_t han = 0;
+          for (auto it = p->text().begin(); it != p->text().end();) {
+            const auto cp = utf8::next(it, p->text().end());
+            han += (cp >= 0x3400 && cp <= 0x9fff) || (cp >= 0x20000 && cp <= 0x323af);
+          }
+          const double weight = p->weight() + kPartlyTyped * static_cast<double>(han);
+          for (size_t j = i + 1; j < head_.size(); ++j)
+            if (heavier_chinese(head_[j], weight)) last = j;
+        }
+        // Moved: the candidate now at i is the next one, and the moved completion has nothing heavier after it.
+        if (last > i) std::rotate(head_.begin() + i, head_.begin() + i + 1, head_.begin() + last + 1);
+        else ++i;
+      }
+    }
     // A corrected whole word goes first when it is far more common than the typed reading's word (2026-11-05,
     // replacing the 10-21 rule that kept the typed reading first: fandu gave 贩毒 before 单独). The corrected word's
     // own frequency (its weight without the log 0.01 correction penalty per corrected syllable) must be at least

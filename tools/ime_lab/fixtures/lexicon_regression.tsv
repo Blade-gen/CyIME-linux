@@ -8,6 +8,9 @@ contrib-bengtie	26	bengtie	崩铁	1	用户贡献	2026-11-27	新词，补前 蹦+
 contrib-leiyuansheng	26	leiyuansheng	类原生	1	用户贡献	2026-11-27	新词
 contrib-qianwen	26	qianwen	千问	2	用户贡献	2026-11-27	新词，按新词公式排在 前文 后面
 contrib-ctl-zhegeshi	26	zhegeshi	这个事	2	对照	2026-11-27	补后仍前二
+issue539-sx	26	sx	!S形	1	GitHub #539	2026-11-27	没打全的中英混合词（sxing 只打了 sx）不能排在常用中文词前面；不装整句模型时原来首选 S形，现在 实现
+issue539-kb	26	kb	!K宝	1	GitHub #539	2026-11-27	同上，原来首选 K宝，现在 恐怖
+issue539-xg	26	xg	!X光	1	GitHub #539	2026-11-27	报告里的另一个；108 不装模型时 X光 排第四，现在排到 西瓜 后面
 hc-jidao	26	jidao	记到	2	user	2026-11-26	他报 寄到 几道 挤到 都在 记到 前；语料次数 寄到 2726 > 记到 2332，所以要求前二
 hc-jidao-ctl	26	jidao	寄到	1	对照	2026-11-26	次数最多的仍排第一
 hc-14-jidao	14	JUDAO	记到	2	user	2026-11-26	同上，14 键
