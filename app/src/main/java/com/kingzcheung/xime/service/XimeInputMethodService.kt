@@ -4256,6 +4256,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        // #404「打开键盘时退出英文」：每次弹出都查（收起再打开、回到应用时系统不一定再调 onStartInput）。
+        EditorInputPreparation(this).leaveEnglishOnShow(restarting)
         // 收起后很快又弹出（游戏里一句一句发）：手写模型不卸载；已经卸载了而手写板开着，就趁弹出先在后台加载，
         // 不等第一个字写完才加载。没开手写不加载。
         mainHandler.removeCallbacks(releaseHandwritingWhileHidden)

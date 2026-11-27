@@ -18,4 +18,13 @@ object LeaveEnglishOnOpen {
     internal fun applies(enabled: Boolean, restarting: Boolean, scoped: Boolean, fieldAscii: Boolean?,
         ascii: Boolean, nativeEnabled: Boolean): Boolean =
         enabled && !restarting && !scoped && fieldAscii == null && ascii && nativeEnabled
+
+    /**
+     * 键盘弹出时（[android.inputmethodservice.InputMethodService.onStartInputView]，restarting=false）再查一次：
+     * 同一个输入框收起再打开、切到别的应用再回来（Android 10 起焦点没变的框不再走 onStartInput），
+     * 以及英文选的是「单词」方案（不是 ascii，[applies] 看不到）时，进框那一次都不会切回。
+     * [english] = 正在 ascii 英文，或当前方案就是英文单词方案。宿主每打一个字就重启输入框（restarting=true）时不动。
+     */
+    internal fun appliesOnShow(enabled: Boolean, restarting: Boolean, scoped: Boolean, fieldAscii: Boolean?,
+        english: Boolean): Boolean = enabled && !restarting && !scoped && fieldAscii == null && english
 }

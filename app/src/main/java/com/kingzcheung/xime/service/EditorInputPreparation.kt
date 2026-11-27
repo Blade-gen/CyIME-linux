@@ -1,6 +1,7 @@
 package com.kingzcheung.xime.service
 
 import com.kingzcheung.xime.rime.RimeEngine
+import com.kingzcheung.xime.settings.EnglishSchemes
 import com.kingzcheung.xime.settings.InputModes
 import com.kingzcheung.xime.settings.InputLanguage
 import com.kingzcheung.xime.settings.LanguagePreferences
@@ -90,6 +91,25 @@ internal class EditorInputPreparation(private val service: XimeInputMethodServic
                 else service.sessionController.refreshSchemaSwitches()
                 if (missingHandwriting) android.widget.Toast.makeText(service, "请先下载手写模型", android.widget.Toast.LENGTH_LONG).show()
             }
+        }
+    }
+
+    /**
+     * #404 键盘弹出时从英文回到进英文之前的语言，和按语言键切回去走同一条路（ascii 英文、英文单词方案都管）。
+     * 进框那一次已经切过就什么也不做；排在 [schedule] 之后，同一个引擎队列里先后执行。
+     */
+    fun leaveEnglishOnShow(restarting: Boolean) {
+        if (!RimeEngine.isInitialized() || service.uiState.value.isDeploying) return
+        if (!LeaveEnglishOnOpen.enabled(service) || restarting) return
+        service.keyRouter.postRimeJob(kind = "leave-english") {
+            val engine = service.rimeEngine
+            if (engine.isMaintaining()) return@postRimeJob
+            val policy = service.editorInputPolicy
+            val english = engine.isAsciiMode() ||
+                EnglishSchemes.isEnglishSchema(engine.getCurrentSchema(), service.uiState.value.schemas)
+            if (!LeaveEnglishOnOpen.appliesOnShow(true, restarting, policy.scoped, policy.engineAsciiOverride(), english)) return@postRimeJob
+            if (!service.schemaController.switchInputMethod())
+                FileLogger.w("InputLifecycle", "leave English on show: switch refused")
         }
     }
 }
