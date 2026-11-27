@@ -269,7 +269,7 @@ def wiki(source, output, opencc_dir, min_chars=2, max_chars=60):
 OWN_TABLES = ("cyime_terms",)
 
 
-def vocab(dict_dir, output, max_len, drop_fragments=0, split_particles=None, keep=None):
+def vocab(dict_dir, output, max_len, drop_fragments=0, split_particles=None, keep=None, split_sentences=False):
     """drop_fragments N (experiment, 2026-11-24): leave out of the model's word list the dictionary entries that are
     one of the N most frequent characters (8105 weights) joined to another word of the list (我就, 也是, 也打, 去喝,
     我就去 = 我 + 就去; 了吧 at the end). The corpus is cut with this list, and with those entries in it the common
@@ -283,7 +283,13 @@ def vocab(dict_dir, output, max_len, drop_fragments=0, split_particles=None, kee
 
     keep PATH (2026-11-25): one word per line (# comments) added to the list like CyIME's own tables, presence only,
     and never dropped by the two options above. First use: the x没x questions (做没做, 交没交作业), which the corpus
-    otherwise cut as 做|没做, so the model never counted 做 after 做没 and spelled them with rare words."""
+    otherwise cut as 做|没做, so the model never counted 做 after 做没 and spelled them with rare words.
+
+    split_sentences (2026-11-26, needs split_particles): also leave out entries of 4+ characters that end in one of
+    those particles when the part before it can be cut into other entries of the list (伤好了吗 = 伤 + 好了 + 吗).
+    split_particles only catches 好吧 = 好 + 吧, where the part before is itself one entry. With 伤好了吗 as one word
+    the model scored it -16.5 against 上 + 好了吗 -18.9, so 你厕所上好了吗 lost even though, cut the same way, the
+    model prefers 上 by 4.5. Kept entries and CyIME's own tables stay."""
     counts = {}
     kept_tables = {}
     paths = [(table, Path(dict_dir) / f"{table}.dict.yaml") for table in TABLES]
@@ -324,6 +330,7 @@ def vocab(dict_dir, output, max_len, drop_fragments=0, split_particles=None, kee
             del counts[t]
         dropped = len(fragments)
     split = 0
+    split_sentence_entries = 0
     if split_particles:
         particles = {line.strip() for line in open(split_particles, encoding="utf-8")
                      if line.strip() and not line.startswith("#")}
@@ -332,11 +339,23 @@ def vocab(dict_dir, output, max_len, drop_fragments=0, split_particles=None, kee
         for t in endings:
             del counts[t]
         split = len(endings)
+        if split_sentences:
+            def cuttable(stem):
+                ok = [True] + [False] * len(stem)
+                for e in range(1, len(stem) + 1):
+                    ok[e] = any(ok[b] and stem[b:e] in counts for b in range(max(0, e - max_len), e))
+                return ok[-1]
+            sentences = [t for t in counts if len(t) >= 4 and t not in kept_tables
+                         and t[-1] in particles and cuttable(t[:-1])]
+            for t in sentences:
+                del counts[t]
+            split_sentence_entries = len(sentences)
     with open(output, "w", encoding="utf-8") as writer:
         for text, weight in counts.items():
             writer.write(f"{text}\t{weight}\n")
     print(json.dumps({"words": len(counts), "with_counts": sum(1 for w in counts.values() if w > 0),
-                      "dropped_fragments": dropped, "split_particles": split}))
+                      "dropped_fragments": dropped, "split_particles": split,
+                      "split_sentence_entries": split_sentence_entries}))
 
 
 def readings(dict_dir):
@@ -421,6 +440,7 @@ if __name__ == "__main__":
     v = sub.add_parser("vocab"); v.add_argument("dict_dir"); v.add_argument("output"); v.add_argument("--max-len", type=int, default=12)
     v.add_argument("--drop-fragments", type=int, default=0, help="experiment: see vocab(); 0 keeps every entry")
     v.add_argument("--split-particles", help="sentence-final particle list (app/data/sentence_final_particles.txt): see vocab()")
+    v.add_argument("--split-sentences", action="store_true", help="with --split-particles: see vocab()")
     v.add_argument("--keep", action="append", help="extra words to add and never drop, one per line (repeatable; "
                    "Latin+Han words such as B站 allowed): see vocab()")
     d = sub.add_parser("dev"); d.add_argument("segmented"); d.add_argument("dict_dir"); d.add_argument("output_dir")
@@ -435,6 +455,7 @@ if __name__ == "__main__":
     elif args.command == "wiki":
         wiki(args.source, args.output, args.t2s)
     elif args.command == "vocab":
-        vocab(args.dict_dir, args.output, args.max_len, args.drop_fragments, args.split_particles, args.keep)
+        vocab(args.dict_dir, args.output, args.max_len, args.drop_fragments, args.split_particles, args.keep,
+              args.split_sentences)
     else:
         dev(args.segmented, args.dict_dir, args.output_dir, args.count, args.min_chars, args.max_chars, args.raw)
