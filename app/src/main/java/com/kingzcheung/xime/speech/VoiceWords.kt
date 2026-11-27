@@ -21,6 +21,9 @@ internal object VoiceWords {
     /** X-ASR 原生热词每字加分：用户词 2.0、细胞词库 1.5（测评 300 词 2.0 召回 137→197，2000 词 1.5 为 185，对照句无误加）。 */
     const val USER_SCORE = 2.0f
     const val CELL_SCORE = 1.5f
+    /** SenseVoice 解码时每个 token 的加分（[CtcHotwordSearch]）：300 词 λ3 召回 106→247、无误加；5000 词 λ3 有误加、λ2 无。 */
+    const val SV_USER_LAMBDA = 3.0f
+    const val SV_CELL_LAMBDA = 2.0f
 
     data class Word(val text: String, val user: Boolean)
 
