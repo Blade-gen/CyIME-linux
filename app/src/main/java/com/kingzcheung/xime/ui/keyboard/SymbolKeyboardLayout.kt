@@ -165,14 +165,17 @@ fun SymbolKeyboardLayout(
                 modifier = Modifier.fillMaxSize()
             ) { page ->
                 val category = displayCategories[page]
-                val preserveWidth = category.id == "englishSymbols"
+                // 邮箱后缀这类一格一串字的页：少排几列、原样上屏、字小一号（用户 11-25）。
+                val wide = category.columns > 0
+                val pageColumns = if (wide) category.columns else columns
+                val preserveWidth = category.id == "englishSymbols" || wide
 
                 if (category.symbols.isEmpty()) {
                     // 最近使用为空时的占位提示
                     PanelEmptyHint("暂无最近使用", textColor, Modifier.fillMaxSize())
                 } else {
                     // 大分类有数百个符号：只组合可见行，打开或切换分类时不一次创建全部按键。
-                    val rows = remember(category.symbols, columns) { category.symbols.chunked(columns) }
+                    val rows = remember(category.symbols, pageColumns) { category.symbols.chunked(pageColumns) }
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxSize()
@@ -201,12 +204,12 @@ fun SymbolKeyboardLayout(
                                                     .isSymbolReturnAfterPickEnabled(context)) onBack()
                                         },
                                         modifier = Modifier.weight(1f).height(grid.rowHeightDp.dp).testTag("symbol-key:$symbol"),
-                                        fontSize = symbolFontSize,
+                                        fontSize = if (wide) (symbolFontSize.value * 0.62f).sp else symbolFontSize,
                                         textColor = textColor,
                                         backgroundColor = keyBgColor,
                                     )
                                 }
-                                repeat(columns - rowSymbols.size) {
+                                repeat(pageColumns - rowSymbols.size) {
                                     Spacer(modifier = Modifier.weight(1f))
                                 }
                             }
@@ -341,7 +344,8 @@ private fun SymbolButton(
             fontSize = fontSize,
             textAlign = TextAlign.Center,
             color = textColor,
-            fontFamily = AppFonts.keyFontFamily
+            fontFamily = AppFonts.keyFontFamily,
+            maxLines = 1,
         )
     }
 }

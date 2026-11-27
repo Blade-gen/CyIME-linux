@@ -18,7 +18,8 @@ class KeyboardModeNavigationTest {
     @Test fun commonPageUsesTheOriginalLanguageAndHasNoDuplicateKeys() {
         for (label in listOf("中文", "ABC", "あいう")) {
             val symbols = commonSymbolsFor(label)
-            assertEquals(32, symbols.size)
+            assertEquals(48, symbols.size)
+            assertTrue(label, "℃" in symbols) // 用户 11-25：常用里要有 ℃
             assertEquals(symbols.size, symbols.distinct().size)
         }
         assertTrue(commonSymbolsFor("ABC").take(8).containsAll(listOf("?", "!", ",", ".")))

@@ -3,7 +3,9 @@ package com.kingzcheung.xime.data
 data class SymbolCategory(
     val name: String,
     val id: String,
-    val symbols: List<String>
+    val symbols: List<String>,
+    /** 每格是一串字（邮箱后缀）的页按这个列数排、原样上屏；0 = 和别的页一样按网格列数。 */
+    val columns: Int = 0,
 )
 
 object SymbolData {
@@ -72,6 +74,19 @@ object SymbolData {
                 "η", "θ", "ι", "κ", "λ", "μ", "ν", "ξ", "ο", "π",
                 "ρ", "σ", "τ", "υ", "φ", "χ", "ψ", "ω"
             )
+        ),
+
+        // 邮箱后缀（用户 11-25 转群友：常用符号里也可以有邮箱；打 @ 时候选栏另外也会给）。国内常用的在前，和 EmailSuffixes 同序。
+        SymbolCategory(
+            name = "@",
+            id = "emailSuffixes",
+            symbols = listOf(
+                "@qq.com", "@163.com", "@gmail.com", "@126.com", "@outlook.com",
+                "@foxmail.com", "@icloud.com", "@hotmail.com", "@sina.com", "@yahoo.com",
+                "@vip.qq.com", "@139.com", "@yeah.net", "@aliyun.com", "@sohu.com",
+                ".com", ".cn", ".net", "www.", "https://",
+            ),
+            columns = 3,
         ),
 
         SymbolCategory(
