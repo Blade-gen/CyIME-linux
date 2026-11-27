@@ -2734,15 +2734,16 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
     }
 
     /**
-     * 「删掉刚上屏的词不学习」（默认关）：这一下退格（或上滑清空）把 Rime 刚上屏的那段整个删掉时，返回要减去学习的词。
-     * 开关关着、没有在跟踪时不读输入框。主线程调用。
+     * 「删掉刚上屏的词不学习」（默认关）和「自动记下打错的句子」（默认关）：这一下退格（或上滑清空）
+     * 把 Rime 刚上屏的那段整个删掉时，返回那段。两个开关都关着、没有在跟踪时不读输入框。主线程调用。
      */
     private fun rejectedCommitBefore(clearing: Boolean): String? {
         val tracker = service.rimeEngine.rejectedCommit
         val needed = tracker.neededLength()
         if (needed == 0) return null
         val ic = service.currentInputConnection
-        if (!SettingsPreferences.isUnlearnRejectedCommit(service) || service.uiState.value.inputTarget.isInternal || ic == null) {
+        val wanted = SettingsPreferences.isUnlearnRejectedCommit(service) || com.kingzcheung.xime.report.TypoReports.tracking()
+        if (!wanted || service.uiState.value.inputTarget.isInternal || ic == null) {
             tracker.clear()
             return null
         }
@@ -2752,8 +2753,10 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         return tracker.beforeBackspace(before, selected)
     }
 
-    /** 在引擎线程上从用户词库减去刚被删掉的那一次上屏。 */
+    /** 刚上屏的一段被整段删掉：记进「打错的句子」；开着「删掉刚打的词不学习」时在引擎线程上减去这一次学习。 */
     private fun unlearnRejectedCommit(word: String) {
+        com.kingzcheung.xime.report.TypoReports.onWholeDeleted(word)
+        if (!SettingsPreferences.isUnlearnRejectedCommit(service)) return
         val taken = service.rimeEngine.unlearn("$word\t1")
         Log.d(XimeInputMethodService.TAG, "rejected commit unlearned: $taken")
     }

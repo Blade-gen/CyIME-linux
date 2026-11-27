@@ -305,6 +305,9 @@ fun SettingsScreen(
         composable(SettingsRoutes.DictContribute) {
             DictContributeScreen(onBack = { navController.popBackStack() })
         }
+        composable(SettingsRoutes.TypoReport) {
+            TypoReportScreen(onBack = { navController.popBackStack() })
+        }
         composable(SettingsRoutes.CellDictionaries) {
             CellDictionarySettingsContent(onBack = { navController.popBackStack() })
         }

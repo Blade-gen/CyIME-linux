@@ -654,7 +654,7 @@ class RimeEngine {
 
     private fun withDisplayPreedit(result: RimeProcessResult): RimeProcessResult = result.copy(
         preeditText = displayPreedit(result.inputText, result.preeditText, result.candidates),
-        engineRevision = candidateRevision.get()).also { noteCommit(it.committedText) }
+        engineRevision = candidateRevision.get()).also { noteTypoView(it.inputText, it.candidates); noteCommit(it.committedText) }
 
     /** For destructive routing: null means busy/unavailable, never an empty composition. */
     internal fun compositionActiveForDeletion(): Boolean? {
@@ -682,7 +682,7 @@ class RimeEngine {
         return tryLocked(RimeComposition("", "", "", emptyArray(), false, false, false)) {
             nativeGetComposition().let { result -> result.copy(preedit = displayPreedit(
                 result.input, result.preedit, result.candidates), engineRevision = candidateRevision.get()) }
-                .also { noteCommit(it.committedText) }
+                .also { noteTypoView(it.input, it.candidates); noteCommit(it.committedText) }
         }
     }
 
@@ -1079,7 +1079,40 @@ class RimeEngine {
 
     /** 每段 Rime 上屏文字只从原生层取出一次，在这里记下；没有上屏时不动。 */
     private fun noteCommit(text: String) {
-        if (text.isNotEmpty()) rejectedCommit.committed(text, learned = !learningOff)
+        if (text.isEmpty()) return
+        rejectedCommit.committed(text, learned = !learningOff)
+        if (typoTracking) synchronized(typoLock) {
+            typoCommit = TypoKeys(text, typoInput, typoShown)
+            typoInput = ""
+            typoShown = emptyList()
+        }
+    }
+
+    /**
+     * 「打错的句子」（report/TypoReports）：打完一串键时候选栏前几个，和上屏时交出的那串键。
+     * 只在用户打开「自动记下打错的句子」时由输入法服务打开 [typoTracking]，只在内存里，不写盘。
+     * 同一串键（选了半句、翻页）只记第一次看到的候选，那才是打完键时的首选。
+     */
+    data class TypoKeys(val text: String, val keys: String, val shown: List<String>)
+
+    @Volatile var typoTracking = false
+    private val typoLock = Any()
+    private var typoInput = ""
+    private var typoShown: List<String> = emptyList()
+    private var typoCommit: TypoKeys? = null
+
+    private fun noteTypoView(input: String, candidates: Array<RimeCandidate>) {
+        if (!typoTracking || input.isEmpty()) return
+        synchronized(typoLock) {
+            if (input == typoInput) return
+            typoInput = input
+            typoShown = candidates.take(5).map { it.text }
+        }
+    }
+
+    /** 输入法服务上屏 [text] 时取走对应的按键和候选；不是这段（剪贴板、联想词等）时为 null。 */
+    fun takeTypoCommit(text: String): TypoKeys? = synchronized(typoLock) {
+        typoCommit.also { typoCommit = null }?.takeIf { it.text == text }
     }
 
     fun getOption(option: String): Boolean {

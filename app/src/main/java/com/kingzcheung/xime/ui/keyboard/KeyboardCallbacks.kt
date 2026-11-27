@@ -121,6 +121,8 @@ data class KeyboardCallbacks(
     val onReloadConfig: (() -> Unit)? = null,
     val onSettings: (() -> Unit)? = null,
     val onSettingsPage: ((String) -> Unit)? = null,
+    /** 菜单「打错了」：记下正在打的键和候选，打开「打错的句子」页。 */
+    val onTypoReport: (() -> Unit)? = null,
     val onSwitchSchema: ((String) -> Unit)? = null,
     /** 在「布局」一排点了布局：和 [onSwitchSchema] 一样换方案，但开着手写时回到键盘，不再重开手写。 */
     val onSwitchSchemaForLayout: ((String) -> Unit)? = null,

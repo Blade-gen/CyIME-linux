@@ -25,6 +25,7 @@ import androidx.compose.material.icons.twotone.Padding
 import androidx.compose.material.icons.twotone.Explore
 import androidx.compose.material.icons.twotone.SwipeRight
 import androidx.compose.material.icons.twotone.Translate
+import androidx.compose.material.icons.twotone.ReportProblem
 import androidx.compose.ui.graphics.vector.ImageVector
 
 enum class ToolbarButton(
@@ -62,6 +63,9 @@ enum class ToolbarButton(
     FOURTEEN_SWIPE("fourteen_swipe", "14键滑选", Icons.TwoTone.SwipeRight),
     KANA_HINTS("kana_hints", "假名提示", Icons.TwoTone.Translate),
     FLICK_DISC("flick_disc", "拂动圆盘", Icons.TwoTone.Explore),
+    // 「打错的句子」：正在打时点它记下这串键和候选，再打开那一页（report/TypoReports）。
+    // 不在默认菜单里；打开「自动记下打错的句子」时放进菜单一次（TypoReports.setRecording）。
+    TYPO_REPORT("typo_report", "打错了", Icons.TwoTone.ReportProblem),
     ARRANGE("arrange", "排列", Icons.TwoTone.Padding);
 
     companion object {

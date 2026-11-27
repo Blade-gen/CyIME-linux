@@ -4199,3 +4199,25 @@ WebDAV 同步与备份	WebDAV sync and backup
 按钮不满一行时靠左，多到要滑动时照旧。	Few buttons sit on the left; a full, scrolling row is unchanged.
 按钮不满一行时居中，多到要滑动时照旧。	Few buttons sit in the middle; a full, scrolling row is unchanged.
 按钮不满一行时靠右，多到要滑动时照旧。	Few buttons sit on the right; a full, scrolling row is unchanged.
+CyIME 默认使用本地输入与识别。主动启用在线语音或其他联网服务时，相应音频或文本会发送给您选择的服务商。手写贡献和贡献滑行轨迹须同意 CC0 1.0 才能向魔搭上传。手写包含题目、笔迹、时间、识别结果（如有）、机型、版本及随机编号。滑行只在「贡献滑行轨迹」页开启贡献时发送题目、布局、轨迹及随机编号，平时打字不记录。贡献样本可公开使用。在「贡献词库」页分享或上传时，只有列表里勾选的词、拼音和次数，用于改进 CyIME 词库。在「打错的句子」页上传或分享时，只有勾选的那几条：按键、出来的句子、想打的句子、当时候选栏前几个、输入方式、日期、版本及随机编号，用于改进打字；「自动记下打错的句子」默认关闭，记下的只存在本机。平时手写和打字的原文不会自动上传。	CyIME uses on-device input and recognition by default. When you turn on online voice or other network services, the related audio or text is sent to the provider you choose. Handwriting and glide-path contributions require agreeing to CC0 1.0 before uploading to ModelScope. Handwriting includes prompts, strokes, timing, recognition results (if any), device model, version and a random ID. Glide data is only sent when contribution is turned on in “Contribute glide paths”, with prompts, layout, paths and a random ID; everyday typing isn't recorded. Contributed samples may be used publicly. When sharing or uploading from “Contribute dictionary”, only the ticked words, pinyin and counts in the list are sent, to improve CyIME's dictionary. When uploading or sharing from “Typos to report”, only the ticked items are sent: the keys, the sentence that came out, the sentence you meant, the top candidates at the time, input method, date, version and a random ID, to improve typing; “Record typos automatically” is off by default and what it records stays on this device. What you normally handwrite and type is never uploaded automatically.
+打错的句子	Typos to report
+打错了	Typo
+记下	Record
+自动记下打错的句子	Record typos automatically
+删了重打的、首选不对的句子记在这里。只存在这台手机上，点上传才发出去	Sentences you deleted and retyped, or where the first candidate was wrong, are kept here. They stay on this phone until you tap Upload
+打字时候选里没有想要的，点键盘菜单里的「打错了」，这一句就记下来。密码框、无痕时不记；像电话、验证码、网址的句子不记。	When the candidates don't have what you want, tap “Typo” in the keyboard menu to record it. Nothing is recorded in password fields or incognito, or for sentences that look like phone numbers, codes or links.
+还没有记下的句子	Nothing recorded yet
+已选 {0} / {1} 条	{0} / {1} selected
+上传 {0} 条	Upload {0}
+传好了 {0} 条，谢谢	Uploaded {0}, thank you
+上传失败：{0}。可以点「分享」发给作者	Upload failed: {0}. You can tap Share to send it to the author
+分享打错的句子	Share typos
+想打的句子	Sentence you meant
+带长串数字、网址的句子不收	Sentences with long numbers or links aren't accepted
+不知道可以空着	Leave empty if unsure
+好	OK
+发给作者	Send to the author
+想打的是哪个？点一个，或点右边的笔自己写；不知道就空着	Which one did you mean? Tap one, or tap the pen to write it; leave empty if unsure
+改想打的句子	Edit the sentence you meant
+删掉这条	Delete this item
+会把勾选的这几条发给作者，只用来改进打字：打的字母或数字、出来的句子、想打的句子、候选栏前几个、输入方式、哪一天、应用版本和一个随机编号。不发你在哪个应用里打的、前后文字和几点钟。	The ticked items are sent to the author only to improve typing: the letters or digits typed, the sentence that came out, the sentence you meant, the top candidates, input method, date, app version and a random ID. The app you typed in, surrounding text and time of day are not sent.

@@ -334,6 +334,7 @@ internal fun rememberImeKeyboardCallbacks(
             onReloadConfig = { service.schemaController.reloadConfig() },
             onSettings = { service.schemaController.openSettings() },
             onSettingsPage = { service.schemaController.openSettings(it) },
+            onTypoReport = { service.openTypoReport() },
             onSwitchSchema = { schemaId -> if (service.inputReadiness.ticket() != null) service.schemaController.switchSchema(schemaId) },
             onSwitchSchemaForLayout = { schemaId ->
                 if (service.inputReadiness.ticket() != null) service.schemaController.switchSchema(schemaId, stayInHandwriting = false)

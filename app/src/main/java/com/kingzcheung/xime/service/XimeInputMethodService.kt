@@ -1235,6 +1235,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         ImeServiceLiveness.alive = true
         if (BuildConfig.DEV_TOOLS) EnterProbe.service = java.lang.ref.WeakReference(this)
         com.kingzcheung.xime.stats.TypingStats.init(this)
+        com.kingzcheung.xime.report.TypoReports.init(this)
         com.kingzcheung.xime.ui.keyboard.HandwritingGlassRegion.reporter = handwritingGlassRegionReporter
         com.kingzcheung.xime.ui.keyboard.CursorLineMetrics.requester = cursorLineRequester
         com.kingzcheung.xime.ui.keyboard.ImeHighRefresh.apply = highRefreshVote
@@ -4085,6 +4086,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if (!sameField) closeClipboardSearch(openBoard = false)
         // 换了输入框：上一处刚上屏的词不再跟着退格减学习。
         if (!sameField) rimeEngine.rejectedCommit.clear()
+        // 「打错的句子」：换了输入框，正在等的那条结算；开关在设置页拨过的话这里跟上。
+        if (!sameField) com.kingzcheung.xime.report.TypoReports.onEditorEnded()
+        rimeEngine.typoTracking = com.kingzcheung.xime.report.TypoReports.tracking()
         val detachedComposition = inlineComposition.detach()
         detachedComposition?.let { removeDetachedComposition(it, attribute, restarting, sameField) }
         // 新输入框的初始光标：之后打的拼音从这里开始写（重启后靠它找回编码）。
@@ -4884,6 +4888,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         softEditorBoundsOnScreen = null
         runtimeObserver?.stop()
         com.kingzcheung.xime.stats.TypingStats.flush()
+        com.kingzcheung.xime.report.TypoReports.onEditorEnded()
         com.kingzcheung.xime.association.AssociationManager.flushLearning()
         // App 收起键盘（点了别处）：听写结束，不再自己弹悬浮条；只有收起按钮才出悬浮条（voiceKeepsListeningAfter）。
         voiceKeptAlive = !finishingInput && voiceKeepsAliveOnHide()
@@ -6277,6 +6282,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         typingStatsSource().let { source ->
             com.kingzcheung.xime.stats.TypingStats.onCommit(delivered, isPaste, source, softKeyboard = !hasHardwareKeyboard,
                 combo = typingStatsCombo(source, !hasHardwareKeyboard))
+            if (!isPaste) noteTypoCommit(text, source)
         }
         // 英文记忆（11-25 他：英文直出、九键、14 键里打的 Abc123 也要记住）：一个不是字母的字上屏后看它前面的词，
         // 带数字或中间有大写的记进 cyime_en_memory.txt，雾凇 26 键、英文单词方案里打开头就补全。
@@ -6293,6 +6299,36 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             if (!isPaste) predictionManager.recordInput(delivered)
         }
         return TextCommitResult.ACCEPTED_HOST
+    }
+
+    /**
+     * 「打错的句子」（report/TypoReports）：键盘打出来的一段上屏，连同它前面那串键。
+     * 引擎那边的按键无论如何取走（不留到下一段）；开关关着、无痕、语音、手写时不记。
+     */
+    private fun noteTypoCommit(text: String, source: com.kingzcheung.xime.stats.TypingStatsData.Source) {
+        val keys = rimeEngine.takeTypoCommit(text)
+        if (!com.kingzcheung.xime.report.TypoReports.tracking()) return
+        if (source == com.kingzcheung.xime.stats.TypingStatsData.Source.VOICE ||
+            source == com.kingzcheung.xime.stats.TypingStatsData.Source.HANDWRITING) return
+        val combo = typingStatsCombo(source, !hasHardwareKeyboard)
+        com.kingzcheung.xime.report.TypoReports.onCommitted(com.kingzcheung.xime.report.TypoCapture.Commit(
+            text, keys?.keys.orEmpty(), keys?.shown.orEmpty(), combo.id, combo.label, android.os.SystemClock.elapsedRealtime()))
+    }
+
+    /**
+     * 菜单「打错了」：正在打时记下这串键和候选（「打不出来」），再打开「打错的句子」页。
+     * 不看「自动记下」开关，这是用户自己点的；无痕、密码框照样不记。
+     */
+    internal fun openTypoReport() {
+        val state = candidateState.value
+        if (state.isComposing && !isSecretEditor() && !uiState.value.inputTarget.isInternal) {
+            val keys = rimeEngine.getInput().ifEmpty { state.inputText }
+            val source = typingStatsSource()
+            val combo = typingStatsCombo(source, !hasHardwareKeyboard)
+            com.kingzcheung.xime.report.TypoReports.onStuck(keys, state.candidates.take(com.kingzcheung.xime.report.TypoReport.MAX_SHOWN),
+                combo.id, combo.label)
+        }
+        schemaController.openSettings(com.kingzcheung.xime.ui.settings.SettingsRoutes.TypoReport)
     }
 
     /** 打出来的汉字按当前输入语言的写法标上（和键盘上一样，见 inputTextLocaleTag）；粘贴的原文不标。 */
