@@ -143,8 +143,9 @@ object SpellingPatches {
         SettingsPreferences.getPrefsPublic(context).edit().putBoolean(DOUBLE_PINYIN_RAW_PREEDIT_KEY, enabled).apply()
     }
 
+    /** 默认开（11-27 他：「用笔画显示的不是笔画 是拼音」）；以前手动关掉的存着 false，照旧显示字母。 */
     fun strokeGlyphPreedit(context: Context): Boolean =
-        SettingsPreferences.getPrefsPublic(context).getBoolean(STROKE_GLYPH_PREEDIT_KEY, false)
+        SettingsPreferences.getPrefsPublic(context).getBoolean(STROKE_GLYPH_PREEDIT_KEY, true)
     fun setStrokeGlyphPreedit(context: Context, enabled: Boolean) {
         SettingsPreferences.getPrefsPublic(context).edit().putBoolean(STROKE_GLYPH_PREEDIT_KEY, enabled).apply()
     }
@@ -292,7 +293,7 @@ object SpellingPatches {
                 listOf(doublePinyinPart(schema, doublePinyinFuzzy, abbreviation, id) ?: return@write null)
             } || changed
         }
-        // 笔画：关着（默认）时什么都不写，方案自己显示 h s p n z。
+        // 笔画：开着（默认）时编码换成 一丨丿丶乛；关掉时什么都不写，方案自己显示 h s p n z。
         changed = write(rimeDir, STROKE_SCHEMA) { _ -> strokeGlyphParts(strokeGlyphs) } || changed
         for (file in rimeDir.listFiles().orEmpty()) {
             if (!file.isFile || !file.name.endsWith(".schema.yaml")) continue

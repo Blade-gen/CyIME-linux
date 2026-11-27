@@ -40,7 +40,7 @@ class StrokeSchemaBundleTest {
         // n 个分词号就是 n+1 个字（11-18）：分词号要能连着打、打在最后，不然第二个分词号把首选顶上屏。
         val initials = Regex("""(?m)^  initials: "([^"]*)"""").find(schema)!!.groupValues[1]
         for (key in listOf("h", "s", "p", "n", "z", "*", "'")) assertTrue("initials misses $key", key in initials)
-        // 编码默认显示 h s p n z；显示成笔画由设置写方案补丁（SpellingPatches.strokeGlyphParts）。
+        // 方案本身显示 h s p n z；显示成笔画（默认开）由设置写方案补丁（SpellingPatches.strokeGlyphParts）。
         assertTrue(Regex("""(?m)^  preedit_format:""").find(schema) == null)
         assertTrue(Regex("""(?m)^\s+- xlit/hspnz/""").find(schema) == null)
     }

@@ -648,7 +648,7 @@ internal fun t9SpaceUpZeroSubtitle(mergeZero: Boolean): String =
     else "九键空格上滑打 0；0 键变成「→」，没有候选时点它移动光标"
 
 /**
- * 笔画编码显示成 一丨丿丶乛（默认关，显示 h s p n z；11-18 贡献者偏向全用字母）。
+ * 笔画编码显示成 一丨丿丶乛（默认开，11-27 他定；关掉显示 h s p n z，11-18 贡献者偏向全用字母）。
  * 存在 [SpellingPatches.STROKE_GLYPH_PREEDIT_KEY]，改完写方案补丁重新部署；另一处改动或备份恢复时跟着变。
  */
 @Composable
