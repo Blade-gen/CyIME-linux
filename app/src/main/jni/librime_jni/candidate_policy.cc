@@ -1061,6 +1061,14 @@ bool RefineOmission(rime::Context* context) {
     auto before = original.menu->GetCandidateAt(0);
     auto after = menu->GetCandidateAt(0);
     keep = before && after && before->text() != after->text();
+    // A learned phrase of the whole input keeps the first place and the sentence follows it (ScriptTranslation::
+    // Evaluate, 2026-11-26), so there the sentence made in this refresh is the second candidate.
+    if (!keep && before && after && Candidate::GetGenuineCandidate(after)->type() == "user_phrase") {
+      auto second_before = original.menu->GetCandidateAt(1);
+      auto second = menu->GetCandidateAt(1);
+      keep = second && Candidate::GetGenuineCandidate(second)->type() == "sentence" && second->end() == after->end() &&
+             (!second_before || second_before->text() != second->text());
+    }
   }
   if (!keep) context->composition().back() = original;
   return keep;
