@@ -54,6 +54,13 @@ class ClipboardRelayTest {
         assertFalse("每个文件的 nonce 不同",
             RelayEnvelope.seal(key, group, pc, item).copyOfRange(4, 16).contentEquals(file.copyOfRange(4, 16)))
         assertFalse("超过 64 KiB 不发", RelayItem.fromText("字".repeat(30000), 1, "x").valid)
+        // 合法的 64 KiB 文字，不管 JSON 里怎么转义，都放得进文件上限、解得开。
+        for (text in listOf("字".repeat(21845), "a".repeat(65536), "😀".repeat(16384), "\u0000".repeat(65536))) {
+            val large = RelayItem.fromText(text, 1001, "手机")
+            val sealed = RelayEnvelope.seal(key, group, pc, large)
+            assertTrue(sealed.size <= RelayEnvelope.MAX_FILE_BYTES)
+            assertEquals(large, RelayEnvelope.open(key, group, pc, sealed))
+        }
     }
 
     @Test fun `a file sealed by the Windows side opens here`() {

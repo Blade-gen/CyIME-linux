@@ -55,7 +55,8 @@ object RelayEnvelope {
     const val KEY_SIZE = 32
     const val NONCE_SIZE = 12
     const val TAG_SIZE = 16
-    const val MAX_FILE_BYTES = 128 * 1024
+    /** 文件上限按最坏情况：64 KiB 的字全被转义（控制字符 \u0000 是 6 倍，Windows 写 emoji 是 3 倍）也放得下。 */
+    const val MAX_FILE_BYTES = 512 * 1024
     private val random = SecureRandom()
 
     private fun associated(groupId: String, deviceId: String) = "CYR1\n$groupId\n$deviceId".toByteArray(Charsets.UTF_8)
@@ -63,6 +64,7 @@ object RelayEnvelope {
     fun seal(key: ByteArray, groupId: String, deviceId: String, item: RelayItem): ByteArray {
         require(key.size == KEY_SIZE) { "relay key must be 32 bytes" }
         val plain = item.toJson()
+        if (plain.size > MAX_FILE_BYTES - MAGIC.size - NONCE_SIZE - TAG_SIZE) { plain.fill(0); throw IllegalArgumentException("加密文件超过 512 KiB，未同步。") }
         val nonce = ByteArray(NONCE_SIZE).also(random::nextBytes)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(TAG_SIZE * 8, nonce))
