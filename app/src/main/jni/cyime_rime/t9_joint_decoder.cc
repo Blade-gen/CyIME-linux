@@ -981,6 +981,25 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
     }
   }
   if (final.size() > o.t9_result_budget_) final.resize(o.t9_result_budget_);
+  // CyIME (2026-11-26): a learned phrase that reads all the keys and is no word of the model (a sentence committed
+  // before: 石棉肺的吗) leads by its user weight, and with one sentence shown (t9/display_sentences) the sentence the
+  // model builds itself was not offered again (是免费的吗 was gone after one slip of the finger). That sentence is
+  // shown right behind the learned one when it reads otherwise, as on the other layouts (ScriptTranslation::Evaluate).
+  if (!displaced_line && o.t9_ngram_ && final.size() > 1) {
+    auto learned_whole_line = [&](const an<T9Line>& line) {
+      return line->entry && line->entry->commit_count > 0 && !(line->previous && line->previous->entry);
+    };
+    const auto& top = final.front().second;
+    if (learned_whole_line(top) && utf8::distance(top->text.begin(), top->text.end()) >= 2 &&
+        o.t9_ngram_->Id(top->text) == ::T9NgramModel::kUnseen) {
+      for (size_t i = 1; i < final.size(); ++i) {
+        const auto& line = final[i].second;
+        if (learned_whole_line(line)) continue;  // another learned phrase: the dictionary words list it
+        if (line->text != top->text) displaced_line = line.get();
+        break;
+      }
+    }
+  }
   vector<T9Path> paths;
   double coverage = 0;
   for (const auto& ranked : final)
