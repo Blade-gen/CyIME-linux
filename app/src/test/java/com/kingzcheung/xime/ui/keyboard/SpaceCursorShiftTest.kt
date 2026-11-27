@@ -38,4 +38,21 @@ class SpaceCursorShiftTest {
         SpaceCursorShift.end()
         assertFalse(SpaceCursorShift.selecting(ShiftMode.HELD))
     }
+
+    @Test fun `bottom strip long-press select extends every step regardless of shift and ends with the drag`() {
+        SpaceCursorShift.begin(select = true)
+        assertTrue(SpaceCursorShift.selecting(ShiftMode.OFF))
+        assertTrue(SpaceCursorShift.selecting(ShiftMode.CAPS))
+        SpaceCursorShift.end()
+        SpaceCursorShift.begin()
+        assertFalse(SpaceCursorShift.selecting(ShiftMode.OFF))
+    }
+
+    @Test fun `bottom strip hint fades while dragging or selecting`() {
+        org.junit.Assert.assertEquals(1f, bottomLiftHintAlpha(0f, 0f), 0f)
+        org.junit.Assert.assertEquals(0f, bottomLiftHintAlpha(1f, 0f), 0f)
+        // 弹簧略过头（>1）时不变成负数
+        org.junit.Assert.assertEquals(0f, bottomLiftHintAlpha(0f, 1.2f), 0f)
+        org.junit.Assert.assertEquals(0.5f, bottomLiftHintAlpha(0.5f, 0.2f), 1e-6f)
+    }
 }
