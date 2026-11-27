@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.ui.keyboard
 
+import com.kingzcheung.xime.ui.common.isMouseSecondaryPress
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -148,6 +149,8 @@ internal suspend fun PointerInputScope.detectExclusiveKeyGestures(
     var handover: PointerInputChange? = null
     awaitPointerEventScope { while (true) {
         val down = handover ?: awaitNewDown()
+        // 鼠标右键 = 长按：按下就到点（右键单击就是长按一下，按住还能滑着选菜单）。
+        val mouseSecondary = handover == null && currentEvent.isMouseSecondaryPress()
         handover = null
         val actions = currentActions()
         val swipeThreshold = actions.verticalThresholdDp.dp.toPx()
@@ -184,6 +187,7 @@ internal suspend fun PointerInputScope.detectExclusiveKeyGestures(
         var lastX = down.position.x
         var lastY = down.position.y
         val longPressDelay = actions.longPressDelayMillis(viewConfiguration.longPressTimeoutMillis)
+            ?.let { if (mouseSecondary) 0L else it }
         val longPressJob = if (longPressDelay != null) gestureScope.launch {
             delay(longPressDelay)
             longPressed = true

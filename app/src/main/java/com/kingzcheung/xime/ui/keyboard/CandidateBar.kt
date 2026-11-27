@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.ui.keyboard
 
+import com.kingzcheung.xime.ui.common.secondaryClick
 import com.kingzcheung.xime.ui.common.wheelScroll
 import com.kingzcheung.xime.service.displaySelection
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -1482,6 +1483,8 @@ fun CandidateItem(
                 else Color.Transparent
             )
             .semantics { selected = isSelected }
+            // 鼠标右键 = 长按（出固定 / 删除卡片），见 secondaryClick。
+            .then(if (interactive && onLongClick != null) Modifier.secondaryClick { currentLongClick?.invoke() } else Modifier)
             .then(if (interactive) Modifier.combinedClickable(
                 onClick = onClick,
                 onLongClick = if (onSentenceSelection == null) onLongClick else null

@@ -3681,7 +3681,16 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         return !ZhuyinKeys.isTone(code) || keyRouter.hardwareComposing()
     }
 
+    /**
+     * 鼠标发来的返回键，指针正指着键盘：多半是三星等把右键设成了「返回」，用户是在键盘上点右键，不收键盘
+     * （外接鼠标的用户，11-26）。指针在应用里时照旧收。鼠标侧键的「后退」指着键盘时也一样不收。
+     */
+    private fun isMouseBackOverKeyboard(keyCode: Int, event: KeyEvent?): Boolean =
+        keyCode == KeyEvent.KEYCODE_BACK && event != null && event.isFromSource(android.view.InputDevice.SOURCE_MOUSE) &&
+            ::keyboardContainer.isInitialized && keyboardContainer.mouseOverKeyboard
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (isMouseBackOverKeyboard(keyCode, event)) return true
         noteTypedHardwareKeyboard(keyCode, event)
         syncPhysicalShift(keyCode, event, down = true)
         if (settingsPreviewEditor) {
@@ -3880,6 +3889,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if (isMouseBackOverKeyboard(keyCode, event)) return true
         syncPhysicalShift(keyCode, event, down = false)
         if (settingsPreviewEditor) {
             if (keyCode == KeyEvent.KEYCODE_BACK) {
@@ -4958,6 +4968,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     override fun onWindowHidden() {
         super.onWindowHidden()
+        if (::keyboardContainer.isInitialized) keyboardContainer.clearMouseHover()
         resizeInsetsFreeze.forget()
         gameShowExplicit = false
         com.kingzcheung.xime.runtime.adaptation.CpuBenchmarkRunner.keyboardShown = false

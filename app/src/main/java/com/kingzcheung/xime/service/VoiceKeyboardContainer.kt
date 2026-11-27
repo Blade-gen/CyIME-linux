@@ -2,6 +2,7 @@ package com.kingzcheung.xime.service
 
 import android.content.Context
 import android.graphics.Paint
+import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
@@ -65,6 +66,26 @@ class VoiceKeyboardContainer(
             layoutParams = params
             requestLayout()
         }
+    }
+
+    /**
+     * 鼠标指针此刻停在键盘窗口上（悬停事件，11-26）。三星等可以把鼠标右键设成「返回」，应用只收到返回键，
+     * 指着键盘按右键也会把键盘收起；服务看这个决定来自鼠标的返回收不收键盘。
+     */
+    var mouseOverKeyboard = false
+        private set
+
+    fun clearMouseHover() { mouseOverKeyboard = false }
+
+    override fun dispatchHoverEvent(event: MotionEvent): Boolean {
+        if (event.isFromSource(InputDevice.SOURCE_MOUSE))
+            mouseOverKeyboard = event.actionMasked != MotionEvent.ACTION_HOVER_EXIT
+        return super.dispatchHoverEvent(event)
+    }
+
+    override fun onDetachedFromWindow() {
+        mouseOverKeyboard = false
+        super.onDetachedFromWindow()
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
