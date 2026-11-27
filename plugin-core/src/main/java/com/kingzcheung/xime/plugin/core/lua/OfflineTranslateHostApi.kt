@@ -36,8 +36,9 @@ interface OfflineTranslateHostApi {
  * @param state [OfflineTranslateHostApi.STATE_READY] 等
  * @param progress 下载中 0–100，其他状态 -1
  * @param sizeMb 这个方向要下载的大小（MB，四舍五入），不支持时 0
+ * @param reason [OfflineTranslateHostApi.STATE_UNSUPPORTED] 时用不了的具体原因（设置页显示），其他状态空
  */
-data class OfflineTranslateStatus(val state: String, val progress: Int = -1, val sizeMb: Int = 0)
+data class OfflineTranslateStatus(val state: String, val progress: Int = -1, val sizeMb: Int = 0, val reason: String = "")
 
 /** 离线翻译结果回调（宿主后台线程调用）。 */
 interface OfflineTranslateListener {

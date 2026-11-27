@@ -68,7 +68,8 @@ internal fun translateModelLine(name: String, live: ModelDownloadState?, status:
     live is ModelDownloadState.Downloading -> "$name：下载中 ${(live.progress * 100).toInt().coerceIn(0, 100)}%"
     status == null -> null
     status.state == OfflineTranslateHostApi.STATE_READY -> "$name：已下载，可以离线翻译"
-    status.state == OfflineTranslateHostApi.STATE_UNSUPPORTED -> "$name：这台手机用不了离线翻译"
+    status.state == OfflineTranslateHostApi.STATE_UNSUPPORTED ->
+        "$name：用不了离线翻译" + if (status.reason.isNotEmpty()) "，${status.reason}" else ""
     live is ModelDownloadState.Error -> "$name：下载失败（${live.message}），再点上面的按钮重试"
     else -> "$name：没下载" + if (status.sizeMb > 0) "（约 ${status.sizeMb} MB）" else ""
 }

@@ -71,7 +71,8 @@ object OfflineTranslation {
         val direction = direction(from, to) ?: return OfflineTranslateStatus(OfflineTranslateHostApi.STATE_UNSUPPORTED)
         val model = ModelManager.getModel(direction.modelId) ?: return OfflineTranslateStatus(OfflineTranslateHostApi.STATE_UNSUPPORTED)
         val sizeMb = ((model.files.sumOf { it.sizeBytes } + 512 * 1024) / (1024 * 1024)).toInt()
-        if (!OfflineTranslatorNative.load()) return OfflineTranslateStatus(OfflineTranslateHostApi.STATE_UNSUPPORTED)
+        if (!OfflineTranslatorNative.load())
+            return OfflineTranslateStatus(OfflineTranslateHostApi.STATE_UNSUPPORTED, reason = unsupportedReason(context))
         if (ModelManager.isModelDownloaded(context, model)) return OfflineTranslateStatus(OfflineTranslateHostApi.STATE_READY, sizeMb = sizeMb)
         val downloading = ModelManager.downloadStates.value[model.id] as? ModelDownloadState.Downloading
         if (downloading != null) {
@@ -81,9 +82,21 @@ object OfflineTranslation {
         return OfflineTranslateStatus(OfflineTranslateHostApi.STATE_MISSING, sizeMb = sizeMb)
     }
 
+    /**
+     * 引擎加载不了的具体原因（11-26 用户截图只写「这台手机用不了离线翻译」，看不出为什么）。
+     * 引擎只有 64 位（arm64-v8a、x86_64），107 的两个安装包里都有，所以多半是 32 位或系统加载报错。
+     */
+    internal fun unsupportedReason(context: Context): String {
+        val supports64 = android.os.Build.SUPPORTED_64_BIT_ABIS.isNotEmpty()
+        val is64 = android.os.Process.is64Bit()
+        val dir = context.applicationInfo.nativeLibraryDir
+        val present = dir != null && File(dir, "libcytranslate.so").isFile
+        return offlineTranslateUnsupportedReason(supports64, is64, present, OfflineTranslatorNative.loadError)
+    }
+
     fun download(context: Context, from: String, to: String): String? {
         val direction = direction(from, to) ?: return "离线翻译没有这个方向"
-        if (!OfflineTranslatorNative.load()) return "这台手机不支持离线翻译"
+        if (!OfflineTranslatorNative.load()) return "用不了离线翻译：${unsupportedReason(context)}"
         val model = ModelManager.getModel(direction.modelId) ?: return "离线翻译没有这个方向"
         if (ModelManager.isModelDownloaded(context, model)) return null
         ModelManager.downloadModelInBackground(context, model)
@@ -99,7 +112,7 @@ object OfflineTranslation {
         val direction = direction(from, to)
         val failure = when {
             direction == null -> "离线翻译没有这个方向"
-            !OfflineTranslatorNative.load() -> "这台手机不支持离线翻译"
+            !OfflineTranslatorNative.load() -> "用不了离线翻译：${unsupportedReason(context)}"
             !ModelManager.isModelDownloaded(context, direction.modelId) -> "离线翻译模型还没下载"
             else -> null
         }

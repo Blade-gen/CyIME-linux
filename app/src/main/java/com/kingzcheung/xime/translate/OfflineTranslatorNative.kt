@@ -13,8 +13,15 @@ internal object OfflineTranslatorNative {
 
     private var loaded: Boolean? = null
 
+    /** 加载失败时系统给的原因（dlopen 的报错），设置页和日志里说出来；以前丢掉了，只能说「用不了」。 */
+    @Volatile var loadError: Throwable? = null
+        private set
+
     @Synchronized fun load(): Boolean {
         loaded?.let { return it }
-        return runCatching { System.loadLibrary("cytranslate") }.isSuccess.also { loaded = it }
+        val error = runCatching { System.loadLibrary("cytranslate") }.exceptionOrNull()
+        loadError = error
+        if (error != null) com.kingzcheung.xime.util.FileLogger.w("OfflineTranslation", "加载 libcytranslate.so 失败", error)
+        return (error == null).also { loaded = it }
     }
 }
