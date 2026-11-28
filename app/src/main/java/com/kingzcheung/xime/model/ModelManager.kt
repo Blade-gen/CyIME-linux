@@ -64,7 +64,8 @@ object ModelManager {
      * 安装用户从本机提供的模型文件：[fill] 把文件放进暂存目录，之后与网络下载走同一套
      * 校验（文件清单、大小、sha256）和替换流程，校验不过不会覆盖已安装的模型。
      */
-    internal suspend fun installLocal(context: Context, model: ModelInfo, version: ModelVersion, fill: (File) -> Unit) {
+    internal suspend fun installLocal(context: Context, model: ModelInfo, version: ModelVersion,
+        replaceUnknown: Boolean = false, fill: (File) -> Unit) {
         val guard = installGuards.getOrPut(model.id) { ModelInstallGuard() }
         val generation = guard.currentGeneration()
         downloadLocks.getOrPut(model.id) { Mutex() }.withLock {
@@ -74,7 +75,8 @@ object ModelManager {
                 fill(staging)
                 validateDownloadedModel(staging, version)
                 check(guard.install(generation, staging, ModelStorage.getModelDir(context, model.id)) {
-                    if (model.category == ModelCategory.CANDIDATE) CandidateModelAssets.installDownloaded(context, model, version)
+                    if (model.category == ModelCategory.CANDIDATE)
+                        CandidateModelAssets.installDownloaded(context, model, version, replaceUnknown)
                     MarketVersionStore.setModelVersion(context, model.id, version.version)
                 }) { "模型导入已取消：${model.id}" }
                 _downloadStates.update { it + (model.id to ModelDownloadState.Complete) }
@@ -149,6 +151,19 @@ object ModelManager {
         return installedModelVersion(dir, model, MarketVersionStore.getModelVersion(context, model.id))
     }
 
+    /** rime/ 里和候选模型 [model] 同名、认不出版本的文件名（见 [CandidateModelAssets.unknownRuntimeFiles]）；其他模型为空。 */
+    fun unknownRuntimeFiles(context: Context, model: ModelInfo): List<String> =
+        if (model.category == ModelCategory.CANDIDATE) CandidateModelAssets.unknownRuntimeFiles(context, model) else emptyList()
+
+    /** 用户在模型管理里确认删除认不出版本的同名文件；和安装互斥，CyIME 认得的文件不动。 */
+    fun deleteUnknownRuntimeFiles(context: Context, model: ModelInfo): Boolean {
+        if (model.category != ModelCategory.CANDIDATE) return false
+        val guard = installGuards.getOrPut(model.id) { ModelInstallGuard() }
+        val success = synchronized(guard) { CandidateModelAssets.removeUnknownRuntimeFiles(context, model) }
+        if (success) notifyInstalledModelsChanged()
+        return success
+    }
+
     fun getModelStorageDir(context: Context, model: ModelInfo): File? {
         // A downloaded candidate cache is not installed until Rime can actually read it.
         if (model.category == ModelCategory.CANDIDATE) return CandidateModelAssets.existingDirectory(context, model)
@@ -191,12 +206,14 @@ object ModelManager {
 
     fun downloadModelInBackground(context: Context, model: ModelInfo,
         onProgress: (ModelDownloadState) -> Unit = {}, version: ModelVersion? = null,
-        onlyIfDefaultPending: Boolean = false): kotlinx.coroutines.Deferred<Unit> {
+        onlyIfDefaultPending: Boolean = false,
+        /** 用户在模型页确认替换认不出版本的同名文件（[unknownRuntimeFiles]）；只有模型页传 true。 */
+        replaceUnknown: Boolean = false): kotlinx.coroutines.Deferred<Unit> {
         val app = context.applicationContext
-        val key = "${model.id}:${(version ?: model.resolvedVersion())?.version.orEmpty()}"
+        val key = "${model.id}:${(version ?: model.resolvedVersion())?.version.orEmpty()}" + if (replaceUnknown) ":replace" else ""
         return downloads.start(key) {
-            if (!installFromPackage(app, model, onProgress, version, onlyIfDefaultPending))
-                performDownload(app, model, onProgress, version, onlyIfDefaultPending)
+            if (!installFromPackage(app, model, onProgress, version, onlyIfDefaultPending, replaceUnknown))
+                performDownload(app, model, onProgress, version, onlyIfDefaultPending, replaceUnknown)
         }
     }
 
@@ -205,9 +222,9 @@ object ModelManager {
      * 包里没有、或取回失败时返回 false，照常下载。
      */
     private suspend fun installFromPackage(context: Context, model: ModelInfo, onProgress: (ModelDownloadState) -> Unit,
-        version: ModelVersion?, onlyIfDefaultPending: Boolean): Boolean {
+        version: ModelVersion?, onlyIfDefaultPending: Boolean, replaceUnknown: Boolean): Boolean {
         val target = version ?: model.resolvedVersion() ?: return false
-        val source = BundledModelInstaller.packagedSource(context, model, target) ?: return false
+        val source = BundledModelInstaller.packagedSource(context, model, target, replaceUnknown) ?: return false
         if (onlyIfDefaultPending && !DefaultModelInstaller.isPendingDefault(context, model.id)) {
             onProgress(ModelDownloadState.Idle)
             return true
@@ -227,8 +244,8 @@ object ModelManager {
 
     suspend fun downloadModel(context: Context, model: ModelInfo,
         onProgress: (ModelDownloadState) -> Unit, version: ModelVersion? = null,
-        onlyIfDefaultPending: Boolean = false) {
-        downloadModelInBackground(context, model, onProgress, version, onlyIfDefaultPending).await()
+        onlyIfDefaultPending: Boolean = false, replaceUnknown: Boolean = false) {
+        downloadModelInBackground(context, model, onProgress, version, onlyIfDefaultPending, replaceUnknown).await()
     }
 
     private suspend fun performDownload(
@@ -237,6 +254,7 @@ object ModelManager {
         onProgress: (ModelDownloadState) -> Unit,
         version: ModelVersion?,
         onlyIfDefaultPending: Boolean,
+        replaceUnknown: Boolean = false,
     ) {
         val guard = installGuards.getOrPut(model.id) { ModelInstallGuard() }
         val generation = guard.currentGeneration()
@@ -265,7 +283,7 @@ object ModelManager {
                     // A previous runtime conflict must not force another large network download.
                     val applied = guard.applyExisting(generation,
                         isStillRequested = { !onlyIfDefaultPending || DefaultModelInstaller.isPendingDefault(context, model.id) }) {
-                        CandidateModelAssets.installDownloaded(context, model, target)
+                        CandidateModelAssets.installDownloaded(context, model, target, replaceUnknown)
                         MarketVersionStore.setModelVersion(context, model.id, target.version)
                     }
                     val state = if (applied) ModelDownloadState.Complete else ModelDownloadState.Idle
@@ -288,7 +306,7 @@ object ModelManager {
                     guard.install(generation, staging, destination,
                         isStillRequested = { !onlyIfDefaultPending || DefaultModelInstaller.isPendingDefault(context, model.id) }) {
                         if (model.category == ModelCategory.CANDIDATE && target != null) {
-                            CandidateModelAssets.installDownloaded(context, model, target)
+                            CandidateModelAssets.installDownloaded(context, model, target, replaceUnknown)
                         }
                         if (target != null) MarketVersionStore.setModelVersion(context, model.id, target.version)
                     }

@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kingzcheung.xime.viewmodel.ModelItemState
+import com.kingzcheung.xime.viewmodel.PendingReplace
 import com.kingzcheung.xime.viewmodel.ModelManagementViewModel
 
 /** 本地模型管理：列出已下载模型并提供删除入口（对齐本地方案页）。 */
@@ -80,6 +81,7 @@ fun ModelLocalContent(
     }
 
     var pendingDelete by remember { mutableStateOf<ModelItemState?>(null) }
+    var pendingUnknownDelete by remember { mutableStateOf<ModelItemState?>(null) }
     var autoUpdate by remember { mutableStateOf(com.kingzcheung.xime.model.ModelAutoUpdater.isEnabled(context)) }
 
     pendingDelete?.let { model ->
@@ -90,6 +92,20 @@ fun ModelLocalContent(
                 viewModel.deleteModel(model.model.id)
             },
             onDismiss = { pendingDelete = null },
+        )
+    }
+    pendingUnknownDelete?.let { item ->
+        AlertDialog(
+            onDismissRequest = { pendingUnknownDelete = null },
+            title = { Text("删除文件") },
+            text = { Text("删除 ${item.unknownFiles.joinToString("、")}？它不是 CyIME 认得的版本，删除后不能恢复。") },
+            confirmButton = {
+                TextButton(modifier = Modifier.testTag("model-unknown-delete-confirm"), onClick = {
+                    pendingUnknownDelete = null
+                    viewModel.deleteUnknownFiles(item.model.id)
+                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { pendingUnknownDelete = null }) { Text("取消") } },
         )
     }
 
@@ -115,6 +131,8 @@ fun ModelLocalContent(
         },
     ) { padding ->
         val localModels = uiState.models.filter { it.isDownloaded }
+        // 目录里认不出版本的同名文件也列出来，能删（11-28：以前不显示，删也删不掉）。两档词组模型同名，只列一次。
+        val unknownItems = uiState.models.filter { it.unknownFiles.isNotEmpty() }.distinctBy { it.unknownFiles }
         // 带模型的安装包内置拍照识别模型（没有删除按钮）；轻量版下载后和其他模型一样列在下面。
         val builtinOcr = remember(localModels) {
             com.kingzcheung.xime.ocr.OcrModelFiles.bundled(context) &&
@@ -137,6 +155,10 @@ fun ModelLocalContent(
                     localModels.forEachIndexed { index, item ->
                         if (builtinOcr || index > 0) ModelRowDivider()
                         ModelLocalRow(item = item, autoUpdate = autoUpdate, onDelete = { pendingDelete = item })
+                    }
+                    unknownItems.forEachIndexed { index, item ->
+                        if (builtinOcr || localModels.isNotEmpty() || index > 0) ModelRowDivider()
+                        UnknownFileRow(item = item, onDelete = { pendingUnknownDelete = item })
                     }
                     if (localModels.isEmpty() && uiState.isLoading) {
                         ModelRowDivider()
@@ -176,6 +198,37 @@ fun ModelLocalContent(
             }
         }
     }
+}
+
+/** 模型页上说明认不出版本的同名文件：模型商店的卡片和模型详情页共用。 */
+internal fun unknownFileNote(files: List<String>): String =
+    "输入法目录里有一份认不出版本的 ${files.joinToString("、")}，点获取可以替换"
+
+/** 点获取时目录里有认不出版本的同名文件：说清楚再替换。模型商店和模型详情页共用。 */
+@Composable
+internal fun ModelReplaceUnknownDialog(
+    pending: PendingReplace,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("替换同名文件") },
+        text = {
+            val files = pending.files.joinToString("、")
+            Text("输入法目录里已有一份 $files，认不出是哪一版（可能是自己放进去的，或从别处拷来的）。替换会删掉它，换成下载的「${pending.modelName}」。")
+        },
+        confirmButton = {
+            TextButton(modifier = Modifier.testTag("model-replace-confirm"), onClick = onConfirm) {
+                Text("替换", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消")
+            }
+        },
+    )
 }
 
 /** 删除模型的确认框：模型管理页和模型详情页共用。 */
@@ -318,6 +371,26 @@ private fun ModelLocalRow(
     ) {
         IconButton(onClick = onDelete) {
             Icon(Icons.Default.Delete, contentDescription = "删除${item.model.name}",
+                tint = MaterialTheme.colorScheme.error)
+        }
+    }
+}
+
+/** 输入法目录里认不出版本的同名文件：不是 CyIME 装的，只给删除。 */
+@Composable
+private fun UnknownFileRow(
+    item: ModelItemState,
+    onDelete: () -> Unit,
+) {
+    val files = item.unknownFiles.joinToString("、")
+    ModelRow(
+        name = files,
+        tag = "认不出版本",
+        detail = "和「${item.model.name}」同名，挡着它安装",
+        modifier = Modifier.testTag("model-unknown-file"),
+    ) {
+        IconButton(onClick = onDelete) {
+            Icon(Icons.Default.Delete, contentDescription = "删除$files",
                 tint = MaterialTheme.colorScheme.error)
         }
     }

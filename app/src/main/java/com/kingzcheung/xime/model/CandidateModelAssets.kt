@@ -13,6 +13,9 @@ import java.util.concurrent.ConcurrentHashMap
 internal object CandidateModelAssets {
     private fun disabledKey(id: String) = "candidate_model_disabled_$id"
     private val verifiedRuntime = ConcurrentHashMap<String, List<String>>()
+    /** [unknownRuntimeFiles] 认过的大文件：路径 → (大小:修改时间:目录指纹, 是否认不出)，免得每次打开模型页都把一两百 MB 算一遍哈希。 */
+    private val unknownChecked = ConcurrentHashMap<String, Pair<String, Boolean>>()
+    private const val UNKNOWN_CACHE_MIN_BYTES = 1L shl 20
 
     /** 候选模型清单：内置的加上网上模型目录补的新版本（[RemoteModelVersions]），按文件认下载时要认得出新版本。 */
     private fun catalog(): List<ModelInfo> =
@@ -80,13 +83,17 @@ internal object CandidateModelAssets {
         }
     }
 
-    fun installDownloaded(context: Context, model: ModelInfo, version: ModelVersion) {
+    /**
+     * [replaceUnknown]：用户在模型页看过提示、确认替换认不出版本的同名文件（[unknownRuntimeFiles]）。
+     * 只有模型页的这一步传 true；自动更新、默认模型准备、启动时应用都不替换用户的文件。
+     */
+    fun installDownloaded(context: Context, model: ModelInfo, version: ModelVersion, replaceUnknown: Boolean = false) {
         // 用户主动安装时，同名文件若是目录里的已知内容（旧格式、或二选一的另一档）、安装包自带的那份，
         // 或以前的安装包带过的那份，属于 CyIME 自己的文件，直接替换。
         installCandidateModel(ModelStorage.getModelDir(context, model.id), File(context.filesDir, "rime"), version) { name, file ->
             val owner = knownCatalogOwner(name, file)
             if (owner != null && owner.id != model.id) setDisabled(context, owner.id, true)
-            owner != null || isBundledCopy(context, name, file) || isEarlierBundledCopy(name, file)
+            owner != null || isBundledCopy(context, name, file) || isEarlierBundledCopy(name, file) || replaceUnknown
         }
         setDisabled(context, model.id, false)
         if (model.id == CandidateModelCatalog.NGRAM || model.id == CandidateModelCatalog.NGRAM_SMALL) {
@@ -171,6 +178,38 @@ internal object CandidateModelAssets {
 
     private fun knownCatalogOwner(name: String, file: File): ModelInfo? =
         catalog().firstOrNull { matchesAnyVersion(it, name, file) }
+
+    /**
+     * rime/ 里和 [model] 同名、却认不出是哪一版的文件：不是模型目录里任何一档的任何一版，也不是安装包带过的那份，
+     * 多半是用户自己放的或从别处拷来的。它挡着下载的这一版装不上（[installDownloaded] 默认不覆盖），
+     * 模型页要把它列出来，让用户选择替换或删除（11-28：以前不显示，点获取下载完又回到获取，删也删不掉）。
+     */
+    fun unknownRuntimeFiles(context: Context, model: ModelInfo): List<String> {
+        if (model.category != ModelCategory.CANDIDATE) return emptyList()
+        val runtime = File(context.filesDir, "rime")
+        // 网上模型目录补了新版本后，原来认不出的文件可能认得了。
+        val catalogPrint = catalog().flatMap { it.versions }.flatMap { it.files }.joinToString(",") { it.sha256 }.hashCode()
+        return model.versions.flatMap { it.files }.map { it.name }.distinct().filter { name ->
+            val file = runCatching { modelDownloadFile(runtime, name) }.getOrNull()?.takeIf { it.isFile }
+                ?: return@filter false
+            val key = "${file.absolutePath}|${model.id}"
+            val signature = "${file.length()}:${file.lastModified()}:$catalogPrint"
+            unknownChecked[key]?.takeIf { it.first == signature }?.let { return@filter it.second }
+            val unknown = !matchesAnyVersion(model, name, file) && knownCatalogOwner(name, file) == null &&
+                !isBundledCopy(context, name, file) && !isEarlierBundledCopy(name, file)
+            if (file.length() >= UNKNOWN_CACHE_MIN_BYTES) unknownChecked[key] = signature to unknown
+            unknown
+        }
+    }
+
+    /** 用户确认后删掉 [unknownRuntimeFiles] 认出的文件；CyIME 认得的同名文件一个也不动。没有可删的也算成功。 */
+    fun removeUnknownRuntimeFiles(context: Context, model: ModelInfo): Boolean {
+        val runtime = File(context.filesDir, "rime")
+        return unknownRuntimeFiles(context, model).all { name ->
+            val file = modelDownloadFile(runtime, name)
+            !file.exists() || file.delete()
+        }
+    }
 
     /** Explicit deletion only removes known catalog content, never a custom same-name file. */
     fun removeRuntimeCopy(context: Context, model: ModelInfo): Boolean {

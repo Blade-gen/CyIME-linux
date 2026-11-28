@@ -34,7 +34,8 @@ object BundledModelInstaller {
         }.getOrNull()
 
     /** 安装包里带着的 [model]（内置模型或九键词组模型）的 [version]：返回不联网装回的动作；不带返回 null。 */
-    internal fun packagedSource(context: Context, model: ModelInfo, version: ModelVersion): (suspend () -> Unit)? {
+    internal fun packagedSource(context: Context, model: ModelInfo, version: ModelVersion,
+        replaceUnknown: Boolean = false): (suspend () -> Unit)? {
         if (model.category == ModelCategory.CANDIDATE) {
             val manifest = runCatching { context.assets.open("rime-bundled-manifest.tsv").bufferedReader().use { it.readText() } }
                 .getOrNull() ?: return null
@@ -44,7 +45,7 @@ object BundledModelInstaller {
                     ?.let { file.name to it[2] } ?: return null
             }
             return {
-                ModelManager.installLocal(context, model, version) { staging ->
+                ModelManager.installLocal(context, model, version, replaceUnknown) { staging ->
                     for ((name, asset) in assets) context.assets.open(asset).use { input ->
                         modelDownloadFile(staging, name).outputStream().use { input.copyTo(it) }
                     }

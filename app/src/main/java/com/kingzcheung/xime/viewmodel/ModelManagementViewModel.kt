@@ -30,6 +30,8 @@ data class ModelItemState(
     val downloadState: ModelDownloadState = ModelDownloadState.Idle,
     /** 本地已下载的模型版本（无则未下载或版本未知） */
     val installedVersion: String? = null,
+    /** 输入法目录里和这个候选模型同名、认不出版本的文件（挡着下载的这一版装不上）。 */
+    val unknownFiles: List<String> = emptyList(),
 ) {
     /** 是否已有更新：已下载且本地版本 != 索引默认版本。 */
     val hasUpdate: Boolean
@@ -50,6 +52,8 @@ data class ModelManagementUiState(
     val selectedCategory: ModelCategory? = null,
     /** 正在从本机导入模型文件。 */
     val isImporting: Boolean = false,
+    /** 点了获取，但目录里有认不出版本的同名文件：等用户确认替换。 */
+    val pendingReplace: PendingReplace? = null,
     /** 模型下载线路偏好。 */
     val downloadRegion: DownloadRegion = DownloadRegion.AUTO,
     /** 自动模式下的判断结果：是否按中国大陆线路下载。 */
@@ -60,6 +64,9 @@ data class ModelManagementUiState(
         get() = models.filter { it.model.downloadableVersions.isNotEmpty() &&
             (selectedCategory == null || it.model.category == selectedCategory) }
 }
+
+/** 获取 [modelId] 前要替换的认不出版本的文件 [files]；[version] 为空时装默认版本。 */
+data class PendingReplace(val modelId: String, val modelName: String, val files: List<String>, val version: ModelVersion?)
 
 class ModelManagementViewModel(application: Application) : AndroidViewModel(application) {
     private val context = application.applicationContext
@@ -115,6 +122,9 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                 model = model,
                 isDownloaded = downloaded,
                 diskSize = size,
+                unknownFiles = if (downloaded) emptyList() else withContext(Dispatchers.IO) {
+                    ModelManager.unknownRuntimeFiles(context, model)
+                },
                 installedVersion = if (downloaded) withContext(Dispatchers.IO) {
                     ModelManager.installedVersionOf(context, model)?.version
                 } ?: versions[model.id] else null,
@@ -155,9 +165,19 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
         _uiState.update { it.copy(selectedCategory = category) }
     }
 
-    fun downloadModel(modelId: String, version: ModelVersion? = null) {
+    /**
+     * [replaceUnknown]：用户在提示框里确认替换认不出版本的同名文件。没确认过、目录里又有这样的文件时，
+     * 先弹提示（[pendingReplace]），不直接下载：以前下载完装不上，按钮又回到「获取」，用户看不出原因。
+     */
+    fun downloadModel(modelId: String, version: ModelVersion? = null, replaceUnknown: Boolean = false) {
         val index = _uiState.value.models.indexOfFirst { it.model.id == modelId }
         if (index < 0) return
+        val unknown = _uiState.value.models[index].unknownFiles
+        if (!replaceUnknown && unknown.isNotEmpty()) {
+            _uiState.update { it.copy(pendingReplace = PendingReplace(modelId,
+                it.models[index].model.name, unknown, version)) }
+            return
+        }
 
         viewModelScope.launch {
             updateModelState(index) {
@@ -180,10 +200,15 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                     }
                     else -> {}
                 }
-            }, selectedVersion)
+            }, selectedVersion, replaceUnknown = replaceUnknown)
 
             if (downloadError != null) {
-                updateModelState(index) { it.copy(downloadState = ModelDownloadState.Idle) }
+                // 失败原因留在按钮和详情页上，再弹一句：以前这里改回空闲，按钮回到「获取」，看不出发生了什么。
+                val unknownNow = withContext(Dispatchers.IO) {
+                    ModelManager.unknownRuntimeFiles(context, _uiState.value.models[index].model)
+                }
+                updateModelState(index) { it.copy(unknownFiles = unknownNow) }
+                _uiState.update { s -> s.copy(toastMessage = downloadError) }
             } else {
                 val downloaded = withContext(Dispatchers.IO) {
                     ModelManager.isModelDownloaded(context, modelId)
@@ -202,7 +227,8 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                         isDownloaded = downloaded,
                         diskSize = size,
                         installedVersion = actualVersion,
-                        downloadState = ModelDownloadState.Idle
+                        downloadState = ModelDownloadState.Idle,
+                        unknownFiles = if (downloaded) emptyList() else it.unknownFiles,
                     )
                 }
                 if (downloaded) {
@@ -248,6 +274,27 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                 // 以前删不掉时什么都不提示，看起来像按钮没反应。
                 _uiState.update { s -> s.copy(toastMessage = "删除失败") }
             }
+        }
+    }
+
+    /** 提示框里点了「替换」：下载并换掉认不出版本的同名文件。 */
+    fun confirmReplace() {
+        val pending = _uiState.value.pendingReplace ?: return
+        _uiState.update { it.copy(pendingReplace = null) }
+        downloadModel(pending.modelId, pending.version, replaceUnknown = true)
+    }
+
+    fun dismissReplace() {
+        _uiState.update { it.copy(pendingReplace = null) }
+    }
+
+    /** 模型管理里删掉认不出版本的同名文件（用户已确认）。 */
+    fun deleteUnknownFiles(modelId: String) {
+        val model = ModelManager.getModel(modelId) ?: return
+        viewModelScope.launch {
+            val success = withContext(Dispatchers.IO) { ModelManager.deleteUnknownRuntimeFiles(context, model) }
+            loadModels()
+            _uiState.update { s -> s.copy(toastMessage = if (success) "已删除" else "删除失败") }
         }
     }
 

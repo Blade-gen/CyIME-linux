@@ -476,6 +476,10 @@ private fun ModelsMarketTab(
         if (!uiState.isLoading) isRefreshing = false
     }
 
+    uiState.pendingReplace?.let { pending ->
+        ModelReplaceUnknownDialog(pending, onConfirm = viewModel::confirmReplace, onDismiss = viewModel::dismissReplace)
+    }
+
     val categories = listOf(
         null to "全部",
         ModelCategory.CANDIDATE to "候选增强",
@@ -549,7 +553,8 @@ private fun ModelsMarketTab(
                                 iconContainerColor = iconContainer,
                                 iconContentColor = iconContent,
                                 title = item.model.name,
-                                subtitle = item.model.description.ifEmpty { item.model.id },
+                                subtitle = if (item.unknownFiles.isNotEmpty()) unknownFileNote(item.unknownFiles)
+                                    else item.model.description.ifEmpty { item.model.id },
                                 metaLine = buildString {
                                     append(modelCategoryLabel(item.model.category))
                                     val sizeLabel = if (item.isDownloaded && item.diskSize > 0) {
@@ -1346,6 +1351,9 @@ private fun ModelDetailBody(
         },
         onDismiss = { confirmDelete = false },
     )
+    uiState.pendingReplace?.takeIf { it.modelId == model.id }?.let { pending ->
+        ModelReplaceUnknownDialog(pending, onConfirm = viewModel::confirmReplace, onDismiss = viewModel::dismissReplace)
+    }
 
     val listState = rememberLazyListState()
     LazyColumn(
@@ -1448,6 +1456,16 @@ private fun ModelDetailBody(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
+        }
+
+        if (item.unknownFiles.isNotEmpty()) {
+            item {
+                Text(
+                    unknownFileNote(item.unknownFiles),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
         }
 
         (item.downloadState as? ModelDownloadState.Error)?.let { failure ->

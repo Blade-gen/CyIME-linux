@@ -92,7 +92,7 @@ class NgramVariantTest {
             modelFailureText(java.io.IOException("x", java.net.UnknownHostException("github.com"))))
         assertEquals("下载的文件不完整，请点重试重新下载", modelFailureText(java.io.IOException("模型校验失败：a.onnx")))
         assertEquals("存储空间不够，清理一些空间后点重试", modelFailureText(java.io.IOException("write failed: ENOSPC")))
-        assertEquals("输入法目录里已有一份同名的自定义文件，为免覆盖没有安装；移走它后点重试",
+        assertEquals("输入法目录里有一份认不出版本的同名文件，为免覆盖没有安装；点重试可以替换它",
             modelFailureText(java.io.IOException("保留已有不同版本的 t9_ngram.lm，未覆盖", java.io.IOException("模型校验失败：t9_ngram.lm"))))
     }
 }

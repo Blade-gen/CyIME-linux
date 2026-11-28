@@ -41,7 +41,7 @@ internal fun modelFailureText(error: Throwable): String {
             "连不上下载服务器，请检查网络后点重试"
         "ENOSPC" in text || "No space left" in text -> "存储空间不够，清理一些空间后点重试"
         // 这条的 cause 是旧文件的校验失败，要先于“不完整”判断。
-        "保留已有不同版本" in text -> "输入法目录里已有一份同名的自定义文件，为免覆盖没有安装；移走它后点重试"
+        "保留已有不同版本" in text -> "输入法目录里有一份认不出版本的同名文件，为免覆盖没有安装；点重试可以替换它"
         "校验失败" in text || "不完整" in text -> "下载的文件不完整，请点重试重新下载"
         else -> "下载失败：${chain.firstNotNullOfOrNull { it.message } ?: "未知原因"}。可点重试"
     }

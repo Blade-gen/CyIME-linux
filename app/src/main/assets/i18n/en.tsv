@@ -4322,3 +4322,10 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 关	Off
 学过的词在候选右上角做个记号，只是显示，照常学习。	Marks learned words at the top right of candidates. Display only; learning continues.
 已安装，已生效	Installed and in effect
+输入法目录里有一份认不出版本的同名文件，为免覆盖没有安装；点重试可以替换它	The keyboard folder has a same-name file of unknown version, so it wasn't installed to avoid overwriting it. Tap Retry to replace it
+输入法目录里有一份认不出版本的 {0}，点获取可以替换	The keyboard folder has a {0} of unknown version. Tap Get to replace it
+替换同名文件	Replace file
+输入法目录里已有一份 {0}，认不出是哪一版（可能是自己放进去的，或从别处拷来的）。替换会删掉它，换成下载的「{1}」。	The keyboard folder already has a {0} of unknown version (maybe you put it there or copied it from elsewhere). Replacing deletes it and installs the downloaded “{1}”.
+删除 {0}？它不是 CyIME 认得的版本，删除后不能恢复。	Delete {0}? It isn't a version CyIME recognizes. This can't be undone.
+认不出版本	Unknown version
+和「{0}」同名，挡着它安装	Same name as “{0}”, blocking its install
