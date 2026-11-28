@@ -7,7 +7,8 @@ import java.io.File
 
 /**
  * 打数字出短语（别人请求，11-03；11-24 起默认开）：「我的短语」里编码是数字的短语（邮箱、网址、自己的号码），
- * 打的数字对得上编码开头时放到候选栏，点一下把光标前这串数字换成短语。数字照常先上屏，不点和以前一样。
+ * 打的数字正好是编码时放到候选栏，点一下把光标前这串数字换成短语。数字照常先上屏，不点和以前一样。
+ * 只认整串编码，不认开头（11-28 群友：手机号短语编码设了三位数字，打一个 1 就跳出来，他说要改）。
  * 只看光标前的那串数字和本机的短语表，不联网，不学习。数字键盘、数字行和角标打的数字都算；实体键盘不给（数字键要选候选）。
  */
 internal object DigitPhrases {
@@ -44,12 +45,12 @@ internal object DigitPhrases {
     fun code(digits: String): String =
         buildString(digits.length) { digits.forEach { append(if (it in '０'..'９') '0' + (it - '０') else it) } }
 
-    /** 编码以 [code] 开头的短语：编码短的（正好相同的）在前，同样长的按权重、再按表里的先后；和数字本身一样的不给。 */
+    /** 编码正好是 [code] 的短语：按权重、再按表里的先后；和数字本身一样的不给。编码只是以 [code] 开头的不给。 */
     fun matching(code: String, phrases: List<DictEntry>): List<String> {
         if (code.isEmpty()) return emptyList()
         return phrases.withIndex()
-            .filter { (_, e) -> e.code.startsWith(code) && e.word.isNotBlank() && e.word != code }
-            .sortedWith(compareBy<IndexedValue<DictEntry>>({ it.value.code.length }, { -(it.value.weight ?: 0) }, { it.index }))
+            .filter { (_, e) -> e.code == code && e.word.isNotBlank() && e.word != code }
+            .sortedWith(compareBy<IndexedValue<DictEntry>>({ -(it.value.weight ?: 0) }, { it.index }))
             .map { it.value.word }.distinct().take(LIMIT)
     }
 

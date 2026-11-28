@@ -26,12 +26,13 @@ class DigitPhrasesTest {
     }
 
     @Test
-    fun exactCodeFirstThenLongerCodes() {
-        // 编码正好是 1 的两条在前（权重高的先），再是编码以 1 开头的。
-        assertEquals(listOf("我的地址", "me@example.com", "https://example.com", "13800138000"),
-            DigitPhrases.matching("1", phrases))
+    fun onlyTheWholeCodeMatches() {
+        // 编码正好是 1 的两条，权重高的先；编码只是以 1 开头的（12、138）不给（11-28：打一个 1 就跳出手机号）。
+        assertEquals(listOf("我的地址", "me@example.com"), DigitPhrases.matching("1", phrases))
         assertEquals(listOf("https://example.com"), DigitPhrases.matching("12", phrases))
+        assertEquals(emptyList<String>(), DigitPhrases.matching("13", phrases))
         assertEquals(listOf("13800138000"), DigitPhrases.suggestions("号码138", phrases))
+        assertEquals(emptyList<String>(), DigitPhrases.suggestions("号码1", listOf(DictEntry("13800138000", "138"))))
         assertEquals(emptyList<String>(), DigitPhrases.matching("9", phrases))
         assertEquals(emptyList<String>(), DigitPhrases.matching("", phrases))
         assertEquals(emptyList<String>(), DigitPhrases.suggestions("abc", phrases))
