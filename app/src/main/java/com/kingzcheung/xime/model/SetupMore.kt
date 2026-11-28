@@ -122,7 +122,7 @@ object SetupMore {
         if (to.clearBeforeCursorOnly != from.clearBeforeCursorOnly)
             add(if (to.clearBeforeCursorOnly) "打开了「只清空光标前的内容」。" else "删除键清空改回清整个输入框。")
         if (to.textSize != from.textSize && to.textSize != TextSizeChoice.CUSTOM)
-            add("字大小改成${to.textSize.title}：候选字 ${to.textSize.candidateSp}，按键字号 ${(to.textSize.keyScale * 100).toInt()}%。")
+            add("字大小改成${to.textSize.title}：候选字 ${to.textSize.candidateSp}，按键字号 ${kotlin.math.round(to.textSize.keyScale * 100).toInt()}%。")
         if (to.feedback != from.feedback) add("按键声音和振动改成「${to.feedback.title}」。")
         if (to.glass != from.glass) add(if (to.glass) "打开了「玻璃效果」。" else "关掉了「玻璃效果」。")
         if (to.autoPunctuation != from.autoPunctuation)

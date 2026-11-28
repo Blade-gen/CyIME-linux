@@ -269,7 +269,7 @@ object SetupGuide {
             predictionEnabled = SettingsPreferences.isSmartPredictionEnabled(context),
             reverseSwipe = keys.reverseSymbolSwipe,
             candidateSp = SettingsPreferences.getCandidateTextSize(context),
-            keyScalePercent = (keys.keyTextScale * 100).toInt(),
+            keyScalePercent = kotlin.math.round(keys.keyTextScale * 100).toInt(),
             glassCost = runCatching {
                 com.kingzcheung.xime.settings.PerformanceCosts.let { costs -> costs.source(context)?.let { costs.note(it,
                     com.kingzcheung.xime.settings.PerformanceCosts.Item.GLASS.id) } }

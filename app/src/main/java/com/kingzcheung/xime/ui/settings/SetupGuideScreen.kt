@@ -858,7 +858,7 @@ private fun MoreQuestions(facts: SetupMoreFacts, answers: SetupMoreChoices, onAn
     Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SetupMore.textSizeChoices(facts.current.textSize).forEach { size ->
             val candidateSp = if (size == TextSizeChoice.CUSTOM) facts.candidateSp else size.candidateSp
-            val keyPercent = if (size == TextSizeChoice.CUSTOM) facts.keyScalePercent else (size.keyScale * 100).toInt()
+            val keyPercent = if (size == TextSizeChoice.CUSTOM) facts.keyScalePercent else kotlin.math.round(size.keyScale * 100).toInt()
             GuideOption(answers.textSize == size, size.title, "候选字 $candidateSp，按键字号 $keyPercent%", "setup-more-text:$size",
                 extra = { color -> Text("中国 中 种", fontSize = candidateSp.sp, color = color) }) {
                 onAnswers(answers.copy(textSize = size))

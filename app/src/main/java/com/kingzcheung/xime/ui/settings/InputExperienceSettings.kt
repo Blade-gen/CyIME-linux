@@ -517,9 +517,11 @@ internal fun InputExperienceSettings(
             if (InputExperiencePart.KEY_TEXT in parts) {
             divider()
             Column(Modifier.settingsSearchAnchor("按键字号", bleed = 16.dp, bleedVertical = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("按键字号：${(settings.keyTextScale * 100).toInt()}%")
+                // 用户 11-28：能调到 104% 却没有 105%。浮点 1.05 存成 1.0499…，截断显示成 104；
+                // 按四舍五入显示，滑块值也落到 5% 一档上再存。
+                Text("按键字号：${kotlin.math.round(settings.keyTextScale * 100).toInt()}%")
                 Text("a b c  A B C  拼音", fontSize = (16f * settings.keyTextScale).sp)
-                Slider(value = settings.keyTextScale, onValueChange = { settings = settings.copy(keyTextScale = it) },
+                Slider(value = settings.keyTextScale, onValueChange = { settings = settings.copy(keyTextScale = kotlin.math.round(it * 20) / 20f) },
                     onValueChangeFinished = { settings.save(context) }, valueRange = 0.8f..1.6f, steps = 15)
             }
             divider()
