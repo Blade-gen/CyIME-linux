@@ -793,3 +793,124 @@
 区委员	qu wei yuan	47
 吸烟室	xi yan shi	47
 案后	an hou	40
+# 词库收了整句、却没收同音的常用那一句（2026-11-26 研究线程：你厕所上好了吗 → 伤好了吗，词库有 伤好了吗 没有 上好了吗）。
+# 有整条就不再造句，所以常用的那句根本出不来。怎么找的：词库里 4 字以上、以 吗/了/吧/呢/没有/啊… 结尾的整句 23,468 条，
+# 每条换一个更常用的同音字或同音双字词，造出词库里没有的写法 140,285 种；电脑在原始语料里数两边次数（count_strings.py，
+# clean 列：前一个字和第一个字能组成常用词的那次不算，我们都没有 不算 们都没有）。另一句至少 10 次且是整句条目的 1.5 倍以上的
+# 才补；只差 的/得/地 的不补。逐条审，去掉半截句（实是什么、些什么啊）、粗口、生造的，留 115 条。权重放在原条目上面、
+# 不到它的两倍：原权重 ×（1 + 另一句次数 /（两边次数 + 1））。原条目不删。上好了吗 不在里面：语料里 伤好了吗 30 次、上好了吗 9 次。
+他为什么	ta wei shen me	601
+就起来了	jiu qi lai le	154
+就不会了	jiu bu hui le	491
+就下来了	jiu xia lai le	391
+就上来了	jiu shang lai le	377
+宝宝怎么	bao bao zen me	240
+在看什么	zai kan shen me	349
+跳出来了	tiao chu lai le	5381
+已经疯了	yi jing feng le	431
+带回来了	dai hui lai le	328
+记起来了	ji qi lai le	206
+梦到我了	meng dao wo le	449
+都不会了	dou bu hui le	417
+不知什么	bu zhi shen me	367
+意思都没	yi si dou mei	241
+收不住了	shou bu zhu le	1044
+就悲剧了	jiu bei ju le	449
+昨晚没有	zuo wan mei you	399
+长起来了	zhang qi lai le	241
+我回复了	wo hui fu le	412
+太悲剧了	tai bei ju le	410
+不起你了	bu qi ni le	414
+等出来了	deng chu lai le	255
+你在家啊	ni zai jia a	182
+受不住了	shou bu zhu le	946
+不像话了	bu xiang hua le	241
+我想他了	wo xiang ta le	394
+那下雪了	na xia xue le	388
+他不爱我了	ta bu ai wo le	395
+听习惯了	ting xi guan le	206
+书太多了	shu tai duo le	201
+穿过去了	chuan guo qu le	381
+叫做什么	jiao zuo shen me	407
+不想等了	bu xiang deng le	222
+我悲剧了	wo bei ju le	352
+卖的什么	mai de shen me	344
+意识都没	yi shi dou mei	249
+他背叛了	ta bei pan le	425
+你就得瑟吧	ni jiu de se ba	374
+都花完了	dou hua wan le	373
+有一个月了	you yi ge yue le	1153
+即使到了	ji shi dao le	338
+些什么呀	xie shen me ya	727
+已经养了	yi jing yang le	163
+在做些什么	zai zuo xie shen me	340
+不说算了	bu shuo suan le	178
+答应了吗	da ying le ma	230
+太啰嗦了	tai luo suo le	43
+你不会了	ni bu hui le	349
+你悲剧了	ni bei ju le	367
+老实呆着吧	lao shi dai zhe ba	363
+路上了吗	lu shang le ma	148
+那下雨了	na xia yu le	336
+一直到了	yi zhi dao le	344
+当做什么	dang zuo shen me	353
+太苏了吧	tai su le ba	55
+太哇塞了	tai wa sai le	71
+我要删了	wo yao shan le	11
+关她什么	guan ta shen me	988
+不出了吗	bu chu le ma	177
+带不了了	dai bu liao le	322
+打错了吗	da cuo le ma	204
+老师了吧	lao shi le ba	209
+答应了吧	da ying le ba	205
+我们有吗	wo men you ma	2
+揪起来了	jiu qi lai le	153
+约出来了	yue chu lai le	22
+我问他了	wo wen ta le	322
+那什么啊	na shen me a	323
+你在家嘛	ni zai jia ma	173
+被充值了	bei chong zhi le	327
+露出来吧	lu chu lai ba	306
+不能再熟了	bu neng zai shu le	211
+反应什么	fan ying shen me	300
+啰嗦什么	luo suo shen me	339
+又受到了	you shou dao le	1406
+撑不下了	cheng bu xia le	204
+登机了吧	deng ji le ba	329
+冲不动了	chong bu dong le	143
+心里是什么	xin li shi shen me	273
+被打上了	bei da shang le	213
+性格好吧	xing ge hao ba	172
+拽起来了	zhuai qi lai le	24
+别啰嗦了	bie luo suo le	355
+又便宜了	you bian yi le	316
+太吊了吧	tai diao le ba	282
+吊炸天了	diao zha tian le	200
+我接触了	wo jie chu le	330
+包的是什么	bao de shi shen me	4
+这就起了	zhe jiu qi le	282
+你很拽啊	ni hen zhuai a	20
+不隔脚吗	bu ge jiao ma	94
+你养了吗	ni yang le ma	163
+又省下了	you sheng xia le	226
+长了不少啊	zhang le bu shao a	299
+太素了吧	tai su le ba	48
+不说他了	bu shuo ta le	322
+窜起来了	cuan qi lai le	137
+又发不了	you fa bu le	30
+劈哩叭啦	pi li ba la	10
+这是成了	zhe shi cheng le	303
+早就签了	zao jiu qian le	132
+反应了什么	fan ying le shen me	283
+我带着呢	wo dai zhe ne	239
+噗出来了	pu chu lai le	20
+话就是了	hua jiu shi le	13
+滋滋啦啦	zi zi la la	104
+办完了吧	ban wan le ba	216
+给复活了	gei fu huo le	262
+自己宰了	zi ji zai le	280
+麻将糊了	ma jiang hu le	160
+啰嗦死了	luo suo si le	306
+你带着吧	ni dai zhe ba	297
+和好了吧	he hao le ba	201
+定酒店了吗	ding jiu dian le ma	285
