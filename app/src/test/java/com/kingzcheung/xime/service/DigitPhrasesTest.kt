@@ -39,6 +39,16 @@ class DigitPhrasesTest {
     }
 
     @Test
+    fun phoneFieldGetsOnlyPhrasesItCanHold() {
+        // 11-28：手机号框强制数字键盘，打 138 给手机号；同编码的邮箱框里收不下，不给。
+        val digitsOnly: (String) -> Boolean = { text -> text.all { it in '0'..'9' } }
+        val withEmail = phrases + DictEntry("me@example.com", "138")
+        assertEquals(listOf("13800138000"), DigitPhrases.matchingForField("138", withEmail, digitsOnly))
+        assertEquals(emptyList<String>(), DigitPhrases.matchingForField("13", withEmail, digitsOnly))
+        assertEquals(emptyList<String>(), DigitPhrases.matchingForField("1", listOf(DictEntry("me@example.com", "1")), digitsOnly))
+    }
+
+    @Test
     fun phraseSameAsDigitsIsSkipped() {
         assertEquals(emptyList<String>(), DigitPhrases.matching("110", listOf(DictEntry("110", "110"))))
     }

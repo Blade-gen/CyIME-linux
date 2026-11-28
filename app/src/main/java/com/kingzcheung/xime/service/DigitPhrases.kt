@@ -10,6 +10,7 @@ import java.io.File
  * 打的数字正好是编码时放到候选栏，点一下把光标前这串数字换成短语。数字照常先上屏，不点和以前一样。
  * 只认整串编码，不认开头（11-28 群友：手机号短语编码设了三位数字，打一个 1 就跳出来，他说要改）。
  * 只看光标前的那串数字和本机的短语表，不联网，不学习。数字键盘、数字行和角标打的数字都算；实体键盘不给（数字键要选候选）。
+ * 电话框、数字框（应用强制弹数字键盘、按键直接上屏的框）也给，只给框里收得下的短语（11-28），见 ImeKeyRouter.offerDirectFieldDigitPhrases。
  */
 internal object DigitPhrases {
     /**
@@ -53,6 +54,10 @@ internal object DigitPhrases {
             .sortedWith(compareBy<IndexedValue<DictEntry>>({ -(it.value.weight ?: 0) }, { it.index }))
             .map { it.value.word }.distinct().take(LIMIT)
     }
+
+    /** 电话、数字框里给的短语：[accepts] 是这个框收不收得下这段字，收不下的（邮箱、带字母的）不给。 */
+    fun matchingForField(code: String, phrases: List<DictEntry>, accepts: (String) -> Boolean): List<String> =
+        matching(code, phrases).filter(accepts)
 
     /** 光标前 [before] 最后那串数字对得上的短语；不是数字结尾时为空。 */
     fun suggestions(before: CharSequence?, phrases: List<DictEntry>): List<String> =

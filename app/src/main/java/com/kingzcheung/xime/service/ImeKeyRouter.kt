@@ -202,7 +202,14 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
     }
 
     /** Not a paste API: only a keyboard key or explicit keyboard-symbol gesture uses it. */
-    internal suspend fun commitDirectFieldLiteral(text: String): Boolean = withEditor {
+    internal suspend fun commitDirectFieldLiteral(text: String): Boolean {
+        // 电话、数字框打的数字也给数字短语：短语表在这里读（按键队列里，不在主线程），没变时不重读。
+        val phrases = if (offersDirectFieldDigitPhrases(text)) DigitPhrases.phrases(service) else emptyList()
+        return commitDirectFieldLiteral(text, phrases)
+    }
+
+    private suspend fun commitDirectFieldLiteral(text: String,
+        phrases: List<com.kingzcheung.xime.settings.DictEntry>): Boolean = withEditor {
         if (!usesDirectFieldInput) return@withEditor false
         val literal = service.editorInputPolicy.field.typedLiteral(text)
         service.predictionManager.invalidatePendingPredictions()
@@ -219,12 +226,60 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 if (numberField && c == '.') service.sendDownUpKeyEvents(KeyEvent.KEYCODE_PERIOD)
                 else service.sendKeyChar(c)
             }
+            if (phrases.isNotEmpty()) offerDirectFieldDigitPhrases(phrases)
             return@withEditor true
         }
         val committed = service.currentInputConnection?.commitText(literal, 1) == true
         // 邮箱框里打 @ 和后面的字：给对得上的邮箱后缀（默认开）。
         if (committed && service.editorInputPolicy.field.kind == EditorFieldPolicy.Kind.ADDRESS) offerEmailSuffixes()
         committed
+    }
+
+    /** 电话框、数字框：这两种框里打的数字给数字短语（11-28 群友：手机号框强制弹数字键盘，短语就没了）。 */
+    private val digitPhraseFieldKinds = setOf(EditorFieldPolicy.Kind.PHONE, EditorFieldPolicy.Kind.NUMBER)
+
+    /** 这次在直接上屏的框里打的字要不要给数字短语：开关开着、电话或数字框、打的是数字、不是实体键盘（数字键要选候选）。 */
+    private fun offersDirectFieldDigitPhrases(text: String): Boolean =
+        text.lastOrNull()?.let { it in '0'..'9' || it in '０'..'９' } == true &&
+            service.editorInputPolicy.field.kind in digitPhraseFieldKinds &&
+            !service.hasHardwareKeyboard && DigitPhrases.isEnabled(service)
+
+    /**
+     * 电话、数字框打完一个数字后：光标前那串数字正好是「我的短语」的编码时放到候选栏，和普通输入框的「数字出短语」一样
+     * （编码打全才出）。框里收不下的短语（邮箱、带字母的）不给。数字是按键发的，应用按顺序处理完才回答读光标前的字，
+     * 所以这里读到的已经带着刚打的数字。主线程调用。
+     */
+    private fun offerDirectFieldDigitPhrases(phrases: List<com.kingzcheung.xime.settings.DictEntry>) {
+        if (service.isSecretEditor()) return
+        val ic = service.currentInputConnection ?: return
+        if (runCatching { !ic.getSelectedText(0).isNullOrEmpty() }.getOrDefault(true)) return
+        val before = runCatching { ic.getTextBeforeCursor(DigitPhrases.CONTEXT_LENGTH, 0)?.toString() }.getOrNull()
+        val typed = DigitPhrases.typedDigits(before) ?: return
+        val field = service.editorInputPolicy.field
+        val words = DigitPhrases.matchingForField(DigitPhrases.code(typed), phrases) { field.typedLiteral(it) == it }
+        if (words.isEmpty()) return
+        service.predictionManager.invalidatePendingPredictions()
+        // 联想上下文对上光标前的文字：光标更新时才不会当成上下文变了，把短语清掉。
+        service.predictionManager.replaceCommittedText(before.orEmpty())
+        service.candidateState.value = CandidateState(associationCandidates = words, digitPhrases = words, digitPhraseText = typed)
+    }
+
+    /**
+     * 电话、数字框里点候选栏的数字短语：光标前还是给短语时那串数字，就删掉它、把短语打进去。
+     * 和打字一样按键发（只认按键的框收不到 commitText）。光标前已经对不上就只收起，不追加整条短语。主线程调用。
+     */
+    private fun selectDirectFieldDigitPhrase(state: CandidateState, index: Int): Boolean {
+        val word = state.associationCandidates.getOrNull(index) ?: return false
+        val ic = service.currentInputConnection ?: return false
+        val before = runCatching { ic.getTextBeforeCursor(DigitPhrases.CONTEXT_LENGTH, 0)?.toString() }.getOrNull()
+        service.predictionManager.invalidatePendingPredictions()
+        service.candidateState.value = CandidateState()
+        if (DigitPhrases.typedDigits(before) != state.digitPhraseText) return false
+        val literal = service.editorInputPolicy.field.typedLiteral(com.kingzcheung.xime.settings.PhraseLineBreaks.typed(word))
+        if (literal.isEmpty()) return false
+        repeat(state.digitPhraseText.length) { service.sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) }
+        literal.forEach { service.sendKeyChar(it) }
+        return true
     }
 
     /**
@@ -2679,7 +2734,9 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
 
     /** Main-thread commit shared by touch and physical keys; rejection retains the selection. */
     internal fun selectAssociation(index: Int): Boolean {
-        if (usesDirectFieldInput) return selectDirectFieldEmailSuffix(index)
+        if (usesDirectFieldInput) service.candidateState.value.let { direct ->
+            return if (direct.isDigitPhraseList) selectDirectFieldDigitPhrase(direct, index) else selectDirectFieldEmailSuffix(index)
+        }
         val state = service.candidateState.value
         if (index > 0 && state.pendingEnglishText.isNotEmpty() && englishCompletionPending == state.pendingEnglishText) return false
         if (state.isDigitPhraseList) return selectDigitPhrase(state, index)
