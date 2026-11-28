@@ -117,7 +117,7 @@ val prepareChineseDictionaries by tasks.registering {
     inputs.property("symbolNames", 1)
     inputs.property("greekLetters", 1)
     inputs.property("unicodeCodes", 2)
-    inputs.property("doublePinyinSentences", 2)
+    inputs.property("doublePinyinSentences", 3)
     inputs.property("shortcutOrder", 1)
     inputs.property("englishWordsDictionary", 2)
     inputs.file(file("src/main/assets/english_contractions.txt"))
@@ -894,9 +894,10 @@ val prepareChineseDictionaries by tasks.registering {
             // one slip correction out of the first three, 4.0 none; 42 first choices gained (我妈/我吗, 又/有, 再/在).
             // 3.0 since 2026-11-17, with sixteen sentences and rescore_rime_weight 0.15: 6457 real SMS clauses 149 fixed
             // and 46 broken (4.0: 141 / 47; 0: 185 / 72); 26-key must-pass 1193: 996 pass (993 before), none broken.
-            // 2.0 since 2026-11-28 with thirty-two sentences: tune-1127 first choice +9 on full and double pinyin
-            // (11 gained, 2 lost; 1.0: 25 gained, 9 lost).
-            "  near_homophone_penalty: 2.0\n" +
+            // 2.0 was tried on 2026-11-28 with thirty-two sentences (tune-1127 first choice +9 on full and double pinyin,
+            // 11 gained, 2 lost; 1.0: 25 gained, 9 lost) and taken back the same day: the must-pass row 只输入声母 gave
+            // 只输入圣母 (lexicon_regression with the word model 1235 of 1507 at 2.0, 1236 at 3.0, no other row moved).
+            "  near_homophone_penalty: 3.0\n" +
             // final_g_word_margin: a dictionary word read with the final g added (cyime_final_g_correction) leads the
             // sentence of the typed letters when the word model finds it more likely by this margin (ln 100, the
             // weight of a correction): 已安装 -14.8 against 一按转 -22.2. Of 68843 correctly typed short phrases 12
@@ -1065,7 +1066,7 @@ val prepareChineseDictionaries by tasks.registering {
                 schema.replace("    - script_translator\n", "    - script_translator\n    - lua_translator@*cyime_rare_chars\n") +
                     "\ncyime_rare_double_pinyin: true\n" +
                     "\nt9:\n  sentence_rescore: true\n  rescore_keys_per_syllable: 2\n  ngram_model: t9_ngram\n" +
-                    "  ngram_sentence_start: false\n  rescore_rime_weight: 0.15\n  near_homophone_penalty: 2.0\n" +
+                    "  ngram_sentence_start: false\n  rescore_rime_weight: 0.15\n  near_homophone_penalty: 3.0\n" +
                     "  menu_prefixes: 3\n"
             })
         // Double pinyin after a pause (2026-11-16): one key left out, a key pressed twice, two keys swapped. A helper

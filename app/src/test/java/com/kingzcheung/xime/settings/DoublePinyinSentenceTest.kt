@@ -62,7 +62,7 @@ class DoublePinyinSentenceTest {
                     "near_homophone_penalty"))
                 assertEquals("${scheme.id} $key", line(flypyT9, key), line(section(schema, "t9"), key))
             assertTrue(scheme.id, schema.contains("\n  max_sentences: 32\n"))
-            assertTrue(scheme.id, schema.contains("\n  near_homophone_penalty: 2.0\n"))
+            assertTrue(scheme.id, schema.contains("\n  near_homophone_penalty: 3.0\n"))
         }
     }
 
