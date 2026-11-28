@@ -135,7 +135,9 @@ translator:
   sentence_position_penalty: -2.0
   sentence_position_final_only: [吧, 呗, 呢, 吗, 啊, 嘛, 啦, 呀, 哦, 咯, 哟, 哇, 嘞, 喽, 个, 只, 条, 张, 件, 位, 块]
   sentence_position_initial_only: [把, 被]
-  max_sentences: 4
+  # 32（2026-11-28，原来 4）：14 键合并键同码的整句多，4 条常把对的那句挤掉。tune-1127 14 键双拼 3395 → 3653，
+  # 开发集 B 复核 3439 → 3664；每键中位 +0.09 ms、p90 +0.30 ms。首道、自然码等的 14 键版本由本文件生成，跟着变。
+  max_sentences: 32
   sentence_cutoff_threshold: 100
   dictionary: rime_ice
   prism: double_pinyin_flypy_14jian
