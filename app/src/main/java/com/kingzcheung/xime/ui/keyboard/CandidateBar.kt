@@ -1907,9 +1907,8 @@ private fun PreeditTab(text: androidx.compose.ui.text.AnnotatedString, textColor
         }
     }
     val platformDensity = LocalContext.current.resources.displayMetrics.density
-    // 轮廓（11-21 他：「有什么区别?」）：底色和键盘一样，深色主题下键盘色又和应用底色差不多，小签、方块、顶上一行
-    // 只剩一行字，看不出形状。沿上边和两侧描一圈细线（底边接着键盘，不描），三种形状一眼分得出。
-    val outline = textColor.copy(alpha = PREEDIT_TAB_OUTLINE_ALPHA)
+    // 键盘上的标签不描边（11-28 他：「键盘都没有白色边框你凭什么给他加白色边框」）；
+    // 设置里的图例照旧描边分出三种形状（11-21「有什么区别?」）。
     val glass = LocalKeyboardInputPreferences.current.frostedGlass.normalized()
     if (floatingPreeditBlurBehind(glass)) PreeditBubbleBlur(tabBounds.value, glass.blurRadiusDp,
         if (strip) cardCornerPx else if (block) 0f else 8f * platformDensity, hidden)
@@ -1948,7 +1947,6 @@ private fun PreeditTab(text: androidx.compose.ui.text.AnnotatedString, textColor
             horizontalAlignment = if (right && !strip) Alignment.End else Alignment.Start) {
         Box(Modifier.then(if (strip) Modifier.width(stripWidth) else Modifier.widthIn(max = popupScreenWidth))
             .heightIn(min = height).clip(shape).background(color)
-            .preeditTabOutline(outline, startCorner, endCorner)
             .then(if (edit != null && !hidden) tap.record().clickable(role = Role.Button, onClickLabel = "编辑拼音", onClick = edit) else Modifier)
             .padding(horizontal = if (strip) 12.dp else 8.dp).testTag("preedit-tab")
             .then(if (placed != null) Modifier.semantics { this[PreeditPopupBoundsKey] = placed } else Modifier),
