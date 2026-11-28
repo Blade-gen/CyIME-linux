@@ -55,6 +55,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -1510,7 +1511,9 @@ fun CandidateItem(
         }.copy(shadow = textShadow).withInputTextLocale()
         Text(
             text = sentenceCandidateText(text, index, dragSelection, LocalSentenceCandidateHighlight.current, accentColor),
+            // 两行时高度不受候选行限制：差一两个像素也画出第二行，不把它挤成「…」。
             modifier = (if (twoLineWidth != null) Modifier.width(with(LocalDensity.current) { twoLineWidth.toDp() })
+                .wrapContentHeight(unbounded = true)
                 else Modifier.candidateBaseline(textSize)).then(if (interactive && onSentenceSelection != null && text.isNotEmpty()) Modifier
                 .magnifier(sourceCenter = { magnifierPosition })
                 .pointerInput(text) {
@@ -2314,6 +2317,9 @@ private const val CANDIDATE_TWO_LINE_SPACING = 1.2f
 /** 长候选一行缩字的下限（原字号的倍数）。 */
 private const val CANDIDATE_SHRINK_FLOOR = 0.75f
 
+/** 长候选缩到两行时字号的下限（原字号的倍数）：再小就照旧一行、滑着看。 */
+private const val CANDIDATE_TWO_LINE_FLOOR = 0.6f
+
 /** One measured row. Keyboard focus can move its window without changing candidate identities. */
 @Composable
 internal fun FixedCandidateStrip(
@@ -2464,13 +2470,23 @@ internal fun FixedCandidateStrip(
                     if (width <= room) return CandidateFit(size.sp, twoLines = false, width, others + width)
                     size -= 0.5f
                 }
-                // 两行：字号取原字号 3/4，且两行要放进 40dp 高。两行还放不下就照旧一行，滑着看。
+                // 两行：字号最大取原字号 3/4，两行要真的放进候选的高度（扣掉上下留白）。
+                // 11-27 他：整句只露一行带「…」、后面看不到——按公式算的字号在大字体、中文回退字体下两行实际比留的高度高一两个像素，
+                // 第二行被挤掉成了省略号。这里按实际排版量高度，放不下就再缩半号，最小到原字号的 [CANDIDATE_TWO_LINE_FLOOR]。
+                // 两行还放不下就照旧一行，滑着看。
+                val twoLineRoom = with(density) { (twoLineHeight - CANDIDATE_ITEM_VERTICAL_PADDING * 2).roundToPx() }
                 val twoLineCap = with(density) { ((twoLineHeight - 4.dp) / (2 * CANDIDATE_TWO_LINE_SPACING)).toSp().value }
-                val twoSize = (kotlin.math.floor(minOf(fontSize.value * CANDIDATE_SHRINK_FLOOR, twoLineCap) * 2f) / 2f).sp
-                val wrapped = measurer.measure(text, candidateTwoLineTextStyle(candidatePrimaryTextStyle(twoSize,
-                    AppFonts.candidateFontFamily, index == selectedIndex), twoSize), maxLines = 2,
-                    constraints = androidx.compose.ui.unit.Constraints(maxWidth = room))
-                return if (wrapped.hasVisualOverflow) null else CandidateFit(twoSize, twoLines = true, room, others + room)
+                var twoSize = kotlin.math.floor(minOf(fontSize.value * CANDIDATE_SHRINK_FLOOR, twoLineCap) * 2f) / 2f
+                while (twoSize >= fontSize.value * CANDIDATE_TWO_LINE_FLOOR) {
+                    val wrapped = measurer.measure(text, candidateTwoLineTextStyle(candidatePrimaryTextStyle(twoSize.sp,
+                        AppFonts.candidateFontFamily, index == selectedIndex), twoSize.sp)
+                            .let { st -> inheritedTextStyle.localeList?.let { st.copy(localeList = it) } ?: st }, maxLines = 2,
+                        constraints = androidx.compose.ui.unit.Constraints(maxWidth = room))
+                    if (!wrapped.hasVisualOverflow && wrapped.size.height <= twoLineRoom)
+                        return CandidateFit(twoSize.sp, twoLines = true, room, others + room)
+                    twoSize -= 0.5f
+                }
+                return null
             }
             // 比整条还宽的长候选先缩字、再缩到两行（用户 11-01：整句候选后半截看不到）。分体中缝时照旧。
             val fits = HashMap<Int, CandidateFit?>()
