@@ -216,9 +216,9 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
                     mergedActions.add(1 + i, CandidateAction.glide(inj.snapshot.text, inj.glideInput!!))
                 }
             }
-            // 通讯录的人名、号码（不学习）：已经分段上屏了一部分时不给，免得只上屏名字丢了前面的字。
+            // 通讯录的人名（不学习）：已经分段上屏了一部分时不给，免得只上屏名字丢了前面的字。
             val contacts = if (service.t9PartialSegments.isNotEmpty()) emptyList() else t9PluginInjections.mapNotNull { inj ->
-                inj.contactName?.let { com.kingzcheung.xime.contacts.ContactItem(inj.snapshot.text, inj.snapshot.comment, it) }
+                inj.contactName?.let { com.kingzcheung.xime.contacts.ContactItem(inj.snapshot.text, inj.snapshot.comment) }
             }
             val rows = com.kingzcheung.xime.contacts.ContactCandidates.merge(
                 com.kingzcheung.xime.contacts.CandidateRows(mergedCands, mergedComments, mergedActions), contacts,

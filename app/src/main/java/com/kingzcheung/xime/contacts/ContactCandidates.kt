@@ -13,27 +13,20 @@ internal data class CandidateRows(
     val origin: List<Int> = texts.indices.toList(),
 )
 
-/** 要放进候选栏的一个联系人条目：名字或号码（号码的注释是名字）。 */
-internal data class ContactItem(val text: String, val comment: String, val isName: Boolean)
+/** 要放进候选栏的一个联系人名字。 */
+internal data class ContactItem(val text: String, val comment: String = "")
 
 /**
  * 通讯录候选怎么放进候选栏（纯函数，便于单测）。
  *
  * - 名字已经在候选里（引擎也给了同样的字）：原位不动，只把它换成不学习的上屏方式；
- * - 不在：放在首选后面（候选栏空时放第一个）；号码紧跟名字。
+ * - 不在：放在首选后面（候选栏空时放第一个）。
  * 首选的位置不变，平时打字的手感不变。
  */
 internal object ContactCandidates {
 
-    /** 查到的人 → 条目：名字（开着「人名」时）+ 最多两个号码（开着「手机号」时）。 */
-    fun items(entries: List<ContactIndex.Entry>, names: Boolean, phones: Boolean): List<ContactItem> {
-        val out = ArrayList<ContactItem>()
-        for (entry in entries) {
-            if (names) out += ContactItem(entry.name, "", isName = true)
-            if (phones) entry.phones.take(ContactIndex.MAX_PHONES).forEach { out += ContactItem(it, entry.name, isName = false) }
-        }
-        return out
-    }
+    /** 查到的人 → 候选里的名字。 */
+    fun items(entries: List<ContactIndex.Entry>): List<ContactItem> = entries.map { ContactItem(it.name) }
 
     fun merge(rows: CandidateRows, items: List<ContactItem>): CandidateRows {
         if (items.isEmpty()) return rows
@@ -46,7 +39,6 @@ internal object ContactCandidates {
             val existing = texts.indexOf(item.text)
             if (existing >= 0) {
                 actions[existing] = CandidateAction.contact(item.text)
-                if (!item.isName && comments[existing].isEmpty()) comments[existing] = item.comment
                 insertAt = maxOf(insertAt, existing + 1)
                 continue
             }

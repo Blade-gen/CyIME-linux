@@ -97,6 +97,18 @@ object EnglishWordMemory {
     /** A word, maybe with digits, right at the end: not glued to more letters or digits in front. */
     private val TYPED = Regex("(?<![A-Za-z0-9])[A-Za-z]{2,40}[0-9]{0,12}$")
 
+    /**
+     * The letters of the word [rememberTyped] would look at ([before] ends with the character just typed; digits right
+     * before it are skipped), checked with [test]. Used to keep contact names out of this memory.
+     */
+    fun endsWithWord(before: String, test: (String) -> Boolean): Boolean {
+        val head = before.dropLast(1).trimEnd { it in '0'..'9' }
+        val word = LAST_WORD.find(head)?.value ?: return false
+        return test(word)
+    }
+
+    private val LAST_WORD = Regex("[A-Za-z]{2,40}$")
+
     /** Long-press delete of a dictionary English word: it stays typable, behind the first four candidates. */
     @Synchronized
     fun demote(rimeDir: File, text: String): Boolean {

@@ -11,7 +11,7 @@ import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 
-/** 通讯录插件的人名、号码：上屏这一刻和之后都不能被学习（用户 11-04「一定要保证这个不能被学习到」）。 */
+/** 通讯录插件的人名：上屏这一刻和之后都不能被学习（用户 11-04「一定要保证这个不能被学习到」）。 */
 class ContactPrivateCommitTest {
     private val service = mock<XimeInputMethodService>()
     private val prediction = mock<PredictionManager>()
@@ -55,7 +55,7 @@ class ContactPrivateCommitTest {
     }
 
     @Test fun contactActionsAreMarkedPrivate() {
-        assertTrue(CandidateAction.contact("13800138000").isPrivate)
+        assertTrue(CandidateAction.contact("欧阳小明").isPrivate)
         assertTrue(CandidateAction.contact("张三").isPluginCandidate)
         assertTrue(!CandidateAction.plugin("张三").isPrivate)
     }

@@ -6372,6 +6372,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if (!isPaste && delivered.length == 1 && !delivered[0].isLetter() && !com.kingzcheung.xime.settings.IncognitoState.active)
             runCatching { connection.getTextBeforeCursor(64, 0)?.toString() }.getOrNull()
                 ?.takeIf { it.endsWith(delivered) }
+                // 前面那个词是刚点的英文联系人名字（McAdams 这类中间大写的）：不记，联系人不进英文记忆。
+                ?.takeIf { !com.kingzcheung.xime.contacts.ContactSuggestions.isActive ||
+                    !com.kingzcheung.xime.settings.EnglishWordMemory.endsWithWord(it,
+                        com.kingzcheung.xime.contacts.ContactSuggestions::isContactWord) }
                 ?.let { com.kingzcheung.xime.settings.EnglishWordMemory.rememberTyped(SchemaManager.getRimeDir(this), it) }
         if (isChineseMode) {
             val before = runCatching { connection.getTextBeforeCursor(25, 0)?.toString() }.getOrNull()

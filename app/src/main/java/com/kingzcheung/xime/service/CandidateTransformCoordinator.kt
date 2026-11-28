@@ -3,7 +3,6 @@ package com.kingzcheung.xime.service
 import android.util.Log
 import com.kingzcheung.xime.contacts.CandidateRows
 import com.kingzcheung.xime.contacts.ContactCandidates
-import com.kingzcheung.xime.contacts.ContactIndex
 import com.kingzcheung.xime.contacts.ContactItem
 import com.kingzcheung.xime.contacts.ContactSuggestions
 import com.kingzcheung.xime.plugin.core.lua.CandidateTransformCandidate
@@ -39,7 +38,7 @@ data class PluginCandidateSnapshot(
 data class T9CandidateInjection(
     val anchorEngineIndex: Int?,
     val snapshot: PluginCandidateSnapshot,
-    /** 通讯录插件的人名/号码：不按锚点插，交给 [com.kingzcheung.xime.contacts.ContactCandidates.merge]。 */
+    /** 通讯录插件的人名：不按锚点插，交给 [com.kingzcheung.xime.contacts.ContactCandidates.merge]。 */
     val contactName: Boolean? = null,
     /** 九键滑行的备选（[T9GlideAlternatives]）：这一笔的数字串；插在首选之后，点了直接上屏。 */
     val glideInput: String? = null,
@@ -133,8 +132,8 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
     val glideAlternatives = GlideAlternatives()
 
     /**
-     * 通讯录插件（宿主内置查找，不经插件脚本）：编码正好是某个联系人名字的拼音时，
-     * 把名字和号码放进候选（见 [ContactCandidates.merge]），点了走不学习的上屏。
+     * 通讯录插件（宿主内置查找，不经插件脚本）：编码正好是某个联系人名字在这个键盘上的编码时，
+     * 把名字放进候选（见 [ContactCandidates.merge]），点了走不学习的上屏。
      * 只在首页、中文键盘、非密码框里给；没启用时只读一个 volatile 就返回。
      */
     private fun withContacts(
@@ -144,7 +143,7 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
         engineCandidates: List<RimeCandidate>,
         firstPage: Boolean,
     ): CandidateTransformResult? {
-        val items = contactItems(inputText, preedit, firstPage, t9 = false)
+        val items = contactItems(inputText, preedit, firstPage)
         if (items.isEmpty()) return transformed
         val base = transformed?.candidates ?: engineCandidates
         val merged = ContactCandidates.merge(
@@ -162,16 +161,15 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
         return CandidateTransformResult(candidates, merged.actions)
     }
 
-    private fun contactItems(inputText: String, preedit: String, firstPage: Boolean, t9: Boolean): List<ContactItem> {
+    private fun contactItems(inputText: String, preedit: String, firstPage: Boolean): List<ContactItem> {
         if (!firstPage || !ContactSuggestions.isActive || inputText.isEmpty()) return emptyList()
         // 密码框（含终端）不给；手动无痕照样给：通讯录候选本来就不学习。
         if (service.isSecretEditor()) return emptyList()
-        val profile = service.uiState.value.inputProfile
+        val state = service.uiState.value
+        val profile = state.inputProfile
         if (profile.language != com.kingzcheung.xime.settings.InputLanguage.CHINESE ||
             profile.mode != com.kingzcheung.xime.settings.InputMode.KEYBOARD) return emptyList()
-        val letters = ContactIndex.lettersOf(preedit) ?: ContactIndex.lettersOf(inputText)
-        val digits = if (t9) ContactIndex.digitsOf(inputText) else null
-        return ContactSuggestions.itemsFor(letters, digits)
+        return ContactSuggestions.itemsFor(profile, state.currentSchemaId, inputText, preedit)
     }
 
     /** 插件脚本（candidate_transform）那一份变换；没有声明的插件返回 null。 */
@@ -231,8 +229,8 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
         val state = service.uiState.value
         val glide = t9GlideAlternatives.injections(result.inputText, result.candidates.map { it.text },
             !result.hasPrevPage, state.currentSchemaId, state.inputSessionId)
-        val contacts = contactItems(result.inputText, result.preeditText, !result.hasPrevPage, t9 = true).map {
-            T9CandidateInjection(null, PluginCandidateSnapshot(it.text, it.comment), contactName = it.isName)
+        val contacts = contactItems(result.inputText, result.preeditText, !result.hasPrevPage).map {
+            T9CandidateInjection(null, PluginCandidateSnapshot(it.text, it.comment), contactName = true)
         }
         val plugin = transformForT9ByPlugin(result)
         if (contacts.isEmpty() && glide.isEmpty()) return plugin
