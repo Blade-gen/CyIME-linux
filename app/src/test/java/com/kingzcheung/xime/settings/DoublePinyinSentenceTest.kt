@@ -36,7 +36,8 @@ class DoublePinyinSentenceTest {
         }
         assertEquals("32", line(flypyTranslator, "max_sentences"))
         val t9 = section(flypy, "t9")
-        for (key in listOf("rescore_rime_weight", "near_homophone_penalty")) {
+        // 11-27：整句后面也给整句的前半截（全拼 11-23 起就有），选了前半截后面再接着打。
+        for (key in listOf("rescore_rime_weight", "near_homophone_penalty", "menu_prefixes")) {
             assertEquals(key, line(section(full, "t9"), key), line(t9, key))
         }
         assertEquals("true", line(t9, "sentence_rescore"))

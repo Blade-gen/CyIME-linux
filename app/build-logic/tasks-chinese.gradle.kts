@@ -117,7 +117,7 @@ val prepareChineseDictionaries by tasks.registering {
     inputs.property("symbolNames", 1)
     inputs.property("greekLetters", 1)
     inputs.property("unicodeCodes", 2)
-    inputs.property("doublePinyinSentences", 1)
+    inputs.property("doublePinyinSentences", 2)
     inputs.property("shortcutOrder", 1)
     inputs.property("englishWordsDictionary", 2)
     inputs.file(file("src/main/assets/english_contractions.txt"))
@@ -1055,12 +1055,18 @@ val prepareChineseDictionaries by tasks.registering {
             .let { withUserPhraseForms(withGreekLetters(withSymbolNames(withDatetimeHints(it)))) }
             // 生僻字 also for double pinyin (GitHub #72, same default-off switch): the Lua translator maps the two keys
             // through this scheme's preedit_format; DoublePinyinScheme copies both lines into every generated scheme.
+            // menu_prefixes (2026-11-27): the first sentence cut at its word boundaries, as full pinyin since 11-23.
+            // Cloud host engine, 108 lexicon, public small model, 924 sentences typed clean (hot set both halves,
+            // everyday clauses, daily chat): first choice 0 changes; fewest picks to finish a sentence with the first
+            // 8 candidates shown 1393 -> 1258, four or more picks 88 -> 40 sentences, not finished within those 8
+            // 34 -> 38 (the dictionary words of the first letters move back three places; first 5 shown: 71 -> 104).
             .let { schema ->
                 check(schema.split("    - script_translator\n").size == 2) { "Upstream double_pinyin_flypy translator list changed" }
                 schema.replace("    - script_translator\n", "    - script_translator\n    - lua_translator@*cyime_rare_chars\n") +
                     "\ncyime_rare_double_pinyin: true\n" +
                     "\nt9:\n  sentence_rescore: true\n  rescore_keys_per_syllable: 2\n  ngram_model: t9_ngram\n" +
-                    "  ngram_sentence_start: false\n  rescore_rime_weight: 0.15\n  near_homophone_penalty: 2.0\n"
+                    "  ngram_sentence_start: false\n  rescore_rime_weight: 0.15\n  near_homophone_penalty: 2.0\n" +
+                    "  menu_prefixes: 3\n"
             })
         // Double pinyin after a pause (2026-11-16): one key left out, a key pressed twice, two keys swapped. A helper
         // prism spells every two-key code those ways as well; it is read only after a pause, and candidate_policy.cc
