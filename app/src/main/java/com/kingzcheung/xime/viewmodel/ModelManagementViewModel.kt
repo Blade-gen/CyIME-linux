@@ -212,8 +212,15 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                         com.kingzcheung.xime.model.ModelAutoUpdater.onUserInstalled(context, model,
                             model.versions.firstOrNull { it.version == actualVersion })
                     }
-                    val message = if (ModelManager.getModel(modelId)?.category == com.kingzcheung.xime.model.ModelCategory.CANDIDATE)
-                        "已安装，重新启动输入法后生效" else "模型下载完成"
+                    // 词组模型键盘马上换上（RimeEngine.reloadT9ModelIfChanged），其他候选模型仍要重启输入法。
+                    val ngram = modelId == com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM ||
+                        modelId == com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM_SMALL
+                    val message = when {
+                        ngram -> "已安装，已生效"
+                        ModelManager.getModel(modelId)?.category == com.kingzcheung.xime.model.ModelCategory.CANDIDATE ->
+                            "已安装，重新启动输入法后生效"
+                        else -> "模型下载完成"
+                    }
                     _uiState.update { s -> s.copy(toastMessage = message) }
                 }
             }

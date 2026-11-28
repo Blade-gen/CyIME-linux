@@ -2,6 +2,7 @@ package com.kingzcheung.xime.service
 
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
@@ -1332,6 +1333,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         // 部署做完：失败就告诉等着的方案为什么换不上；没叫键盘重新准备时直接换上（用户 11-23）。
         serviceScope.launch {
             com.kingzcheung.xime.rime.SchemaChangeApplier.finished.collect { schemaController.deploymentFinished(it) }
+        }
+        // 设置里装上、换档或删掉词组模型：不用重新启动输入法，下一个键就按新模型（2026-11-27，以前提示重启后生效）。
+        serviceScope.launch {
+            com.kingzcheung.xime.model.ModelManager.installedRevision.drop(1).collect {
+                withContext(Dispatchers.IO) { rimeEngine.reloadT9ModelIfChanged() }
+            }
         }
         initRimeEngine()
         

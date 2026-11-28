@@ -148,8 +148,8 @@ struct T9ScriptOptions {
   std::shared_ptr<CylmModel> t9_cylm_;
 
   // Resource paths resolved once per type and name. Resolving stats files in the user and shared
-  // data directories, and the translation reading this config is rebuilt on every key. A model
-  // installed later already needs a restart (T9NgramModel::Open remembers missing files too).
+  // data directories, and the translation reading this config is rebuilt on every key. Resolved again after
+  // T9NgramModel::ForgetOpened (the model files changed in the settings).
   static string T9ResolveOnce(const char* type_name, const char* suffix, const string& name);
   // Loaded once per file and kept: a translation (and this member) is rebuilt on every key, so a
   // weak cache reread the file per key. Lines are text<TAB>spelling<TAB>ln share.

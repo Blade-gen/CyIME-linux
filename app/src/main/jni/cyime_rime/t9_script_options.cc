@@ -212,7 +212,10 @@ string T9ScriptOptions::T9ResolveOnce(const char* type_name, const char* suffix,
   static std::mutex mutex;
   static std::map<string, string> resolved;
   std::lock_guard<std::mutex> lock(mutex);
-  auto& path = resolved[Service::instance().deployer().user_data_dir.string() + '\n' + type_name + '\n' + name];
+  // The model generation is part of the key: after the model files change, a path resolved while the user copy was
+  // missing (to the shared directory) is resolved again.
+  auto& path = resolved[Service::instance().deployer().user_data_dir.string() + '\n' + type_name + '\n' + name + '\n' +
+                        std::to_string(T9NgramModel::Generation())];
   if (path.empty()) {
     const ResourceType type{type_name, "", suffix};
     std::unique_ptr<ResourceResolver> resolver(Service::instance().CreateResourceResolver(type));

@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * 下载或核对失败时原来的模型原样保留，不用先删再下。
  *
  * 不自动更新：没装的模型、整个已停用的模型、用户在模型中心特意装的旧版本，以及自用版的九键词组模型（打包器带的个人模型）。
- * 新模型在下次加载时生效：手写键盘收起再打开；九键词组模型重新启动输入法后。
+ * 新模型在下次加载时生效：手写键盘收起再打开；词组模型装好后键盘马上换上（RimeEngine.reloadT9ModelIfChanged）。
  */
 object ModelAutoUpdater {
     private const val TAG = "ModelAutoUpdate"

@@ -396,6 +396,7 @@ class RimeEngine {
                         nativeInitialize(userDataDir, sharedDataDir)
                         mergedAlphabet = null
                         sessionReplaced()
+                        loadedT9Model = t9ModelIdentity()
                         isInitialized = true
 
                         // 部署后主动触发：为已部署目录中所有 T9 方案打九键特有补丁
@@ -1356,6 +1357,40 @@ class RimeEngine {
         if (!usesModel) nativeReleaseT9ModelPages()
     }
 
+    /** 引擎上次按哪个词组模型文件建的会话（[t9ModelIdentity]）。 */
+    @Volatile private var loadedT9Model: String? = null
+
+    /** rime/t9_ngram.lm 现在是哪个文件：大小、修改时间和文件号（换成另一档的硬链接时文件号会变）；没有时为空串。 */
+    private fun t9ModelIdentity(): String {
+        if (userDataDir.isEmpty()) return ""
+        val file = java.io.File(userDataDir, "t9_ngram.lm")
+        if (!file.isFile) return ""
+        val key = runCatching {
+            java.nio.file.Files.readAttributes(file.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java).fileKey()
+        }.getOrNull()
+        return "${file.length()}:${file.lastModified()}:$key"
+    }
+
+    /**
+     * 设置里装上、换档或删掉词组模型以后调用（2026-11-27）：文件和会话建立时不一样了，就让引擎忘掉已打开的模型和
+     * 解析过的路径，再重开会话，翻译器按现在的文件重新加载，不用重新启动输入法。文件没变什么都不做。
+     * 重开会话会丢掉正在打的拼音，所以只在模型文件变了的时候做。在 IO 线程调用。
+     */
+    @androidx.annotation.WorkerThread
+    fun reloadT9ModelIfChanged(): Boolean {
+        if (!isInitialized) return false
+        mutateLocked {
+            val now = t9ModelIdentity()
+            if (now == loadedT9Model) return false
+            nativeReleaseSessionForMaintenance()
+            nativeForgetT9Models()
+            try {
+                // 重开失败（正好在维护）时不记下，下次再试。
+                return nativeReloadSessionAfterMaintenance().also { if (it) loadedT9Model = now }
+            } finally { sessionReplaced() }
+        }
+    }
+
     /** 抽查文件在内存里的比例（每 [stride] 页查一页），0~1；打不开为 -1。在 IO 线程调用。 */
     @androidx.annotation.WorkerThread
     fun residentFraction(path: String, stride: Int = 64): Float = nativeResidentFraction(path, stride)
@@ -1499,6 +1534,7 @@ class RimeEngine {
     private external fun nativePrefetchFile(path: String): Long
     private external fun nativeResidentFraction(path: String, stride: Int): Float
     private external fun nativeReleaseT9ModelPages()
+    private external fun nativeForgetT9Models()
     private external fun nativeGetCurrentSchema(): String?
     private external fun nativeProcessKey(keycode: Int, mask: Int): Boolean
     private external fun nativeProcessKeyAndGetResult(keycode: Int, mask: Int): RimeProcessResult

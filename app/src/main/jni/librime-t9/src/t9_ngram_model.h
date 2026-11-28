@@ -26,6 +26,11 @@ class T9NgramModel {
   // the data stay valid: the next read faults the page back in from the page cache or storage.
   // For the keyboard to call when the current schema does not use a model (26 keys after 9 keys).
   static void ReleaseResidentPages();
+  // After the model files changed (installed, switched or deleted in the settings, 2026-11-27): forgets every path,
+  // so the next Open maps the file as it is now or remembers it missing. A model a translation still holds stays
+  // mapped until that translation goes. Generation() counts the calls, for callers that cache resolved paths too.
+  static void ForgetOpened();
+  static unsigned Generation();
   ~T9NgramModel();
 
   int32_t Id(const char* text, size_t size) const;

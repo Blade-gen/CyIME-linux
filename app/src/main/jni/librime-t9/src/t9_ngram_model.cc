@@ -26,7 +26,22 @@ std::map<std::string, std::shared_ptr<const T9NgramModel>>& OpenModels() {
   static std::map<std::string, std::shared_ptr<const T9NgramModel>> models;
   return models;
 }
+unsigned& OpenGeneration() {
+  static unsigned generation = 0;
+  return generation;
+}
 }  // namespace
+
+void T9NgramModel::ForgetOpened() {
+  std::lock_guard<std::mutex> lock(OpenMutex());
+  OpenModels().clear();
+  ++OpenGeneration();
+}
+
+unsigned T9NgramModel::Generation() {
+  std::lock_guard<std::mutex> lock(OpenMutex());
+  return OpenGeneration();
+}
 
 void T9NgramModel::ReleaseResidentPages() {
   std::lock_guard<std::mutex> lock(OpenMutex());
@@ -44,8 +59,8 @@ std::shared_ptr<const T9NgramModel> T9NgramModel::Open(const std::string& path) 
   if (found != models.end()) return found->second;
   std::shared_ptr<T9NgramModel> model(new T9NgramModel());
   if (path.empty() || !model->Map(path)) model.reset();
-  // A missing file is also remembered: installing a model takes effect after restart,
-  // like the grammar, and the decoder never stats the file on every key.
+  // A missing file is also remembered, so the decoder never stats the file on every key. The keyboard calls
+  // ForgetOpened when the settings install, switch or delete the model.
   models[path] = model;
   return model;
 }

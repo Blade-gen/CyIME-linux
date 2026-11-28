@@ -2148,6 +2148,17 @@ Java_com_kingzcheung_xime_rime_RimeEngine_nativeReleaseT9ModelPages(
     T9NgramModel::ReleaseResidentPages();
 }
 
+// 设置里装上、换档或删掉词组模型以后：忘掉已打开的模型和解析过的路径，重开会话时按现在的文件加载（2026-11-27）。
+JNIEXPORT void JNICALL
+Java_com_kingzcheung_xime_rime_RimeEngine_nativeForgetT9Models(
+    JNIEnv* env,
+    jobject thiz
+) {
+    (void)env;
+    (void)thiz;
+    T9NgramModel::ForgetOpened();
+}
+
 // 抽查文件有多少页在内存里：每 stride 页查一页，返回 0~1，打不开返回 -1。
 JNIEXPORT jfloat JNICALL
 Java_com_kingzcheung_xime_rime_RimeEngine_nativeResidentFraction(
