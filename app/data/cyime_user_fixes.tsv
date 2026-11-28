@@ -261,3 +261,535 @@
 这个是	zhe ge shi	8273
 里的	li de	20576
 模板	mo ban	11446
+# 九键、14 键同按键不同拼音的词（2026-11-27 他报：九键 326426 出 蛋糕 不出 方案）。办法和 tools/ime_lab/general_corpus_fix.py
+# 完全一样，只是分组从「同全拼」换成「同九键数字 / 同 14 键按键」：组里生成后排第一的词和雾凇原表排第一的词不同时，
+# 按维基、字幕、聊天三类语料（count_keys.py 的 own 次数）各算每百万出现率再平均，雾凇那个词至少高 2 倍，才提到
+# 第一名的 1.2 倍 + 1，不超过它的雾凇原权重。这里比原办法更严：三类语料都得同意（原办法两类），「词+虚字」碎片不提；
+# 不越过同全拼里出现率更高的词，也不越过 domain_terms 等表里定过的词（声母 仍在 圣母 前）。共 526 个。
+# 方案 不在里面：雾凇原表 蛋糕 815478 > 方案 500755，三类平均也是 蛋糕 高（81.2 对 58.7，只有维基 方案 多），按这个办法不动。
+以及	yi ji	503319
+语言	yu yan	500868
+全体	quan ti	323818
+死亡	si wang	276491
+此时	ci shi	276091
+院长	yuan zhang	257409
+独立	du li	216764
+音频	yin pin	178899
+乐器	yue qi	161600
+坦克	tan ke	120517
+子弹	zi dan	117195
+宗教	zong jiao	88924
+请勿	qing wu	88795
+粉丝	fen si	76391
+法庭	fa ting	74025
+炸弹	zha dan	73132
+化疗	hua liao	66022
+小姐	xiao jie	65152
+领带	ling dai	63725
+美女	mei nv	62732
+起诉	qi su	59279
+账号	zhang hao	56253
+细菌	xi jun	56037
+制裁	zhi cai	55376
+高潮	gao chao	55322
+比尔	bi er	53437
+预算	yu suan	53171
+硬币	ying bi	53090
+医疗	yi liao	51320
+欲望	yu wang	44602
+死于	si yu	44557
+速率	su lv	43773
+推翻	tui fan	41939
+胶囊	jiao nang	40315
+沙特	sha te	39570
+至尊	zhi zun	37963
+内战	nei zhan	37315
+轮廓	lun kuo	36623
+汤姆	tang mu	35866
+却无	que wu	35062
+杀死	sha si	33916
+堂堂	tang tang	33724
+原名	yuan ming	33280
+产量	chan liang	28415
+佛祖	fo zu	27692
+但看	dan kan	27387
+激情	ji qing	27179
+自杀	zi sha	27155
+癌症	ai zheng	26905
+而当	er dang	26621
+傲慢	ao man	26078
+实战	shi zhan	25202
+头皮	tou pi	24884
+逆转	ni zhuan	24495
+乐曲	yue qu	24038
+花冠	hua guan	24001
+形态	xing tai	23833
+缺席	que xi	23404
+混合	hun he	22911
+香烟	xiang yan	22340
+渴求	ke qiu	22237
+瘫痪	tan huan	22027
+辩护	bian hu	21991
+刑法	xing fa	21861
+辐射	fu she	20581
+捐款	juan kuan	20479
+毛发	mao fa	20359
+约翰	yue han	19723
+西面	xi mian	19579
+脚本	jiao ben	19103
+比照	bi zhao	18746
+神经	shen jing	18721
+神殿	shen dian	18701
+翻版	fan ban	18507
+追击	zhui ji	18261
+巨龙	ju long	18177
+总督	zong du	18092
+紫外线	zi wai xian	16835
+死神	si shen	16127
+处女	chu nv	16037
+敏感	min gan	15986
+血压	xue ya	15890
+脑残	nao can	15188
+缺口	que kou	14763
+破败	po bai	14485
+表皮	biao pi	14476
+奶妈	nai ma	14405
+宫女	gong nv	14396
+天宫	tian gong	13804
+草木	cao mu	13743
+洗钱	xi qian	13729
+撕裂	si lie	13576
+刺痛	ci tong	12490
+挂钩	gua gou	12074
+单选	dan xuan	11954
+乌拉	wu la	11880
+讨伐	tao fa	11865
+天皇	tian huang	11443
+封杀	feng sha	11341
+操纵	cao zong	10833
+打滚	da gun	10693
+轮到	lun dao	10679
+皮质	pi zhi	10597
+夏娃	xia wa	10378
+奸臣	jian chen	10331
+讲演	jiang yan	10292
+做空	zuo kong	10237
+马修	ma xiu	10034
+卡比	ka bi	9999
+解散	jie san	9991
+名女	ming nv	9921
+采样	cai yang	9873
+伊藤	yi teng	9837
+金榜	jin bang	9791
+神剑	shen jian	9610
+共产	gong chan	9445
+贪污	tan wu	9358
+瑞斯	rui si	9337
+千分	qian fen	9202
+凌云	ling yun	9045
+推拿	tui na	8998
+鲁尼	lu ni	8731
+欧文	ou wen	8437
+关山	guan shan	8078
+老君	lao jun	7869
+靠自己	kao zi ji	7802
+国耻	guo chi	7759
+见者	jian zhe	7719
+普京	pu jing	7714
+内乱	nei luan	7561
+软骨	ruan gu	7561
+恒河	heng he	7485
+反扑	fan pu	7091
+老二	lao er	6914
+婊子	biao zi	6902
+神功	shen gong	6845
+滚出	gun chu	6755
+法律上	fa lv shang	6535
+美色	mei se	6442
+快板	kuai ban	6173
+奥斯曼	ao si man	6172
+三品	san pin	6082
+爱琴	ai qin	6001
+赤壁	chi bi	5933
+竹林	zhu lin	5915
+天尊	tian zun	5788
+水月	shui yue	5714
+全写	quan xie	5674
+泻药	xie yao	5465
+吞吐	tun tu	5318
+连珠	lian zhu	5230
+猛男	meng nan	5067
+下意识	xia yi shi	5018
+圣母	sheng mu	4999
+人渣	ren zha	4975
+索隆	suo long	4970
+但做	dan zuo	4881
+锦囊	jin nang	4881
+滚烫	gun tang	4859
+淋巴	lin ba	4783
+刮痧	gua sha	4715
+安南	an nan	4594
+米格	mi ge	4565
+喷水	pen shui	4365
+滚出去	gun chu qu	4335
+舱里	cang li	4323
+迷幻	mi huan	4321
+投射	tou she	4304
+万民	wan min	4256
+射杀	she sha	4249
+巨怪	ju guai	4135
+旅团	lv tuan	4135
+攫取	jue qu	4084
+诺克	nuo ke	4076
+胡桃	hu tao	3971
+衰竭	shuai jie	3790
+亲口	qin kou	3781
+友谊赛	you yi sai	3674
+邮轮	you lun	3602
+尿酸	niao suan	3579
+蒙哥	meng ge	3542
+日升	ri sheng	3518
+烂泥	lan ni	3382
+血栓	xie shuan	3305
+保密局	bao mi ju	3274
+选矿	xuan kuang	3243
+中排	zhong pai	3219
+倒台	dao tai	3134
+崖壁	ya bi	3087
+生与死	sheng yu si	3071
+塔吊	ta diao	3046
+许先生	xu xian sheng	3022
+谷仓	gu cang	3005
+苏联人	su lian ren	2941
+特灵	te ling	2923
+插卡	cha ka	2818
+药剂师	yao ji shi	2654
+抽干	chou gan	2638
+远东	yuan dong	2631
+脱氧	tuo yang	2576
+激烈程度	ji lie cheng du	2565
+民选	min xuan	2519
+乱局	luan ju	2453
+退团	tui tuan	2357
+夺权	duo quan	2266
+白猫	bai mao	2255
+奎因	kui yin	2242
+娃娃脸	wa wa lian	2138
+组织方	zu zhi fang	2109
+盗窃案	dao qie an	2074
+赢下	ying xia	2059
+亚铁	ya tie	2045
+获得性	huo de xing	2013
+痛批	tong pi	1953
+皱皮	zhou pi	1835
+细针	xi zhen	1821
+石绿	shi lv	1810
+中间站	zhong jian zhan	1801
+别亲	bie qin	1783
+哼出	heng chu	1766
+雄黄	xiong huang	1645
+拉法	la fa	1525
+明太祖	ming tai zu	1521
+虎妞	hu niu	1429
+口边	kou bian	1400
+所流	suo liu	1328
+做黄	zuo huang	1312
+耗油量	hao you liang	1305
+王庭	wang ting	1277
+干呕	gan ou	1259
+大学者	da xue zhe	1180
+医学系	yi xue xi	1117
+统摄	tong she	1106
+死拼	si pin	1081
+赤潮	chi chao	1078
+无烟煤	wu yan mei	1042
+火雷	huo lei	1029
+连山	lian shan	1018
+第六卷	di liu juan	1017
+纪念奖	ji nian jiang	1015
+通缩	tong suo	1012
+污水管	wu shui guan	1007
+高房价	gao fang jia	1003
+酒色	jiu se	991
+本手	ben shou	982
+到文件	dao wen jian	949
+舞蹈界	wu dao jie	944
+蛇毒	she du	842
+六十三	liu shi san	790
+集体意识	ji ti yi shi	776
+黑方	hei fang	728
+克虏伯	ke lu bo	698
+乐见	le jian	698
+存世	cun shi	661
+连词	lian ci	610
+非死不可	fei si bu ke	598
+特将	te jiang	578
+连接点	lian jie dian	569
+现实化	xian shi hua	535
+亲爹	qin die	514
+鱼骨头	yu gu tou	424
+啪啪啪	pa pa pa	377
+李梅	li mei	363
+生长激素	sheng zhang ji su	278
+肠胃炎	chang wei yan	275
+第五十	di wu shi	275
+教务长	jiao wu zhang	260
+法学系	fa xue xi	256
+小姐姐	xiao jie jie	256
+幼年时	you nian shi	256
+娱乐室	yu le shi	253
+美国籍	mei guo ji	251
+机械系	ji xie xi	248
+已出版	yi chu ban	245
+练习赛	lian xi sai	241
+歧视性	qi shi xing	239
+按法律	an fa lv	237
+九天玄女	jiu tian xuan nv	237
+抢了先	qiang le xian	237
+造核弹	zao he dan	237
+橡胶树	xiang jiao shu	237
+飞行队	fei xing dui	232
+六千元	liu qian yuan	232
+三十六年	san shi liu nian	232
+临死时	lin si shi	227
+令人尊敬	ling ren zun jing	227
+远渡重洋	yuan du chong yang	227
+补给线	bu ji xian	223
+大砍刀	da kan dao	221
+弹道导弹	dan dao dao dan	221
+公告牌	gong gao pai	221
+卡拉扬	ka la yang	221
+武术界	wu shu jie	221
+扯闲篇	che xian pian	214
+固定器	gu ding qi	214
+建筑系	jian zhu xi	214
+军团长	jun tuan zhang	214
+六百年	liu bai nian	214
+敏感区	min gan qu	214
+十月十日	shi yue shi ri	214
+选举制度	xuan ju zhi du	214
+战败后	zhan bai hou	214
+站得住	zhan de zhu	214
+历史观	li shi guan	207
+参照系	can zhao xi	206
+储备库	chu bei ku	206
+居住于	ju zhu yu	206
+墨水笔	mo shui bi	206
+数量比	shu liang bi	206
+统计图	tong ji tu	206
+系教授	xi jiao shou	206
+西印度	xi yin du	206
+新开辟	xin kai pi	206
+大麻花	da ma hua	193
+反向传播	fan xiang chuan bo	193
+斗牛舞	dou niu wu	193
+辅助系统	fu zhu xi tong	193
+工字钢	gong zi gang	193
+混合气	hun he qi	193
+急行军	ji xing jun	193
+建立关系	jian li guan xi	193
+老母鸡	lao mu ji	193
+卢俊义	lu jun yi	193
+塞拉斯	sai la si	193
+批条子	pi tiao zi	193
+潜在性	qian zai xing	193
+视觉艺术	shi jue yi shu	193
+突击手	tu ji shou	193
+味道鲜	wei dao xian	193
+无连接	wu lian jie	193
+无信仰	wu xin yang	193
+族元素	zu yuan su	193
+先遣队	xian qian dui	193
+消炎药	xiao yan yao	193
+谢菲尔德	xie fei er de	193
+移动性	yi dong xing	193
+滞留时间	zhi liu shi jian	193
+仲裁法	zhong cai fa	193
+自成体系	zi cheng ti xi	193
+大名府	da ming fu	189
+新建议	xin jian yi	176
+代表建议	dai biao jian yi	164
+体温度	ti wen du	163
+副指挥	fu zhi hui	158
+自由鸟	zi you niao	152
+苦杏仁	ku xing ren	149
+法律化	fa lv hua	146
+控制组	kong zhi zu	145
+检疫部门	jian yi bu men	141
+连续犯	lian xu fan	141
+军事学校	jun shi xue xiao	139
+控制终端	kong zhi zhong duan	139
+三巨头	san ju tou	139
+黑盒子	hei he zi	137
+金斯利	jin si li	137
+商业交易	shang ye jiao yi	136
+市场监督	shi chang jian du	136
+卢瑟福	lu se fu	135
+打江山	da jiang shan	134
+当年度	dang nian du	134
+金融报	jin rong bao	134
+策划员	ce hua yuan	133
+电力线	dian li xian	133
+游戏速度	you xi su du	133
+攻击机	gong ji ji	131
+混合机	hun he ji	131
+交易网站	jiao yi wang zhan	131
+因受到	yin shou dao	130
+启动机	qi dong ji	129
+洋红色	yang hong se	128
+只需用	zhi xu yong	128
+重大胜利	zhong da sheng li	128
+运行轨道	yun xing gui dao	127
+成长于	cheng zhang yu	125
+老战士	lao zhan shi	125
+内在关系	nei zai guan xi	125
+变阻器	bian zu qi	123
+军事任务	jun shi ren wu	123
+每回合	mei hui he	123
+以感谢	yi gan xie	123
+运营部	yun ying bu	123
+只满足	zhi man zu	123
+白银市	bai yin shi	122
+生理性	sheng li xing	121
+自然带	zi ran dai	121
+高效性	gao xiao xing	119
+军事教育	jun shi jiao yu	119
+可燃性	ke ran xing	119
+脓疱	nong pao	119
+宣传媒体	xuan chuan mei ti	118
+立即执行	li ji zhi xing	117
+半月板	ban yue ban	116
+节流阀	jie liu fa	116
+统计法	tong ji fa	116
+校长助理	xiao zhang zhu li	116
+小茴香	xiao hui xiang	116
+数百亿	shu bai yi	115
+信息素	xin xi su	115
+军事人员	jun shi ren yuan	113
+靠背椅	kao bei yi	113
+少年队	shao nian dui	113
+十三大	shi san da	113
+警示语	jing shi yu	112
+译制片	yi zhi pian	112
+时速达	shi su da	111
+实验组	shi yan zu	111
+大降价	da jiang jia	110
+数学语言	shu xue yu yan	110
+所在地点	suo zai di dian	110
+世界形势	shi jie xing shi	109
+国际站	guo ji zhan	107
+取得一致	qu de yi zhi	107
+实地测试	shi di ce shi	107
+消耗战	xiao hao zhan	107
+小吃部	xiao chi bu	107
+乐曲声	yue qu sheng	107
+月光曲	yue guang qu	107
+场效应	chang xiao ying	106
+麦克雷	mai ke lei	106
+已落实	yi luo shi	106
+据初步	ju chu bu	105
+无根据	wu gen ju	105
+做生日	zuo sheng ri	105
+交互系统	jiao hu xi tong	104
+电力线路	dian li xian lu	103
+建立者	jian li zhe	103
+难以接近	nan yi jie jin	103
+西藏人	xi zang ren	103
+土地租赁	tu di zu lin	101
+医疗系统	yi liao xi tong	101
+中和剂	zhong he ji	101
+议会制	yi hui zhi	100
+正离子	zheng li zi	100
+天山雪	tian shan xue	99
+前五强	qian wu qiang	98
+医疗体系	yi liao ti xi	98
+项目单	xiang mu dan	98
+自高自大	zi gao zi da	98
+大体积	da ti ji	97
+汉族人	han zu ren	97
+死读书	si du shu	97
+沿河路	yan he lu	95
+贴附	tie fu	95
+陨石雨	yun shi yu	95
+故事集	gu shi ji	94
+前进到	qian jin dao	94
+辩论时	bian lun shi	93
+郭子仪	guo zi yi	93
+延期到	yan qi dao	93
+自自然然	zi zi ran ran	93
+病例数	bing li shu	92
+鼓励性	gu li xing	92
+演奏技巧	yan zou ji qiao	92
+提取率	ti qu lv	92
+艺术展览	yi shu zhan lan	92
+尤里卡	you li ka	92
+登记员	deng ji yuan	91
+呼叫器	hu jiao qi	91
+以一年	yi yi nian	91
+鱼跃龙门	yu yue long men	91
+间质性	jian zhi xing	89
+收录于	shou lu yu	89
+直接性	zhi jie xing	89
+自白书	zi bai shu	89
+雕刻师	diao ke shi	88
+未来主义	wei lai zhu yi	88
+中文大学	zhong wen da xue	88
+扮演角色	ban yan jue se	87
+敏感程度	min gan cheng du	87
+做丈夫	zuo zhang fu	87
+强刺激	qiang ci ji	86
+五年期	wu nian qi	86
+舟船	zhou chuan	86
+回旋曲	hui xuan qu	85
+始皇帝	shi huang di	85
+世界奇观	shi jie qi guan	85
+碳化物	tan hua wu	85
+中印关系	zhong yin guan xi	85
+管制区	guan zhi qu	83
+河堤上	he di shang	83
+坦克师	tan ke shi	83
+劳改犯	lao gai fan	82
+民告官	min gao guan	82
+气象厅	qi xiang ting	82
+野小子	ye xiao zi	82
+公交系统	gong jiao xi tong	81
+技术局	ji shu ju	81
+私人化	si ren hua	81
+诈骗者	zha pian zhe	80
+阴阳界	yin yang jie	80
+大好处	da hao chu	79
+各线路	ge xian lu	79
+气候学	qi hou xue	79
+广成子	guang cheng zi	76
+结网	jie wang	75
+纪先生	ji xian sheng	75
+商讨对策	shang tao dui ce	75
+遗传信息	yi chuan xin xi	75
+异戊二烯	yi wu er xi	75
+投票箱	tou piao xiang	74
+逐渐得到	zhu jian de dao	74
+珍珠鸡	zhen zhu ji	73
+珠宝盒	zhu bao he	73
+自治领	zi zhi ling	73
+参照点	can zhao dian	70
+期期艾艾	qi qi ai ai	70
+胭脂鱼	yan zhi yu	69
+珍宝岛	zhen bao dao	69
+印第安语	yin di an yu	68
+湖心岛	hu xin dao	65
+清唱剧	qing chang ju	65
+今日事	jin ri shi	63
+铜版画	tong ban hua	63
+高氯酸	gao lv suan	62
+电报局	dian bao ju	61
+枉费心机	wang fei xin ji	59
+宋元	song yuan	58
+安乐椅	an le yi	55
+千斤重担	qian jin zhong dan	55
+湿度计	shi du ji	53
+玩电子	wan dian zi	52
+阿萨姆	a sa mu	51
+宣传性	xuan chuan xing	51
+区委员	qu wei yuan	47
+吸烟室	xi yan shi	47
+案后	an hou	40
