@@ -559,6 +559,15 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
     internal fun handleToolbarEditingAction(action: String) {
         if (service.currentInputConnection == null) return
         if (action != "select_all") selectAllGuard.cancel()
+        // 编辑面板长按段尾/段首（11-30）：发真的 Tab / Shift+Tab 键，由输入框自己决定是缩进、补全还是跳到下一格。
+        EditorTabKey.backwardFor(action)?.let { backward ->
+            val target = service.uiState.value.inputTarget
+            if (target.isInternal) {
+                // 键盘自己的输入框收不到发过去的按键：多行的直接插一个制表符，单行的（搜索框）没有下一格，不做什么。
+                if (!backward && editorIsMultiLine()) editCursor { it.commitText("\t", 1) }
+            } else editCursor { EditorTabKey.send(it, backward) }
+            return
+        }
         if (service.isTerminalEditor()) {
             val key = TerminalEditor.keyForEditingAction(action)
             when {

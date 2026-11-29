@@ -1,5 +1,8 @@
 package com.kingzcheung.xime.ui.keyboard
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -8,6 +11,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
+import androidx.compose.material.icons.automirrored.filled.KeyboardTab
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -20,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -174,7 +179,16 @@ fun EditKeyboardLayout(
                         plain = arrow, visualShape = cutout, compact = compact,
                         glowSize = if (arrow) androidx.compose.ui.unit.DpSize(padDiameter / 3, padDiameter / 3) else null,
                         contentOffsetX = offsetX, contentOffsetY = offsetY,
-                        onPastePlain = if (command == "paste") ({ onAction("paste_plain") }) else null)
+                        onPastePlain = if (command == "paste") ({ onAction("paste_plain") }) else null,
+                        // 长按段尾打 Tab、长按段首打 Shift+Tab（11-30 他定：没有实体键盘也要能打 Tab，面板排列不动）。
+                        // 选择模式里段首段尾是扩选，不接长按。
+                        tab = when {
+                            selecting -> null
+                            command == "end" -> EditorTab.FORWARD
+                            command == "home" -> EditorTab.BACKWARD
+                            else -> null
+                        },
+                        onTab = { onAction(it.action) })
                 }
                 CompositionLocalProvider(LocalKeyboardKeyVisualMetrics provides padMetrics,
                     LocalKeyboardKeyContentScale provides glyphScale) {
@@ -313,10 +327,26 @@ internal fun EditorActionKey(
     contentOffsetX: Dp = 0.dp,
     contentOffsetY: Dp = 0.dp,
     onPastePlain: (() -> Unit)? = null,
+    /** 长按打的 Tab（段尾）或 Shift+Tab（段首）；null 时这个键长按不打 Tab。 */
+    tab: EditorTab? = null,
+    onTab: (EditorTab) -> Unit = {},
 ) {
     val action by rememberUpdatedState(onAction)
-    val plainPaste by rememberUpdatedState(onPastePlain)
-    val hasPlainPaste = onPastePlain != null
+    val tabAction by rememberUpdatedState(onTab)
+    // 长按打 Tab 时键上放一段动画：原图标淡出，换成 →|（Shift+Tab 是 |←）和「Tab」，箭头朝打的方向冲一下再回来，
+    // 键面同时亮一下，约 0.9 秒后换回原样。不小心长按到的人一眼看得出刚才打了一个 Tab（11-30 他要求不用教）。
+    val tabFeedback = remember { Animatable(0f) }
+    var tabTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(tabTick) {
+        if (tabTick == 0) return@LaunchedEffect
+        tabFeedback.snapTo(0f)
+        tabFeedback.animateTo(1f, tween(EditorTab.FEEDBACK_MILLIS, easing = LinearEasing))
+        tabFeedback.snapTo(0f)
+    }
+    val longPress: (() -> Unit)? = onPastePlain ?: tab?.let { t -> { tabAction(t); tabTick += 1 } }
+    val plainPaste by rememberUpdatedState(longPress)
+    val hasPlainPaste = longPress != null
+    val longPressLabel = if (onPastePlain != null) "粘贴纯文本" else tab?.label
     val scope = rememberCoroutineScope()
     var pressed by remember { mutableStateOf(false) }
     val shadow = LocalEditorKeyShadow.current
@@ -341,7 +371,7 @@ internal fun EditorActionKey(
         // 独立合并每个按键，避免被面板的点击屏障合并成一个无障碍节点。
         .semantics(mergeDescendants = true) {
             contentDescription = label; role = Role.Button; onClick { action(); true }
-            if (hasPlainPaste) onLongClick("粘贴纯文本") { plainPaste?.invoke(); true }
+            if (hasPlainPaste) onLongClick(longPressLabel) { plainPaste?.invoke(); true }
         }
         .pointerInput(repeatable, hasPlainPaste) {
             detectTapGestures(
@@ -374,7 +404,10 @@ internal fun EditorActionKey(
             legacyStateColor = if (pressed && !LocalKeyboardInputPreferences.current.keyGlowEnabled) foreground.copy(alpha = 0.18f) else background,
             pressed = pressed,
             opacityScale = if (!plain) 1f else if (pressed) 0.18f else 0f,
-        )),
+            // 打了 Tab 的那一下键面亮起再退回（见 [EditorTab.glow]）。
+        ).let { base -> if (tab == null) base else androidx.compose.ui.graphics.lerp(base, foreground.copy(alpha = base.alpha),
+            0.22f * EditorTab.glow(tabFeedback.value)) }
+        ),
             applyMaterial = !plain, // The shared disc already paints the direction sectors' material.
             particleSize = glowSize,
             particleOffset = if (plain) androidx.compose.ui.unit.DpOffset(contentOffsetX, contentOffsetY) else androidx.compose.ui.unit.DpOffset.Zero), contentAlignment = Alignment.Center) {
@@ -392,13 +425,61 @@ internal fun EditorActionKey(
         val shapeSize = androidx.compose.ui.geometry.Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
         val measuredShape = visualShape?.let { RenderedControlShape(it.createOutline(shapeSize,
             androidx.compose.ui.unit.LayoutDirection.Ltr, density), shapeSize) }
+        val tabShown = if (tab == null) 0f else EditorTab.shown(tabFeedback.value)
         Column(Modifier.offset(contentOffsetX, contentOffsetY).testTag("editor-label-$label")
-            .semantics { if (measuredShape != null) this[ControlShape] = measuredShape },
+            .semantics { if (measuredShape != null) this[ControlShape] = measuredShape }
+            .graphicsLayer { alpha = 1f - tabShown },
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Icon(icon, contentDescription = null, tint = foreground,
                 modifier = Modifier.size(fittedIconSize))
             if (showLabel) Text(label, color = foreground, fontSize = (10f * scale).sp, maxLines = 1,
                 lineHeight = (12f * scale).sp)
         }
+        if (tab != null && tabShown > 0f) {
+            val travel = with(density) { (EditorTab.TRAVEL_DP * scale).dp.toPx() } * EditorTab.travel(tabFeedback.value) *
+                if (tab == EditorTab.BACKWARD) -1f else 1f
+            Column(Modifier.offset(contentOffsetX, contentOffsetY).testTag("editor-tab-feedback")
+                .graphicsLayer { alpha = tabShown },
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                // 系统没有 |← 图标：Shift+Tab 用 →| 左右翻过来。
+                Icon(Icons.AutoMirrored.Filled.KeyboardTab, contentDescription = null, tint = foreground,
+                    modifier = Modifier.size(fittedIconSize).graphicsLayer {
+                        translationX = travel
+                        if (tab == EditorTab.BACKWARD) scaleX = -1f
+                    })
+                if (showLabel) Text(tab.keyText, color = foreground, fontSize = (10f * scale).sp, maxLines = 1,
+                    lineHeight = (12f * scale).sp)
+            }
+        }
+    }
+}
+
+/**
+ * 编辑面板长按段尾、段首打的 Tab / Shift+Tab（11-30）。[action] 交给 ImeSchemaController.handleToolbarEditingAction。
+ * 动画进度 0→1 走 [FEEDBACK_MILLIS]：前 12% 原图标淡出、Tab 图标淡入，箭头在前 55% 朝打的方向冲出 [TRAVEL_DP] 再回来，
+ * 停一会儿后最后 22% 换回原样；键面亮度跟着同一条曲线。
+ */
+internal enum class EditorTab(val action: String, val keyText: String, val label: String) {
+    FORWARD("tab", "Tab", "打 Tab"),
+    BACKWARD("shift_tab", "⇧Tab", "打 Shift+Tab");
+
+    companion object {
+        const val FEEDBACK_MILLIS = 900
+        const val TRAVEL_DP = 6f
+
+        /** Tab 图标显出的程度（原图标是 1 减它）。 */
+        fun shown(progress: Float): Float = when {
+            progress <= 0f || progress >= 1f -> 0f
+            progress < 0.12f -> progress / 0.12f
+            progress < 0.78f -> 1f
+            else -> (1f - progress) / 0.22f
+        }.coerceIn(0f, 1f)
+
+        /** 箭头冲出去的比例：0 → 1 → 0，只在前 55%。 */
+        fun travel(progress: Float): Float =
+            if (progress <= 0f || progress >= 0.55f) 0f else kotlin.math.sin(progress / 0.55f * Math.PI).toFloat()
+
+        /** 键面亮起：一开始最亮，跟着显出程度退回。 */
+        fun glow(progress: Float): Float = shown(progress) * (1f - 0.6f * progress.coerceIn(0f, 1f))
     }
 }
