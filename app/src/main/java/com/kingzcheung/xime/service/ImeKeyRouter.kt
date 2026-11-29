@@ -147,6 +147,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
     /** Literal field input bypasses the decoder, calculator, learning and candidate snapshots. */
     private suspend fun routeDirectFieldKey(key: String, shifted: Boolean, event: KeyEvent?): Boolean {
         val policy = service.editorInputPolicy
+        // 号码框里打的编码字母只在接着打字母时留着（见 [typeFieldPhraseCode]）。
+        if (key.length != 1 || !key[0].isLetter()) fieldPhraseCode = ""
         when {
             key == "ime_switch" -> return policy.locksNativeInput
             key in setOf("shift", "mode_change", "abc", "number", "common_symbol") -> return false
@@ -189,6 +191,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     "word_separator" -> "'"
                     else -> if (key.length == 1) { if (shifted) key.uppercase() else key } else ""
                 }
+                if (typeFieldPhraseCode(literal)) return true
+                fieldPhraseCode = ""
                 commitDirectFieldLiteral(literal)
                 // 上屏时已清过候选栏；邮箱框接着可能给了邮箱后缀，别再清掉。
                 if (literal.isNotEmpty()) return true
@@ -237,6 +241,86 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
 
     /** 电话框、数字框：这两种框里打的数字给数字短语（11-28 群友：手机号框强制弹数字键盘，短语就没了）。 */
     private val digitPhraseFieldKinds = setOf(EditorFieldPolicy.Kind.PHONE, EditorFieldPolicy.Kind.NUMBER)
+
+    /**
+     * 号码框里用英文键盘打的、框里放不下的字母，当「我的短语」的编码记着（11-29 群友：手机号设成了字母编码的短语，
+     * 中文键盘按三下就出；手机号框只给数字和英文键盘，以前一个字母也不进框，短语打不出来）。
+     * 编码正好对上、内容框里收得下的短语放到候选栏，点了填进框。打了别的键、退格删光、选了短语、换了输入框就清掉。
+     */
+    @Volatile private var fieldPhraseCode = ""
+
+    /** 号码框：电话框，和提示字、字段名像填手机号的数字框。 */
+    private fun isNumberEntryField(): Boolean {
+        val field = service.editorInputPolicy.field
+        if (field.kind == EditorFieldPolicy.Kind.PHONE) return true
+        if (field.kind != EditorFieldPolicy.Kind.NUMBER) return false
+        val info = service.currentInputEditorInfo
+        return DigitPhrases.namesPhone(info?.hintText, info?.fieldName)
+    }
+
+    /** 号码框里打的这个字母框里放不下：记进编码、给对得上的短语，返回 true；别的情况返回 false 照常处理。按键队列里调用。 */
+    private suspend fun typeFieldPhraseCode(literal: String): Boolean {
+        val c = literal.singleOrNull() ?: return false
+        val field = service.editorInputPolicy.field
+        if (c.lowercaseChar() !in 'a'..'z' || field.kind !in digitPhraseFieldKinds || field.typedLiteral(literal).isNotEmpty() ||
+            service.hasHardwareKeyboard || !DigitPhrases.isEnabled(service)) return false
+        val phrases = DigitPhrases.fieldPhrases(service)
+        withEditor { showFieldPhraseCode((fieldPhraseCode + c).takeLast(32), phrases) }
+        return true
+    }
+
+    /** 按 [code] 给号码框的短语；没有对得上的就收起候选栏。主线程调用。 */
+    private fun showFieldPhraseCode(code: String, phrases: List<com.kingzcheung.xime.settings.DictEntry>) {
+        fieldPhraseCode = code
+        val field = service.editorInputPolicy.field
+        val words = if (service.isSecretEditor()) emptyList()
+            else DigitPhrases.forFieldCode(code, phrases) { field.typedLiteral(it) == it }
+        service.predictionManager.invalidatePendingPredictions()
+        service.candidateState.value = CandidateState(associationCandidates = words, fieldPhrases = words)
+    }
+
+    /** 号码框里退格：打着编码字母时删掉最后一个字母、重新给短语，返回 true；没在打编码返回 false 照常退格。主线程调用。 */
+    private fun deleteFieldPhraseCode(): Boolean {
+        val code = fieldPhraseCode
+        if (code.isEmpty() || !usesDirectFieldInput) return false
+        showFieldPhraseCode(code.dropLast(1), DigitPhrases.cachedFieldPhrases())
+        return true
+    }
+
+    /**
+     * 号码框（电话框、像填手机号的数字框）弹出键盘、框里还空着：内容放得进这个框的号码短语（手机号、座机，编码是什么都行）
+     * 直接放到候选栏，点一下填好，不用切键盘、不用打编码（11-29 群友）。跟着「数字出短语」；剪贴板、验证码正显示着时不盖掉。
+     * [phrases] 在引擎队列里读好（[DigitPhrases.fieldPhrases]）。主线程调用。
+     */
+    internal fun offerEmptyFieldPhrases(phrases: List<com.kingzcheung.xime.settings.DictEntry>) {
+        fieldPhraseCode = ""
+        if (phrases.isEmpty() || !usesDirectFieldInput || service.hasHardwareKeyboard || service.isSecretEditor()) return
+        if (!isNumberEntryField()) return
+        val state = service.candidateState.value
+        if (state.isShowingRecentClipboard || state.isComposing || state.associationCandidates.isNotEmpty()) return
+        val ic = service.currentInputConnection ?: return
+        val empty = runCatching {
+            ic.getTextBeforeCursor(1, 0).isNullOrEmpty() && ic.getTextAfterCursor(1, 0).isNullOrEmpty()
+        }.getOrDefault(false)
+        if (!empty) return
+        val field = service.editorInputPolicy.field
+        val words = DigitPhrases.forEmptyField(phrases) { field.typedLiteral(it) == it }
+        if (words.isEmpty()) return
+        service.predictionManager.invalidatePendingPredictions()
+        service.candidateState.value = state.copy(associationCandidates = words, fieldPhrases = words)
+    }
+
+    /** 号码框里点候选栏的号码短语：和打字一样按键填进框（只认按键的框收不到 commitText），打过的编码字母本来就没进框。主线程调用。 */
+    private fun selectFieldPhrase(state: CandidateState, index: Int): Boolean {
+        val word = state.associationCandidates.getOrNull(index) ?: return false
+        fieldPhraseCode = ""
+        service.predictionManager.invalidatePendingPredictions()
+        service.candidateState.value = CandidateState()
+        val literal = service.editorInputPolicy.field.typedLiteral(word)
+        if (literal.isEmpty() || service.currentInputConnection == null) return false
+        literal.forEach { service.sendKeyChar(it) }
+        return true
+    }
 
     /** 这次在直接上屏的框里打的字要不要给数字短语：开关开着、电话或数字框、打的是数字、不是实体键盘（数字键要选候选）。 */
     private fun offersDirectFieldDigitPhrases(text: String): Boolean =
@@ -2735,7 +2819,11 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
     /** Main-thread commit shared by touch and physical keys; rejection retains the selection. */
     internal fun selectAssociation(index: Int): Boolean {
         if (usesDirectFieldInput) service.candidateState.value.let { direct ->
-            return if (direct.isDigitPhraseList) selectDirectFieldDigitPhrase(direct, index) else selectDirectFieldEmailSuffix(index)
+            return when {
+                direct.isFieldPhraseList -> selectFieldPhrase(direct, index)
+                direct.isDigitPhraseList -> selectDirectFieldDigitPhrase(direct, index)
+                else -> selectDirectFieldEmailSuffix(index)
+            }
         }
         val state = service.candidateState.value
         if (index > 0 && state.pendingEnglishText.isNotEmpty() && englishCompletionPending == state.pendingEnglishText) return false
@@ -2865,6 +2953,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             }
             return
         }
+        // 号码框里打着短语编码字母（字母没进框）：退格删掉最后一个字母，不删框里的字。
+        if (fieldPhraseCode.isNotEmpty() && withEditor { owner == service.uiState.value.inputSessionId && deleteFieldPhraseCode() }) return
         // 工具面板/剪贴板搜索框：九键的退格不经 routeKeyPress，没有拼音时由九键控制器直接转到这里。
         // 删框里的字，不能落到后面应用的输入框（用户 10-30：剪贴板搜索只能输入，不能删除）。
         if (service.uiState.value.toolPanelInputFocused) {

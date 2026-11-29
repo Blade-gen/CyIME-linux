@@ -65,6 +65,10 @@ internal class EditorInputPreparation(private val service: XimeInputMethodServic
                 service.sessionController.persistSchemaOption("ascii_mode", false)
             }
             val ascii = engine.isAsciiMode()
+            // 号码框空着时给号码短语（见 ImeKeyRouter.offerEmptyFieldPhrases）：短语表在这里读，不在主线程。
+            val fieldPhrases = if (policy.directInput && policy.field.kind in setOf(EditorFieldPolicy.Kind.PHONE,
+                    EditorFieldPolicy.Kind.NUMBER) && DigitPhrases.isEnabled(service)) DigitPhrases.fieldPhrases(service)
+                else emptyList()
             withContext(Dispatchers.Main) {
                 owner.requireCurrent(service.inputReadiness, service.uiState.value.inputSessionId)
                 if (target != saved && !policy.scoped) SettingsPreferences.setCurrentSchema(service, target)
@@ -82,13 +86,14 @@ internal class EditorInputPreparation(private val service: XimeInputMethodServic
                     service.keyboardViewModel.switchMain(com.kingzcheung.xime.keyboard.MainType.FULL)
                 }
                 service.keyboardViewModel.applyPreparedEditorKeyboard(ascii, target, handwriting,
-                    restarting && !policy.scoped, policy.field.numberPanel ||
-                        numberEditor && SettingsPreferences.isAutoNumberKeyboardEnabled(service))
+                    restarting && !policy.scoped, SettingsPreferences.isAutoNumberKeyboardEnabled(service).let { auto ->
+                        policy.field.wantsNumberPanel(auto) || numberEditor && auto })
                 service.keyboardViewModel.synchronizeInputSession(service.uiState.value.inputSessionId,
                     service.uiState.value.t9ResetSignal, ascii, target)
                 policy.completePreparation(ascii, target)
                 if (refreshName) service.sessionController.updateSchemaName()
                 else service.sessionController.refreshSchemaSwitches()
+                service.keyRouter.offerEmptyFieldPhrases(fieldPhrases)
                 if (missingHandwriting) android.widget.Toast.makeText(service, "请先下载手写模型", android.widget.Toast.LENGTH_LONG).show()
             }
         }

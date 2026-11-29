@@ -182,6 +182,18 @@ class EditorSessionInputPolicyTest {
         }
     }
 
+    @Test fun numberPanelFollowsTheSwitchExceptForPins() {
+        // 11-29 群友：关了「数字框自动数字键盘」，手机号框还是弹数字键盘。数字密码框照旧一定弹。
+        val phone = EditorFieldPolicy.fromInputType(InputType.TYPE_CLASS_PHONE)
+        val number = EditorFieldPolicy.fromInputType(InputType.TYPE_CLASS_NUMBER)
+        val pin = EditorFieldPolicy.fromInputType(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+        assertTrue(phone.wantsNumberPanel(true))
+        assertTrue(!phone.wantsNumberPanel(false))
+        assertTrue(!number.wantsNumberPanel(false))
+        assertTrue(pin.wantsNumberPanel(false))
+        assertTrue(!EditorFieldPolicy().wantsNumberPanel(true))
+    }
+
     @Test fun phoneAndDateTimeUseTheirOwnPunctuation() {
         val phone = EditorFieldPolicy.fromInputType(InputType.TYPE_CLASS_PHONE)
         val date = EditorFieldPolicy.fromInputType(InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_DATE)

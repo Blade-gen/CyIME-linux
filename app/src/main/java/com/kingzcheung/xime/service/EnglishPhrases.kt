@@ -6,19 +6,22 @@ import com.kingzcheung.xime.settings.PersonalDictManager
 import java.io.File
 
 /**
- * 英文出短语（别人请求 #269，11-09，默认关）：英文状态下打的这串字母正好是「我的短语」里某条的编码时，
+ * 英文出短语（别人请求 #269，11-09；11-29 起默认开）：英文状态下打的这串字母正好是「我的短语」里某条的编码时，
  * 候选栏紧跟在原词后面给出这条短语，点一下把这串字母换成短语。和中文拼音里一样只认完整编码，不按开头匹配。
  * 只看本机的短语表，不联网，不学习。多行短语不给（英文补全按一行替换，换不了行）。
  */
 internal object EnglishPhrases {
-    /** 设置键，默认关。 */
+    /**
+     * 设置键。11-29 起默认开（群友：短语在英文键盘里用不了，没有候选）：只认完整编码、排在原词后面，
+     * 不打短语编码时什么都不多给。
+     */
     const val PREF_KEY = "english_phrase_candidates"
 
     /** 候选栏最多给几条。 */
     const val LIMIT = 5
 
     fun isEnabled(context: Context): Boolean =
-        com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(context).getBoolean(PREF_KEY, false)
+        com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(context).getBoolean(PREF_KEY, true)
 
     fun setEnabled(context: Context, on: Boolean) {
         com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(context).edit().putBoolean(PREF_KEY, on).apply()

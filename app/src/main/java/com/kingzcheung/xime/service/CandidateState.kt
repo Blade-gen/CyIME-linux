@@ -45,6 +45,8 @@ data class CandidateState(
     /** 「打数字出短语」放上去的那一组；[digitPhraseText] 是光标前那串数字（原样），选了就换掉它。见 DigitPhrases。 */
     val digitPhrases: List<String> = emptyList(),
     val digitPhraseText: String = "",
+    /** 号码框里给的号码短语（空框一弹出就给，或英文键盘打了编码字母）；选了按键填进框。见 ImeKeyRouter.offerEmptyFieldPhrases。 */
+    val fieldPhrases: List<String> = emptyList(),
     /**
      * 数字键盘算式放上去的那一组（结果、算式 = 结果）；[candidates] 还是这一组时候选栏按计算器显示（能滑、没有展开键）。
      * 计算器引擎不是界面状态，界面按它判断会停在旧值：长算式被当成打字候选，展开页是空的（GitHub #289）。
@@ -70,6 +72,10 @@ internal val CandidateState.isDeletionRecovery: Boolean
 /** 候选栏上现在是打数字给的短语：不挡退格、不被空格上屏、不进九键选词，选了换掉光标前那串数字。 */
 internal val CandidateState.isDigitPhraseList: Boolean
     get() = digitPhrases.isNotEmpty() && digitPhraseText.isNotEmpty() && associationCandidates == digitPhrases
+
+/** 候选栏上现在是号码框给的号码短语。 */
+internal val CandidateState.isFieldPhraseList: Boolean
+    get() = fieldPhrases.isNotEmpty() && associationCandidates == fieldPhrases
 
 /** Appending expanded pages or updating suggestions does not change existing candidate identities. */
 internal fun CandidateState.hasSameSelectionSource(current: CandidateState): Boolean =

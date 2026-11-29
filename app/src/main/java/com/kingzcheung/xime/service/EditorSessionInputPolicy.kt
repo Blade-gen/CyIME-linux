@@ -15,6 +15,11 @@ internal data class EditorFieldPolicy(
     val isAddressField: Boolean get() = kind == Kind.ADDRESS || kind == Kind.SEARCH_OR_ADDRESS
     val numberPanel: Boolean get() = kind in setOf(Kind.NUMBER_PASSWORD, Kind.NUMBER, Kind.PHONE, Kind.DATE, Kind.TIME, Kind.DATETIME)
     /**
+     * 进框时弹不弹数字键盘：数字密码框一定弹（只收数字）；号码、数字、日期时间框跟着「数字框自动数字键盘」。
+     * 以前这些框一律弹，开关关了也照样弹（11-29 群友：关了开关，登录手机号框还是数字键盘）。关着时给字母键盘，123 键切数字。
+     */
+    fun wantsNumberPanel(autoNumberKeyboard: Boolean): Boolean = kind == Kind.NUMBER_PASSWORD || numberPanel && autoNumberKeyboard
+    /**
      * 可见密码（VISIBLE_PASSWORD）先给英文，但语言键能切回中文，只在这个框里有效（用户 11-13：写代码的软件被锁成英文切不回中文）。
      * 文字密码框（PASSWORD / WEB_PASSWORD）也一样（用户 11-16：压缩包的密码是中文，密码框里切不了中文）：
      * 进框还是英文 26 键，切到中文只在这个框里有效，离开就回原来的语言。数字密码照旧只给数字。

@@ -4319,8 +4319,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         // before the first key, rather than loading translators on this callback.
         // 同一个界面里换输入框时宿主只给 restarting：数字框和文字框之间换了才照新框复位键盘（#333）；
         // 同一类框照旧不动，QQ 这类每打一个字都重启输入的宿主不会把手动切的键盘打回去。
-        val wantsNumberPanel = editorInputPolicy.field.numberPanel ||
-            (EditorInfoClassifier.isNumberEditor(attribute) && SettingsPreferences.isAutoNumberKeyboardEnabled(this))
+        val autoNumberKeyboard = SettingsPreferences.isAutoNumberKeyboardEnabled(this)
+        val wantsNumberPanel = editorInputPolicy.field.wantsNumberPanel(autoNumberKeyboard) ||
+            (EditorInfoClassifier.isNumberEditor(attribute) && autoNumberKeyboard)
         val keyboardRestart = restarting && (lastStartWantedNumberPanel ?: wantsNumberPanel) == wantsNumberPanel
         lastStartWantedNumberPanel = wantsNumberPanel
         if (!keyboardRestart) keyboardViewModel.resetKeyboard(uiState.value.isAsciiMode,

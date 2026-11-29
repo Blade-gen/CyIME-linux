@@ -301,7 +301,7 @@ private fun LayoutDisplayPage(
                         },
                         costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.DIGIT_PHRASES)
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    // 英文出短语（别人请求 #269，默认关）：见 service/EnglishPhrases.kt。
+                    // 英文出短语（别人请求 #269，11-29 起默认开）：见 service/EnglishPhrases.kt。
                     var englishPhrases by remember { mutableStateOf(com.kingzcheung.xime.service.EnglishPhrases.isEnabled(context)) }
                     SettingsToggleItem(Icons.TwoTone.Dialpad, "英文出短语",
                         "英文打出短语编码时，候选里给出「我的短语」",

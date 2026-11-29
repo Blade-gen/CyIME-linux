@@ -235,7 +235,7 @@ class PredictionManager(
                     com.kingzcheung.xime.association.WordCompletion.complete(context, letters, it, limit)
                 }
             }
-            // 英文出短语（默认关）：编码正好是这串字母的「我的短语」排在补全词前面，见 EnglishPhrases。
+            // 英文出短语（11-29 起默认开）：编码正好是这串字母的「我的短语」排在补全词前面，见 EnglishPhrases。
             if (!EnglishPhrases.isEnabled(context)) words
             else EnglishPhrases.merge(withContext(Dispatchers.IO) {
                 EnglishPhrases.matching(text, EnglishPhrases.phrases(context))

@@ -84,4 +84,49 @@ internal object DigitPhrases {
 
     /** 上一次读到的短语（主线程退格时用，不碰文件）。 */
     fun cachedPhrases(): List<DictEntry> = cache?.second.orEmpty()
+
+    // ---- 号码框（11-29 群友：手机号设成了字母编码的短语，中文键盘按三下就出；手机号框只有数字和英文键盘，打不出来） ----
+
+    /** 号码短语至少几位数字：手机号、座机号都够，验证码一类的短数字不算。 */
+    const val FIELD_MIN_DIGITS = 5
+
+    private val phoneHint = Regex("""手机|手機|电话|電話|号码|號碼|phone|mobile|\btel\b""", RegexOption.IGNORE_CASE)
+
+    /** 数字框（不是电话框）的提示字、字段名像不像填手机号的框。 */
+    fun namesPhone(hint: CharSequence?, fieldName: String?): Boolean =
+        phoneHint.containsMatchIn(hint?.take(128)?.toString().orEmpty()) ||
+            phoneHint.containsMatchIn(fieldName?.substringAfterLast('/')?.replace('_', ' ').orEmpty())
+
+    private val byWeight = compareBy<IndexedValue<DictEntry>>({ -(it.value.weight ?: 0) }, { it.index })
+
+    /** 号码框空着时给的短语：内容这个框收得下（[accepts]），编码是什么都行；按权重、再按表里的先后。 */
+    fun forEmptyField(phrases: List<DictEntry>, accepts: (String) -> Boolean): List<String> =
+        phrases.withIndex().filter { (_, e) -> accepts(e.word) }.sortedWith(byWeight)
+            .map { it.value.word }.distinct().take(LIMIT)
+
+    /** 号码框里用英文键盘打的字母（框里放不下字母）：编码正好是这串字母（不分大小写）、内容框里收得下的短语。 */
+    fun forFieldCode(code: String, phrases: List<DictEntry>, accepts: (String) -> Boolean): List<String> {
+        if (code.isEmpty()) return emptyList()
+        val lower = code.lowercase()
+        return phrases.withIndex().filter { (_, e) -> e.code == lower && accepts(e.word) }.sortedWith(byWeight)
+            .map { it.value.word }.distinct().take(LIMIT)
+    }
+
+    @Volatile private var fieldCache: Pair<Stamp, List<DictEntry>>? = null
+
+    /** 内容里至少有 [FIELD_MIN_DIGITS] 位数字的短语（编码不限）。文件没变不重读。不要在主线程调用。 */
+    fun fieldPhrases(context: Context): List<DictEntry> = fieldPhrases(PersonalDictManager.getCustomPhraseFile(context, null))
+
+    internal fun fieldPhrases(file: File): List<DictEntry> {
+        val stamp = Stamp(file.path, file.lastModified(), file.length())
+        fieldCache?.takeIf { it.first == stamp }?.let { return it.second }
+        val entries = if (!file.isFile) emptyList() else runCatching {
+            PersonalDictManager.parseStableDbEntries(file.readText(Charsets.UTF_8))
+        }.getOrDefault(emptyList()).filter { e -> e.word.count { it in '0'..'9' } >= FIELD_MIN_DIGITS }
+        fieldCache = stamp to entries
+        return entries
+    }
+
+    /** 上一次读到的号码短语（主线程退格时用，不碰文件）。 */
+    fun cachedFieldPhrases(): List<DictEntry> = fieldCache?.second.orEmpty()
 }
