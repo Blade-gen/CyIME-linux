@@ -1088,6 +1088,12 @@ fun KeyboardView(
                 is ToolbarButtonItem.Builtin -> when (item.button) {
                     ToolbarButton.EMOJI -> ({ viewModel.toggleOverlay(OverlayRoute.Emoji) })
                     ToolbarButton.CLIPBOARD -> ({ viewModel.toggleOverlay(OverlayRoute.Clipboard(0)) })
+                    ToolbarButton.PHRASES -> ({
+                        // 打开时落在排在最前的分组（没有分组就是「全部」）；剪贴板开着时点它就收起。
+                        if ((page as? KeyboardPage.Overlay)?.route !is OverlayRoute.Clipboard)
+                            com.kingzcheung.xime.clipboard.ClipboardGroupStore.getInstance(quickContext).openFirstGroup()
+                        viewModel.toggleOverlay(OverlayRoute.Clipboard(0))
+                    })
                     ToolbarButton.OCR -> ({
                         com.kingzcheung.xime.ocr.OcrGallerySelection.uri.value = null
                         viewModel.toggleOverlay(OverlayRoute.Ocr)
@@ -1182,7 +1188,7 @@ fun KeyboardView(
                 else item is ToolbarButtonItem.Builtin && when (item.button) {
                 ToolbarButton.EDIT -> (page as? KeyboardPage.Overlay)?.route == OverlayRoute.Edit
                 ToolbarButton.EMOJI -> (page as? KeyboardPage.Overlay)?.route == OverlayRoute.Emoji
-                ToolbarButton.CLIPBOARD -> (page as? KeyboardPage.Overlay)?.route is OverlayRoute.Clipboard
+                ToolbarButton.CLIPBOARD, ToolbarButton.PHRASES -> (page as? KeyboardPage.Overlay)?.route is OverlayRoute.Clipboard
                 ToolbarButton.OCR -> (page as? KeyboardPage.Overlay)?.route == OverlayRoute.Ocr
                 ToolbarButton.SYMBOL -> (page as? KeyboardPage.Overlay)?.route == OverlayRoute.Symbol
                 ToolbarButton.SCHEMA -> (page as? KeyboardPage.Overlay)?.route == OverlayRoute.SchemaList

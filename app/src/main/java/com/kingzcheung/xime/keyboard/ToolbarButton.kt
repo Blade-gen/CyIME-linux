@@ -27,6 +27,7 @@ import androidx.compose.material.icons.twotone.SwipeRight
 import androidx.compose.material.icons.twotone.Translate
 import androidx.compose.material.icons.twotone.ReportProblem
 import androidx.compose.material.icons.twotone.BugReport
+import androidx.compose.material.icons.twotone.Bookmarks
 import androidx.compose.ui.graphics.vector.ImageVector
 
 enum class ToolbarButton(
@@ -70,6 +71,9 @@ enum class ToolbarButton(
     // 「问题反馈」：点一下开始录日志，再点结束并打开填问题的页面（feedback/Feedbacks）。
     // 不在默认菜单里；第一次在「问题反馈」页开始记录时放进菜单一次。
     FEEDBACK_LOG("feedback_log", "录日志", Icons.TwoTone.BugReport),
+    // 常用语（11-29 群友：要像讯飞那样工具栏一点就是自己收藏的内容）：打开剪贴板，直接在排在最前的分组上。
+    // 不另存一套：常用语就是剪贴板分组里的记录，清空剪贴板时分组的不删。不在默认工具栏，「排列」里可加。
+    PHRASES("phrases", "常用语", Icons.TwoTone.Bookmarks),
     ARRANGE("arrange", "排列", Icons.TwoTone.Padding);
 
     companion object {
