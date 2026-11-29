@@ -1600,9 +1600,13 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 if (service.rimeEngine.readQueuedComposition()?.input?.isNotEmpty() == true) {
                     processHardwareCandidateKey(KeyEvent(KeyEvent.ACTION_DOWN, hardwareEvent.keyCode))
                     hardwareNavigation.releasePress(HardwareCandidateKey.DIGIT)
-                } else if (hardwareEvent.isShiftPressed) {
-                    // 前面的键已经把字上屏了：Shift+数字照没在打字时那样打标点。
-                    keyCodeToKey(hardwareEvent.keyCode, true)?.let { routeZhuyinPunctuation(it) }
+                } else {
+                    // 前面的键已经把字上屏了：出着联想就选第 N 个联想，没选中时 Shift+数字照旧打标点（ZhuyinKeys.chordSelects）。
+                    val picked = processHardwareCandidateKey(KeyEvent(KeyEvent.ACTION_DOWN, hardwareEvent.keyCode))
+                    hardwareNavigation.releasePress(HardwareCandidateKey.DIGIT)
+                    if (ZhuyinKeys.chordTypesPunctuation(picked, hardwareEvent.isShiftPressed)) {
+                        keyCodeToKey(hardwareEvent.keyCode, true)?.let { routeZhuyinPunctuation(it) }
+                    }
                 }
                 return@command
             }

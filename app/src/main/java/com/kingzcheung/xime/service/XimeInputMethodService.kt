@@ -3852,11 +3852,13 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 return true
             }
             // 注音（大千）打字中：Shift+数字（Rime 注音）或 Ctrl+数字（微软注音）选第 N 个候选，光按数字照旧是注音和声调（用户 11-22）。
-            // 没在打字时不接：Shift+数字照旧打标点，Ctrl+数字照旧交给应用。按住不放的重复也吞掉，不漏成标点或应用快捷键。
-            if (keyRouter.zhuyinHardwareActive() && zhuyinChordDigitIndex(keyCode, e.isShiftPressed, e.isCtrlPressed,
-                    e.isAltPressed, e.isMetaPressed) != null) {
+            // 上屏后出着联想时选第 N 个联想，什么时候接见 ZhuyinKeys.chordSelects。按住不放的重复也吞掉，不漏成标点或应用快捷键。
+            val zhuyinChordIndex = if (keyRouter.zhuyinHardwareActive()) zhuyinChordDigitIndex(keyCode, e.isShiftPressed,
+                e.isCtrlPressed, e.isAltPressed, e.isMetaPressed) else null
+            if (zhuyinChordIndex != null) {
                 if (e.repeatCount > 0 && hardwareCandidateNavigationKeys.contains(keyCode)) return true
-                if (e.repeatCount == 0 && keyRouter.hardwareComposing()) {
+                if (e.repeatCount == 0 && ZhuyinKeys.chordSelects(zhuyinChordIndex, keyRouter.hardwareComposing(),
+                        candidateState.value.associationCandidates.size)) {
                     keyCodeToKey(keyCode, false)?.let { digit ->
                         keyRouter.handleKeyPress(digit, false, hardwareEvent = KeyEvent(e))
                         hardwareCandidateNavigationKeys += keyCode

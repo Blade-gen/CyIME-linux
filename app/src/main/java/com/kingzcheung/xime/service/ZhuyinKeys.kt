@@ -27,6 +27,17 @@ internal object ZhuyinKeys {
     fun enterSelectsCandidate(zhuyin: Boolean, composing: Boolean, candidateCount: Int): Boolean =
         zhuyin && composing && candidateCount > 0
 
+    /**
+     * 实体键盘 Shift+数字 / Ctrl+数字（第 [index] 个，从 0 起）要不要拿来选：打字中选候选（用户 11-22）；
+     * 没在打字但出着联想、有第 N 个时选联想（新酷音的习惯，注音用户 11-29：联想没法用键盘选，Shift+1 打出！）。
+     * 别的时候不接：Shift+数字照旧打标点，Ctrl+数字照旧交给应用。
+     */
+    fun chordSelects(index: Int, composing: Boolean, associationCount: Int): Boolean =
+        composing || index < associationCount
+
+    /** 按下时还在打字、轮到处理时字已经上屏的 Shift/Ctrl+数字：没选中联想时 Shift+数字照旧打标点。 */
+    fun chordTypesPunctuation(pickedAssociation: Boolean, shift: Boolean): Boolean = !pickedAssociation && shift
+
     /** 声调只跟在音节后面：没打字、刚打过声调或分隔符时不收。 */
     fun takesTone(input: String): Boolean = input.isNotEmpty() && input.last() !in TONES && input.last() != '\''
 }
