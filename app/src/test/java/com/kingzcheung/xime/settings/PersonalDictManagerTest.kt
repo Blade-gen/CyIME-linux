@@ -259,6 +259,7 @@ class PersonalDictManagerTest {
         assertTrue(patch.contains("table_translator@custom_phrase"))
         assertTrue(patch.contains("user_dict: custom_phrase_zhuyin"))
         assertTrue(patch.contains("preedit_format: [\"xlit|"))
+        assertTrue(patch.contains("comment_format: [\"xlit|"))
         assertTrue(!patch.contains("recognizer/patterns"))
         // 再跑一遍不再改配置。
         runBlocking { PersonalDictManager.ensureSchemaPack(context, "cyime_zhuyin") }

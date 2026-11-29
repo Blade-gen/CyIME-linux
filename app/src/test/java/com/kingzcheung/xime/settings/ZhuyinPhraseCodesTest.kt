@@ -51,6 +51,8 @@ class ZhuyinPhraseCodesTest {
         assertEquals(ZhuyinPhraseCodes.DICT, zhuyin.dictName)
         assertFalse(zhuyin.digitCodes)
         assertTrue(zhuyin.options.getValue("preedit_format").startsWith("[\"xlit|"))
+        // 候选旁的注释也是注音（平板 11-29：地址 旁边显示 25）。
+        assertEquals(zhuyin.options.getValue("preedit_format"), zhuyin.options.getValue("comment_format"))
         for (other in listOf("rime_ice", "t9", "pinyin_14jian", "double_pinyin_flypy", "wubi86", "cyime_cangjie", "cyime_quick"))
             assertNull(other, ZhuyinPhraseCodes.keyedPhrases(other))
     }

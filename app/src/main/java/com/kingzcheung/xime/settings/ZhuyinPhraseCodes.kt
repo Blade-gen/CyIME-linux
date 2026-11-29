@@ -106,7 +106,7 @@ internal object ZhuyinPhraseCodes {
             .joinToString("")
     }
 
-    /** 短语候选在拼音条上也显示成注音（同方案的 preedit_format）。 */
+    /** 短语候选在拼音条上、候选旁的注释也显示成注音（同方案的 preedit_format）；注释原本是打的键码（ㄉㄓ 显示成 25）。 */
     const val PREEDIT_FORMAT =
         "xlit|1qaz2wsxedcrfv5tgbyhnujm8ik,9ol.0p;/- 6347'|ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙㄧㄨㄩㄚㄛㄜㄝㄞㄟㄠㄡㄢㄣㄤㄥㄦˉˊˇˋ˙ |"
 
@@ -116,9 +116,10 @@ internal object ZhuyinPhraseCodes {
     /**
      * 注音方案的短语副本（[PersonalDictManager.keyedPhrases] 唯一的注音挂钩）；别的方案为 null，照旧。
      * 数字行是注音键，键码本来就进编码，不加「带数字短语编码」的规则（加了会把这一段从主词库抢走）。
+     * 开着候选注释时 Rime 拿打的键码当短语候选的注释，comment_format 和拼音条一样换成注音。
      */
     fun keyedPhrases(schemaId: String): PersonalDictManager.KeyedPhrases? =
         if (InputProfiles.describe(schemaId).scheme != InputScheme.ZHUYIN) null
         else PersonalDictManager.KeyedPhrases(DICT, ::codes, digitCodes = false,
-            options = mapOf("preedit_format" to "[\"$PREEDIT_FORMAT\"]"))
+            options = mapOf("preedit_format" to "[\"$PREEDIT_FORMAT\"]", "comment_format" to "[\"$PREEDIT_FORMAT\"]"))
 }
