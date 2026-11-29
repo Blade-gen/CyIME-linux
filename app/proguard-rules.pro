@@ -45,3 +45,13 @@
     public static void main(java.lang.String[]);
     native <methods>;
 }
+
+# 九键主体 T9KeyboardContent 和它的 lambda 钉住，不让 R8 往里内联、不改参数表（11-30 正式包一弹九键就闪退）。
+# R8 把几十个 lambda 内联进这个可组合函数后，它用到 257 个寄存器（上一个包正好 256）；最后一个参数 $changed 落在 v256，
+# R8 却把它直接写进只有 8 位寄存器号的指令（and-int），256 截成了 v0，v0 里是 shadowShapeRadius（Float），ART 校验报
+# 「register v0 has type Float but expected Integer」，整个 T9KeyboardLayoutKt 类加载不了。T9 代码没人改，是别处改动
+# （表情三个补丁）让寄存器多了一个才碰上。钉住后 lambda 留在外面，这个函数是 247 个寄存器。方法体照常优化、照常裁剪。
+# 以后任何带参数的方法在正式包里到 257 个寄存器都可能这样崩：出包后可用 dexdump 看 registers，接近 256 的要拆。
+-keepclassmembers,allowobfuscation,allowshrinking class com.kingzcheung.xime.ui.keyboard.T9KeyboardLayoutKt {
+    *** T9KeyboardContent*(...);
+}
