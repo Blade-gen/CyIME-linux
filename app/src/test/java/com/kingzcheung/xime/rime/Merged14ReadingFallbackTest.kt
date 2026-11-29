@@ -26,4 +26,16 @@ class Merged14ReadingFallbackTest {
         assertEquals("QE", merged14PreeditFrom("QE", "QE", listOf("", "zhong guo", "")))
         assertEquals("QE", merged14PreeditFrom("QE", "QE", emptyList()))
     }
+
+    @Test fun syllableTypedShortTakesTheReadingsBeginning() {
+        // 11-29 平板 14 键 guangg：首选广告（guang gao）只按了 gao 的 g，编码条显示 guabg'g（bn 键显示成 b）。
+        assertEquals("guang'g", merged14Preedit("GUABGG", "guabg g", "guang gao"))
+        assertEquals("guang'ga", merged14Preedit("GUABGGA", "guabg ga", "guang gao"))
+        assertEquals("guang'g", merged14PreeditFrom("GUABGG", "guabg g", listOf("guang gao", "guang")))
+        // 中间的音节简拼：zhong 只按了 z。
+        assertEquals("z'guo", merged14Preedit("ZGUO", "z guo", "zhong guo"))
+        // 键不是读音开头、段数不同：照旧 Rime 的编码。
+        assertEquals("guabg m", merged14Preedit("GUABGm", "guabg m", "guang gao"))
+        assertEquals("guabgg", merged14Preedit("GUABGG", "guabgg", "guang gao"))
+    }
 }

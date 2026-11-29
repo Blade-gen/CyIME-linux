@@ -227,13 +227,33 @@ internal fun merged14Representative(c: Char): Char = merged14Groups.firstOrNull 
 /** Only substitute a dictionary reading when every entered key is accounted for. */
 internal fun groupRepresentative(c: Char, groups: List<String>): Char = groups.firstOrNull { c.lowercaseChar() in it }?.first() ?: c
 internal fun merged14Preedit(raw: String, preedit: String, spelling: String, groups: List<String> = merged14Groups): String {
-    val reading = spelling.trim()
-    if (reading.isEmpty() || reading.any { it !in 'a'..'z' && it != '\'' && !it.isWhitespace() && it != 'ü' }) return preedit
+    val full = spelling.trim()
+    if (full.isEmpty() || full.any { it !in 'a'..'z' && it != '\'' && !it.isWhitespace() && it != 'ü' }) return preedit
     val input = PinyinEditBuffer.normalized(raw).replace("'", "")
-    val letters = PinyinEditBuffer.normalized(reading).replace("'", "")
-    if (input.isEmpty() || input.length != letters.length || input.indices.any {
-            groupRepresentative(input[it], groups) != groupRepresentative(letters[it], groups) }) return preedit
+    fun fits(reading: String): Boolean {
+        val letters = PinyinEditBuffer.normalized(reading).replace("'", "")
+        return input.isNotEmpty() && input.length == letters.length && input.indices.all {
+            groupRepresentative(input[it], groups) == groupRepresentative(letters[it], groups) }
+    }
+    val reading = full.takeIf(::fits) ?: shortenedReading(preedit, full, groups)?.takeIf(::fits) ?: return preedit
     return PinyinEditDisplay(raw, reading, groups = groups).text
+}
+
+/**
+ * 最后（或中间）的音节只按了开头几个键时（GUABGG 的首选广告，gao 只按了 g），读音按 Rime 编码里每段的键数截短：
+ * guang g。读音比键多就对不上，编码条以前退回键上第一个字母 guabg'g（11-29 平板 14 键）。
+ * 段数和音节数不同、或某段的键不是那个音节的开头时 null。一个键只算一个字母，zh 打了 z 就显示 z。
+ */
+internal fun shortenedReading(preedit: String, reading: String, groups: List<String>): String? {
+    val segments = PinyinEditBuffer.normalized(preedit).split('\'').filter { it.isNotEmpty() }
+    val syllables = PinyinEditBuffer.normalized(reading).split('\'').filter { it.isNotEmpty() }
+    if (segments.isEmpty() || segments.size != syllables.size) return null
+    val shortened = segments.zip(syllables).map { (keys, syllable) ->
+        if (keys.length > syllable.length || keys.indices.any {
+                groupRepresentative(keys[it], groups) != groupRepresentative(syllable[it], groups) }) return null
+        syllable.take(keys.length)
+    }
+    return shortened.joinToString(" ").takeIf { it != syllables.joinToString(" ") }
 }
 
 /**
