@@ -1462,6 +1462,8 @@ fun CandidateItem(
         modifier = modifier
             .then(if (interactive) Modifier.onGloballyPositioned {
                 CandidateDropTargets.shared.put(dropId, dragSpace.bounds(it)) { currentClick() } } else Modifier)
+            // 手柄：从键盘第一行往上走进候选栏，A 上屏（1.16）。藏在栏边的那个不登记，走到边时栏先滑一格。
+            .then(if (interactive) gamepadTarget(GamepadTargetKind.CANDIDATE) else Modifier)
             .height(if (fit?.twoLines == true) maxOf(candidateItemHeight(fontSize), LocalCandidateRowHeight.current - 4.dp)
                 else candidateItemHeight(fontSize))
             .clip(RoundedCornerShape(5.dp))
@@ -1700,7 +1702,9 @@ private fun CandidateExpansionButton(
 ) {
     KeyboardToolbarButton(onClick, background, restingFill = restingFill, slotWidth = slotWidth, cornerRadius = cornerRadius,
         continuousPill = continuousPill,
-        modifier = Modifier.testTag("candidate-expansion").semantics { stateDescription = if (expanded) "已展开" else "已收起" }) {
+        modifier = Modifier.testTag("candidate-expansion").semantics { stateDescription = if (expanded) "已展开" else "已收起" }
+            // 手柄：候选栏里往右走到头、或再往上走，就是按它（1.16）。
+            .then(gamepadTarget(GamepadTargetKind.CANDIDATE, GamepadRole.EXPAND))) {
         Icon(CANDIDATE_EXPANSION_ARROW,
             contentDescription = if (expanded) "返回键盘" else "展开候选词",
             tint = foreground, modifier = Modifier.size(24.dp * LocalCandidateSizeFactor.current).rotate(rotation))
@@ -2685,7 +2689,8 @@ private fun ScrollableCandidateRow(
     // 候选栏不要边缘拉伸回弹（这个文件里的几条横滑行都一样）：回弹没收完时，列表把每次按下都当成接着滑，
     // 点候选选不上，按着时栏尾藏起来的半截候选还会露出来（用户录屏 11-05：有的手机回弹一直收不完，
     // 横滑一下才恢复）。
-    LazyRow(Modifier.fillMaxWidth().wheelScroll(listState).testTag("candidate-scroll-row"), state = listState,
+    LazyRow(Modifier.fillMaxWidth().wheelScroll(listState).gamepadScrollRegion(listState, horizontal = true)
+        .testTag("candidate-scroll-row"), state = listState,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(end = tailPadding),
         flingBehavior = if (longVisible) freeFling else snapFling,
         overscrollEffect = null,

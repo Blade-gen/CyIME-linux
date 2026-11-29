@@ -533,7 +533,7 @@ private fun T9KeyboardContent(
                     .weight(NineGridFrame.SIDE_PANEL_ROWS)
                     .padding(scaledKeyVisualPadding())
                     // 键缝动效：左边这块面板不是键，按它不画；登记位置是为了线能绕着它走、半透明时光不从它底下透出来。
-                    .then(keyGapLightSource(GapLightKind.NONE))
+                    .then(keyGapLightSource(GapLightKind.NONE, gamepad = false))
                     .then(candidateShadowModifier)
                     .clip(RoundedCornerShape(LocalKeyCornerRadius.current))
                     .background(frostedKeyColor(keyBackgroundColor, keyTextColor, frostedGlass))
@@ -572,6 +572,7 @@ private fun T9KeyboardContent(
                 LazyColumn(
                     state = railState,
                     modifier = Modifier.fillMaxSize().testTag("t9-pinyin-options")
+                        .gamepadScrollRegion(railState, horizontal = false)
                         .railScrollIndicator(railState, keyTextColor.copy(alpha = 0.35f)),
                     verticalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
@@ -1143,7 +1144,7 @@ internal fun T9CandidateItem(
     // 和字母键一样松手也给「按键抬起震动」（用户 11-23：九键抬起震动无效）。
     val currentOnRelease by rememberUpdatedState(keyReleaseOrShared(null, onPress != null))
     BoxWithConstraints(
-        modifier = modifier
+        modifier = modifier.then(gamepadTarget(GamepadTargetKind.RAIL))
             .fillMaxWidth()
             .background(if (isPressed) frostedKeyColor(
                 backgroundColor, textColor, LocalKeyboardInputPreferences.current.frostedGlass,

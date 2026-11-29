@@ -1108,8 +1108,12 @@ internal fun keyGapLightSource(
     trigger: KeyGapLightTrigger? = null,
     /** 滑到哪个键按哪个键：手指滑到这个键上（用户 11-16），像按下一样走一次线。 */
     slideLit: Boolean = false,
+    /** 手柄、遥控器能走到这里（1.16）：左栏这种整块面板不算，里面每一项自己登记（见 GamepadFocus.kt）。 */
+    gamepad: Boolean = true,
 ): Modifier {
-    val field = LocalKeyGapLight.current ?: return Modifier
+    // 手柄焦点和键缝动效开不开无关，先登记。
+    val gamepadModifier = if (gamepad) gamepadTarget() else Modifier
+    val field = LocalKeyGapLight.current ?: return gamepadModifier
     val token = remember(field) { Any() }
     val padding = scaledKeyVisualPadding()
     val density = LocalDensity.current
@@ -1135,7 +1139,7 @@ internal fun keyGapLightSource(
     DisposableEffect(field, token) { onDispose { field.remove(token) } }
     if (slideLit) LaunchedEffect(field, token) { field.press(token, currentKind) }
     if (caseAnchor) SideEffect { field.anchorCase(token) }
-    return Modifier
+    return gamepadModifier
         .onGloballyPositioned { field.place(token, it, currentPads) }
         .pointerInput(field) {
             awaitEachGesture {

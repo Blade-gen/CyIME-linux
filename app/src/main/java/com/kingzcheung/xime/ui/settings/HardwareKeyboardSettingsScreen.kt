@@ -90,6 +90,10 @@ fun HardwareKeyboardSettingsContent(onBack: () -> Unit) {
                 save("mouse_side_buttons", it)
             }
             Text("滚轮滚动候选和分类栏；右键等于长按。", style = MaterialTheme.typography.bodyMedium)
+            Text("手柄", style = MaterialTheme.typography.titleMedium)
+            HardwareOption("手柄操作", "键盘显示时，用手柄选键打字", options.gamepad) { save("gamepad", it) }
+            Text("十字键选键，A 按下，X 删除，Y 空格，B 返回；LB、RB 翻候选，LT 大写，RT 换语言，" +
+                "Start 回车，Select 符号。手指碰屏幕就回到触屏。", style = MaterialTheme.typography.bodyMedium)
             Text("游戏", style = MaterialTheme.typography.titleMedium)
             HardwareOption("游戏直通", "在游戏里不弹键盘，按键直接给游戏",
                 options.gamePassthrough) { save("game_passthrough", it) }

@@ -42,6 +42,11 @@ data class HardwareKeyboardOptions(
      * 默认关（和原来一样，后退 = 返回）。不管接没接实体键盘都起作用。
      */
     val mouseSideButtons: Boolean = false,
+    /**
+     * 手柄操作（1.16，用户 11-29）：键盘显示着时用手柄打字（十字键挪焦点、A 按下、X 删除、Y 空格、B 返回）。
+     * 默认开：只在接了手柄、键盘显示着、按了手柄的键时才起作用；键盘收起时手柄照旧交给游戏。
+     */
+    val gamepad: Boolean = true,
 )
 
 /** 实体键盘浮窗可以固定的四条边；[key] 是存在设置里的值。 */
@@ -78,6 +83,7 @@ object HardwareKeyboardPreferences {
             toolbarVoice = p.getBoolean(PREFIX + "toolbar_voice", true),
             toolbarHandwriting = p.getBoolean(PREFIX + "toolbar_handwriting", true),
             mouseSideButtons = p.getBoolean(PREFIX + "mouse_side_buttons", false),
+            gamepad = p.getBoolean(PREFIX + "gamepad", true),
         )
     }
     private const val PASSTHROUGH_APPS = "passthrough_apps"
@@ -119,7 +125,7 @@ object HardwareKeyboardPreferences {
         require(key in setOf("ctrl_space", "shift_tap", "follow_cursor", "avoid_editor", "dock_edge",
             "page_minus_equals", "page_brackets", "page_comma_period", "bottom_bar", "association_in_window",
             "game_passthrough", "tool_shortcuts", "lock_position",
-            "toolbar_emoji", "toolbar_clipboard", "toolbar_voice", "toolbar_handwriting", "mouse_side_buttons"))
+            "toolbar_emoji", "toolbar_clipboard", "toolbar_voice", "toolbar_handwriting", "mouse_side_buttons", "gamepad"))
         SettingsPreferences.getPrefsPublic(context).edit().putBoolean(PREFIX + key, enabled).apply()
     }
 }

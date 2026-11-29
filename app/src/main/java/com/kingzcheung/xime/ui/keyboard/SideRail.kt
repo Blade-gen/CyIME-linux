@@ -104,7 +104,7 @@ internal fun SideRailEditItem(target: SideSymbolTarget, textColor: Color, backgr
     // 和字母键一样松手也给「按键抬起震动」（用户 11-23：九键抬起震动无效）。
     val currentOnRelease by rememberUpdatedState(keyReleaseOrShared(null, onPress != null))
     val frosted = LocalKeyboardInputPreferences.current.frostedGlass
-    Box(modifier
+    Box(modifier.then(gamepadTarget(GamepadTargetKind.RAIL))
         .background(if (pressed) frostedKeyColor(backgroundColor, textColor, frosted,
             legacyStateColor = backgroundColor.copy(alpha = 0.7f), pressed = true) else Color.Transparent)
         .pointerInput(target) {

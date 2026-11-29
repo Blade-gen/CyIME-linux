@@ -56,6 +56,8 @@ internal fun KeyboardPanelReveal(
     modifier: Modifier = Modifier,
     visibility: MutableTransitionState<Boolean> = remember { MutableTransitionState(false) },
     revealState: KeyboardPanelRevealState? = null,
+    /** 手柄焦点的层（见 GamepadFocus.kt）：面板开着时只在它里面走；正在收起时不算，焦点回到键盘。 */
+    gamepadLayer: Int = 1,
     content: @Composable () -> Unit,
 ) {
     val state = revealState ?: rememberKeyboardPanelRevealState(visible, visibility)
@@ -77,7 +79,18 @@ internal fun KeyboardPanelReveal(
                 state.boundsInWindow = Rect(it.positionInWindow(), Size(it.size.width.toFloat(), it.size.height.toFloat()))
             }.drawWithContent {
                 clipRect(bottom = size.height * state.progress.value) { this@drawWithContent.drawContent() }
-            }) { content() }
+            }) {
+                if (!closing) {
+                    val layerToken = remember { Any() }
+                    androidx.compose.runtime.DisposableEffect(layerToken, gamepadLayer) {
+                        GamepadFocus.openLayer(layerToken, gamepadLayer)
+                        onDispose { GamepadFocus.closeLayer(layerToken) }
+                    }
+                }
+                androidx.compose.runtime.CompositionLocalProvider(LocalGamepadLayer provides if (closing) -1 else gamepadLayer) {
+                    content()
+                }
+            }
             if (!active.isIdle) {
                 // Invisible candidates must not be selectable while the curtain is moving.
                 Box(Modifier.matchParentSize().clickable(

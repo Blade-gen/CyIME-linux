@@ -405,6 +405,7 @@ private fun CandidatePageContent(
                             .candidateStrokeGesture(state.strokeInputActive, { state.onStroke?.invoke(it) },
                                 { state.onStrokeDrawing?.invoke(it) }, { state.onStrokeInk?.invoke(it) })
                             .onSizeChanged { viewportHeightPx = it.height }
+                            .gamepadScrollRegion(listState, horizontal = false)
                             .testTag("expanded-candidates"),
                         state = listState,
                         userScrollEnabled = !state.strokeInputActive,
@@ -602,7 +603,7 @@ private fun CandidatePageItem(
     val currentLongClick by rememberUpdatedState(onLongClick)
 
     Box(
-        modifier = modifier
+        modifier = modifier.then(gamepadTarget(GamepadTargetKind.CANDIDATE))
             .clip(RoundedCornerShape(6.dp))
             .background(if (isPressed) textColor.copy(alpha = 0.12f) else Color.Transparent)
             // 鼠标右键 = 长按，见 secondaryClick。
@@ -811,7 +812,7 @@ private fun CandidateRailSymbolKey(
     val pillColor = if (accentColor == Color.Unspecified) textColor else accentColor
 
     Box(
-        modifier = modifier
+        modifier = modifier.then(gamepadTarget(GamepadTargetKind.RAIL))
             .fillMaxWidth()
             .semantics(mergeDescendants = true) {
                 role = Role.Button
@@ -869,7 +870,7 @@ private fun RailKey(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     Box(
-        modifier = modifier
+        modifier = modifier.then(gamepadTarget(GamepadTargetKind.KEY))
             .fillMaxWidth()
             .semantics(mergeDescendants = true) {
                 role = Role.Button

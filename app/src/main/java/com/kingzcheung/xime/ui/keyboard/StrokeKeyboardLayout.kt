@@ -468,7 +468,7 @@ private fun StrokeKeyboardContent(
                     .weight(NineGridFrame.SIDE_PANEL_ROWS)
                     .padding(scaledKeyVisualPadding())
                     // 键缝动效：左栏不是键，按它不画；登记位置是为了线能绕着它走。
-                    .then(keyGapLightSource(GapLightKind.NONE))
+                    .then(keyGapLightSource(GapLightKind.NONE, gamepad = false))
                     .then(symbolPanelShadowModifier)
                     .clip(RoundedCornerShape(LocalKeyCornerRadius.current))
                     .background(frostedKeyColor(keyBackgroundColor, keyTextColor, frostedGlass))
@@ -480,6 +480,7 @@ private fun StrokeKeyboardContent(
                     LazyColumn(
                         state = railState,
                         modifier = Modifier.fillMaxSize().testTag("stroke-side-symbols")
+                            .gamepadScrollRegion(railState, horizontal = false)
                             .railScrollIndicator(railState, keyTextColor.copy(alpha = 0.35f)),
                         verticalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
@@ -728,7 +729,7 @@ private fun StrokeSymbolItem(
     // 面板样式与九键左栏（CandidateItem）一致：条目自身透明、按压时垫底层加深，
     // 圆角/阴影由外层面板统一负责
     BoxWithConstraints(
-        modifier = modifier
+        modifier = modifier.then(gamepadTarget(GamepadTargetKind.RAIL))
             .fillMaxWidth()
             .background(if (isPressed) frostedKeyColor(
                 backgroundColor, textColor, LocalKeyboardInputPreferences.current.frostedGlass,

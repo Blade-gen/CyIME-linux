@@ -1111,6 +1111,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         sharedPrefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key?.startsWith(com.kingzcheung.xime.settings.HardwareKeyboardPreferences.PREFIX) == true) {
                 uiState.value = uiState.value.copy(hardwareOptions = com.kingzcheung.xime.settings.HardwareKeyboardPreferences.read(this))
+                com.kingzcheung.xime.ui.keyboard.GamepadFocus.enabled = uiState.value.hardwareOptions.gamepad
             }
             // 底部留白、调低按横竖屏分开存（键名带方向后缀），哪个方向的改了都重新量。
             // 「自动」和「贴到最底」存的贴底开关都是 true，两档互切时那个键不变、不会通知，要看位置键本身（PR #514）。
@@ -2311,6 +2312,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 }
             },
             allowPreviewTouch = ::allowSettingsPreviewTouch,
+            onFingerDown = { gamepadInput.onFingerDown() },
             uiStateProvider = { uiState.value },
             onUiStateChanged = { newState -> uiState.value = newState },
             onPerformVibration = { view -> feedbackManager.hapticFeedback(view) },
@@ -3699,6 +3701,53 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     /** 鼠标侧键这一下按下时已经换成打字动作：抬起也吃掉，不再交给系统。 */
     private val mouseSideButtonKeys = mutableSetOf<Int>()
 
+    /** 手柄打字（1.16，用户 11-29）：键盘显示时接手柄的键和摇杆，见 [GamepadInput]。 */
+    private val gamepadInput by lazy { GamepadInput(gamepadHost) }
+    private val gamepadHost = object : GamepadHost {
+        override val gamepadEnabled: Boolean
+            get() = uiState.value.hardwareOptions.gamepad && !settingsPreviewEditor
+        override val screenKeyboardShown: Boolean
+            get() = isInputViewShown && ::keyboardContainer.isInitialized && keyboardContainer.isShown &&
+                !uiState.value.isCompact && !uiState.value.voiceCollapsed
+        override fun typingKeyboard(device: android.view.InputDevice?): Boolean {
+            if (device == null) return false
+            if (device.id in typedHardwareDeviceIds) return true
+            return isTextKeyboardCandidate(device) &&
+                device.descriptor in com.kingzcheung.xime.settings.HardwareKeyboardPreferences.typedKeyboards(this@XimeInputMethodService)
+        }
+        override fun touchView(): android.view.View? = if (::keyboardContainer.isInitialized) keyboardContainer else null
+        override fun clipboardOpen(): Boolean =
+            (keyboardViewModel.page.value as? KeyboardPage.Overlay)?.route is OverlayRoute.Clipboard
+        override fun clipboard(action: com.kingzcheung.xime.clipboard.ClipboardNavigation) {
+            if (!clipboardKeyboard.active) clipboardKeyboard.open()
+            clipboardKeyboard.dispatch(action)
+        }
+        override fun key(key: String) { keyboardCallbacks?.onKeyPress?.invoke(key, false) }
+        override fun composing(): Boolean = candidateState.value.isComposing
+        override fun moveCursor(right: Boolean) =
+            sendDownUpKeyEvents(if (right) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT)
+        override fun shift(lock: Boolean) {
+            if (lock) keyboardViewModel.doubleTapShift() else keyboardViewModel.singleTapShift()
+        }
+        override fun switchLanguage() {
+            // 和点地球键一样（KeyboardLayout 里的 TOGGLE_ASCII）。
+            keyboardViewModel.resetShift()
+            keyboardCallbacks?.onKeyPress?.invoke("ime_switch", uiState.value.isAsciiMode)
+        }
+        override fun toggleSymbols() = keyboardViewModel.toggleOverlay(OverlayRoute.Symbol)
+        override fun back() {
+            // 走一遍返回键：面板、展开页、拼音编辑这些先关，都没开时系统收起键盘（抬起要带「在跟踪」，系统才认）。
+            val now = android.os.SystemClock.uptimeMillis()
+            onKeyDown(KeyEvent.KEYCODE_BACK, KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, 0))
+            onKeyUp(KeyEvent.KEYCODE_BACK, KeyEvent(now, android.os.SystemClock.uptimeMillis(), KeyEvent.ACTION_UP,
+                KeyEvent.KEYCODE_BACK, 0, 0, android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
+                KeyEvent.FLAG_TRACKING or KeyEvent.FLAG_FROM_SYSTEM))
+        }
+    }
+
+    override fun onGenericMotionEvent(event: android.view.MotionEvent?): Boolean =
+        gamepadInput.onGenericMotionEvent(event) || super.onGenericMotionEvent(event)
+
     /**
      * 「鼠标侧键」开着、正在打字时，鼠标的后退键（KEYCODE_BACK）删一个字母，前进键（KEYCODE_FORWARD）等于空格
      * （外接鼠标的用户，11-26）。没在打字、开关关着时返回 null，照旧交给系统。
@@ -3729,6 +3778,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             return if (event?.isSystem == true) super.onKeyDown(keyCode, event) else true
         }
         if (hardwareGamePassthrough) return super.onKeyDown(keyCode, event)
+        if (gamepadInput.onKeyDown(keyCode, event)) return true
         // 记下用实体键盘打字的应用，设置 › 物理键盘 里给这个应用单独开直通（#265）。
         if (hasHardwareKeyboard && event != null && event.deviceId != android.view.KeyCharacterMap.VIRTUAL_KEYBOARD) {
             currentInputEditorInfo?.packageName?.takeIf { it != packageName && it != hardwareLastNotedPackage }?.let {
@@ -3920,6 +3970,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if (gamepadInput.onKeyUp(keyCode, event)) return true
         if (mouseSideButtonKeys.remove(keyCode)) return true
         if (isMouseBackOverKeyboard(keyCode, event)) return true
         syncPhysicalShift(keyCode, event, down = false)
@@ -4190,6 +4241,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         microphoneRestoreCompact = false
         symbolRestoreCompact = false
         uiState.value = uiState.value.copy(hardwareOptions = com.kingzcheung.xime.settings.HardwareKeyboardPreferences.read(this))
+        com.kingzcheung.xime.ui.keyboard.GamepadFocus.enabled = uiState.value.hardwareOptions.gamepad
         // A hardware keyboard can switch editors without starting the soft input view.
         // Never keep the previous editor's position while waiting for this connection.
         uiState.value = uiState.value.copy(cursorAnchor = null, editorBounds = null)
@@ -4958,6 +5010,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     override fun onFinishInputView(finishingInput: Boolean) {
         gameShowExplicit = false
+        gamepadInput.reset()
         suspendCompositionForScreenOff()
         KeyboardPanelLaunch.previewVisible = false
         DictionaryPrefetch.onHide()
@@ -5001,6 +5054,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     override fun onWindowHidden() {
         super.onWindowHidden()
         if (::keyboardContainer.isInitialized) keyboardContainer.clearMouseHover()
+        gamepadInput.reset()
         resizeInsetsFreeze.forget()
         gameShowExplicit = false
         com.kingzcheung.xime.runtime.adaptation.CpuBenchmarkRunner.keyboardShown = false

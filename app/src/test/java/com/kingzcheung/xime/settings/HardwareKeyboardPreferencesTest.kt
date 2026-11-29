@@ -71,6 +71,15 @@ class HardwareKeyboardPreferencesTest {
         assertEquals(HardwareKeyboardOptions(associationInWindow = true), HardwareKeyboardPreferences.read(context))
     }
 
+    /** 手柄操作（1.16，用户 11-29 定默认开）：关掉后存下来。 */
+    @Test fun gamepadIsOnByDefaultAndPersists() {
+        assertTrue(HardwareKeyboardPreferences.read(context).gamepad)
+        HardwareKeyboardPreferences.set(context, "gamepad", false)
+        assertEquals(HardwareKeyboardOptions(gamepad = false), HardwareKeyboardPreferences.read(context))
+        HardwareKeyboardPreferences.set(context, "gamepad", true)
+        assertEquals(HardwareKeyboardOptions(), HardwareKeyboardPreferences.read(context))
+    }
+
     @Test fun gamePassthroughIsOffByDefaultAndPersists() {
         assertFalse(HardwareKeyboardPreferences.read(context).gamePassthrough)
         HardwareKeyboardPreferences.set(context, "game_passthrough", true)

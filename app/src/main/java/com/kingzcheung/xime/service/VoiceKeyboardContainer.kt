@@ -21,6 +21,8 @@ class VoiceKeyboardContainer(
     private val onTouchCancel: () -> Unit = {},
     private val acceptTouchDown: (Long) -> Boolean = { true },
     private val allowPreviewTouch: (MotionEvent) -> Boolean = { true },
+    /** 手指按下（不是手柄模拟的那一下）：手柄模式退出、焦点框消失。 */
+    private val onFingerDown: () -> Unit = {},
 ) : FrameLayout(context) {
 
     private var discardTouchGesture = false
@@ -102,6 +104,7 @@ class VoiceKeyboardContainer(
         ev?.let {
             when (it.action) {
                 MotionEvent.ACTION_DOWN -> {
+                    onFingerDown()
                     handleActionDown(it)
                 }
 

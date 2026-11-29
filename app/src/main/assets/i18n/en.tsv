@@ -4348,3 +4348,7 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 只在按住有长按的键时多画，到长按生效为止	Only while holding a key with a long-press action, until it triggers
 只在按住空格移光标时多画	Only while holding Space to move the cursor
 只在听写时多画，每秒最多 12 次	Only while dictating, at most 12 times a second
+手柄	Game controller
+手柄操作	Game controller typing
+键盘显示时，用手柄选键打字	While the keyboard is shown, pick and press keys with a controller
+十字键选键，A 按下，X 删除，Y 空格，B 返回；LB、RB 翻候选，LT 大写，RT 换语言，Start 回车，Select 符号。手指碰屏幕就回到触屏。	D-pad picks a key, A presses it, X deletes, Y is Space, B goes back; LB and RB page candidates, LT is Shift, RT switches language, Start is Enter, Select opens symbols. Touch the screen to go back to touch.

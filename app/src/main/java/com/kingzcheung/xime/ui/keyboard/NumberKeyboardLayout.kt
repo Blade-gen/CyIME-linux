@@ -230,7 +230,7 @@ private fun NumberRows(
                 modifier = Modifier.weight(NineGridFrame.SIDE).fillMaxHeight().testTag("number-operators")
                     .padding(scaledKeyVisualPadding())
                     // 键缝动效：左栏不是键，按它不画；登记位置是为了线能绕着它走。
-                    .then(keyGapLightSource(GapLightKind.NONE)))
+                    .then(keyGapLightSource(GapLightKind.NONE, gamepad = false)))
             Column(Modifier.weight(NineGridFrame.MAIN).fillMaxHeight()) {
                 digitRows.forEach { row ->
                     Row(Modifier.fillMaxWidth().weight(1f)) {
@@ -344,6 +344,7 @@ private fun NumberSymbolRail(
         val rowHeight = maxHeight / NineGridFrame.SIDE_VISIBLE_SLOTS
         val railState = rememberLazyListState()
         LazyColumn(state = railState, modifier = Modifier.fillMaxSize().testTag("number-symbol-rail")
+            .gamepadScrollRegion(railState, horizontal = false)
             .railScrollIndicator(railState, textColor.copy(alpha = 0.35f))) {
             itemsIndexed(symbols) { index, symbol ->
                 NumberSymbolKey(text = symbol, onClick = { onKeyPress(symbol) },
@@ -379,7 +380,7 @@ private fun NumberSymbolKey(
     val density = LocalDensity.current
     val frostedGlass = LocalKeyboardInputPreferences.current.frostedGlass
     BoxWithConstraints(
-        modifier = modifier
+        modifier = modifier.then(gamepadTarget(GamepadTargetKind.RAIL))
             .background(if (isPressed) frostedKeyColor(backgroundColor, textColor, frostedGlass,
                 legacyStateColor = backgroundColor.copy(alpha = 0.7f), pressed = true) else Color.Transparent)
             .pointerInput(Unit) {
