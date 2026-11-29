@@ -24,17 +24,42 @@ internal fun inputTextLocaleTag(language: InputLanguage, scheme: InputScheme, tr
         else -> null
     }
 
-/** 上屏的字里有汉字、又知道是哪种写法时才标（[withTextLocale]）。 */
-internal fun needsTextLocale(text: String, tag: String?): Boolean =
-    tag != null && text.codePoints().anyMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.HAN }
+/** 汉字的四种写法：简体中文、繁体中文、日文、韩文；不是这四种语言时 null。 */
+internal fun hanWriting(locale: java.util.Locale): String? = when (locale.language) {
+    "zh" -> if (locale.script == "Hant" || (locale.script.isEmpty() && locale.country in setOf("TW", "HK", "MO"))) "Hant" else "Hans"
+    "ja" -> "ja"
+    "ko" -> "ko"
+    else -> null
+}
+
+/**
+ * 系统画汉字用的写法：系统语言列表里第一个中日韩语言的写法。一个都没有时安卓按简体中文画。
+ */
+internal fun systemHanWriting(systemLocales: List<java.util.Locale>): String =
+    systemLocales.firstNotNullOfOrNull { hanWriting(it) } ?: "Hans"
+
+/** 系统语言列表（不是应用自己设的界面语言：输入框按系统语言画字）。 */
+internal fun systemLocales(): List<java.util.Locale> {
+    val list = android.content.res.Resources.getSystem().configuration.locales
+    return (0 until list.size()).map { list[it] }
+}
+
+/**
+ * 上屏的字里有汉字、知道是哪种写法、而且和系统画汉字的写法不一样时才标（[withTextLocale]）。
+ * 和系统一样时不标：字形本来就对，而 QQ 改群昵称这类输入框把标记算进字数，两三个字占二三十个字符，
+ * 有时汉字两边还多出尖括号（11-29 群友和 #703，他选「只在和系统语言不同时才带」）。
+ */
+internal fun needsTextLocale(text: String, tag: String?, systemLocales: List<java.util.Locale>): Boolean =
+    tag != null && hanWriting(java.util.Locale.forLanguageTag(tag)) != systemHanWriting(systemLocales) &&
+        text.codePoints().anyMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.HAN }
 
 /**
  * 上屏的字带上输入语言（LocaleSpan）：输入框按它画汉字。日语键盘打「自信」，候选里是日本写法，
  * 系统是中文时上屏后输入框却按中文写法画（用户 11-16，之前也提过）。字本身没变，只是写法跟系统走了。
- * 认 span 的输入框（普通 EditText 等）按标的语言画；不认的照旧按系统语言画。
+ * 认 span 的输入框（普通 EditText 等）按标的语言画；不认的照旧按系统语言画。写法和系统一样时不标（见 [needsTextLocale]）。
  */
-internal fun withTextLocale(text: String, tag: String?): CharSequence {
-    if (!needsTextLocale(text, tag)) return text
+internal fun withTextLocale(text: String, tag: String?, systemLocales: List<java.util.Locale> = systemLocales()): CharSequence {
+    if (!needsTextLocale(text, tag, systemLocales)) return text
     return android.text.SpannableString(text).apply {
         setSpan(android.text.style.LocaleSpan(java.util.Locale.forLanguageTag(tag!!)), 0, length,
             android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
