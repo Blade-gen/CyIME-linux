@@ -193,9 +193,9 @@ object PersonalDictManager {
         if (!optionalPhrasePatch(customFile) { repairTranslatorFile(customFile) }) return
         // 手写方案（schemas 绑定声明）不经过 librime 词典输入，跳过补丁。
         if (isHandwritingSchema(schemaId)) return
-        // 注音的编码是大千键码，短语的拼音字母码在注音里是另一串注音（ji 是 ㄨㄛ），不挂短语。
-        // 仓颉同理：短语的拼音码在仓颉里是别的字的码（nh 是 弓竹），会抢在码表前面。
-        if (InputProfiles.describe(schemaId).scheme in setOf(InputScheme.ZHUYIN, InputScheme.CANGJIE)) return
+        // 仓颉：短语的拼音码在仓颉里是别的字的码（nh 是 弓竹），会抢在码表前面，不挂短语。
+        // 注音换成大千键码另存一份，见 [keyedPhrases]。
+        if (InputProfiles.describe(schemaId).scheme == InputScheme.CANGJIE) return
         // 西班牙、德、法、俄、韩语的字母不进 Rime，中文短语挂上去也用不到。
         if (LetterLanguage.ofSchema(schemaId) != null) return
         // 个人词库合并规则已移除：清理旧版本写入的 merged 词典引用，
@@ -208,7 +208,7 @@ object PersonalDictManager {
         val keys = keyedPhrases(schemaId, doublePinyin)
         val sharedName = keys?.dictName ?: "custom_phrase"
         val configured = getCustomPhraseDictName(rimeDir, schemaId)
-        val dictName = if (isGeneratedPhraseDict(configured)) sharedName else configured
+        val dictName = if (configured == sharedName || isGeneratedPhraseDict(configured)) sharedName else configured
         // 方案自己的 custom_phrase 带着词典（万象：dictionary: custom_phrase，它的 Lua 置顶词靠这一块），
         // 整块换成我们的会让它的置顶词失效：不动这一块，「我的短语」另挂一份。
         val ownTable = hasOwnPhraseDictionary(schemaFile.readText(Charsets.UTF_8))
@@ -226,7 +226,7 @@ object PersonalDictManager {
         }
         // 有实际条目时才注入翻译器，避免 Rime 因空 .table.bin 报错
         if (!ownTable && phraseFile.readText(Charsets.UTF_8).lineSequence().count { it.isNotBlank() && !it.startsWith('#') } > 0) {
-            optionalPhrasePatch(customFile) { applyCustomPhraseTranslator(rimeDir, schemaId, dictName) }
+            optionalPhrasePatch(customFile) { applyCustomPhraseTranslator(rimeDir, schemaId, dictName, extraOptions = keys?.options.orEmpty()) }
         }
         // Some letter schemes (e.g. Xiaohe) have a private phrase table. Keep it
         // and its entries; add the table the user actually edits in 我的短语.
@@ -242,7 +242,8 @@ object PersonalDictManager {
         // Migrate our old table binding, never retarget a user's private table.
         if (dictName != configured) retargetCustomPhraseDict(customFile, dictName)
         // 字母开头、带数字的短语编码（dz1）：打字中按的数字进编码，不当选词键，见 [applyPhraseDigitPattern]。
-        val prefixes = if (PhraseKeys.of(schemaId) == PhraseKeys.T9) emptySet() else phraseDigitPrefixes(rimeDir, keys)
+        val prefixes = if (PhraseKeys.of(schemaId) == PhraseKeys.T9 || keys?.digitCodes == false) emptySet()
+            else phraseDigitPrefixes(rimeDir, keys)
         digitPrefixCache[schemaId] = prefixes
         optionalPhrasePatch(customFile) { applyPhraseDigitPattern(customFile, prefixes) }
     }
@@ -283,8 +284,9 @@ object PersonalDictManager {
         val prefixes = digitPrefixCache[schemaId] ?: run {
             val doublePinyin = DoublePinyinSchemes.find(schemaId) ?: if (DoublePinyinSchemes.isGenerated(schemaId))
                 DoublePinyinSchemes.load(context).let { DoublePinyinSchemes.find(schemaId) } else null
-            (if (PhraseKeys.of(schemaId) == PhraseKeys.T9) emptySet()
-                else phraseDigitPrefixes(SchemaManager.getRimeDir(context), keyedPhrases(schemaId, doublePinyin)))
+            val keys = keyedPhrases(schemaId, doublePinyin)
+            (if (PhraseKeys.of(schemaId) == PhraseKeys.T9 || keys?.digitCodes == false) emptySet()
+                else phraseDigitPrefixes(SchemaManager.getRimeDir(context), keys))
                 .also { digitPrefixCache[schemaId] = it }
         }
         return (input + digit) in prefixes
@@ -380,20 +382,30 @@ object PersonalDictManager {
     private fun isGeneratedPhraseDict(name: String) = name == "custom_phrase" ||
         PhraseKeys.entries.any { it.dictName == name } || name.startsWith(DOUBLE_PINYIN_PHRASE_PREFIX)
 
-    /** 一个键盘自己的短语副本：表名，以及一条短语编码在这个键盘上实际打出的编码。 */
-    internal class KeyedPhrases(val dictName: String, val codes: (String) -> List<String>)
+    /**
+     * 一个键盘自己的短语副本：表名，以及一条短语编码在这个键盘上实际打出的编码。
+     * [digitCodes] 为 false：这个键盘的数字键本来就是编码，不加「带数字短语编码」的规则。
+     * [options]：短语翻译器多加的设置（如拼音条写法）。
+     */
+    internal class KeyedPhrases(
+        val dictName: String,
+        val codes: (String) -> List<String>,
+        val digitCodes: Boolean = true,
+        val options: Map<String, String> = emptyMap(),
+    )
 
     /**
      * 这个方案要不要短语副本：九键、14 键按 [PhraseKeys] 换码；双拼（含九键、14 键双拼）先把全拼编码换成
      * 这套双拼的编码（b站 填 bzhan，小鹤里打 bvj），原编码也留着（用户本来就填双拼码时照样能打）。
      */
     internal fun keyedPhrases(schemaId: String, doublePinyin: DoublePinyinScheme?): KeyedPhrases? {
+        ZhuyinPhraseCodes.keyedPhrases(schemaId)?.let { return it }
         val keys = PhraseKeys.of(schemaId)
         if (doublePinyin == null) return keys?.let { KeyedPhrases(it.dictName, it::codes) }
-        return KeyedPhrases("$DOUBLE_PINYIN_PHRASE_PREFIX$schemaId") { code ->
+        return KeyedPhrases("$DOUBLE_PINYIN_PHRASE_PREFIX$schemaId", codes = { code ->
             val typed = listOf(code) + doublePinyinCodes(doublePinyin, code)
             (if (keys == null) typed else typed.flatMap(keys::codes)).distinct()
-        }
+        })
     }
 
     /**
@@ -550,7 +562,8 @@ object PersonalDictManager {
     }
 
     // 为方案添加 custom_phrase 翻译器（独立于主词典音节表）
-    internal fun applyCustomPhraseTranslator(rimeDir: java.io.File, schemaId: String, dictName: String, namespace: String = "custom_phrase") {
+    internal fun applyCustomPhraseTranslator(rimeDir: java.io.File, schemaId: String, dictName: String, namespace: String = "custom_phrase",
+                                             extraOptions: Map<String, String> = emptyMap()) {
         val customFile = java.io.File(rimeDir, "${schemaId}.custom.yaml")
         val text = customFile.takeIf { it.isFile }?.readText().orEmpty()
         val patch = (SchemaManager.yaml.parseToYamlNode(text.ifBlank { "patch: {}" }) as? YamlMap)?.get("patch") as? YamlMap
@@ -564,7 +577,7 @@ object PersonalDictManager {
         val defaults = mapOf("dictionary" to "\"\"", "user_dict" to dictName, "db_class" to "stabledb",
             "enable_completion" to "false", "enable_sentence" to "false", "initial_quality" to "99",
             // 带数字的短语编码那一段只带 [PHRASE_DIGITS_TAG]（abc 段不收数字），短语表也要认它。
-            "tags" to "[abc, $PHRASE_DIGITS_TAG]")
+            "tags" to "[abc, $PHRASE_DIGITS_TAG]") + extraOptions
         val options = if (existing == null) {
             "  \"$namespace\":\n" + defaults.entries.joinToString("") { (key, value) -> "    $key: $value\n" }
         } else defaults.entries.filter { (key, _) ->

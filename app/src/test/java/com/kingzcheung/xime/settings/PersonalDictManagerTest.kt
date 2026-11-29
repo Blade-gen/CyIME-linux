@@ -242,6 +242,30 @@ class PersonalDictManagerTest {
     }
 
     @Test
+    fun `my phrases work in zhuyin with the keys the daqian keyboard sends`() {
+        // 注音用户 11-29：注音不支持自定义短语。拼音码、注音码都换成大千键码另存一份，拼音条显示注音。
+        val context = mockContext()
+        val dir = File(context.filesDir, "rime").apply { mkdirs() }
+        File(dir, "cyime_zhuyin.schema.yaml").writeText("schema:\n  schema_id: cyime_zhuyin\n")
+        PersonalDictManager.saveCustomPhrases(context, entries = listOf(DictEntry("地址", "dz", 1),
+            DictEntry("你好", "ㄋㄏ", 1), DictEntry("电话1", "dh1", 1)))
+        runBlocking { PersonalDictManager.ensureSchemaPack(context, "cyime_zhuyin") }
+        val entries = PersonalDictManager.parseStableDbEntries(File(dir, "custom_phrase_zhuyin.txt").readText())
+        assertEquals(listOf("2y", "25"), entries.filter { it.word == "地址" }.map { it.code })
+        assertEquals(listOf("sc"), entries.filter { it.word == "你好" }.map { it.code })
+        // 带数字的拼音码在大千键盘上打不出来，不进副本；数字行本来就是注音键，不加数字编码规则。
+        assertTrue(entries.none { it.word == "电话1" })
+        val patch = File(dir, "cyime_zhuyin.custom.yaml").readText()
+        assertTrue(patch.contains("table_translator@custom_phrase"))
+        assertTrue(patch.contains("user_dict: custom_phrase_zhuyin"))
+        assertTrue(patch.contains("preedit_format: [\"xlit|"))
+        assertTrue(!patch.contains("recognizer/patterns"))
+        // 再跑一遍不再改配置。
+        runBlocking { PersonalDictManager.ensureSchemaPack(context, "cyime_zhuyin") }
+        assertEquals(patch, File(dir, "cyime_zhuyin.custom.yaml").readText())
+    }
+
+    @Test
     fun `a scheme's own phrase dictionary stays and my phrases get their own table`() {
         val context = mockContext()
         val dir = File(context.filesDir, "rime").apply { mkdirs() }
