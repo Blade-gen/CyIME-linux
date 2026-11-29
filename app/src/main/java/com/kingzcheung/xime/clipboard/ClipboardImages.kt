@@ -48,6 +48,20 @@ class ClipboardImages private constructor(private val context: Context) {
         private const val MEDIA_SETTLE_MS = 1_000L
         private const val KEY_RECENT_PHOTOS_ALL = "recent_photos_all"
         private const val IMAGE_DIRECTORY = "clipboard_images"
+        /** Image keys kept out of clearing and the recent budget: fixed ones and ones in a group (members are "groupId\tkey"). */
+        private fun keptKeys(boardPrefs: android.content.SharedPreferences): Set<String> =
+            boardPrefs.getStringSet("pins", emptySet()).orEmpty().toSet() +
+                boardPrefs.getStringSet("group_members", emptySet()).orEmpty().map { it.substringAfter('\t') }.filter { it.startsWith("image:") }
+
+        private fun keptNames(keys: Set<String>): Set<String> = keys.mapNotNull { key ->
+            key.removePrefix("image:").takeIf { it != key }?.let { Uri.parse(it).lastPathSegment } }.toSet()
+
+        /** Copied image files neither fixed nor in a group: what storage settings counts as clipboard history. */
+        fun unkeptFiles(context: Context): List<File> {
+            val kept = keptNames(keptKeys(context.getSharedPreferences("clipboard_board", Context.MODE_PRIVATE)))
+            return File(context.filesDir, IMAGE_DIRECTORY).listFiles().orEmpty().filter { it.isFile && it.name !in kept }
+        }
+
         fun getInstance(context: Context): ClipboardImages = instance ?: synchronized(this) {
             instance ?: ClipboardImages(context.applicationContext).also { instance = it }
         }
@@ -224,19 +238,17 @@ class ClipboardImages private constructor(private val context: Context) {
         return items.filter { "image:${it.uri}" in pins || recent++ < RECENT_CLIPBOARD_IMAGE_LIMIT }
     }
 
-    /** Images kept out of the recent budget: fixed ones and ones in a group (group members are "groupId\tkey"). */
-    private fun pinnedKeys(): Set<String> = boardPrefs.getStringSet("pins", emptySet()).orEmpty().toSet() +
-        boardPrefs.getStringSet("group_members", emptySet()).orEmpty().map { it.substringAfter('\t') }.filter { it.startsWith("image:") }
+    /** Images kept out of the recent budget: fixed ones and ones in a group. */
+    private fun pinnedKeys(): Set<String> = keptKeys(boardPrefs)
 
-    /** Readers may still hold a granted URI: delete only files no record uses that are a day old. Call under [mutex]. */
-    private fun reclaimUnreferenced() {
+    /** Readers may still hold a granted URI: delete only files no record uses that are [ageMs] old. Call under [mutex]. */
+    private fun reclaimUnreferenced(ageMs: Long = 24 * 60 * 60_000L) {
         val retained = history.mapNotNull { Uri.parse(it.uri).lastPathSegment }.toSet() + pinnedNames()
-        directory.listFiles()?.filter { it.isFile && it.name !in retained && it.lastModified() < System.currentTimeMillis() - 24 * 60 * 60_000L }
+        directory.listFiles()?.filter { it.isFile && it.name !in retained && it.lastModified() < System.currentTimeMillis() - ageMs }
             ?.forEach { it.delete() }
     }
 
-    private fun pinnedNames(): Set<String> = pinnedKeys().mapNotNull { key ->
-        key.removePrefix("image:").takeIf { it != key }?.let { Uri.parse(it).lastPathSegment } }.toSet()
+    private fun pinnedNames(): Set<String> = keptNames(pinnedKeys())
 
     /**
      * Copies made before 11-29 are in cacheDir; move them once, keeping their names. Call under [mutex],
@@ -382,7 +394,8 @@ class ClipboardImages private constructor(private val context: Context) {
 
     /**
      * Storage settings 「剪贴板历史 清空」: drop the copied images that are neither fixed nor in a group,
-     * like the text history. Files copied in the last day stay until later (a receiving app may still hold a granted URI).
+     * like the text history. Their files go too, except ones copied in the last ten minutes (a receiving app may
+     * still be reading a granted URI); those are reclaimed later.
      */
     fun clearUnkept() {
         scope.launch { mutex.withLock {
@@ -392,7 +405,7 @@ class ClipboardImages private constructor(private val context: Context) {
             dropped.forEach { dismissPreview(it.uri) }
             history = history - dropped.toSet()
             cachedSources.entries.removeAll { entry -> dropped.any { it.uri == entry.value.uri } }
-            reclaimUnreferenced()
+            reclaimUnreferenced(10 * 60_000L)
             save()
             publish()
         } }

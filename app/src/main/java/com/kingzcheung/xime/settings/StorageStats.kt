@@ -19,7 +19,7 @@ import java.nio.file.attribute.BasicFileAttributes
  * - logs         filesDir/logs（保留 FileLogger 当日活跃文件，其句柄仍被持有）
  * - schema_cache rime/build 编译产物 + rime/logs；清除后复位部署标记，
  *                下次启动 ensureDeployment 自动全量重建，词库/自定义配置不受影响
- * - clipboard    Room 数据库文件（clipboard.db*）+ filesDir/clipboard_images 复制下来的图片；
+ * - clipboard    Room 数据库文件（clipboard.db*）+ filesDir/clipboard_images 里没固定、不在分组的图片；
  *                清除走 ClipboardManager 的剪贴板历史清空，图片只去掉没固定、不在分组里的（保留固定内容）
  * - models       filesDir/models 已下载模型；清除后需重新下载
  * - plugins      filesDir/plugins + plugin_icons；不就地清除（批量卸载会连配置
@@ -75,8 +75,6 @@ object StorageStats {
 
     /** 方案市场下载包目录（与 rime/ 同级；builtin 子目录为内置方案包，不可清除）。 */
     fun marketDir(context: Context): File = File(context.filesDir, "market")
-    /** Copied clipboard images; in filesDir since 11-29 so clearing the cache keeps fixed and grouped ones. */
-    fun clipboardImagesDir(context: Context): File = File(context.filesDir, "clipboard_images")
     fun clipboardDbFiles(context: Context): List<File> {
         val dbDir = File(context.filesDir, "databases")
         return listOf("clipboard.db", "clipboard.db-wal", "clipboard.db-shm")
@@ -117,7 +115,9 @@ object StorageStats {
         val schemasSize = counter.count(rimeDir(context))
         val pluginsSize = counter.count(pluginsDir(context)) + counter.count(pluginIconsDir(context))
         val marketSize = counter.count(marketDir(context))
-        val clipboardSize = clipboardDbFiles(context).sumOf { counter.count(it) } + counter.count(clipboardImagesDir(context))
+        // Only images neither fixed nor in a group: the row says it leaves those out, and clearing leaves them.
+        val clipboardSize = clipboardDbFiles(context).sumOf { counter.count(it) } +
+            ClipboardImages.unkeptFiles(context).sumOf { counter.count(it) }
         val logsSize = counter.count(logsDir(context))
         val cacheSize = counter.count(context.cacheDir) + counter.count(context.externalCacheDir)
         val externalSize = counter.count(context.getExternalFilesDir(null))
