@@ -47,6 +47,17 @@ class ClipboardGroupKeepTest {
         assertEquals(1, all().size)
     }
 
+    @Test fun clearingRightAfterGroupingKeepsTheRecordWhoseMarkIsNotWrittenYet() = runBlocking {
+        dao.upsert("刚放进分组的", 100)
+        dao.upsert("早就在分组里的", 150)
+        dao.upsert("随手复制", 200)
+        dao.syncGrouped(listOf(byText("早就在分组里的").id))
+        // The group preference already holds the new member; its database mark has not been written.
+        dao.clearHistoryKeeping(listOf(byText("刚放进分组的").id, byText("早就在分组里的").id))
+        assertEquals(setOf("刚放进分组的", "早就在分组里的"), all().mapTo(mutableSetOf()) { it.text })
+        assertTrue(all().all { it.grouped && !it.isPinned })
+    }
+
     @Test fun groupedRecordsAreAlwaysLoadedBeyondTheHistoryPage() = runBlocking {
         dao.upsert("很早放进分组的", 1)
         (2L..10L).forEach { dao.upsert("历史 $it", it) }

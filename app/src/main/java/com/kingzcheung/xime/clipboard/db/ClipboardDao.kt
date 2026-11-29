@@ -311,6 +311,16 @@ interface ClipboardDao {
     @Query("UPDATE clipboard_entries SET grouped = 0 WHERE grouped = 1")
     suspend fun ungroupAll()
 
+    /**
+     * Clearing history: the [grouped] marks are written from the groups as they are now, in the same
+     * transaction, so a record put into a group a moment ago (its mark is written asynchronously) stays.
+     */
+    @Transaction
+    suspend fun clearHistoryKeeping(groupedIds: List<Long>) {
+        syncGrouped(groupedIds)
+        clearUnpinned()
+    }
+
     /** The [grouped] marks follow the group preferences: exactly [ids] are in a group. */
     @Transaction
     suspend fun syncGrouped(ids: List<Long>) {

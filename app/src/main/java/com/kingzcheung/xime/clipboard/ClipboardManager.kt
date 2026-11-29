@@ -622,8 +622,11 @@ class ClipboardManager private constructor(private val context: Context) {
      * always loads them, without fixing them. A member whose record is gone leaves its group. Records
      * fixed only because they went into a group (before 11-02) are unfixed once, text and images.
      */
+    private fun groupedRecordIds(state: ClipboardGroupState): List<Long> =
+        state.members.keys.mapNotNull { key -> key.removePrefix("text:").takeIf { it != key }?.toLongOrNull() }
+
     private suspend fun syncGroupedRecords(state: ClipboardGroupState, boardPrefs: android.content.SharedPreferences) {
-        val ids = state.members.keys.mapNotNull { key -> key.removePrefix("text:").takeIf { it != key }?.toLongOrNull() }
+        val ids = groupedRecordIds(state)
         try {
             dao.syncGrouped(ids)
             if (!prefs.getBoolean(KEY_GROUPS_UNPINNED, false)) {
@@ -831,7 +834,7 @@ class ClipboardManager private constructor(private val context: Context) {
     fun clearClipboard() {
         scope.launch {
             clipboardPinsReady.await()
-            dao.clearAllClipboard()
+            dao.clearHistoryKeeping(groupedRecordIds(ClipboardGroupStore.getInstance(context).state.value))
         }
     }
 
@@ -854,7 +857,7 @@ class ClipboardManager private constructor(private val context: Context) {
     fun clearAll() {
         scope.launch {
             clipboardPinsReady.await()
-            dao.clearUnpinned()
+            dao.clearHistoryKeeping(groupedRecordIds(ClipboardGroupStore.getInstance(context).state.value))
         }
     }
 

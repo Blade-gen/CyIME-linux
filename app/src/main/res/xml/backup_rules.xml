@@ -10,6 +10,7 @@
     <exclude domain="file" path="speaker" />
     <exclude domain="file" path="caption" />
     <exclude domain="file" path="caption_tuning" />
+    <exclude domain="file" path="clipboard_images" />
     <exclude domain="database" path="clipboard.db" />
     <exclude domain="database" path="clipboard.db-wal" />
     <exclude domain="database" path="clipboard.db-shm" />

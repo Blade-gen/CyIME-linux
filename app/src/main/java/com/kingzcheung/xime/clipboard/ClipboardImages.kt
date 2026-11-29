@@ -47,6 +47,7 @@ class ClipboardImages private constructor(private val context: Context) {
         @Volatile private var instance: ClipboardImages? = null
         private const val MEDIA_SETTLE_MS = 1_000L
         private const val KEY_RECENT_PHOTOS_ALL = "recent_photos_all"
+        private const val IMAGE_DIRECTORY = "clipboard_images"
         fun getInstance(context: Context): ClipboardImages = instance ?: synchronized(this) {
             instance ?: ClipboardImages(context.applicationContext).also { instance = it }
         }
@@ -61,7 +62,9 @@ class ClipboardImages private constructor(private val context: Context) {
     private val pinListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == "pins" || key == "group_members") refresh()
     }
-    private val directory = File(context.cacheDir, "clipboard_images")
+    // 11-29: in filesDir, not cacheDir. Clearing the cache (storage settings or the system) used to delete
+    // fixed and grouped images too. Same folder name: the FileProvider URIs and the saved keys stay valid.
+    private val directory = File(context.filesDir, IMAGE_DIRECTORY)
     private val _images = MutableStateFlow<List<ClipboardImage>>(emptyList())
     val images = _images.asStateFlow()
     private val previewState = ClipboardImagePreviewState(prefs.getString("last_dismissed_preview_copy_v2", null))
@@ -118,6 +121,7 @@ class ClipboardImages private constructor(private val context: Context) {
         boardPrefs.registerOnSharedPreferenceChangeListener(pinListener)
         scope.launch {
             mutex.withLock {
+                moveOutOfCache()
                 history = runCatching {
                     val array = JSONArray(prefs.getString("history", "[]"))
                     (0 until array.length()).mapNotNull { index ->
@@ -224,6 +228,34 @@ class ClipboardImages private constructor(private val context: Context) {
     private fun pinnedKeys(): Set<String> = boardPrefs.getStringSet("pins", emptySet()).orEmpty().toSet() +
         boardPrefs.getStringSet("group_members", emptySet()).orEmpty().map { it.substringAfter('\t') }.filter { it.startsWith("image:") }
 
+    /** Readers may still hold a granted URI: delete only files no record uses that are a day old. Call under [mutex]. */
+    private fun reclaimUnreferenced() {
+        val retained = history.mapNotNull { Uri.parse(it.uri).lastPathSegment }.toSet() + pinnedNames()
+        directory.listFiles()?.filter { it.isFile && it.name !in retained && it.lastModified() < System.currentTimeMillis() - 24 * 60 * 60_000L }
+            ?.forEach { it.delete() }
+    }
+
+    private fun pinnedNames(): Set<String> = pinnedKeys().mapNotNull { key ->
+        key.removePrefix("image:").takeIf { it != key }?.let { Uri.parse(it).lastPathSegment } }.toSet()
+
+    /**
+     * Copies made before 11-29 are in cacheDir; move them once, keeping their names. Call under [mutex],
+     * before the saved history is read (it drops records whose file is missing).
+     */
+    private fun moveOutOfCache() {
+        val old = File(context.cacheDir, IMAGE_DIRECTORY)
+        val files = old.listFiles() ?: return
+        directory.mkdirs()
+        files.filter { it.isFile }.forEach { file ->
+            val target = File(directory, file.name)
+            // A complete copy from an earlier run whose delete failed is already there.
+            val moved = target.isFile || file.renameTo(target) ||
+                runCatching { file.copyTo(target) }.onFailure { target.delete() }.isSuccess
+            if (moved) file.delete()
+        }
+        old.delete()
+    }
+
     suspend fun prepare(image: ClipboardImage): ClipboardImage = withContext(Dispatchers.IO) {
         mutex.withLock {
             val source = Uri.parse(image.uri)
@@ -281,9 +313,7 @@ class ClipboardImages private constructor(private val context: Context) {
                 history = retainHistory(listOf(cached) + history)
                 cachedSources[sourceKey] = cached
                 // Readers may still hold a granted URI. Reclaim only old, unreferenced files.
-                val retained = history.mapNotNull { Uri.parse(it.uri).lastPathSegment }.toSet()
-                directory.listFiles()?.filter { it.name !in retained && it.lastModified() < System.currentTimeMillis() - 24 * 60 * 60_000L }
-                    ?.forEach { it.delete() }
+                reclaimUnreferenced()
                 evictOverBudget(keep = setOf(file.name))
                 save()
                 publish()
@@ -329,8 +359,7 @@ class ClipboardImages private constructor(private val context: Context) {
 
     /** Keep the whole cache within 「图片占用上限」: the oldest unfixed copies go first. Call under [mutex]. */
     private fun evictOverBudget(keep: Set<String>): Boolean {
-        val pinnedNames = pinnedKeys().mapNotNull { key ->
-            key.removePrefix("image:").takeIf { it != key }?.let { Uri.parse(it).lastPathSegment } }.toSet()
+        val pinnedNames = pinnedNames()
         val evicted = clipboardImageEvictions(directory.listFiles().orEmpty().filter { it.isFile }
             .map { CachedImageFile(it.name, it.length(), it.lastModified()) }, pinnedNames + keep,
             clipboardImageCacheMb(boardPrefs.getInt(CLIPBOARD_IMAGE_CACHE_MB_KEY, DEFAULT_CLIPBOARD_IMAGE_CACHE_MB)) * 1024L * 1024).toSet()
@@ -346,6 +375,24 @@ class ClipboardImages private constructor(private val context: Context) {
             // Remove references immediately; keep granted files available to receiving apps.
             dismissPreview()
             history = emptyList()
+            save()
+            publish()
+        } }
+    }
+
+    /**
+     * Storage settings 「剪贴板历史 清空」: drop the copied images that are neither fixed nor in a group,
+     * like the text history. Files copied in the last day stay until later (a receiving app may still hold a granted URI).
+     */
+    fun clearUnkept() {
+        scope.launch { mutex.withLock {
+            val kept = pinnedKeys()
+            val dropped = history.filterNot { "image:${it.uri}" in kept }
+            if (dropped.isEmpty()) return@withLock
+            dropped.forEach { dismissPreview(it.uri) }
+            history = history - dropped.toSet()
+            cachedSources.entries.removeAll { entry -> dropped.any { it.uri == entry.value.uri } }
+            reclaimUnreferenced()
             save()
             publish()
         } }
