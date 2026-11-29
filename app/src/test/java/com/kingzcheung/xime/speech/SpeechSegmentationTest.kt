@@ -35,6 +35,28 @@ class SpeechSegmentationTest {
         assertEquals(1117, regions[1].first.count { it == .2f })
         assertEquals(16000, regions[0].first.count { it == .1f })
     }
+    @Test fun `a soft first word heard as silence goes with its own sentence, not the one before`() {
+        // Silero missed the quiet "下面" of "下面我们来播放…" after a pause; the pause end used to hold it.
+        val detector = object : SpeechDetector {
+            override fun speech(frame: FloatArray) = frame.any { it >= .01f }
+            override fun reset() {}
+        }
+        val regions = mutableListOf<FloatArray>()
+        val s = SpeechSegmenter(detector, 12000, { _, _ -> }, { _, a, _ -> regions.add(a) },
+            minimumPauseMs = 600, useEnergyPause = false, carryPauseTail = true)
+        val soft = FloatArray(13 * 512) { .005f }
+        s.accept(FloatArray(32 * 512) { .1f }); s.accept(FloatArray(13 * 512)); s.accept(soft); s.accept(FloatArray(32 * 512) { .2f })
+        s.finishInput()
+        assertEquals(2, regions.size)
+        assertEquals(0, regions[0].count { it == .005f })
+        assertEquals(soft.size, regions[1].count { it == .005f })
+        assertEquals(32 * 512, regions[0].count { it == .1f })
+        assertEquals(32 * 512, regions[1].count { it == .2f })
+        // 256 ms of the pause stay with the first sentence; nothing is decoded twice.
+        assertEquals((32 + 8) * 512, regions[0].size)
+        assertEquals(90 * 512, regions.sumOf { it.size }) // every sample once
+    }
+
     @Test fun `silence does not become a phrase`() {
         var count = 0
         val s = SpeechSegmenter(Detector(), 4000, { _, _ -> count++ }, { _, _, _ -> count++ })

@@ -88,7 +88,9 @@ internal class CaptionSpeechSession(
         onAudio = { id, samples -> onAudio(id, samples) },
         onEnd = { id, samples, boundary -> endRegion(id, samples, boundary) },
         minimumPauseMs = maxOf(minimumPauseMs, CAPTION_MIN_PAUSE_MS),
-        useEnergyPause = false, resetDetectorOnPause = engine.resetDetectorOnPause) }
+        useEnergyPause = false, resetDetectorOnPause = engine.resetDetectorOnPause,
+        // The final text comes from re-reading the region, so the carried pause is decoded once.
+        carryPauseTail = engine.hasRefinement || !engine.isStreaming) }
 
     private fun onAudio(id: Long, samples: FloatArray) {
         if (id != activeId) {
