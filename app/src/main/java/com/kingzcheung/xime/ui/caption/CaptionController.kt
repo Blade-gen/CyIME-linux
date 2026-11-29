@@ -32,19 +32,31 @@ import java.util.concurrent.Executors
 import com.kingzcheung.xime.platform.AndroidPlatform
 
 /** One speaker row on the caption page; ids come from the :asr labeler, names from the user. */
-class SpeakerUi(val id: Int, val ordinal: Int) {
-    var name by mutableStateOf(when (id) {
-        CaptionController.REPLY_SPEAKER -> "我（写）"
-        CaptionController.SELF_SPEAKER -> "我（拿手机的人）"
-        CaptionController.SINGLE_SPEAKER -> "说话的人"
-        else -> "第 $ordinal 个人"
-    })
+class SpeakerUi(val id: Int, ordinal: Int) {
+    /** The number in "第 N 个人" (and the colour); a merge can hand this row an earlier number. */
+    var ordinal by mutableStateOf(ordinal); private set
+    var name by mutableStateOf(defaultName(id, ordinal))
     var named by mutableStateOf(false)
+    /** Takes [next] as its number; a name the user or "电视" gave stays as it is. */
+    fun renumber(next: Int) {
+        val plain = !named && name == defaultName(id, ordinal)
+        ordinal = next
+        if (plain) name = defaultName(id, next)
+    }
     var ignored by mutableStateOf(false)
     val colorIndex: Int get() = when (id) {
         CaptionController.REPLY_SPEAKER, CaptionController.SELF_SPEAKER -> 7
         CaptionController.SINGLE_SPEAKER -> 1
         else -> (ordinal - 1).mod(7)
+    }
+
+    private companion object {
+        fun defaultName(id: Int, ordinal: Int) = when (id) {
+            CaptionController.REPLY_SPEAKER -> "我（写）"
+            CaptionController.SELF_SPEAKER -> "我（拿手机的人）"
+            CaptionController.SINGLE_SPEAKER -> "说话的人"
+            else -> "第 $ordinal 个人"
+        }
     }
 }
 
@@ -191,7 +203,16 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
 
     @Volatile private var lastLoudAt = SystemClock.elapsedRealtime()
     @Volatile private var sessionEpoch = 0L
-    private var nextOrdinal = 1
+    /**
+     * The smallest number no row on the page uses: someone new after a merge is "第 2 个人" again,
+     * not "第 3 个人" while only one other person is shown (user 2026-11-29).
+     */
+    private fun freeOrdinal(): Int {
+        val used = speakers.mapTo(HashSet()) { it.ordinal }
+        var n = 1
+        while (n in used) n++
+        return n
+    }
     private val firstPartialAt = HashMap<Long, Long>()
     private val muteCheck = object : Runnable {
         override fun run() {
@@ -386,9 +407,17 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
             val before = ui.speakerId
             ui.speakerId = speakerId
             ui.confident = confident
-            // A voice merged away by the re-check leaves no sentences: drop its empty lane.
-            if (before != null && before != speakerId && before in 1 until SELF_SPEAKER && segments.none { it.speakerId == before })
-                speakers.removeAll { it.id == before && !it.named }
+            // A voice merged away by the re-check leaves no sentences: drop its empty lane. The voice it
+            // joined takes the earlier number, so a merge never leaves "第 2 个人" alone with "第 1 个人"
+            // gone (user 2026-11-29).
+            if (before != null && before != speakerId && before in 1 until SELF_SPEAKER && segments.none { it.speakerId == before }) {
+                val gone = speakers.firstOrNull { it.id == before && !it.named }
+                if (gone != null) {
+                    speakers.remove(gone)
+                    val into = speakers.firstOrNull { it.id == speakerId }
+                    if (confident && into != null && into.id in 1 until SELF_SPEAKER && !into.named && gone.ordinal < into.ordinal) into.renumber(gone.ordinal)
+                }
+            }
             FileLogger.i(TAG, "seg=$id speaker=$speakerId confident=$confident")
         }
     }
@@ -426,7 +455,7 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
     private val knownNames = HashMap<Int, String>().apply { KnownVoices.list(app).forEach { put(it.id, it.name) } }
 
     private fun ensureSpeaker(id: Int): SpeakerUi =
-        speakers.firstOrNull { it.id == id } ?: SpeakerUi(id, if (id <= SINGLE_SPEAKER) 0 else nextOrdinal++).also { speaker ->
+        speakers.firstOrNull { it.id == id } ?: SpeakerUi(id, if (id <= SINGLE_SPEAKER) 0 else freeOrdinal()).also { speaker ->
             knownNames[id]?.let { speaker.name = it; speaker.named = true }
             speakers.add(speaker)
         }
@@ -652,7 +681,7 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
     }
 
     fun forgetSelf() {
-        speakers.firstOrNull { it.id == SELF_SPEAKER }?.let { it.name = "第 ${nextOrdinal++} 个人" }
+        speakers.firstOrNull { it.id == SELF_SPEAKER }?.let { it.name = "第 ${it.ordinal} 个人" }
         io.execute { client.forgetSelf() }
     }
 

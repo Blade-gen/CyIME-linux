@@ -41,8 +41,45 @@ class SpeakerTrackerTest {
         val splinter = t.speakerIds.first { it != t.speakerIds.first() && it != t.speakerIds.last() }
         val b = t.speakerIds.last()
         val moved = t.absorbFragments()
-        assertTrue(splinter !in t.speakerIds)
-        assertEquals(b, moved.first { it.segmentId == 1L }.speakerId)
+        // The splinter's sentence goes with B, and B takes the splinter's earlier number.
+        assertTrue(b !in t.speakerIds)
+        assertEquals(splinter, moved.first { it.segmentId == 1L }.speakerId)
+        assertEquals(splinter, moved.first { it.segmentId == 3L }.speakerId)
+        assertEquals(2, t.speakerIds.size)
+    }
+
+    @Test fun `one person split in two keeps the first number when joined again`() {
+        // User 2026-11-29: alone, the first sentence was "第 1 个人", the second "第 2 个人"; joined
+        // again they were all called "第 2 个人" and "第 1 个人" was gone.
+        val v = Voices(3)
+        val a = v.voice()
+        val t = SpeakerTracker()
+        talk(t, v, 0, 3, a)                                   // the first sentence: person 1
+        t.addSegment(1, 0, 3000)
+        t.addWindow(3000, 5000, v.mix(a, v.voice(), .9f))     // an odd stretch: a "second person"
+        t.addWindow(4000, 6000, v.mix(a, v.voice(), .9f))
+        val second = t.speakerIds.last()
+        assertNotEquals(1, second)
+        talk(t, v, 6000, 30, a)                               // then the same voice for a long while
+        t.addSegment(2, 7000, 35_000); t.settle()
+        // Whatever the look-back regrouping and the fragment check decide, the survivor is number 1.
+        t.recluster(); t.absorbFragments()
+        val spans = t.spans().associate { it.first to it.third }
+        assertEquals(1, spans[0L]); assertEquals(1, spans[7000L])
+        assertEquals(listOf(1), t.speakerIds)
+    }
+
+    @Test fun `a short first sentence absorbed as a fragment leaves its number to the voice it joins`() {
+        val t = SpeakerTracker()
+        t.addWindow(0, 2000, print(0.0))                      // person 1: one short sentence
+        t.addSegment(1, 200, 1800)
+        speak(t, 3000, 30, 2.6)                               // a voice unlike it at once: person 2, 30 s
+        t.addSegment(2, 3000, 33_000); t.settle()
+        assertEquals(listOf(1, 2), t.speakerIds)
+        val moved = t.absorbFragments().associate { it.segmentId to it.speakerId }
+        assertEquals(listOf(1), t.speakerIds)
+        assertEquals(1, moved[2L])
+        assertEquals(1, t.spans().first { it.first == 200L }.third)
     }
 
     @Test fun `in-person captions still find a third person`() {
