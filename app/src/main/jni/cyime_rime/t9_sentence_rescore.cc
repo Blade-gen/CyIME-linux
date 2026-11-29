@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <set>
 #include <unordered_map>
@@ -35,6 +36,264 @@ bool TypedReadsInFull(const SyllableGraph& graph) {
         }
   }
   return reached.count(end) > 0;
+}
+
+// Whether code[depth..] reads over the graph from pos to target without a fuzzy spelling (模糊音), corrections
+// allowed (2026-11-29). A corrected sentence that also needs a fuzzy syllable (aoxianle: 我想了, a for w and xian
+// for xiang) deviates from the letters twice, and the rules below charge it for both.
+bool ReadsWithoutFuzzy(const SyllableGraph& graph, const Code& code, size_t depth, size_t pos, size_t target) {
+  if (depth == code.size()) return pos == target;
+  const auto from = graph.edges.find(pos);
+  if (from == graph.edges.end()) return false;
+  for (const auto& to : from->second) {
+    if (to.first > target) continue;
+    const auto spelling = to.second.find(code[depth]);
+    if (spelling != to.second.end() && spelling->second.type != kFuzzySpelling &&
+        ReadsWithoutFuzzy(graph, code, depth + 1, to.first, target))
+      return true;
+  }
+  return false;
+}
+
+// The typed sentences nearest to a corrected one (2026-11-29): each run of corrected words is replaced by words the
+// letters spell as typed over the same span (up to three words, the dictionary's first few over each part). One
+// sentence takes the replacement of highest dictionary weight in every run; the others change one run to another
+// of its replacements. The caller lets the word model choose among them. Empty when a run has no typed reading.
+vector<an<Sentence>> TypedCounterparts(const T9ScriptQuery& q, const Sentence& fixed, const WordGraph* graph) {
+  vector<an<Sentence>> result;
+  if (!graph || !q.translator || fixed.start() != q.start) return result;
+  const auto& words = fixed.components();
+  const auto& lengths = fixed.word_lengths();
+  if (words.empty() || lengths.size() != words.size()) return result;
+  vector<size_t> at{0};
+  for (size_t length : lengths) at.push_back(at.back() + length);
+  auto typed_words = [&](size_t from, size_t to, size_t most) {
+    vector<const DictEntry*> found;
+    const auto a = graph->find(static_cast<int>(from));
+    if (a == graph->end()) return found;
+    const auto b = a->second.find(static_cast<int>(to));
+    if (b == a->second.end()) return found;
+    for (const auto& entry : b->second) {
+      if (q.IsCorrection(entry->code, to, from)) continue;
+      found.push_back(entry.get());
+      if (found.size() >= most) break;
+    }
+    return found;
+  };
+  // Grammar::Evaluate without a grammar: every word of a line costs this beside its own weight.
+  constexpr double kWordCost = -13.815510557964274;
+  using Words = vector<std::pair<const DictEntry*, size_t>>;
+  struct Option { Words words; double weight; };
+  struct Run { size_t first, last; double weight; vector<Option> options; };
+  // Runs of corrected words, each with the word before and after it: a typed word may cross the corrected word's
+  // edge (woxiawumaibei: 去买杯 for wumaibei corrects wu to qu, and 下午 spans the word before it, 我下).
+  vector<std::pair<size_t, size_t>> spans;
+  for (size_t i = 0; i < words.size(); ++i) {
+    if (!q.IsCorrection(words[i].code, at[i + 1], at[i])) continue;
+    const size_t first = i > 0 ? i - 1 : i, last = std::min(words.size(), i + 2);
+    if (!spans.empty() && first <= spans.back().second) spans.back().second = std::max(spans.back().second, last);
+    else spans.emplace_back(first, last);
+  }
+  vector<Run> runs;
+  for (const auto& span : spans) {
+    Run run{span.first, span.second, 0, {}};
+    for (size_t k = run.first; k < run.last; ++k) run.weight += words[k].weight + kWordCost;
+    const size_t from = at[run.first], to = at[run.last];
+    // Paths of up to five typed words from `from` to `to`.
+    std::function<void(size_t, Words&, double)> walk = [&](size_t pos, Words& path, double weight) {
+      if (pos == to) { run.options.push_back({path, weight}); return; }
+      if (path.size() == 5 || run.options.size() >= 64) return;
+      const auto a = graph->find(static_cast<int>(pos));
+      if (a == graph->end()) return;
+      for (const auto& next : a->second) {
+        if (static_cast<size_t>(next.first) > to) break;
+        for (const DictEntry* entry : typed_words(pos, next.first, path.empty() && next.first == static_cast<int>(to) ? 4 : 2)) {
+          path.emplace_back(entry, next.first);
+          walk(next.first, path, weight + entry->weight + kWordCost);
+          path.pop_back();
+        }
+      }
+    };
+    Words path;
+    walk(from, path, 0);
+    if (run.options.empty()) continue;
+    std::stable_sort(run.options.begin(), run.options.end(),
+                     [](const Option& x, const Option& y) { return x.weight > y.weight; });
+    if (run.options.size() > 8) run.options.resize(8);
+    runs.push_back(std::move(run));
+  }
+  auto make = [&](size_t changed_run, size_t option) {
+    auto sentence = New<Sentence>(q.translator->language());
+    double weight = fixed.weight();
+    for (size_t r = 0; r < runs.size(); ++r)
+      weight += runs[r].options[r == changed_run ? option : 0].weight - runs[r].weight;
+    size_t r = 0;
+    for (size_t i = 0; i < words.size();) {
+      if (r < runs.size() && i == runs[r].first) {
+        for (const auto& word : runs[r].options[r == changed_run ? option : 0].words)
+          sentence->Extend(*word.first, word.second, weight);
+        i = runs[r].last;
+        ++r;
+        continue;
+      }
+      sentence->Extend(words[i], at[i + 1], weight);
+      ++i;
+    }
+    sentence->Offset(q.start);
+    sentence->set_syllabifier(q.syllabifier);
+    sentence->set_quality(fixed.quality());
+    return sentence;
+  };
+  if (!runs.empty()) result.push_back(make(runs.size(), 0));
+  for (size_t r = 0; r < runs.size(); ++r)
+    for (size_t o = 1; o < runs[r].options.size(); ++o) result.push_back(make(r, o));
+  // Closest of all: only the characters of the corrected syllables change, every other character stays
+  // (woxiawumaibei: 我下去买杯凉茶给你 -> 我下午买杯凉茶给你; 杯 is no word of its own in the sentence graph).
+  // The syllables are found on the syllable graph as Rime marks a correction (ScriptSyllabifier::CorrectionMarks).
+  struct Step { size_t from, to; bool corrected; };
+  vector<Step> steps;
+  const Code& code = fixed.code();
+  const auto chars = [&] {
+    vector<string> out;
+    const string& text = fixed.text();
+    for (size_t i = 0; i < text.size();) {
+      const unsigned char c = static_cast<unsigned char>(text[i]);
+      const size_t n = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+      out.push_back(text.substr(i, n));
+      i += n;
+    }
+    return out;
+  }();
+  const size_t whole = fixed.end() - q.start;
+  std::function<bool(size_t, size_t)> align = [&](size_t depth, size_t pos) -> bool {
+    if (depth == code.size()) return pos == whole;
+    const auto from = q.syllables.edges.find(pos);
+    if (from == q.syllables.edges.end()) return false;
+    for (const auto& to : from->second) {
+      if (to.first > whole) continue;
+      const auto spelling = to.second.find(code[depth]);
+      if (spelling == to.second.end()) continue;
+      steps.push_back({pos, to.first, spelling->second.is_correction});
+      if (align(depth + 1, to.first)) return true;
+      steps.pop_back();
+    }
+    return false;
+  };
+  if (chars.size() != code.size() || !align(0, 0)) return result;
+  // Which word each syllable belongs to.
+  vector<size_t> word_of;
+  for (size_t w = 0; w < words.size(); ++w) word_of.insert(word_of.end(), words[w].code.size(), w);
+  if (word_of.size() != steps.size()) return result;
+  // Each run of corrected syllables, alone and with the syllable before and/or after it re-read as typed (下午 spans
+  // the kept 下 of 我下去: 去 alone only finds 无 五 物 屋 for wu).
+  struct Edit { size_t first, last; vector<Option> options; };
+  vector<Edit> edits;
+  auto options_over = [&](size_t from, size_t to) {
+    vector<Option> options;
+    std::function<void(size_t, Words&, double)> walk = [&](size_t pos, Words& path, double weight) {
+      if (pos == to) { options.push_back({path, weight}); return; }
+      if (path.size() == 3 || options.size() >= 24) return;
+      const auto a = graph->find(static_cast<int>(pos));
+      if (a == graph->end()) return;
+      for (const auto& next : a->second) {
+        if (static_cast<size_t>(next.first) > to) break;
+        for (const DictEntry* entry : typed_words(pos, next.first, 4)) {
+          path.emplace_back(entry, next.first);
+          walk(next.first, path, weight + entry->weight + kWordCost);
+          path.pop_back();
+        }
+      }
+    };
+    Words path;
+    walk(from, path, 0);
+    std::stable_sort(options.begin(), options.end(), [](const Option& x, const Option& y) { return x.weight > y.weight; });
+    if (options.size() > 4) options.resize(4);
+    return options;
+  };
+  vector<std::pair<size_t, size_t>> bare;
+  for (size_t i = 0; i < steps.size();) {
+    if (!steps[i].corrected) { ++i; continue; }
+    size_t j = i;
+    while (j < steps.size() && steps[j].corrected) ++j;
+    bare.emplace_back(i, j);
+    i = j;
+  }
+  for (size_t b = 0; b < bare.size(); ++b) {
+    const size_t lo = b > 0 ? bare[b - 1].second : 0, hi = b + 1 < bare.size() ? bare[b + 1].first : steps.size();
+    for (int grow = 0; grow < 4; ++grow) {
+      const size_t first = bare[b].first - ((grow & 1) && bare[b].first > lo ? 1 : 0);
+      const size_t last = bare[b].second + ((grow & 2) && bare[b].second < hi ? 1 : 0);
+      if (grow && first == bare[b].first && last == bare[b].second) continue;
+      Edit edit{first, last, options_over(steps[first].from, steps[last - 1].to)};
+      if (!edit.options.empty()) edits.push_back(std::move(edit));
+    }
+  }
+  if (edits.empty()) return result;
+  // The kept characters of a word go in as they were: the whole word with its own entry, a part of it with the
+  // typed entry of those characters over the same letters when the graph has one, else the word's weight.
+  auto kept_piece = [&](size_t first, size_t last) {
+    auto entry = New<DictEntry>();
+    const size_t w = word_of[first];
+    for (size_t k = first; k < last; ++k) { entry->text += chars[k]; entry->code.push_back(code[k]); }
+    entry->weight = words[w].weight;
+    for (const DictEntry* typed : typed_words(steps[first].from, steps[last - 1].to, 16))
+      if (typed->text == entry->text) { entry->weight = typed->weight; break; }
+    return entry;
+  };
+  vector<an<DictEntry>> owned;
+  // One sentence for each option of each edit; the other runs take their own first edit's first option.
+  vector<size_t> base_of(bare.size(), edits.size());
+  for (size_t e = 0; e < edits.size(); ++e)
+    for (size_t b = 0; b < bare.size(); ++b)
+      if (base_of[b] == edits.size() && edits[e].first == bare[b].first && edits[e].last == bare[b].second) base_of[b] = e;
+  auto make_edit = [&](size_t changed, size_t option) -> an<Sentence> {
+    vector<std::pair<size_t, size_t>> chosen;  // (edit, option), ordered by position
+    for (size_t b = 0; b < bare.size(); ++b) {
+      if (edits[changed].first <= bare[b].first && bare[b].second <= edits[changed].last) {
+        if (chosen.empty() || chosen.back().first != changed) chosen.emplace_back(changed, option);
+        continue;
+      }
+      if (base_of[b] == edits.size()) return nullptr;
+      chosen.emplace_back(base_of[b], 0);
+    }
+    for (size_t k = 1; k < chosen.size(); ++k)
+      if (edits[chosen[k].first].first < edits[chosen[k - 1].first].last) return nullptr;
+    auto sentence = New<Sentence>(q.translator->language());
+    vector<std::pair<const DictEntry*, size_t>> pieces;
+    size_t c = 0;
+    for (size_t i = 0; i < steps.size();) {
+      if (c < chosen.size() && i == edits[chosen[c].first].first) {
+        for (const auto& word : edits[chosen[c].first].options[chosen[c].second].words) pieces.push_back(word);
+        i = edits[chosen[c].first].last;
+        ++c;
+        continue;
+      }
+      // A run of kept syllables within one word, up to the next edit.
+      const size_t stop = c < chosen.size() ? edits[chosen[c].first].first : steps.size();
+      size_t j = i;
+      while (j < stop && word_of[j] == word_of[i]) ++j;
+      const size_t w = word_of[i];
+      const bool whole_word = (i == 0 || word_of[i - 1] != w) && (j == steps.size() || word_of[j] != w);
+      if (whole_word) {
+        pieces.emplace_back(&words[w], steps[j - 1].to);
+      } else {
+        owned.push_back(kept_piece(i, j));
+        pieces.emplace_back(owned.back().get(), steps[j - 1].to);
+      }
+      i = j;
+    }
+    double weight = 0;
+    for (const auto& piece : pieces) weight += piece.first->weight + kWordCost;
+    for (const auto& piece : pieces) sentence->Extend(*piece.first, piece.second, weight);
+    sentence->Offset(q.start);
+    sentence->set_syllabifier(q.syllabifier);
+    sentence->set_quality(fixed.quality());
+    return sentence;
+  };
+  for (size_t e = 0; e < edits.size(); ++e)
+    for (size_t o = 0; o < edits[e].options.size(); ++o)
+      if (auto sentence = make_edit(e, o)) result.push_back(sentence);
+  return result;
 }
 
 // Whether the sentence's only corrections lie in its last word and that word spans at least three letters
@@ -82,6 +341,12 @@ void T9RescoreSentences(const T9ScriptQuery& q, const T9NgramModel* ngram, bool 
     return q.enable_correction && q.IsCorrection(sentence->code(), sentence->end() - q.start);
   };
   an<Sentence> chosen = sentences->front();
+  auto needs_fuzzy = [&](const an<Sentence>& sentence) {
+    return !ReadsWithoutFuzzy(q.syllables, sentence->code(), 0, sentence->start() - q.start, sentence->end() - q.start);
+  };
+  // The best sentence read through a fuzzy spelling when a typed one was chosen instead (see below).
+  an<Sentence> fuzzy_choice;
+  double fuzzy_score = -std::numeric_limits<double>::infinity();
   if (runners_up) {
     runners_up->clear();
     for (const auto& sentence : *sentences)
@@ -320,9 +585,17 @@ void T9RescoreSentences(const T9ScriptQuery& q, const T9NgramModel* ngram, bool 
     an<Sentence> near_choice;
     double near_score = -std::numeric_limits<double>::infinity();
     vector<std::pair<double, an<Sentence>>> ranked;
+    // 2026-11-29: a sentence read through a fuzzy spelling (模糊音) is chosen only when no sentence reads the letters as
+    // typed; otherwise the typed choice leads and the best fuzzy one follows it when it scored higher
+    // (xianglingyun: 向凌云, then 像林允). A person who typed the letters right gets what they typed first.
+    const bool plain = std::any_of(pool.begin(), pool.end(), [](const auto& s) { return !s->fuzzy_spelling(); });
     for (const auto& sentence : pool) {
       const double value = total(*sentence);
       if (runners_up) ranked.emplace_back(value, sentence);
+      if (plain && sentence->fuzzy_spelling()) {
+        if (value > fuzzy_score) { fuzzy_score = value; fuzzy_choice = sentence; }
+        continue;
+      }
       if (near_words(*sentence)) {
         if (value > near_score) { near_score = value; near_choice = sentence; }
         continue;
@@ -353,6 +626,13 @@ void T9RescoreSentences(const T9ScriptQuery& q, const T9NgramModel* ngram, bool 
         const double value = total(*sentence) + built_rime_weight * (sentence->weight() - chosen->weight()) -
                              fuzzy * fuzzy_penalty;
         if (runners_up) ranked.emplace_back(value, sentence);
+        // 2026-11-29: a built sentence read through a fuzzy spelling does not lead either when a sentence reads the
+        // letters as typed; it may follow the typed choice, as the fuzzy ones of the pool do (biedianwoha: 别点我发
+        // through h/f led).
+        if (fuzzy && plain) {
+          if (value > fuzzy_score) { fuzzy_score = value; fuzzy_choice = sentence; }
+          continue;
+        }
         if (value > near_score) { near_score = value; near_choice = sentence; }
         if (!fuzzy && value > typed_score) { typed_score = value; typed_choice = sentence; }
       }
@@ -363,6 +643,7 @@ void T9RescoreSentences(const T9ScriptQuery& q, const T9NgramModel* ngram, bool 
                        near_led->text() == chosen->text() || (typed_led && near_led->text() == typed_led->text())))
         near_led.reset();
     }
+    if (fuzzy_choice && !(fuzzy_score > std::max(chosen_score, near_score))) fuzzy_choice.reset();
     if (runners_up) {
       std::stable_sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
       runners_up->clear();
@@ -382,7 +663,8 @@ void T9RescoreSentences(const T9ScriptQuery& q, const T9NgramModel* ngram, bool 
         double value = total(*sentence);
         if (pay) {
           const string marks = sentence->correction_marks();
-          value -= slip_margin * std::max<std::ptrdiff_t>(0, std::count(marks.begin(), marks.end(), '=') - 1);
+          value -= slip_margin * (std::max<std::ptrdiff_t>(0, std::count(marks.begin(), marks.end(), '=') - 1) +
+                                  (needs_fuzzy(sentence) && !needs_fuzzy(chosen) ? 1 : 0));
         }
         if (value > fixed_score) { fixed_score = value; fixed = sentence; }
       }
@@ -426,14 +708,34 @@ void T9RescoreSentences(const T9ScriptQuery& q, const T9NgramModel* ngram, bool 
     // said. A corrected sentence among Rime's n-best now leads when the word model finds it more likely than the
     // typed choice by `slip_margin` for every corrected syllable (t9/slip_correction_margin, ln units; 0: off).
     // The typed choice follows.
+    // 2026-11-29: the correction is weighed against the typed sentence nearest to it, not only against the typed
+    // choice of the n-best. The n-best is made from each span's first dictionary words, so the sentence the letters
+    // spell as typed was often missing, and a correction then beat a typed choice that was nonsense (nageshunimaidaoleba:
+    // 那个是你买到了吧 corrects shu to shi; the typed choice was 那个数你买倒了吧, 那个书你买到了吧 never made). Before a
+    // correction leads, each of its runs of corrected words is replaced by typed words over the same letters (one
+    // word or two); the best such sentence joins the typed choice, and the correction leads only if it still wins by
+    // the margin. A correctly typed sentence keeps the first place and a slip is still corrected, without trading one
+    // for the other.
     if (slip_margin > 0 && q.enable_correction && std::isfinite(chosen_score) && !corrected(chosen)) {
+      auto slips_of = [&](const an<Sentence>& sentence) {
+        const string marks = sentence->correction_marks();
+        return std::max<std::ptrdiff_t>(1, std::count(marks.begin(), marks.end(), '=')) +
+               (needs_fuzzy(sentence) && !needs_fuzzy(chosen) ? 1 : 0);
+      };
+      const bool chosen_fuzzy = needs_fuzzy(chosen);
+      for (const auto& sentence : *sentences) {
+        if (!corrected(sentence) || total(*sentence) - slip_margin * slips_of(sentence) <= chosen_score) continue;
+        for (const auto& typed : TypedCounterparts(q, *sentence, sentence_graph)) {
+          if (corrected(typed) || (!chosen_fuzzy && needs_fuzzy(typed))) continue;
+          const double value = total(*typed);
+          if (value > chosen_score) { chosen_score = value; chosen = typed; }
+        }
+      }
       an<Sentence> fixed;
       double fixed_score = chosen_score;
       for (const auto& sentence : *sentences) {
         if (!corrected(sentence)) continue;
-        const string marks = sentence->correction_marks();
-        const auto slips = std::max<std::ptrdiff_t>(1, std::count(marks.begin(), marks.end(), '='));
-        const double value = total(*sentence) - slip_margin * slips;
+        const double value = total(*sentence) - slip_margin * slips_of(sentence);
         if (value > fixed_score) { fixed_score = value; fixed = sentence; }
       }
       if (fixed) {
@@ -449,11 +751,15 @@ void T9RescoreSentences(const T9ScriptQuery& q, const T9NgramModel* ngram, bool 
       if (typed_led) sentences->push_back(typed_led);
       if (near_led) sentences->push_back(near_led);
       sentences->push_back(chosen);
+      if (fuzzy_choice && fuzzy_choice->text() != chosen->text() && fuzzy_choice->text() != near_choice->text())
+        sentences->push_back(fuzzy_choice);
       return;
     }
   }
   sentences->clear();
   sentences->push_back(chosen);
+  if (fuzzy_choice && fuzzy_choice->text() != chosen->text())
+    sentences->push_back(fuzzy_choice);
   if (rime_best && rime_best != chosen && corrected(rime_best)) sentences->push_back(rime_best);
 }
 

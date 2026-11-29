@@ -40,6 +40,8 @@ std::set<std::string> hidden;
 std::string hidden_path;
 thread_local Context* omission_context = nullptr;
 thread_local bool omission_inserted = false;
+// The refresh after a pause put a completion of the last syllable first (TailCompletion).
+thread_local bool completion_led = false;
 thread_local an<Candidate> pending_digit_edit;
 
 std::vector<std::string> HanCharacters(const std::string& text) {
@@ -200,6 +202,24 @@ int LetterKeyEdit(const an<Candidate>& candidate, Dictionary* dict, const std::s
   return 0;
 }
 
+// Whether a reading from the pause prism only finishes the last syllable typed (2026-11-29, guangga: 广告 is
+// guang gao, its last letter not typed yet): its syllables spell the keys typed and one letter more at the end.
+// 14 keys (letters) compares the merged keys. Such a reading is a word still being typed, not a slip.
+bool TailCompletion(const an<Candidate>& candidate, Dictionary* dict, const std::string& input, bool letters) {
+  const auto phrase = As<Phrase>(Candidate::GetGenuineCandidate(candidate));
+  std::vector<std::string> syllables;
+  if (!phrase || !dict || !dict->Decode(phrase->code(), &syllables) || syllables.empty()) return false;
+  static const std::string kFrom = "qwertyuiopasdfghjkzxcvbn", kTo = "QQEETTUUOOAADDGGJJZZCCBB";
+  std::string spelt, keys;
+  for (const auto& syllable : syllables)
+    for (char c : syllable) {
+      const auto at = letters ? kFrom.find(c) : std::string::npos;
+      spelt.push_back(at == std::string::npos ? c : kTo[at]);
+    }
+  for (char c : input) if (c != '\'' && c != ' ') keys.push_back(c);
+  return !keys.empty() && spelt.size() == keys.size() + 1 && spelt.compare(0, keys.size(), keys) == 0;
+}
+
 class EditLookup : public Engine {
  public:
   EditLookup(const string& id, const string& active_dictionary) {
@@ -247,7 +267,9 @@ class PolicyTranslation : public Translation {
                     EditLookup* edits, an<Candidate> edit, BasicParticleChoices* particles, size_t particle_start,
                     bool drop_corrections = false, double correction_lead_bias = 0.0, int pause_kinds = -1,
                     const std::function<bool(const an<Candidate>&, const an<Candidate>&, bool, int, bool)>& pause_likely = nullptr,
-                    Dictionary* pause_letters = nullptr, bool merged_corrections = false)
+                    Dictionary* pause_letters = nullptr, bool merged_corrections = false,
+                    Dictionary* omission_dict = nullptr,
+                    const std::function<bool(const an<Candidate>&, const an<Candidate>&)>& completion_leads = nullptr)
       : source_(source), end_(input.size()), drop_corrections_(drop_corrections),
         merged_corrections_(merged_corrections) {
     // Bound the work independently of dictionary size. This is native candidate
@@ -558,6 +580,30 @@ class PolicyTranslation : public Translation {
         }
       }
     }
+    // 2026-11-29 (「每次准确打出的拼音都会是在候选栏靠后的位置」; jiangehao gave 减少, read through ian/iang 模糊音 and
+    // e for s, before 间隔号): when the letters as typed spell a whole dictionary word, that word comes first and a
+    // first candidate that reads them otherwise (a correction, a fuzzy syllable) follows it, one tap away. Pinyin is
+    // dense, so a slip often spells another word; the word model cannot tell which was meant, and a person who typed
+    // the letters right must not have to look for the word. Corrected words still lead where the typed letters spell
+    // no whole word, and a typed reading partly made of initials is still weighed by the rule above. 5638 correctly
+    // typed rare words and clauses (26 keys, 保守): 16 lost first place to such a reading, 2 now; of 3350 slips, the
+    // share whose first candidate is the word meant fell by 1.3 points for one wrong key in a word. Learned words keep
+    // their places.
+    // Nine keys too (2026-11-29, 模糊音 all on): 526326 gave 难道 (l for k, then n for l) before 看到, and 43632 很好 before
+    // 很大; 1855 of 5638 correctly typed words lost first place. Digits spell a word in full only through its syllables'
+    // own keys (spelt_in_full; quality_len stops at three syllables).
+    if (head_.size() >= 2) {
+      const auto top = As<Phrase>(Candidate::GetGenuineCandidate(head_.front()));
+      if (top && top->end() == end_ && top->type() != "user_phrase" && (Corrected(top) || top->fuzzy_spelling())) {
+        const auto exact = std::find_if(head_.begin() + 1, head_.end(), [&](const auto& c) {
+          const auto p = As<Phrase>(Candidate::GetGenuineCandidate(c));
+          return p && !As<Sentence>(p) && c->start() == 0 && c->end() == end_ &&
+                 ((!numeric && WholeAndSpelt(c, end_)) || p->spelt_in_full()) && !HanCharacters(p->text()).empty() &&
+                 p->type() != "completion" && !Corrected(p) && !p->fuzzy_spelling();
+        });
+        if (exact != head_.end()) std::rotate(head_.begin(), exact, exact + 1);
+      }
+    }
     // 2026-11-09「打完前面有 B站，顿一下被挤到后面」: the readings added after a pause (omission, swapped letters)
     // never push down a 26-key mixed word whose code is the whole typed input (bzhan B站, txu T恤): it keeps its
     // place among the first ten and the added readings go before or after it. Chinese words, learned ones too, still
@@ -642,6 +688,21 @@ class PolicyTranslation : public Translation {
             head_.erase(old);
           }
           seen_.insert(c->text());
+          // A dictionary word that only finishes the last syllable typed (TailCompletion) leads a first candidate
+          // that is a sentence pieced together from the letters as typed, when the word model finds the word more
+          // likely by kCompletionMargin (2026-11-29, guangga: 广告 after 光噶, third and marked 纠错; on 14 keys 逛哈).
+          // The letters as typed spell no word there, so nothing typed in full loses its place; the sentence follows.
+          // It is not marked 纠错: nothing was corrected.
+          if (completion_leads && omission_dict &&
+              As<Sentence>(Candidate::GetGenuineCandidate(head_.front())) && head_.front()->end() == end_ &&
+              !As<Sentence>(Candidate::GetGenuineCandidate(c)) && HanCharacters(c->text()).size() >= 2 &&
+              TailCompletion(c, omission_dict, input, pause_letters != nullptr) && completion_leads(c, head_.front())) {
+            head_.insert(head_.begin(), New<ShadowCandidate>(c, "cyime_omission", c->text(), c->comment(), false));
+            ++inserted;
+            omission_inserted = true;
+            completion_led = true;
+            continue;
+          }
           size_t at = 2;
           while (at < std::min<size_t>(5 + inserted, head_.size()) &&
                  (head_[at]->type() == "cyime_omission" || (corrected(head_[at]) && weight(head_[at]) >= own)))
@@ -866,7 +927,9 @@ class CandidatePolicy : public Filter {
     // one in third place, like 你老板我的小姨了吗 for 你看到我的消息了吗); a slip leaves a first candidate the model
     // finds unlikely. Without the option or the model file every edited reading is offered.
     string model;
-    if ((engine_->schema()->config()->GetDouble("t9/digit_edit_margin", &edit_margin_) || pause_gate_) &&
+    // The pause prism's completions (TailCompletion) are weighed by the model too.
+    if ((engine_->schema()->config()->GetDouble("t9/digit_edit_margin", &edit_margin_) || pause_gate_ ||
+         !omission_id_.empty()) &&
         engine_->schema()->config()->GetString("t9/ngram_model", &model) && !model.empty()) {
       const ResourceType type{"t9_ngram", "", ".lm"};
       the<ResourceResolver> resolver(Service::instance().CreateResourceResolver(type));
@@ -966,11 +1029,21 @@ class CandidatePolicy : public Filter {
     // The pause prism is opened only after a pause, never while typing.
     auto* omission = idle && OmissionLookup(input.size()) ? Omission() : nullptr;
     auto* letters = pause_letters_ ? dynamic_cast<Memory*>(omission) : nullptr;
+    auto* omission_memory = dynamic_cast<Memory*>(omission);
+    // ln units. 广告 against 光噶 (26 keys) and 逛哈 (14 keys) is beyond 7; at 2.0, four of 5638 correctly typed 14-key
+    // words gave way to a completion (能挖 to 能玩, 会被删 to 会悲伤), none from 6 on.
+    constexpr double kCompletionMargin = 6.0;
+    std::function<bool(const an<Candidate>&, const an<Candidate>&)> completion_leads;
+    if (edit_model_)
+      completion_leads = [this](const an<Candidate>& word, const an<Candidate>& first) {
+        return Likely(word->text(), first->text(), kCompletionMargin, pause_letters_ ? pause_sentence_start_ : false);
+      };
     return New<PolicyTranslation>(source, input, numeric, omission,
                                   edits, idle && numeric ? pending_digit_edit : nullptr,
                                   whole || tail ? &particles_ : nullptr, tail ? comp.back().start : 0, short_letters,
                                   correction_lead_bias_, pause_kinds, pause_likely, letters ? letters->dict() : nullptr,
-                                  merged_corrections_);
+                                  merged_corrections_, omission_memory ? omission_memory->dict() : nullptr,
+                                  completion_leads);
   }
  private:
   Translator* Omission() {
@@ -1063,7 +1136,7 @@ bool RefineOmission(rime::Context* context) {
   }
   struct Scope {
     Scope(rime::Context* ctx, an<Candidate> digit_edit, bool sentences) : sentences(sentences) {
-      omission_context = ctx; omission_inserted = false; pending_digit_edit = std::move(digit_edit);
+      omission_context = ctx; omission_inserted = false; completion_led = false; pending_digit_edit = std::move(digit_edit);
       if (sentences) rime::T9SetRefiningSentences(true);
     }
     ~Scope() {
@@ -1099,6 +1172,13 @@ bool RefineOmission(rime::Context* context) {
   }
   // The word model's sentence leads the refreshed menu: pause readings never take the first two places, so a new
   // first candidate is the sentence made in this refresh. The menu is the refreshed one.
+  // A completion of the last syllable leads (TailCompletion): the old first candidate follows it, second.
+  if (!keep && completion_led) {
+    auto before = original.menu->GetCandidateAt(0);
+    auto after = menu->GetCandidateAt(0);
+    auto second = menu->GetCandidateAt(1);
+    keep = before && after && second && after->type() == "cyime_omission" && second->text() == before->text();
+  }
   if (!keep && sentences) {
     auto before = original.menu->GetCandidateAt(0);
     auto after = menu->GetCandidateAt(0);
