@@ -79,7 +79,8 @@ public:
                    bool convert_preedit,
                    std::shared_ptr<T9SuppressionStore> suppression,
                    std::string schema,
-                   bool double_pinyin);
+                   bool double_pinyin,
+                   std::string input = std::string());
     bool Next() override;
     an<Candidate> Peek() override { return cand_; }
 
@@ -99,6 +100,8 @@ private:
     bool double_pinyin_ = false;
     std::shared_ptr<T9SuppressionStore> suppression_;
     std::string schema_;
+    // 这次组合的按键（context input）。候选没有 preedit 时（整句补全了最后一个音节，见 ConvertCurrent）按它换拼音。
+    std::string input_;
     // 拂动固定字母时，最长一档（菜单最前面那一档）的候选一个都对不上，就把被拦下的前几个照常给出，
     // 不让菜单只剩前一截短候选、后面打什么都不变（11-18）。
     size_t longest_end_ = 0;

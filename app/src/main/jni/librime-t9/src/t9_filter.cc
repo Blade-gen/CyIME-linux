@@ -384,9 +384,17 @@ void T9Translation::ConvertCurrent() {
     if (!convert_preedit_) return;  // 透传：仅缓存，不改 preedit
     // 双拼九键的英文词（无拼音注释）与中文九键一样显示单词本身。
     const std::string& comment = genuine->comment();
+    // A whole-input sentence whose last syllable the decoder completed (t9/tail_completion_weight: 4826442 is
+    // 广告, guang + the start of gao) has no preedit: Rime spells it from the syllable graph, where gao does not
+    // span the last two keys. Rime then shows the raw keys, and the code bar, which never shows digits, kept the
+    // previous key's reading: guangh and guangga both read guang'g (2026-11-29). The keys the candidate covers
+    // are converted with its reading instead, like any other candidate.
+    std::string preedit = genuine->preedit();
+    if (preedit.empty() && genuine->end() > genuine->start() && genuine->end() <= input_.size())
+        preedit = input_.substr(genuine->start(), genuine->end() - genuine->start());
     std::string converted = double_pinyin_ && !comment.empty() && comment[0] != '~'
-        ? T9ConvertDoublePinyinPreedit(genuine->preedit(), comment)
-        : T9ConvertCandidatePreedit(genuine->preedit(), genuine->comment(),
+        ? T9ConvertDoublePinyinPreedit(preedit, comment)
+        : T9ConvertCandidatePreedit(preedit, genuine->comment(),
                                     genuine->text());
     T9FLOG("ConvertCurrent: \"%s\" -> \"%s\"",
           genuine->preedit().c_str(), converted.c_str());
@@ -401,14 +409,16 @@ T9Translation::T9Translation(an<Translation> translation,
                                bool convert_preedit,
                                std::shared_ptr<T9SuppressionStore> suppression,
                                std::string schema,
-                               bool double_pinyin)
+                               bool double_pinyin,
+                               std::string input)
     : translation_(translation),
       auto_delim_(auto_delim),
       manual_delim_(manual_delim),
       convert_preedit_(convert_preedit),
       double_pinyin_(double_pinyin),
       suppression_(std::move(suppression)),
-      schema_(std::move(schema)) {
+      schema_(std::move(schema)),
+      input_(std::move(input)) {
     // 定位到第一个候选（构造时 translation 已定位在第一个候选）。
     Advance();
 }
@@ -505,9 +515,10 @@ an<Translation> T9Filter::Apply(an<Translation> translation,
     T9_PERF_SCOPED_TIMER("[T9Filter] Apply");
     if (!translation) return translation;
     // 去重由 filter 链末尾的 uniquifier 兜底，t9_filter 只做 preedit 转换。
+    const Context* context = engine_ ? engine_->context() : nullptr;
     return New<T9Translation>(translation, auto_delimiter_, manual_delimiter_,
                               convert_preedit_, suppression_, schema_,
-                              double_pinyin_);
+                              double_pinyin_, context ? context->input() : std::string());
 }
 
 #endif  // T9_ALGO_ONLY_BUILD

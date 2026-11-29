@@ -23,6 +23,13 @@ TEST(T9PreeditConverterTest, RegularThreeSyllable) {
     EXPECT_EQ(T9ConvertPreedit("5482", "ji hua"), "j hua");
 }
 
+// 整句补全了最后一个音节的候选没有 preedit，t9_filter 用它占的原按键换（2026-11-29：guangga 显示成 guang'g）。
+TEST(T9PreeditConverterTest, CompletedLastSyllableFromRawKeys) {
+    EXPECT_EQ(T9ConvertPreedit("4826442", "guang gao"), "guang ga");
+    EXPECT_EQ(T9ConvertPreedit("482644", "guang gao"), "guang g");
+    EXPECT_EQ(T9ConvertCandidatePreedit("4826442", "guang gao", "\xe5\xb9\xbf\xe5\x91\x8a"), "guang ga");
+}
+
 TEST(T9PreeditConverterTest, SeparatorInPreedit) {
     // "ji'5" + "ji kan" → "ji k"（末尾单数字 5→k）
     EXPECT_EQ(T9ConvertPreedit("ji'5", "ji kan"), "ji k");
