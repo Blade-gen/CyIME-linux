@@ -102,15 +102,18 @@ class NineKeyFuzzySettingsTest {
         SpellingPatches.setFuzzyT9Digits(app, false)
         SpellingPatches.setFuzzy(app, SpellingPatches.Fuzzy.S, true)
         assertTrue(SpellingPatches.sync(app, dir))
-        assertFalse(full.readText().contains("derive/^sh/s/"))  // 默认关：只有点读音时的近音
+        // 默认关：数字映射前面没有这组，只有点读音时的近音（在数字映射后面）。
+        assertFalse(full.readText().substringBefore("derive/[abc]/2/").contains("/^sh/s/"))
         SpellingPatches.setFuzzyT9Digits(app, true)
         assertTrue(SpellingPatches.sync(app, dir))
         for (file in listOf(full, double)) {
             val text = file.readText()
-            assertTrue(file.name, text.indexOf("derive/^sh/s/") in 0 until text.indexOf("derive/[abc]/2/"))
-            assertFalse(file.name, text.contains("derive/^n/l/"))
+            // 11-29 起这一段也降权（fuzz，同 26 键），不再写同权的 derive。
+            assertTrue(file.name, text.indexOf("fuzz/^sh/s/") in 0 until text.indexOf("derive/[abc]/2/"))
+            assertFalse(file.name, text.contains("derive/^sh/s/"))
+            assertFalse(file.name, text.contains("/^n/l/"))
         }
-        assertTrue(full.readText().indexOf("fuzz/^sh/s/") > full.readText().indexOf("derive/[wxyz]/9/"))
+        assertTrue(full.readText().lastIndexOf("fuzz/^sh/s/") > full.readText().indexOf("derive/[wxyz]/9/"))
         // 26 键的全拼方案不受这个开关影响（26 键写降权的 fuzz）。
         val qwerty = File(dir, "rime_ice.custom.yaml").readText()
         assertEquals(1, Regex(Regex.escape("fuzz/^sh/s/")).findAll(qwerty).count())
@@ -118,7 +121,7 @@ class NineKeyFuzzySettingsTest {
         assertFalse(SpellingPatches.sync(app, dir))
         SpellingPatches.setFuzzyT9Digits(app, false)
         assertTrue(SpellingPatches.sync(app, dir))
-        assertFalse(full.readText().contains("derive/^sh/s/"))
+        assertFalse(full.readText().substringBefore("derive/[abc]/2/").contains("/^sh/s/"))
         assertTrue(full.readText().contains("fuzz/^sh/s/"))
         SpellingPatches.setFuzzy(app, SpellingPatches.Fuzzy.S, false)
     }
