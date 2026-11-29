@@ -102,6 +102,16 @@ internal fun <T> nextGamepadTarget(current: GamepadBox, targets: List<Pair<T, Ga
     }.thenBy { abs(it.second.cx - anchorX) })?.first
 }
 
+/**
+ * 进候选栏时落在哪：和 [entered] 同一排、整个露在 [bar] 里（没有 [bar] 就不限）的那些里最左边的，也就是看得见的首选。
+ * 一个都不满足返回 null。
+ */
+internal fun <T> firstVisibleInRow(candidates: List<Pair<T, GamepadBox>>, entered: GamepadBox, bar: GamepadBox?): T? =
+    candidates.filter { (_, box) ->
+        !box.isEmpty && abs(box.cy - entered.cy) <= max(entered.height, 1f) * 0.5f &&
+            (bar == null || box.left >= bar.left - 1f && box.right <= bar.right + 1f)
+    }.minByOrNull { it.second.left }?.first
+
 /** 起点：按键分成行，取中间那行（26 键 ASDF 行、九键 456 行），行里离键盘横向中心最近的键（G、5）。 */
 internal fun <T> gamepadStartTarget(keys: List<Pair<T, GamepadBox>>): T? {
     val live = keys.filter { !it.second.isEmpty }
@@ -299,8 +309,19 @@ internal object GamepadFocus {
             }
         }
         if (next == null) return false
-        setFocus(next, resetAnchor = direction.horizontal)
+        // 从键盘往上进候选栏：落在首选上（栏里看得见的最左边那个），栏不跟着滑；记着的列不变，往下还回原来的键。
+        val entersBar = direction == GamepadDirection.UP && current.first.kind == GamepadTargetKind.KEY &&
+            next.kind == GamepadTargetKind.CANDIDATE && nextBox != null
+        val target = if (entersBar) firstCandidateInBar(live, layer, nextBox!!) ?: next else next
+        setFocus(target, resetAnchor = direction.horizontal)
         return true
+    }
+
+    /** 和 [entered] 同一排、整个露在候选栏里的候选中最左边那个（展开箭头不算）。 */
+    private fun firstCandidateInBar(live: List<Pair<Target, GamepadBox>>, layer: Int, entered: GamepadBox): Target? {
+        val bar = regions.values.firstOrNull { it.horizontal && it.layer == layer && it.box()?.contains(entered.cx, entered.cy) == true }?.box()
+        return firstVisibleInRow(live.filter { it.first.kind == GamepadTargetKind.CANDIDATE && it.first.role == null }
+            .map { it.first to it.second }, entered, bar)
     }
 
     /**

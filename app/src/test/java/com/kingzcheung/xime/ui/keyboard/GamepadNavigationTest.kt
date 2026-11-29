@@ -108,6 +108,16 @@ class GamepadNavigationTest {
         assertEquals("栏1", go(t9Tablet, "栏0", GamepadDirection.DOWN))
     }
 
+    @Test fun `entering the candidate bar lands on the first visible candidate`() {
+        // 从右边的键往上走，正上方是「候选三」；进栏时落在首选上。
+        val entered = at(candidates, "候选三")
+        assertEquals("候选一", firstVisibleInRow(candidates, entered, bar = null))
+        // 栏滑过了、首选只露出一半：落在整个露出来的最左边那个。
+        assertEquals("候选二", firstVisibleInRow(candidates, entered, bar = GamepadBox(10f, -10f, 100f, -2f)))
+        // 另一排的不算。
+        assertNull(firstVisibleInRow(listOf("别处" to box(0f, 40f, 20f, 8f)), entered, bar = null))
+    }
+
     @Test fun `empty boxes are never targets`() {
         val layout = listOf("a" to box(0f, 0f), "hidden" to GamepadBox(10f, 0f, 10f, 10f), "b" to box(20f, 0f))
         assertEquals("b", go(layout, "a", GamepadDirection.RIGHT))
