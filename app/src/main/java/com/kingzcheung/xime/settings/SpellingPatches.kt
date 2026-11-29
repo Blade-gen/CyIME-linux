@@ -324,9 +324,11 @@ object SpellingPatches {
     /**
      * 九键的整张拼写规则。[near] 放在数字映射之后：只有点选读音传入字母时才查近音，普通数字不扩大词图。
      * [digits] 开着时再把各组派生排在最前（同 26 键全拼、双拼的位置），先派生出近音拼音再换成数字，按数字就模糊。
+     * 这一段也降权（fuzz，同 26 键）：原来写 derive，近音和打准的同权，只比词频。11 组全开时 526326 首选难道（k 当 l、
+     * l 当 n）不是看到，43632 首选很好不是很大；5638 个打对的词里 1855 个被近音抢了第一（11-29 云端回放）。
      */
     internal fun nineKeyRules(algebra: List<String>, groups: Set<Fuzzy>, near: List<String>, digits: Boolean): List<String> =
-        (if (digits) erasedFirst(algebra, groups.flatMap { it.rules }) else emptyList()) + algebra + near
+        (if (digits) erasedFirst(algebra, groups.flatMap { it.penalized }) else emptyList()) + algebra + near
 
     /**
      * 关掉的纠错写成补丁：只写方案里本来开着的键（雾凇和由它生成的字母排列、自建布局），14 键等没有这些键的方案不写，

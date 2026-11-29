@@ -190,6 +190,9 @@ class SpellingPatchesTest {
         // 九键按数字模糊时也一样先删。
         val nine = SpellingPatches.nineKeyRules(ice, items, emptyList(), digits = true)
         assertTrue(spellingsOf(nine, "n").isEmpty())
+        // 按数字模糊的那段降权（fuzz），打准的读音排前面，同 26 键。
+        assertTrue(nine.none { it.startsWith("derive/^n/") || it.startsWith("derive/^l/") })
+        assertTrue(nine.containsAll(listOf("fuzz/^n/l/", "fuzz/^l/n/")))
         // 没开模糊音：规则表和方案一样。
         assertEquals(emptyList<String>(), SpellingPatches.erasedFirst(ice, emptyList()))
     }
