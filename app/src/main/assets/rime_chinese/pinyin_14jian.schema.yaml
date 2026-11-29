@@ -81,14 +81,16 @@ speller:
     - abbrev/^([zcs]h).+$/$1/
     - derive/^([nl])ue$/$1ve/
     # 不派生 ju/qu/xu/yu 的 v 写法：14 键上 v 和 c 同键，QC 会被读成“去”，C 就当不了声母（JQC 出不来讲清楚）。
-    - derive/un$/uen/
-    - derive/ui$/uei/
-    - derive/iu$/iou/
-    - derive/([aeiou])ng$/$1gn/
-    - derive/([dtngkhrzcs])o(u|ng)$/$1o/
-    - derive/ong$/on/
-    - derive/ao$/oa/
-    - derive/([iu])a(o|ng?)$/a$1$2/
+    # 容错拼写降权（fuzz，同九键 10-03）：原来是 derive，和打准的同权，只比词频；14 键一个键两个字母，
+    # 容错读法常常就是另一个常用词，打对的被抢第一（11-29 回放：5638 个打对的词里 30 个）。
+    - fuzz/un$/uen/
+    - fuzz/ui$/uei/
+    - fuzz/iu$/iou/
+    - fuzz/([aeiou])ng$/$1gn/
+    - fuzz/([dtngkhrzcs])o(u|ng)$/$1o/
+    - fuzz/ong$/on/
+    - fuzz/ao$/oa/
+    - fuzz/([iu])a(o|ng?)$/a$1$2/
     # 每一位可独立为精确字母或合并键，不将精确字母重新映射成歧义编码。
     - derive/^(.{0})[qw](.*)$/$1Q$2/
     - derive/^(.{0})[er](.*)$/$1E$2/
