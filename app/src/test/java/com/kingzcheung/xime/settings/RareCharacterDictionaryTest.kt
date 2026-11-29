@@ -100,6 +100,10 @@ class RareCharacterDictionaryTest {
             .filter { it.isNotBlank() && !it.startsWith("#") }.map { it.split('\t') }
         val readings = File(root, "cyime_rare_readings.txt").readLines().filter { it.isNotEmpty() }.map { it.split('\t') }
         assertTrue(listOf("谜", "mei") in readings)
+        // 他 11-29：常用字几乎不用的读音（呢 ni）也跟开关走，主词库里 呢 只读 ne；了 liao（受不了）留着。
+        assertTrue(listOf("呢", "ni") in readings)
+        assertTrue(common.any { it[0] == "呢" && it[1] == "ne" })
+        assertTrue(common.any { it[0] == "了" && it[1] == "liao" })
         readings.forEach { row ->
             assertEquals(row.toString(), 2, row.size)
             assertTrue(row.toString(), common.any { it[0] == row[0] })

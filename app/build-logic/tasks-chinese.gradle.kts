@@ -1167,6 +1167,31 @@ val prepareChineseDictionaries by tasks.registering {
         // nine keys (t9_pinyin.schema.yaml), double pinyin and 14 keys (2026-11-02) only while its switch is on (default off; 槻 gui 2026-10-31 too). Only the BMP (URO and Ext A, about 18,000): most Android fonts
         // have no glyphs for Ext B and beyond, which would show as empty boxes. Only readings 8105 already has (drops
         // 黁 nun). The large table itself is no longer bundled: the generated list is about half its size.
+        // 常用字几乎不用的读音（他 11-29：九键打 de ni 首选成了「怎么做的呢」，呢 在 8105 里读 ni 的权重是 9，读 ne 的是
+        // 150 万）：一个字的某个读音不到这个字最常用读音的万分之一，整句拿它凑字只会凑出没打的那个音。挪出主词库，和下面
+        // 大字表的少见读音一样跟生僻字开关走（默认关）。词里的读音在词库里（呢喃 ni nan、呢子），不受影响。
+        val faintReadings = ArrayList<String>()
+        run {
+            val charTable = File(root, "cn_dicts/8105.dict.yaml")
+            val lines = charTable.readLines()
+            var inBody = false
+            val rows = lines.map { line ->
+                if (!inBody) { inBody = line.trimEnd() == "..."; null }
+                else line.split('\t').takeIf { !line.startsWith("#") && it.size >= 3 && it[2].trim().toLongOrNull() != null }
+            }
+            val best = HashMap<String, Long>()
+            rows.forEach { f -> if (f != null) best.merge(f[0], f[2].trim().toLong()) { x, y -> maxOf(x, y) } }
+            val kept = lines.filterIndexed { i, _ ->
+                val f = rows[i]
+                val faint = f != null && f[2].trim().toLong() * 10000 < best.getValue(f[0])
+                if (faint) faintReadings += f!![0] + "\t" + f[1]
+                !faint
+            }
+            check("呢\tni" in faintReadings && "了\tliao" !in faintReadings && faintReadings.size in 100..400) {
+                "8105 faint readings changed: ${faintReadings.size}"
+            }
+            charTable.writeText(kept.joinToString("\n", postfix = "\n"))
+        }
         val common = HashSet<String>()
         val commonCodes = HashSet<String>()
         val commonReadings = HashMap<String, MutableSet<String>>()
@@ -1228,7 +1253,7 @@ val prepareChineseDictionaries by tasks.registering {
                 fields[1] !in commonReadings.getValue(fields[0]) && line != "雫\tna"
         }.distinct()
         check(rareReadings.any { it == "谜\tmei" } && rareReadings.size in 300..2000) { "Upstream readings changed: ${rareReadings.size}" }
-        File(root, "cyime_rare_readings.txt").writeText(rareReadings.joinToString("\n", postfix = "\n"))
+        File(root, "cyime_rare_readings.txt").writeText((rareReadings + faintReadings).distinct().joinToString("\n", postfix = "\n"))
         var largeBody = false
         val rare = largeTable.readLines().filter { line ->
             if (!largeBody) { largeBody = line.trimEnd() == "..."; return@filter false }
