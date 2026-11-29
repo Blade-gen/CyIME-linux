@@ -34,7 +34,7 @@ internal fun rememberPerformanceCostSource(): PerformanceCosts.Source? {
 }
 
 /**
- * 开关说明下面那一行“性能代价：每键 +1.2 ms（慢 4%）· 内存 +30 MB”；还没实测的写“性能代价（估算）：每键约 …”。
+ * 开关说明下面那一行“性能开销：耗电 ≈0 · 每键 +1.2 ms · 内存 +30 MB”（写法见 [PerformanceCosts.describe]）。
  * 和「已被…锁定」那行同一位置、同一字号，用次要色，不当成警告。
  */
 @Composable
@@ -112,9 +112,7 @@ internal fun PerformanceCostTotalSection(
                 Switch(checked = enabled, onCheckedChange = { onToggle(item, it) }, modifier = Modifier.padding(end = 12.dp))
             }
         }
-        fun groupCost(ids: List<PerformanceCosts.Item>) = PerformanceCosts.total(device, ids.mapTo(linkedSetOf()) { it.id }).let {
-            PerformanceCosts.Cost(it.keyMs, it.memoryMb, baselineKeyMs = it.baselineKeyMs, keyP95Ms = it.keyP95Ms.takeIf { p -> p > 0 })
-        }
+        fun groupCost(ids: List<PerformanceCosts.Item>) = PerformanceCosts.groupCost(device, ids.mapTo(linkedSetOf()) { it.id })
         val fuzzyOn = fuzzy26.filter { it.id in on }
         if (fuzzyOn.isNotEmpty()) PerformanceCosts.describe(groupCost(fuzzyOn), device)?.let { text ->
             CostDivider()

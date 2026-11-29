@@ -556,29 +556,51 @@ object PerformanceCosts {
     // ---- 文字 ----
 
     /**
-     * “耗电：键盘停着时 CPU 每分钟 +24 秒 · 每键 +1.2 ms(慢 4%) · 内存 +30 MB”。耗电不到 1 秒/分钟、每键低于测量误差、
-     * 内存不到 1 MB 的部分不写；都没有返回 null，开关下面就不出这一行（用户 11-03「这种东西还有必要写性能开销吗」）。
-     * 还没实测的数前面写「约」（用户 11-23：不准的写个大约是多少，并且标出来；11-03 说过不用写大约，以 11-23 为准）。
+     * 每项都是同样三段、同样顺序：「耗电每小时约 2.6% · 每键约 +0.5 ms · 内存约 +1 MB」，各项一眼能比
+     * （用户 11-29：「描述都不统一，前面写的内存，滑动里面写每 60 毫秒一次，莫名其妙」）。
+     * - 耗电：键盘开着不打字时多耗的电，按本机电池和屏幕换算成每小时几 %（用户 11-23）；换算是推算，一律写「约」。
+     *   读不到本机参数时按 5000 mAh、同样屏幕算。只在打字时才干活的东西停着不耗电，这里是「≈0」，总开销也这样算。
+     * - 每键：中位多几毫秒；最慢那些键多出不少时括号里写「慢键」（引擎类开关中位只多零点几毫秒，慢键多几毫秒）。
+     * - 内存：多占几 MB。表里没这个数写「没测」，不当成 0。
+     * 小到测不出的写「≈0」。三段都是 ≈0 或没测、又没有说明时返回 null，开关下面就不出这一行
+     * （用户 11-03「这种东西还有必要写性能开销吗」）。还没实测的数写「约」（用户 11-23）。
+     * [Cost.note] 是只在某些时候才有的开销（只在滑行时、只在按删除时），用大白话接在三段后面。
      * 表里没有这项也返回 null。
      */
     fun describe(cost: Cost?, device: Device, here: Here? = null): String? {
         cost ?: return null
-        val parts = mutableListOf<String>()
-        val about = if (cost.estimated) "约 " else ""
-        cost.idleCpuSecPerMin?.let { sec ->
-            if (sec >= 1) parts += "耗电：键盘停着时 CPU 每分钟${if (cost.idleCpuEstimated) "约" else ""} +${sec.roundToInt()} 秒" +
-                (drainPercentPerHour(sec, cost.idleRenderShare, device, here)?.let { "(本机约每小时 ${percentText(it)} 电)" } ?: "")
+        val about = if (cost.estimated) "约" else ""
+        val idle = cost.idleCpuSecPerMin?.takeIf { it >= 1 }
+        val key = cost.keyMs?.takeIf { it >= device.noiseMs }
+        val slow = cost.keyP95Ms?.takeIf { it >= device.noiseMs }
+        val memory = cost.memoryMb?.takeIf { it >= 1 }
+        val note = cost.note?.takeIf { it.isNotBlank() }
+        if (idle == null && key == null && slow == null && memory == null && note == null) return null
+        val drain = idle?.let { drainPercentPerHour(it, cost.idleRenderShare, device, here ?: Here(null, null)) }
+        val drainText = when {
+            drain == null -> "耗电 $NEGLIGIBLE"
+            drain < 0.1 -> "耗电每小时不到 0.1%"
+            else -> "耗电每小时约 ${percentText(drain)}"
         }
-        cost.keyMs?.let { ms ->
-            if (ms >= device.noiseMs) parts += "每键${about.trimEnd()} +${oneDecimal(ms)} ms(慢 ${percent(ms, cost.baselineKeyMs ?: device.baseline.keyMs)}%)"
+        val keyText = when {
+            key != null && slow != null -> "每键$about +${oneDecimal(key)} ms(慢键 +${oneDecimal(slow)} ms)"
+            key != null -> "每键$about +${oneDecimal(key)} ms"
+            slow != null -> "每键 $NEGLIGIBLE(慢键 +${oneDecimal(slow)} ms)"
+            cost.keyMs == null && cost.keyP95Ms == null -> "每键没测"
+            else -> "每键 $NEGLIGIBLE"
         }
-        cost.keyP95Ms?.let { ms -> if (ms >= device.noiseMs) parts += "慢键${about.trimEnd()} +${oneDecimal(ms)} ms" }
-        cost.memoryMb?.let { mb -> if (mb >= 1) parts += "内存${about.trimEnd()} +${mb.roundToInt()} MB" }
-        cost.note?.takeIf { it.isNotBlank() }?.let { parts += it }
-        return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+        val memoryText = when {
+            memory != null -> "内存$about +${memory.roundToInt()} MB"
+            cost.memoryMb == null -> "内存没测"
+            else -> "内存 $NEGLIGIBLE"
+        }
+        return listOfNotNull(drainText, keyText, memoryText, note).joinToString(" · ")
     }
 
-    /** 开关下面那一行：“性能开销：每键 +1.2 ms（慢 4%）”，别的机器测的补上是哪台；没有值得说的开销不出这一行。 */
+    /** 小到测不出（耗电不到 1 秒 CPU/分钟、每键低于测量误差、内存不到 1 MB）。 */
+    const val NEGLIGIBLE = "≈0"
+
+    /** 开关下面那一行：“性能开销：耗电 ≈0 · 每键 +1.2 ms · 内存 +30 MB”，别的机器测的补上是哪台；没有值得说的开销不出这一行。 */
     fun note(source: Source, id: String, label: String = "性能开销"): String? {
         val cost = source.device.items[id]
         val text = describe(cost, source.device, source.here) ?: return null
@@ -596,8 +618,18 @@ object PerformanceCosts {
         val total = total(source.device, ids)
         if (total.items.isEmpty()) return null
         val estimated = total.estimated.isNotEmpty()
-        val text = describe(Cost(total.keyMs, total.memoryMb, total.baselineKeyMs, estimated = estimated), source.device, source.here) ?: return null
+        val text = describe(groupCost(source.device, ids), source.device, source.here) ?: return null
         return "$label：$text" + if (estimated) "" else reference(source)
+    }
+
+    /**
+     * 几项合起来当一项写（模糊音各组）：每键、慢键、内存按 [total] 合计；各项都没有内存数时内存写「没测」，不写 ≈0。
+     */
+    fun groupCost(device: Device, ids: Set<String>): Cost {
+        val total = total(device, ids)
+        val costs = total.items.map { it.second }
+        return Cost(total.keyMs, total.memoryMb.takeIf { costs.any { it.memoryMb != null } }, total.baselineKeyMs,
+            estimated = total.estimated.isNotEmpty(), keyP95Ms = total.keyP95Ms.takeIf { it > 0 })
     }
 
     private fun reference(source: Source) = when {

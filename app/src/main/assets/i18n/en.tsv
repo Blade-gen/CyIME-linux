@@ -4329,3 +4329,22 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 删除 {0}？它不是 CyIME 认得的版本，删除后不能恢复。	Delete {0}? It isn't a version CyIME recognizes. This can't be undone.
 认不出版本	Unknown version
 和「{0}」同名，挡着它安装	Same name as “{0}”, blocking its install
+耗电 ≈0	Battery ≈0
+耗电每小时约 {0}	Battery about {0}/hour
+耗电每小时不到 0.1%	Battery under 0.1%/hour
+每键 ≈0	Per key ≈0
+每键没测	Per key not measured
+每键 +{0} ms	Per key +{0} ms
+每键 +{0} ms(慢键 +{1} ms)	Per key +{0} ms (slow keys +{1} ms)
+每键约 +{0} ms(慢键 +{1} ms)	Per key about +{0} ms (slow keys +{1} ms)
+每键 ≈0(慢键 +{0} ms)	Per key ≈0 (slow keys +{0} ms)
+内存 ≈0	Memory ≈0
+内存没测	Memory not measured
+内存约 +{0} MB	Memory about +{0} MB
+只在滑行时边滑边认词，多用些 CPU；点按打字不受影响	Only while gliding: words are recognized as you slide, using a bit more CPU. Tapping is unaffected
+只在按删除时多画约 0.2 秒	Only when you press Delete: about 0.2 s of extra drawing
+只在点空格、回车时多画约 0.4 秒	Only when you tap Space or Enter: about 0.4 s of extra drawing
+只在切大小写时多画一下	Only when you switch case: a moment of extra drawing
+只在按住有长按的键时多画，到长按生效为止	Only while holding a key with a long-press action, until it triggers
+只在按住空格移光标时多画	Only while holding Space to move the cursor
+只在听写时多画，每秒最多 12 次	Only while dictating, at most 12 times a second
