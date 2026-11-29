@@ -1934,7 +1934,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
      * Opens the clipboard search bar above the keyboard. It types through the tool-panel input
      * channel; the engine is incognito meanwhile, so nothing typed into search is learned.
      */
-    internal fun openClipboardSearch() {
+    internal fun openClipboardSearch(emoji: Boolean = false) {
         if (uiState.value.toolPanelVisible) closeToolPanel()
         // One keyboard editor at a time: an open edit form would take the chosen candidates, and
         // closing it later reopened the board under the search (two clipboards, user 10-23).
@@ -1944,7 +1944,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         // restoring a saved copy of it on close once let a password field learn.
         privacy.setClipboardSearch(true)
         clipboardManager.boardQuery.value = ""
-        uiState.value = uiState.value.copy(clipboardSearchVisible = true, toolPanelInputFocused = true, enterKeyText = "完成")
+        uiState.value = uiState.value.copy(clipboardSearchVisible = true, emojiSearch = emoji, toolPanelInputFocused = true,
+            enterKeyText = "完成")
         fitClipboardSearchOnShortScreen()
     }
 
@@ -1986,23 +1987,40 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     internal fun closeClipboardSearch(openBoard: Boolean, keepQuery: Boolean = false) {
         if (!uiState.value.clipboardSearchVisible) return
+        // Emoji search borrows the field's query; the clipboard board must never keep an emoji word as its filter.
+        val emoji = uiState.value.emojiSearch
         stopVoiceForClosedEditor(ToolPanelEditTextHolder.editText)
-        if (!keepQuery) clipboardManager.boardQuery.value = ""
+        if (!keepQuery || emoji) clipboardManager.boardQuery.value = ""
         if (candidateState.value.isComposing) {
             keyRouter.postRimeJob { keyRouter.endQueuedComposition(); withContext(Dispatchers.Main) { updateUI() } }
         }
-        uiState.value = uiState.value.copy(clipboardSearchVisible = false, toolPanelInputFocused = false,
+        uiState.value = uiState.value.copy(clipboardSearchVisible = false, emojiSearch = false, toolPanelInputFocused = false,
             enterKeyText = editorEnterKeyText())
         ToolPanelEditTextHolder.editText = null
         privacy.setClipboardSearch(false)
         restoreDisplayAfterClipboardSearch()
-        if (openBoard) keyboardViewModel.showOverlay(OverlayRoute.Clipboard(0))
+        // Closing (X, Back, Enter) goes back to the panel search was opened from.
+        if (openBoard) keyboardViewModel.showOverlay(if (emoji) OverlayRoute.Emoji else OverlayRoute.Clipboard(0))
     }
 
     /** Enter in the search bar: the keyboard goes away and the clipboard keeps showing the matches. */
     internal fun submitClipboardSearch() {
+        // Emoji search has no board to hand the words to: Enter goes back to the emoji panel, like X.
+        if (uiState.value.emojiSearch) { closeClipboardSearch(openBoard = true); return }
         clipboardManager.boardQuery.value = ToolPanelEditTextHolder.editText?.text?.toString()?.trim().orEmpty()
         closeClipboardSearch(openBoard = true, keepQuery = true)
+    }
+
+    /**
+     * An emoji tapped in the search results. Search closes first (anything committed while it is open
+     * would go into the search field), back to the emoji panel, then the emoji goes into the text the
+     * same way a tap in the panel does, and into the panel's 最近使用.
+     */
+    internal fun selectEmojiSearchResult(emoji: String) {
+        com.kingzcheung.xime.data.RecentUsageStore.record(this, com.kingzcheung.xime.data.RecentUsageStore.KEY_RECENT_EMOJIS, emoji)
+        closeClipboardSearch(openBoard = true)
+        val callbacks = keyboardCallbacks ?: return
+        (callbacks.onCommitExactText ?: callbacks.onCommitText)?.invoke(emoji)
     }
 
     /** A result goes through the normal clipboard paste, so a fixed record stays private. */
@@ -3023,6 +3041,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                     toolPanelVisible = state.toolPanelVisible,
                                     toolPanelInputFocused = state.toolPanelInputFocused,
                                     clipboardSearchVisible = state.clipboardSearchVisible,
+                                    emojiSearch = state.emojiSearch,
                                     clipboardSearchResultsHeight = clipboardSearchResultsHeight,
                                     clipboardSearchInline = clipboardSearchInline,
                                     toolPanelCompact = toolPanelCompact,

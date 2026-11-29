@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -76,6 +77,18 @@ internal fun ExpressionTab(label: String, chosen: Boolean, textColor: Color, acc
         .clickable(role = Role.Tab, onClick = onClick).padding(horizontal = 6.dp, vertical = PanelCategoryVerticalPadding),
         contentAlignment = Alignment.Center) {
         Text(label, color = textColor, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1)
+    }
+}
+
+/** 分类条上的图标按钮（表情面板的搜索）：和分类签一样高、一样的圆角。 */
+@Composable
+internal fun ExpressionIconAction(icon: ImageVector, description: String, textColor: Color,
+    modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(modifier.size(PanelCategoryHeight).clip(RoundedCornerShape(8.dp))
+        .semantics { contentDescription = description }
+        .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center) {
+        Icon(icon, null, Modifier.size(18.dp), tint = textColor.copy(alpha = .8f))
     }
 }
 

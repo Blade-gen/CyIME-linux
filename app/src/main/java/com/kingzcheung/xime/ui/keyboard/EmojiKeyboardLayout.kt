@@ -14,6 +14,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -64,6 +66,8 @@ fun EmojiKeyboardLayout(
     pickedKaomoji: ArrayDeque<String> = remember { ArrayDeque() },
     /** 删除键按下：按键音和振动（同 26 键删除键）。 */
     onDeletePress: (() -> Unit)? = null,
+    /** 打开表情搜索（键盘上方的搜索框，同剪贴板搜索）；null 时没有搜索按钮。 */
+    onOpenSearch: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     // 上次在 Emoji 还是颜文字，打开回到那里。
@@ -85,7 +89,7 @@ fun EmojiKeyboardLayout(
             leadingTabs = modeTabs, onCategoryFeedback = onHapticFeedback, onDeleteFace = onDeleteFace,
             picked = pickedKaomoji, onDeletePress = onDeletePress)
         else EmojiContent(onEmojiSelect, onImageEmojiSelect, backgroundColor, textColor,
-            accentColor, onHapticFeedback, modeTabs, onDeletePress)
+            accentColor, onHapticFeedback, modeTabs, onDeletePress, onOpenSearch)
     }
 }
 
@@ -99,6 +103,7 @@ private fun EmojiContent(
     onHapticFeedback: (() -> Unit)?,
     leadingTabs: @Composable RowScope.() -> Unit,
     onDeletePress: (() -> Unit)?,
+    onOpenSearch: (() -> Unit)?,
 ) {
     val context = LocalContext.current
     val clipboardManager = remember { ClipboardManager.getInstance(context) }
@@ -162,6 +167,11 @@ private fun EmojiContent(
     }
     Column(Modifier.fillMaxSize().onPlaced { panelCoords[0] = it }) {
         ExpressionPanelBar(textColor, { onEmojiSelect("delete") }, leadingTabs, onDeletePress = onDeletePress) {
+            // 搜索放在分类最前面（11-29「像 Gboard 那样」），点了换成键盘上方的搜索框。
+            onOpenSearch?.let { open ->
+                ExpressionIconAction(Icons.Default.Search, "搜索表情", textColor,
+                    Modifier.testTag("emoji-search"), onClick = open)
+            }
             LazyRow(Modifier.weight(1f).wheelPages(pager).testTag("emoji-categories"), state = tabs,
                 horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 itemsIndexed(categories) { index, category ->

@@ -490,6 +490,8 @@ internal fun rememberImeKeyboardCallbacks(
             onClipboardSearchClose = { service.closeClipboardSearch(openBoard = true) },
             onClipboardSearchSubmit = { service.submitClipboardSearch() },
             onClipboardSearchSelect = { text -> service.selectClipboardSearchResult(text, view) },
+            onEmojiSearchOpen = { service.openClipboardSearch(emoji = true) },
+            onEmojiSearchSelect = { emoji -> service.selectEmojiSearchResult(emoji) },
             onClipboardSearchImageSelect = { image ->
                 service.feedbackManager.clipboardCommitFeedback(view)
                 // Leave search first: an image never goes into the search field.

@@ -1399,16 +1399,25 @@ fun KeyboardView(
 
             // 剪贴板搜索：键盘尺寸和位置不变。搜索框就是工具面板（同一组件、同一位置）；
             // 上面是剪贴板，用剪贴板上拉展开的高度和动画打开，只显示搜索结果。
+            // 表情搜索用同一个搜索框、同一套边打边筛（11-29「剪贴板搜索应该是同一套」），上面换成表情。
             if (state.clipboardSearchVisible) {
                 val clipboardContext = androidx.compose.ui.platform.LocalContext.current
                 val clipboard = remember(clipboardContext) {
                     com.kingzcheung.xime.clipboard.ClipboardManager.getInstance(clipboardContext) }
-                ClipboardSearchResults(clipboard, candidateState, isT9Schema(state.currentSchemaId), state.inputProfile,
+                if (state.emojiSearch) EmojiSearchResults(clipboard, candidateState, isT9Schema(state.currentSchemaId),
+                    state.inputProfile, keyboardBgColor, keyTextColor,
+                    onSelect = { emoji ->
+                        val down = callbacks.onKeyPressDown
+                        if (down != null) down(emoji) else onHapticFeedback?.invoke()
+                        callbacks.onEmojiSearchSelect?.invoke(emoji)
+                    },
+                    modifier = Modifier.fillMaxWidth().height(state.clipboardSearchResultsHeight.dp))
+                else ClipboardSearchResults(clipboard, candidateState, isT9Schema(state.currentSchemaId), state.inputProfile,
                     state.clipboardItems, callbacks, viewModel::removeClipboardItems,
                     Modifier.fillMaxWidth().height(state.clipboardSearchResultsHeight.dp),
                     showControls = !state.clipboardSearchInline)
                 ToolPanel(
-                    title = "搜索剪贴板",
+                    title = if (state.emojiSearch) "搜索表情" else "搜索剪贴板",
                     isFocused = true,
                     backgroundColor = Color.Transparent,
                     textColor = keyTextColor,
@@ -1417,7 +1426,7 @@ fun KeyboardView(
                     onClose = { callbacks.onClipboardSearchClose?.invoke() },
                     onFocusChange = { focused -> callbacks.onToolPanelFocusChange?.invoke(focused) },
                     heightDp = clipboardSearchPanelHeight(state.clipboardSearchInline),
-                    hint = "文字或拼音首字母",
+                    hint = if (state.emojiSearch) "中文、拼音首字母或英文" else "文字或拼音首字母",
                     statusText = "",
                     singleLine = true,
                     onTextChange = { clipboard.boardQuery.value = it },
@@ -2829,6 +2838,7 @@ fun KeyboardView(
                         )
                     }
                     is OverlayRoute.Emoji -> EmojiKeyboardLayout(
+                        onOpenSearch = callbacks.onEmojiSearchOpen?.let { open -> { toolbarFeedback(); open() } },
                         onDeleteFace = callbacks.onDeleteKaomoji,
                         pickedKaomoji = pickedKaomoji,
                         // 按键音和振动走主键盘同一条路（onKeyPressDown），跟设置里的按键音、振动一致；

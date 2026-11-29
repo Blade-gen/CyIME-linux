@@ -59,6 +59,20 @@ class EmojiPanelNavigationTest {
         rule.onNodeWithTag("emoji-category:1").assertIsSelected()
     }
 
+    @Test fun searchButtonOpensSearchAndIsOnlyOnTheEmojiSide() {
+        var opened = 0
+        categories.value = com.kingzcheung.xime.data.EmojiData.categories
+        rule.setContent { CompositionLocalProvider(LocalDensity provides Density(1f)) { MaterialTheme {
+            EmojiKeyboardLayout(onEmojiSelect = {}, onBack = {}, backgroundColor = Color(0xFF211E29),
+                textColor = Color.White, accentColor = Color(0xFFCEB7F7), modifier = Modifier.size(400.dp, 184.dp),
+                onOpenSearch = { opened++ })
+        } } }
+        rule.onNodeWithTag("emoji-search").assertIsDisplayed().performClick()
+        org.junit.Assert.assertEquals(1, opened)
+        rule.onNodeWithTag("expression-kaomoji").performClick()
+        rule.onNodeWithTag("emoji-search").assertDoesNotExist()
+    }
+
     @Test fun reopensOnTheLastBrowsedCategory() {
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         RecentUsageStore.record(context, RecentUsageStore.KEY_RECENT_EMOJIS, "😀")

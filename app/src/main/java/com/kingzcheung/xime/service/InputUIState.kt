@@ -89,6 +89,8 @@ data class InputUIState(
     val toolPanelInputFocused: Boolean = false,
     /** The clipboard search bar above the keyboard is open; it types through the tool-panel input channel. */
     val clipboardSearchVisible: Boolean = false,
+    /** The search bar searches emoji (opened from the emoji panel) instead of the clipboard; same bar, same keys. */
+    val emojiSearch: Boolean = false,
     /** > 0 while clipboard search runs in a minimized floating keyboard because the screen was too short. */
     val clipboardSearchFloatingHeightDp: Int = 0,
     /** 当前打开面板的插件 id。 */

@@ -119,6 +119,8 @@ data class KeyboardUiState(
     val toolPanelVisible: Boolean = false,
     val toolPanelInputFocused: Boolean = false,
     val clipboardSearchVisible: Boolean = false,
+    /** The search bar searches emoji instead of the clipboard (see InputUIState.emojiSearch). */
+    val emojiSearch: Boolean = false,
     /** Height of the clipboard results above the search bar: the board's pulled-up height minus keyboard and bar. */
     val clipboardSearchResultsHeight: Int = 0,
     /** Search bar on one row and results without their category row (short screens). */
