@@ -47,6 +47,11 @@ data class HardwareKeyboardOptions(
      * 默认开：只在接了手柄、键盘显示着、按了手柄的键时才起作用；键盘收起时手柄照旧交给游戏。
      */
     val gamepad: Boolean = true,
+    /**
+     * 显示工具条（注音用户 11-29：竖着的工具条放哪都挡内容，想关掉）。关掉后不画工具条，
+     * 只在打字时出拼音和候选窗；联想也放进候选窗。快捷键照旧。默认开（和原来一样）。
+     */
+    val showToolbar: Boolean = true,
 )
 
 /** 实体键盘浮窗可以固定的四条边；[key] 是存在设置里的值。 */
@@ -84,6 +89,7 @@ object HardwareKeyboardPreferences {
             toolbarHandwriting = p.getBoolean(PREFIX + "toolbar_handwriting", true),
             mouseSideButtons = p.getBoolean(PREFIX + "mouse_side_buttons", false),
             gamepad = p.getBoolean(PREFIX + "gamepad", true),
+            showToolbar = p.getBoolean(PREFIX + "show_toolbar", true),
         )
     }
     private const val PASSTHROUGH_APPS = "passthrough_apps"
@@ -125,7 +131,8 @@ object HardwareKeyboardPreferences {
         require(key in setOf("ctrl_space", "shift_tap", "follow_cursor", "avoid_editor", "dock_edge",
             "page_minus_equals", "page_brackets", "page_comma_period", "bottom_bar", "association_in_window",
             "game_passthrough", "tool_shortcuts", "lock_position",
-            "toolbar_emoji", "toolbar_clipboard", "toolbar_voice", "toolbar_handwriting", "mouse_side_buttons", "gamepad"))
+            "toolbar_emoji", "toolbar_clipboard", "toolbar_voice", "toolbar_handwriting", "mouse_side_buttons", "gamepad",
+            "show_toolbar"))
         SettingsPreferences.getPrefsPublic(context).edit().putBoolean(PREFIX + key, enabled).apply()
     }
 }

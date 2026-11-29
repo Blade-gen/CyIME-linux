@@ -4352,3 +4352,7 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 手柄操作	Game controller typing
 键盘显示时，用手柄选键打字	While the keyboard is shown, pick and press keys with a controller
 十字键选键，A 按下，X 删除，Y 空格，B 返回；LB、RB 翻候选，LT 大写，RT 换语言，Start 回车，Select 符号。手指碰屏幕就回到触屏。	D-pad picks a key, A presses it, X deletes, Y is Space, B goes back; LB and RB page candidates, LT is Shift, RT switches language, Start is Enter, Select opens symbols. Touch the screen to go back to touch.
+显示工具条	Show toolbar
+关掉后只在打字时显示候选窗，快捷键照常能用	When off, only the candidate window shows while typing; shortcuts still work
+工具条关着，这项不起作用	Has no effect while the toolbar is off
+工具条关着，联想都在候选窗里	The toolbar is off, so suggestions show in the candidate window

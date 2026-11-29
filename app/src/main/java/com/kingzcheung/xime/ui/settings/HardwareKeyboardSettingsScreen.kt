@@ -55,6 +55,12 @@ fun HardwareKeyboardSettingsContent(onBack: () -> Unit) {
             // 固定在某一边时，靠边停靠、锁定这两项用不上：置灰写明，存的值不变（用户 11-20 转来的反馈）。
             // 跟随光标、避开输入区域照样管候选卡：固定的只是工具条，候选跟到正在打字的那一行旁边（用户 11-22）。
             val fixedNote = options.fixedEdge?.let { "浮窗固定在${it.label}，这项不起作用" }
+            // 工具条可以整个关掉（注音用户 11-29：竖着的工具条放哪都挡内容）。关着时只管工具条的几项置灰，存的值不变；
+            // 联想跟着进候选窗，那一项也置灰。
+            val hiddenNote = if (options.showToolbar) null else "工具条关着，这项不起作用"
+            HardwareOption("显示工具条", "关掉后只在打字时显示候选窗，快捷键照常能用", options.showToolbar) {
+                save("show_toolbar", it)
+            }
             FloatingBarEdgeOption(options.fixedEdge) {
                 HardwareKeyboardPreferences.setFixedEdge(context, it)
                 options = HardwareKeyboardPreferences.read(context)
@@ -62,29 +68,34 @@ fun HardwareKeyboardSettingsContent(onBack: () -> Unit) {
             HardwareOption("候选跟随光标", "候选窗显示在光标旁边", options.followCursor) { save("follow_cursor", it) }
             // 联想词和英文直接输入的补全都只在「智能联想」开着时才有（11-23 起补全也归它管）；「英文出短语」、邮箱后缀照样按这项放，所以不置灰（#526）。
             HardwareOption("联想也显示在候选窗", "联想词和英文补全也显示在候选浮窗里",
-                options.associationInWindow) { save("association_in_window", it) }
+                options.associationInWindow || !options.showToolbar,
+                lockMessage = if (options.showToolbar) null else "工具条关着，联想都在候选窗里") { save("association_in_window", it) }
             HardwareOption("自动避开输入区域", "浮窗不挡住正在输入的地方", options.avoidEditor) { save("avoid_editor", it) }
             HardwareOption("靠边停靠", "浮窗拖到屏幕边缘时贴边停靠", options.dockAtEdge,
-                lockMessage = fixedNote) { save("dock_edge", it) }
+                lockMessage = hiddenNote ?: fixedNote) { save("dock_edge", it) }
             // 原「底边使用三星式通栏」（用户 11-01 改名「底部候选」）：只在停靠到底边时起作用（HardwareKeyboardToolbar 里
             // samsungBottomBar && bottomDocked），所以只在开着靠边停靠时显示；存的值不变。
-            if (options.fixedEdge == null && options.dockAtEdge ||
-                options.fixedEdge == com.kingzcheung.xime.settings.HardwareToolbarEdge.BOTTOM) {
+            if (options.showToolbar && (options.fixedEdge == null && options.dockAtEdge ||
+                options.fixedEdge == com.kingzcheung.xime.settings.HardwareToolbarEdge.BOTTOM)) {
                 HardwareOption("底部候选", "停靠底边时候选栏铺满屏幕宽度",
                     options.bottomBar) { save("bottom_bar", it) }
                 BottomCandidatesLegend(options.bottomBar)
             }
             HardwareOption("锁定浮窗位置", "工具条固定在当前位置", options.lockPosition,
-                lockMessage = fixedNote) { save("lock_position", it) }
+                lockMessage = hiddenNote ?: fixedNote) { save("lock_position", it) }
             Text(if (options.lockPosition || options.fixedEdge != null) "长按语言键选择语言。" else "拖动浮条可移动位置；长按语言键选择语言。",
                 style = MaterialTheme.typography.bodyMedium)
             // 浮窗上放哪些按钮（11-27）：展开屏幕键盘、语言键一直在。
             Text("浮窗按钮", style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.settingsSearchAnchor("浮窗按钮", bleed = 8.dp, bleedVertical = 4.dp).fillMaxWidth())
-            HardwareOption("表情", "浮窗上放表情按钮", options.toolbarEmoji) { save("toolbar_emoji", it) }
-            HardwareOption("剪贴板", "浮窗上放剪贴板按钮", options.toolbarClipboard) { save("toolbar_clipboard", it) }
-            HardwareOption("语音", "浮窗上放语音按钮", options.toolbarVoice) { save("toolbar_voice", it) }
-            HardwareOption("手写", "浮窗上放手写按钮，手写板里可切公式", options.toolbarHandwriting) { save("toolbar_handwriting", it) }
+            HardwareOption("表情", "浮窗上放表情按钮", options.toolbarEmoji,
+                lockMessage = hiddenNote) { save("toolbar_emoji", it) }
+            HardwareOption("剪贴板", "浮窗上放剪贴板按钮", options.toolbarClipboard,
+                lockMessage = hiddenNote) { save("toolbar_clipboard", it) }
+            HardwareOption("语音", "浮窗上放语音按钮", options.toolbarVoice,
+                lockMessage = hiddenNote) { save("toolbar_voice", it) }
+            HardwareOption("手写", "浮窗上放手写按钮，手写板里可切公式", options.toolbarHandwriting,
+                lockMessage = hiddenNote) { save("toolbar_handwriting", it) }
             Text("鼠标", style = MaterialTheme.typography.titleMedium)
             HardwareOption("鼠标侧键", "打字时后退键删一个字母，前进键等于空格", options.mouseSideButtons) {
                 save("mouse_side_buttons", it)

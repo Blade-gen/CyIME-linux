@@ -552,6 +552,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private var hardwareViewportHeightDp = 0f
     internal fun hardwareAssociationLimit(): Int {
         if (!uiState.value.isCompact) return PredictionManager.MAX_ASSOCIATION_COUNT + 1
+        // 联想在候选窗里（开着「联想也显示在候选窗」或关了工具条）：候选窗照 10 个编号画，按键选词也按 10 个算。
+        // 以前只看工具条放不放得下：工具条固定在左右两边（竖着放不下候选）时按 0 个算，候选窗里明明有编号，按了选不中。
+        val options = uiState.value.hardwareOptions
+        if (options.associationInWindow || !options.showToolbar) return 10
         return if (com.kingzcheung.xime.ui.keyboard.hardwareToolbarCanShowCandidates(
                 hardwareViewportWidthDp, hardwareViewportHeightDp, hardwareToolbarPositionFor(uiState.value.hardwareOptions),
                 hardwareDocksAtEdge(uiState.value.hardwareOptions))) 10 else 0
@@ -2598,7 +2602,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                             // 候选卡照样跟光标、躲开正在打字的那一行（用户 11-22）。
                             val fixedEdge = state.hardwareOptions.fixedEdge.takeUnless { hardwareExample }
                             val docksAtEdge = if (hardwareExample) state.hardwareOptions.dockAtEdge else hardwareDocksAtEdge(state.hardwareOptions)
-                            val bottomDocked = position.isBottomDocked(docksAtEdge) && maxWidth >= 336.dp
+                            // 「显示工具条」关着：不画工具条，也就没有贴底的那一条，候选都在跟着光标的候选窗里（注音用户 11-29）。
+                            val showToolbar = state.hardwareOptions.showToolbar
+                            val associationInWindow = state.hardwareOptions.associationInWindow || !showToolbar
+                            val bottomDocked = showToolbar && position.isBottomDocked(docksAtEdge) && maxWidth >= 336.dp
                             val glass = com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences(isDark).frostedGlass
                             // The keyboard backdrop supplies theme/glass color and opacity. Do not
                             // add visualMaterial here: its rim redraws an unwanted outline around
@@ -2694,7 +2701,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                     inputText = if (hardwareEnglish) "" else cand.inputText,
                                     preeditText = if (hardwareEnglish) "" else cand.shownPreedit(state.inputProfile),
                                     showPreedit = keyboardPrefs.showCodeInCandidateBar,
-                                    candidates = hardwareCandidates.windowWords(state.hardwareOptions.associationInWindow),
+                                    candidates = hardwareCandidates.windowWords(associationInWindow),
                                     hasNextPage = hardwareCandidates.hasNextPage,
                                     hasPrevPage = hardwareCandidates.hasPreviousPage,
                                     // 固定在某一边只固定工具条，候选卡照「候选跟随光标」跟到正在打字的那一行旁边（用户 11-22）。
@@ -2727,7 +2734,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                     onWheelPage = wheelPageHardwareCandidates.takeUnless { hardwareCandidates.association },
                                 )
                             }
-                            HardwareKeyboardToolbar(
+                            if (showToolbar) HardwareKeyboardToolbar(
                                 frostedGlass = glass,
                                 selectedTextColor = hardwarePalette.selectedText,
                                 accentColor = hardwarePalette.accent,
@@ -2779,7 +2786,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                         onWheelPage = wheelPageHardwareCandidates.takeUnless { hardwareCandidates.association })
                                   }
                                 },
-                                showCandidatesWhenFloating = hardwareCandidates.association && !state.hardwareOptions.associationInWindow,
+                                showCandidatesWhenFloating = hardwareCandidates.association && !associationInWindow,
                                 candidatesPending = !hardwareEnglish && pendingPrediction != 0L,
                                 // 正在打字：拼音没清空也算（字与字之间候选会短暂为空），右侧按钮不跟着进出。
                                 composing = !hardwareCandidates.association && (hardwareCandidates.words.isNotEmpty() ||
