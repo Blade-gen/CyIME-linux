@@ -23,6 +23,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.keyboard.KeyboardCallbacks
+import com.kingzcheung.xime.ui.keyboard.PreeditEditCallbacks
 import com.kingzcheung.xime.ui.keyboard.KeyboardView
 import com.kingzcheung.xime.viewmodel.KeyboardUiState
 import com.kingzcheung.xime.viewmodel.KeyboardViewModel
@@ -103,9 +104,11 @@ class FlickComboSurveyTest {
                                 keyboardWidthDp = width, fixedWidthDp = width,
                                 floatingScreenHeightDp = mode.screenH),
                                 KeyboardCallbacks(onKeyPress = { text, _ -> commits += "key:$text" },
-                                    onCandidateSelect = {}, onCommitText = { commits += "lit:$it" },
-                                    onPreeditKeyInput = { false }, onHideKeyboard = {}, onUpdateToolbarButtons = {},
-                                    onJapaneseKanaAction = { commits += "kana:$it" }),
+                                    onCandidateSelect = {}, onCommitText = { commits += "lit:$it" }, onHideKeyboard = {}, onUpdateToolbarButtons = {},
+                                    onJapaneseKanaAction = { commits += "kana:$it" },
+                                    preeditEdit = PreeditEditCallbacks(
+                                        onPreeditKeyInput = { false },
+                                    )),
                                 modifier = if (mode.floating) Modifier.requiredSize(mode.screenW.dp, mode.screenH.dp)
                                     else Modifier.requiredSize(mode.screenW.dp, (height + 44).dp))
                         }

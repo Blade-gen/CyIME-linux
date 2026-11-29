@@ -19,6 +19,7 @@ import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.keyboard.AppFonts
 import com.kingzcheung.xime.ui.keyboard.KeyboardCallbacks
+import com.kingzcheung.xime.ui.keyboard.PreeditEditCallbacks
 import com.kingzcheung.xime.ui.keyboard.KeyboardDispatchAction
 import com.kingzcheung.xime.ui.keyboard.KeyboardView
 import com.kingzcheung.xime.ui.theme.KeyboardThemes
@@ -73,13 +74,15 @@ class MergedLetterRailTest {
         val callbacks = KeyboardCallbacks(onKeyPress = { key, _ -> keys += key; show("A") },
             onCandidateSelect = { error("unexpected candidate commit") },
             onCommitText = { error("unexpected literal commit") },
-            onRequestPinyinSyllables = { _, reply ->
-                if (hold) deliver = { reply(choices()) } else reply(choices())
-            }, onSelectPinyinSyllable = { choice, index, reply ->
-                assertEquals(state.value.engineRevision, choice.engineRevision)
-                show(choice.labels[index])
-                reply(choices())
-            })
+            preeditEdit = PreeditEditCallbacks(
+                onRequestPinyinSyllables = { _, reply ->
+                    if (hold) deliver = { reply(choices()) } else reply(choices())
+                }, onSelectPinyinSyllable = { choice, index, reply ->
+                    assertEquals(state.value.engineRevision, choice.engineRevision)
+                    show(choice.labels[index])
+                    reply(choices())
+                },
+            ))
         doReturn(mock<T9InputController>()).whenever(vm).bindT9Controller(callbacks)
         rule.setContent {
             KeyboardView(vm, KeyboardUiState(currentSchemaId = schema.value, isDarkTheme = true,

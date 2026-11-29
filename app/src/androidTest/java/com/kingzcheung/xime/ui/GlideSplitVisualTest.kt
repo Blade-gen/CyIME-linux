@@ -26,6 +26,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.keyboard.KeyboardCallbacks
+import com.kingzcheung.xime.ui.keyboard.GlideCallbacks
 import com.kingzcheung.xime.ui.keyboard.KeyboardView
 import com.kingzcheung.xime.viewmodel.KeyboardUiState
 import com.kingzcheung.xime.viewmodel.KeyboardViewModel
@@ -69,7 +70,7 @@ class GlideSplitVisualTest {
                         val vm = remember { KeyboardViewModel(app) }
                         KeyboardView(vm, KeyboardUiState(currentSchemaId = schema, isAsciiMode = ascii,
                             keyboardHeightDp = 380, keyboardWidthDp = 940, fixedWidthDp = 940, isDarkTheme = true),
-                            KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {}, onGlideWord = { _, _ -> }),
+                            KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {}, glide = GlideCallbacks(onGlideWord = { _, _ -> })),
                             modifier = Modifier.size(940.dp, 380.dp))
                     }
                 }

@@ -50,7 +50,9 @@ class FastRepeatedTapTest {
                 MaterialTheme {
                     Box(Modifier.requiredSize(width.dp, height.dp)) {
                         KeyboardLayout(onKeyPress, vm, KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {},
-                            onGlideWord = { _, _ -> }, onGlideCode = { _, _, _ -> }),
+                            glide = GlideCallbacks(
+                                onGlideWord = { _, _ -> }, onGlideCode = { _, _, _ -> },
+                            )),
                             KeyboardUiState(currentSchemaId = schema, isAsciiMode = ascii), ascii,
                             Modifier.requiredSize(width.dp, height.dp))
                     }

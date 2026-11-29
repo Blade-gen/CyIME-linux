@@ -7,6 +7,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.ui.keyboard.AppFonts
 import com.kingzcheung.xime.ui.keyboard.KeyboardCallbacks
+import com.kingzcheung.xime.ui.keyboard.FloatingCallbacks
 import com.kingzcheung.xime.ui.keyboard.KeyboardDispatchAction
 import com.kingzcheung.xime.ui.keyboard.KeyboardView
 import com.kingzcheung.xime.ui.theme.KeyboardThemes
@@ -29,6 +30,6 @@ internal fun FloatingFooterScene(app: Application, record: (String) -> Unit, atB
             keyboardHeightDp = 244, floatingOffsetY = if (atBottom) 0 else 80, floatingMinOffsetY = 0,
             currentSchemaId = "rime_ice", isDarkTheme = dark),
             KeyboardCallbacks(onKeyPress = { key, _ -> record(key) }, onCandidateSelect = {},
-                onFloatingKeyboardDrag = { _, _ -> record("move") }), inputSessionManagedByHost = true)
+                floating = FloatingCallbacks(onFloatingKeyboardDrag = { _, _ -> record("move") })), inputSessionManagedByHost = true)
     }
 }

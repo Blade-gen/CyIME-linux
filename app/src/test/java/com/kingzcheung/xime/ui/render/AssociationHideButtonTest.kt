@@ -40,6 +40,7 @@ import com.kingzcheung.xime.ui.keyboard.CandidateBarState
 import com.kingzcheung.xime.ui.keyboard.CandidateBarVisuals
 import com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences
 import com.kingzcheung.xime.ui.keyboard.KeyboardCallbacks
+import com.kingzcheung.xime.ui.keyboard.CandidateMenuCallbacks
 import com.kingzcheung.xime.ui.keyboard.KeyboardView
 import com.kingzcheung.xime.ui.keyboard.LocalKeyboardInputPreferences
 import com.kingzcheung.xime.ui.theme.KeyboardThemes
@@ -146,10 +147,12 @@ class AssociationHideButtonTest {
         val snapshot = mutableStateOf(CandidateState(associationCandidates = words))
         val committed = mutableListOf<String>()
         var engineRequests = 0
-        val callbacks = KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {},
-            onRequestExpandedCandidates = { engineRequests++ }, onAssociationSelect = { index ->
+        val callbacks = KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {}, onAssociationSelect = { index ->
                 check(commitAssociationSelection(snapshot.value, index, { committed.add(it) }, { _, _ -> false }))
-            })
+            },
+            candidateMenu = CandidateMenuCallbacks(
+                onRequestExpandedCandidates = { engineRequests++ },
+            ))
         // The post-commit list is supplied by the service. A Windows UI test has no Android Rime JNI.
         doReturn(mock<T9InputController>()).whenever(viewModel).bindT9Controller(callbacks)
         rule.setContent {

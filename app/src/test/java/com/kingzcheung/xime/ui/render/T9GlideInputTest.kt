@@ -45,10 +45,11 @@ class T9GlideInputTest {
         AppFonts.initialize(rule.activity.application)
         val prefs = KeyboardInputPreferences(t9GlideTyping = enabled, t9FlickLetters = true)
         val callbacks = KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {},
-            inputAdmissionTicket = { editor }, onPreeditKeyInput = {
+            inputAdmissionTicket = { editor },
+            preeditEdit = PreeditEditCallbacks(onPreeditKeyInput = {
                 if (inPreeditEditor) input += it
                 inPreeditEditor
-            })
+            }))
         rule.setContent {
             CompositionLocalProvider(LocalKeyboardInputPreferences provides prefs) {
                 Column(Modifier.width(380.dp).testTag("keyboard")) {

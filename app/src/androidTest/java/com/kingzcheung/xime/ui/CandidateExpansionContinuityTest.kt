@@ -55,7 +55,9 @@ class CandidateExpansionContinuityTest {
                     KeyboardView(vm, KeyboardUiState(currentSchemaId = "t9_pinyin"),
                         KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {},
                             isCandidateSnapshotCurrent = { it.hasSameSelectionSource(candidates.value) },
-                            onGlobalCandidateSelect = { selected = it }),
+                            candidateMenu = CandidateMenuCallbacks(
+                                onGlobalCandidateSelect = { selected = it },
+                            )),
                         modifier = Modifier.size(panelWidth, 240.dp).testTag("candidate-test-keyboard"), candidateState = candidates)
                 }
             }

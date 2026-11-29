@@ -30,6 +30,7 @@ import com.kingzcheung.xime.ui.keyboard.CandidateBarState
 import com.kingzcheung.xime.ui.keyboard.CandidateBarVisuals
 import com.kingzcheung.xime.ui.keyboard.CandidateItem
 import com.kingzcheung.xime.ui.keyboard.KeyboardCallbacks
+import com.kingzcheung.xime.ui.keyboard.CandidateMenuCallbacks
 import com.kingzcheung.xime.ui.keyboard.KeyboardLayoutState
 import com.kingzcheung.xime.ui.keyboard.KeyboardView
 import com.kingzcheung.xime.ui.theme.DividerColor
@@ -360,7 +361,9 @@ class CandidateBarTest {
                         viewModel, KeyboardUiState(currentSchemaId = "t9_pinyin"),
                         KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {},
                             isCandidateSnapshotCurrent = { it.hasSameSelectionSource(candidates.value) },
-                            onGlobalCandidateSelect = { selected = it }),
+                            candidateMenu = CandidateMenuCallbacks(
+                                onGlobalCandidateSelect = { selected = it },
+                            )),
                         modifier = Modifier.size(360.dp, 240.dp), candidateState = candidates,
                         hardwareCandidateHighlight = hardwareFocus.value,
                     )

@@ -48,17 +48,19 @@ class PinyinSyllableRailTest {
                         inputSessionId = 42, keyboardHeightDp = 276, keyboardWidthDp = 360),
                         KeyboardCallbacks(onKeyPress = { _, _ -> commits++ }, onCandidateSelect = {},
                             onCommitText = { commits++ },
-                            onRequestPinyinSyllables = { revision, reply ->
-                                requests++
-                                val result = snapshot(revision)
-                                if (holdResponse) delayed = { reply(result) } else reply(result)
-                            }, onSelectPinyinSyllable = { choices, index, reply ->
-                                assertEquals(schema.value, choices.schemaId)
-                                assertEquals(candidate.value.engineRevision, choices.engineRevision)
-                                selected = index
-                                candidate.value = candidate.value.copy(engineRevision = choices.engineRevision + 1)
-                                reply(snapshot(candidate.value.engineRevision))
-                            }), Modifier.requiredSize(360.dp, 276.dp), candidateState = candidate)
+                            preeditEdit = PreeditEditCallbacks(
+                                onRequestPinyinSyllables = { revision, reply ->
+                                    requests++
+                                    val result = snapshot(revision)
+                                    if (holdResponse) delayed = { reply(result) } else reply(result)
+                                }, onSelectPinyinSyllable = { choices, index, reply ->
+                                    assertEquals(schema.value, choices.schemaId)
+                                    assertEquals(candidate.value.engineRevision, choices.engineRevision)
+                                    selected = index
+                                    candidate.value = candidate.value.copy(engineRevision = choices.engineRevision + 1)
+                                    reply(snapshot(candidate.value.engineRevision))
+                                },
+                            )), Modifier.requiredSize(360.dp, 276.dp), candidateState = candidate)
                 }
             }
         }

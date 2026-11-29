@@ -19,6 +19,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.keyboard.KeyboardCallbacks
+import com.kingzcheung.xime.ui.keyboard.PreeditEditCallbacks
 import com.kingzcheung.xime.ui.keyboard.KeyboardView
 import com.kingzcheung.xime.ui.keyboard.SymbolInputMode
 import com.kingzcheung.xime.viewmodel.KeyboardUiState
@@ -86,9 +87,11 @@ class KeyboardSwipeIntegrationTest {
                                     keyboardWidthDp = 360, fixedWidthDp = 360, isDarkTheme = true),
                                 KeyboardCallbacks(onKeyPress = { text, _ -> commits += "key:$text" },
                                     onCandidateSelect = {}, onCommitText = { commits += "literal:$it" },
-                                    // Do not invoke Rime if a failed T9 gesture becomes an ordinary digit tap.
-                                    onPreeditKeyInput = { commits += "preedit:$it"; true },
-                                    onCursorMove = { cursorMoves += it }),
+                                    onCursorMove = { cursorMoves += it },
+                                    preeditEdit = PreeditEditCallbacks(
+                                        // Do not invoke Rime if a failed T9 gesture becomes an ordinary digit tap.
+                                        onPreeditKeyInput = { commits += "preedit:$it"; true },
+                                    )),
                                 modifier = Modifier.size(360.dp, 320.dp).testTag("swipe-keyboard"))
                         }
                     }

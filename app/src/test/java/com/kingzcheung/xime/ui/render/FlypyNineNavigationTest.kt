@@ -61,12 +61,13 @@ class FlypyNineNavigationTest {
                 val word = candidate.value.candidates[index]
                 val text = if (CandidateGlossary.swapHeld(false)) candidate.value.englishForHeldSelection(index, false) ?: word else word
                 connection.commitText(text, 1)
-            }, onGlobalCandidateSelect = { index ->
+            },
+            candidateMenu = CandidateMenuCallbacks(onGlobalCandidateSelect = { index ->
                 globalSelections += index
                 val word = candidate.value.expandedCandidates[index].text
                 val text = if (CandidateGlossary.swapHeld(false)) candidate.value.englishForHeldSelection(index, true) ?: word else word
                 connection.commitText(text, 1)
-            })
+            }))
         val t9 = mock<T9InputController> {
             on { leftPanelState } doReturn T9InputController.LeftPanelState.IDLE
             on { firstOptions } doReturn emptyList()

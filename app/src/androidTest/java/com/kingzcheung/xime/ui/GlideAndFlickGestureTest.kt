@@ -26,6 +26,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.keyboard.KeyboardCallbacks
+import com.kingzcheung.xime.ui.keyboard.GlideCallbacks
+import com.kingzcheung.xime.ui.keyboard.PreeditEditCallbacks
 import com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences
 import com.kingzcheung.xime.ui.keyboard.KeyboardView
 import com.kingzcheung.xime.ui.keyboard.SymbolInputMode
@@ -97,9 +99,13 @@ class GlideAndFlickGestureTest {
                                     keyboardHeightDp = 320, keyboardWidthDp = 520, fixedWidthDp = 520, isDarkTheme = true),
                                 KeyboardCallbacks(onKeyPress = { text, _ -> commits += "key:$text" },
                                     onCandidateSelect = {}, onCommitText = { commits += "literal:$it" },
-                                    onPreeditKeyInput = { commits += "preedit:$it"; true },
-                                    onGlideWord = { words, case -> commits += "glide:${case(words.first().word)}" },
-                                    onCursorMove = { commits += "cursor" }),
+                                    onCursorMove = { commits += "cursor" },
+                                    preeditEdit = PreeditEditCallbacks(
+                                        onPreeditKeyInput = { commits += "preedit:$it"; true },
+                                    ),
+                                    glide = GlideCallbacks(
+                                        onGlideWord = { words, case -> commits += "glide:${case(words.first().word)}" },
+                                    )),
                                 modifier = Modifier.size(520.dp, 320.dp))
                         }
                     }
