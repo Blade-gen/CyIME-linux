@@ -89,6 +89,25 @@ class GamepadNavigationTest {
         assertEquals("delete", go(t9, "3", GamepadDirection.RIGHT))
     }
 
+    /** 平板横屏九键量到的位置（11-29）：左栏四格每格 126 高，数字键每排 156 高、隔 16，两边的中心对不齐。 */
+    private val t9Tablet: List<Pair<String, GamepadBox>> = buildList {
+        for (i in 0 until 4) add("栏$i" to GamepadBox(490f, 964f + i * 126f, 760f, 1090f + i * 126f))
+        listOf("1", "2", "3", "4", "5", "6", "7", "8", "9").forEachIndexed { i, d ->
+            val left = 784f + (i % 3) * 418f
+            val top = 962f + (i / 3) * 172f
+            add(d to GamepadBox(left, top, left + 396f, top + 156f))
+        }
+    }
+
+    @Test fun `t9 up and down from a number key stay in the number column`() {
+        assertEquals("4", go(t9Tablet, "7", GamepadDirection.UP))
+        assertEquals("1", go(t9Tablet, "4", GamepadDirection.UP))
+        assertEquals("4", go(t9Tablet, "1", GamepadDirection.DOWN))
+        assertEquals("7", go(t9Tablet, "4", GamepadDirection.DOWN))
+        assertEquals("栏2", go(t9Tablet, "栏3", GamepadDirection.UP))
+        assertEquals("栏1", go(t9Tablet, "栏0", GamepadDirection.DOWN))
+    }
+
     @Test fun `empty boxes are never targets`() {
         val layout = listOf("a" to box(0f, 0f), "hidden" to GamepadBox(10f, 0f, 10f, 10f), "b" to box(20f, 0f))
         assertEquals("b", go(layout, "a", GamepadDirection.RIGHT))

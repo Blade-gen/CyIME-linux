@@ -87,7 +87,10 @@ internal fun <T> nextGamepadTarget(current: GamepadBox, targets: List<Pair<T, Ga
         dy > 1f && if (direction.dy < 0) box.bottom <= current.top + current.height * 0.5f
         else box.top >= current.bottom - current.height * 0.5f
     }
-    val nearest = ahead.minByOrNull { abs(it.second.cy - current.cy) } ?: return null
+    // 最近的一排先在左右和当前框有重叠的那些里找：九键左栏四格和三排数字键不对齐，
+    // 不这样的话从 7 往上会落到左栏的「？」（它的中心比 4 近）。没有重叠的再放宽到全部。
+    val aligned = ahead.filter { (_, box) -> min(box.right, current.right) - max(box.left, current.left) > 0f }
+    val nearest = aligned.ifEmpty { ahead }.minByOrNull { abs(it.second.cy - current.cy) } ?: return null
     val band = max(nearest.second.height, 1f) * 0.5f
     val row = ahead.filter { abs(it.second.cy - nearest.second.cy) <= band }
     return row.minWithOrNull(compareBy<Pair<T, GamepadBox>> { (_, box) ->
