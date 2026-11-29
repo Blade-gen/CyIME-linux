@@ -235,7 +235,7 @@ internal fun rememberImeKeyboardCallbacks(
             },
             onClipboardSelect = { text -> service.textCommit.selectClipboardItem(text) },
             onClipboardPartSelect = { text, source -> service.textCommit.selectClipboardItem(text, source) },
-            onClipboardRecordCommitted = { service.feedbackManager.playClipboardCommitSound() },
+            onClipboardRecordCommitted = { service.feedbackManager.clipboardCommitFeedback(view) },
             onClipboardImageSelect = { image ->
                 service.serviceScope.launch {
                     try {
@@ -489,9 +489,9 @@ internal fun rememberImeKeyboardCallbacks(
             clipboardTranslateAvailable = { service.clipboardTranslatePluginId() != null },
             onClipboardSearchClose = { service.closeClipboardSearch(openBoard = true) },
             onClipboardSearchSubmit = { service.submitClipboardSearch() },
-            onClipboardSearchSelect = { text -> service.selectClipboardSearchResult(text) },
+            onClipboardSearchSelect = { text -> service.selectClipboardSearchResult(text, view) },
             onClipboardSearchImageSelect = { image ->
-                service.feedbackManager.playClipboardCommitSound()
+                service.feedbackManager.clipboardCommitFeedback(view)
                 // Leave search first: an image never goes into the search field.
                 service.closeClipboardSearch(openBoard = false)
                 service.keyboardCallbacks?.onClipboardImageSelect?.invoke(image)

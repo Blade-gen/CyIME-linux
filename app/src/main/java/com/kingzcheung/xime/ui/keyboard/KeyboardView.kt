@@ -2831,11 +2831,19 @@ fun KeyboardView(
                     is OverlayRoute.Emoji -> EmojiKeyboardLayout(
                         onDeleteFace = callbacks.onDeleteKaomoji,
                         pickedKaomoji = pickedKaomoji,
+                        // 按键音和振动走主键盘同一条路（onKeyPressDown），跟设置里的按键音、振动一致；
+                        // 以前这里只震不响（11-29「有的没有音效、有的没有震动」）。删除键按下就给，同 26 键删除键。
+                        onDeletePress = {
+                            val down = callbacks.onKeyPressDown
+                            if (down != null) down("delete") else onHapticFeedback?.invoke()
+                        },
                         onEmojiSelect = { emoji ->
-                            onHapticFeedback?.invoke()
                             if (emoji == "delete") {
                                 callbacks.onKeyPress("delete", false)
                             } else {
+                            // 点表情、颜文字同点符号面板的格子：松手出字时给按键音和振动。
+                            val down = callbacks.onKeyPressDown
+                            if (down != null) down(emoji) else onHapticFeedback?.invoke()
                             // 顔文字和表情插件的成品文本须保留原字符，不受标点全半角影响。
                             (callbacks.onCommitExactText ?: callbacks.onCommitText)?.invoke(emoji)
                             }

@@ -61,6 +61,8 @@ fun EmojiKeyboardLayout(
     onHapticFeedback: (() -> Unit)? = null,
     onDeleteFace: ((String?) -> String?)? = null,
     pickedKaomoji: ArrayDeque<String> = remember { ArrayDeque() },
+    /** 删除键按下：按键音和振动（同 26 键删除键）。 */
+    onDeletePress: (() -> Unit)? = null,
 ) {
     var faces by remember { mutableStateOf(false) }
     val modeTabs: @Composable RowScope.() -> Unit = {
@@ -74,9 +76,9 @@ fun EmojiKeyboardLayout(
     Box(modifier.fillMaxSize().keyboardPanelBackground(backgroundColor).padding(bottom = bottomPaddingDp.dp)) {
         if (faces) KaomojiKeyboard(onEmojiSelect, textColor = textColor, accentColor = accentColor,
             leadingTabs = modeTabs, onCategoryFeedback = onHapticFeedback, onDeleteFace = onDeleteFace,
-            picked = pickedKaomoji)
+            picked = pickedKaomoji, onDeletePress = onDeletePress)
         else EmojiContent(onEmojiSelect, onImageEmojiSelect, backgroundColor, textColor,
-            accentColor, onHapticFeedback, modeTabs)
+            accentColor, onHapticFeedback, modeTabs, onDeletePress)
     }
 }
 
@@ -89,6 +91,7 @@ private fun EmojiContent(
     accentColor: Color,
     onHapticFeedback: (() -> Unit)?,
     leadingTabs: @Composable RowScope.() -> Unit,
+    onDeletePress: (() -> Unit)?,
 ) {
     val context = LocalContext.current
     val clipboardManager = remember { ClipboardManager.getInstance(context) }
@@ -133,7 +136,7 @@ private fun EmojiContent(
         if (pager.settledPage != 0) recentEmojis = updated
     }
     Column(Modifier.fillMaxSize().onPlaced { panelCoords[0] = it }) {
-        ExpressionPanelBar(textColor, { onEmojiSelect("delete") }, leadingTabs) {
+        ExpressionPanelBar(textColor, { onEmojiSelect("delete") }, leadingTabs, onDeletePress = onDeletePress) {
             LazyRow(Modifier.weight(1f).wheelPages(pager).testTag("emoji-categories"), state = tabs,
                 horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 itemsIndexed(categories) { index, category ->

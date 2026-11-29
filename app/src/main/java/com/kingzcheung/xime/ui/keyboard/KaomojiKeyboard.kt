@@ -39,6 +39,7 @@ internal fun KaomojiKeyboard(onSelect: (String) -> Unit, modifier: Modifier = Mo
     onCategoryFeedback: (() -> Unit)? = null,
     onDeleteFace: ((String?) -> String?)? = null,
     picked: ArrayDeque<String> = remember { ArrayDeque() },
+    onDeletePress: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var recent by remember { mutableStateOf(RecentUsageStore.get(context, RecentUsageStore.KEY_RECENT_KAOMOJI)) }
@@ -64,7 +65,7 @@ internal fun KaomojiKeyboard(onSelect: (String) -> Unit, modifier: Modifier = Mo
                 val last = picked.lastOrNull()
                 val removed = delete(last)
                 if (last != null && removed == last) picked.removeLast() else picked.clear()
-            } }) {
+            } }, onDeletePress = onDeletePress) {
             LazyRow(Modifier.weight(1f).wheelPages(pager).testTag("kaomoji-categories"), state = tabs,
                 horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 item {

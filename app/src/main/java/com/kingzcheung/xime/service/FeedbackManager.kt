@@ -367,11 +367,15 @@ class FeedbackManager(private val context: Context) {
         private set
 
     /**
-     * Enter sound for a clipboard record put into the text; skipped when a physical key just chose it
-     * (that key already made its own sound).
+     * Enter sound and a key vibration for a clipboard record put into the text, like the other keys
+     * (it used to sound without vibrating, 11-29). Skipped when a physical key just chose it: that key
+     * already made its own sound, and physical keys never vibrate. No [view] (nothing on screen was
+     * touched): sound only.
      */
-    fun playClipboardCommitSound(nowUptime: Long = android.os.SystemClock.uptimeMillis()) {
-        if (clipboardCommitNeedsSound(nowUptime, lastHardwareKeyUptime)) playKeySound("enter")
+    fun clipboardCommitFeedback(view: View?, nowUptime: Long = android.os.SystemClock.uptimeMillis()) {
+        if (!clipboardCommitNeedsSound(nowUptime, lastHardwareKeyUptime)) return
+        playKeySound("enter")
+        if (view != null) hapticFeedback(view, type = KeyFeedbackType.ENTER)
     }
 
     /** 外接实体键盘按下时调用；只出声，不振动。 */

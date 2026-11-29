@@ -3,6 +3,8 @@ package com.kingzcheung.xime.ui.keyboard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -10,10 +12,14 @@ import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -32,8 +38,12 @@ internal fun ExpressionPanelBar(
     textColor: Color, onDelete: () -> Unit,
     leadingTabs: @Composable RowScope.() -> Unit,
     onDeleteFace: (() -> Unit)? = null,
+    /** 按下删除键那一刻：按键音和振动同 26 键删除键，按下就给，不等松手。 */
+    onDeletePress: (() -> Unit)? = null,
     categories: @Composable RowScope.() -> Unit,
 ) {
+    // 每次重组传进来的是新 lambda，按下监听不跟着重启。
+    val deletePress by rememberUpdatedState(onDeletePress)
     Row(Modifier.fillMaxWidth().testTag("expression-controls").padding(horizontal = 4.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -42,6 +52,13 @@ internal fun ExpressionPanelBar(
         categories()
         Box(Modifier.size(PanelCategoryHeight).testTag("expression-delete").clip(RoundedCornerShape(8.dp))
             .background(textColor.copy(alpha = .12f))
+            .then(if (onDeletePress == null) Modifier else Modifier.pointerInput(Unit) {
+                // 只看按下、不消费，点按和长按照旧由下面的 combinedClickable 处理。
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    deletePress?.invoke()
+                }
+            })
             .combinedClickable(role = Role.Button, onClick = onDelete, onLongClick = onDeleteFace,
                 onLongClickLabel = if (onDeleteFace != null) "删除整个颜文字" else null),
             contentAlignment = Alignment.Center) {
