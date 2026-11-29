@@ -53,6 +53,9 @@ struct T9ScriptOptions {
   size_t t9_whole_input_phrases_ = 0;
   bool t9_prefer_user_entries_ = false;
   double t9_correction_penalty_ = -4.605170185988091;  // log(0.01): Rime's corrected-syllable credibility
+  // t9/fuzzy_initial_penalty (ln units, 0 = off): what a word pays in the nine-key sentence for each key read as the
+  // initial of a 模糊音 spelling (T9FuzzyInitials in t9_joint_decoder.cc).
+  double t9_fuzzy_initial_penalty_ = 0;
   double t9_sentence_weight_ = 0.25;
   string t9_sentence_model_;
   GramDb* t9_gram_db_ = nullptr;

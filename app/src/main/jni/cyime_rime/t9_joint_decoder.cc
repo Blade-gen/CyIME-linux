@@ -47,6 +47,35 @@ struct T9Line {
   int32_t lm_prev = ::T9NgramModel::kUnseen;  // the model word before it
 };
 
+// The fewest syllables of `code` (from `depth`) over the graph from pos to target that the keys spell only as the
+// initial of a 模糊音 spelling, or -1 when the code does not read there. Such a spelling is an abbreviation whose
+// credibility is below an abbreviation's own: a key read as an initial and that initial then read as another one (3
+// as f and f as h, so 我今天发烧了额 came out 我今天发烧了好 with all groups on, 2026-11-29). A fuzzy syllable typed in
+// full (si for shi) is not counted: that is what the person turned the group on for.
+// A spelling read as the initial of a 模糊音 syllable: an abbreviation that cost more than an abbreviation's own
+// ln 0.5 (a correction's ln 0.01 on top for a corrected one).
+static bool T9FuzzyInitialSpelling(const SpellingProperties& props) {
+  const double own_cost = -0.6931471805599453 + (props.is_correction ? -4.605170185988091 : 0.0);
+  return props.type == kAbbreviation && props.credibility < own_cost - 1e-6;
+}
+
+static int T9FuzzyInitials(const SyllableGraph& graph, const Code& code, size_t depth, size_t pos, size_t target) {
+  if (depth == code.size()) return pos == target ? 0 : -1;
+  const auto from = graph.edges.find(pos);
+  if (from == graph.edges.end()) return -1;
+  int best = -1;
+  for (const auto& to : from->second) {
+    if (to.first > target) continue;
+    const auto spelling = to.second.find(code[depth]);
+    if (spelling == to.second.end()) continue;
+    const int own = T9FuzzyInitialSpelling(spelling->second) ? 1 : 0;
+    const int rest = T9FuzzyInitials(graph, code, depth + 1, to.first, target);
+    if (rest >= 0 && (best < 0 || own + rest < best)) best = own + rest;
+    if (best == 0) break;
+  }
+  return best;
+}
+
 static double T9WholeTextPrior(GramDb* db, const string& text) {
   if (!db || utf8::distance(text.begin(), text.end()) > grammar::kMaxEncodedUnicode) return -1;
   T9_WORK_COUNT(whole_text_priors); T9_WORK_COUNT(gram_lookups);
@@ -554,6 +583,16 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
   // Extends the lines of states by the words of a graph into out (the main pass: out is states itself).
   // tail: words ending in a syllable the last digits only begin (see the tail pass below), from at most
   // tail_lines lines of each start.
+  // t9/fuzzy_initial_penalty: the syllables read through a fuzzy initial. There are none unless 模糊音 is on for the
+  // digits, and then the words are looked at only over spans that hold one, once per word (2026-11-30: looking at
+  // every word for every line cost each nine-key user 10% more time a key).
+  vector<std::pair<size_t, size_t>> fuzzy_initial_edges;
+  if (o.t9_fuzzy_initial_penalty_ > 0)
+    for (const auto& from : syllables.edges)
+      for (const auto& to : from.second)
+        if (std::any_of(to.second.begin(), to.second.end(),
+                        [](const auto& spelling) { return T9FuzzyInitialSpelling(spelling.second); }))
+          fuzzy_initial_edges.emplace_back(from.first, to.first);
   auto extend = [&](const WordGraph& words, map<size_t, vector<an<T9Line>>>& out, bool tail, size_t tail_lines) {
   for (const auto& start : words) {
     const auto found = states.find(start.first);
@@ -561,6 +600,15 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
     for (const auto& end : start.second) {
       if (end.first <= start.first || static_cast<size_t>(end.first) > total || static_cast<size_t>(end.first) <= stable) continue;
       auto& target = out[end.first];
+      vector<int> fuzzy_initials;
+      if (std::any_of(fuzzy_initial_edges.begin(), fuzzy_initial_edges.end(), [&](const auto& edge) {
+            return edge.first >= static_cast<size_t>(start.first) && edge.second <= static_cast<size_t>(end.first);
+          })) {
+        fuzzy_initials.reserve(end.second.size());
+        for (const auto& entry : end.second)
+          fuzzy_initials.push_back(T9FuzzyInitials(syllables, entry->code, 0, static_cast<size_t>(start.first),
+                                                   static_cast<size_t>(end.first)));
+      }
       size_t used = 0;
       for (const auto& previous : found->second) {
         if (tail && used++ >= tail_lines) break;
@@ -636,6 +684,11 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
           // word as if it had been typed, so charge it t9/correction_penalty (nine-key has no corrector).
           if (q.enable_correction && q.IsCorrection(entry->code, end.first, start.first))
             score += o.t9_correction_penalty_;
+          // t9/fuzzy_initial_penalty: a word reached only through a fuzzy initial (T9FuzzyInitials) pays for each.
+          if (!fuzzy_initials.empty()) {
+            const int fuzzy = fuzzy_initials[static_cast<size_t>(&entry - end.second.data())];
+            if (fuzzy > 0) score -= o.t9_fuzzy_initial_penalty_ * fuzzy;
+          }
           // Penalize abbreviated/fuzzy spans. A completed last syllable is not spelled out: it pays
           // t9/tail_completion_weight for each key still to type instead.
           double unmatched = static_cast<double>(end.first - start.first) - entry->quality_len;
