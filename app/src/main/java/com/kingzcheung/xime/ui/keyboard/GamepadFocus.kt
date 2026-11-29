@@ -360,6 +360,9 @@ internal object GamepadFocus {
 @Composable
 internal fun gamepadTarget(kind: GamepadTargetKind = GamepadTargetKind.KEY, role: GamepadRole? = null): Modifier {
     if (!GamepadFocus.enabled) return Modifier
+    // 候选和左栏每按一个键都重建一遍：没在用手柄时不登记，打字时不多花这份重组（平板量到每键约 0.5 ms）。
+    // 第一次按手柄的键 active 变了，这里跟着重组、登记，再往上走时候选已经在表里。
+    if (kind != GamepadTargetKind.KEY && !GamepadFocus.active) return Modifier
     val token = remember { Any() }
     val layer = LocalGamepadLayer.current
     // 只有能滑的栏里的（候选、左栏）和面板里的才要「选中时滑出来」；键盘上的键不多建这两样，打字时少一点开销。
