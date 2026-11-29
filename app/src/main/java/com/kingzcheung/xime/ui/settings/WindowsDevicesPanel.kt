@@ -131,15 +131,15 @@ internal fun WindowsDevicesPanelContent(
             TextButton(onClick = onRetry) { Text("重新连接") }
         }
     })
-    SettingsSection(title = if (paired == null) "连接电脑" else "添加设备", content = {
+    SettingsSection(title = if (paired == null) "连接电脑或手机" else "添加设备", content = {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = onScan, modifier = Modifier.fillMaxWidth().testTag("windows-scan-connect")) {
                 Icon(Icons.Outlined.QrCodeScanner, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text(if (paired == null) "扫码连接电脑" else "扫码添加另一台设备")
+                Text("扫码连接")
             }
-            SettingsJumpText(if (paired == null) "连不上？在电脑上选“使用二维码连接”，再用这里扫码。"
-                else "扫码可以再添加一台设备；手机或平板的二维码在它的「让其他手机或平板连接本机」里。",
+            SettingsJumpText(if (paired == null) "电脑：在电脑上选“使用二维码连接”再扫。手机、平板：在它的「让其他手机或平板连接本机」里点「显示连接二维码」再扫。"
+                else "扫码可以再添加一台设备；手机、平板的二维码在它的「让其他手机或平板连接本机」里。",
                 jumps = listOf("让其他手机或平板连接本机"),
                 style = MaterialTheme.typography.bodyMedium)
             val unpaired = devices.filterNot { peer -> saved.any { it.id == peer.id } }

@@ -79,7 +79,7 @@ fun ClipboardRelayPanel(onOpenWebDav: () -> Unit = {}) {
                     style = MaterialTheme.typography.bodyMedium)
                 if (code.isNotEmpty()) Text("已填好同步码，保存就能加入。", style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("同步码（可选）") }, singleLine = true,
-                    supportingText = { Text("加入别的设备的同步：在那台设备点「显示同步码」，用上面的「扫码连接电脑」扫，或粘贴到这里。不填就新建。") },
+                    supportingText = { Text("加入别的设备的同步：在那台设备点「显示同步码」，用上面的「扫码连接」扫，或粘贴到这里。不填就新建。") },
                     modifier = Modifier.fillMaxWidth().testTag("relay-code"))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Button(enabled = !saving, modifier = Modifier.weight(1f).testTag("relay-save"), onClick = {

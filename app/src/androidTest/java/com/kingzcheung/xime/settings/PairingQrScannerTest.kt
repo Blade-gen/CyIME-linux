@@ -57,7 +57,7 @@ class PairingQrScannerTest {
         } }
         repeat(2) { round ->
             rule.waitUntil(15000) { rule.onAllNodesWithTag("pairing-camera-ready").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
-            rule.onNodeWithText("扫码连接电脑").assertIsDisplayed()
+            rule.onNodeWithText("扫码连接").assertIsDisplayed()
             rule.onNodeWithText("从图片识别").assertIsDisplayed()
             rule.onNodeWithText("关闭").assertIsDisplayed()
             saveUiEvidence("pairing-scanner-$round", rule.onNodeWithTag("pairing-scanner"))

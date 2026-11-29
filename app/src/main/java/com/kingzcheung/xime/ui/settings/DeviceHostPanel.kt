@@ -57,7 +57,7 @@ internal fun DeviceHostPanelContent(
                 Button(onClick = onShowCode, modifier = Modifier.fillMaxWidth().testTag("device-host-show-code")) {
                     Text("显示连接二维码")
                 }
-                Text("在另一台设备上点“扫码添加另一台设备”，扫这个二维码。",
+                Text("在另一台手机或平板的剪贴板同步页点「扫码连接」，扫这个二维码。两台要连同一个 Wi-Fi。",
                     style = MaterialTheme.typography.bodyMedium)
                 devices.forEach { device ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

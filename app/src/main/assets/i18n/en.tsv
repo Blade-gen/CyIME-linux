@@ -4356,3 +4356,11 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 关掉后只在打字时显示候选窗，快捷键照常能用	When off, only the candidate window shows while typing; shortcuts still work
 工具条关着，这项不起作用	Has no effect while the toolbar is off
 工具条关着，联想都在候选窗里	The toolbar is off, so suggestions show in the candidate window
+扫码连接电脑、手机或平板，互相同步	Scan to connect a computer, phone or tablet and sync between them
+扫码连接	Scan to connect
+连接电脑或手机	Connect a computer or phone
+在另一台手机或平板的剪贴板同步页点「扫码连接」，扫这个二维码。两台要连同一个 Wi-Fi。	On the other phone or tablet, open Clipboard sync, tap “Scan to connect” and scan this code. Both must be on the same Wi-Fi.
+扫码可以再添加一台设备；手机、平板的二维码在它的「让其他手机或平板连接本机」里。	Scan a code to add another device; a phone or tablet shows its code under “Let other phones or tablets connect to this one”.
+电脑：在电脑上选“使用二维码连接”再扫。手机、平板：在它的「让其他手机或平板连接本机」里点「显示连接二维码」再扫。	Computer: choose “Connect with QR code” on it, then scan. Phone or tablet: on it, open “Let other phones or tablets connect to this one”, tap “Show connection QR code”, then scan.
+连电脑、手机或平板，用上面的「扫码连接」。	To connect a computer, phone or tablet, use “Scan to connect” above.
+加入别的设备的同步：在那台设备点「显示同步码」，用上面的「扫码连接」扫，或粘贴到这里。不填就新建。	To join another device's sync, tap “Show sync code” there, then scan it with “Scan to connect” above or paste it here. Leave empty to start a new one.

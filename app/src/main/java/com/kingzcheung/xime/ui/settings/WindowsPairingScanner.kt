@@ -105,7 +105,7 @@ internal fun WindowsPairingScanner(onDismiss: () -> Unit, onCode: (String) -> Un
         Surface(Modifier.widthIn(max = 640.dp).fillMaxWidth(.94f).fillMaxHeight(.85f)
             .testTag("pairing-scanner"), shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("扫码连接电脑", style = MaterialTheme.typography.titleLarge)
+                Text("扫码连接", style = MaterialTheme.typography.titleLarge)
                 Text(if (importing) "正在识别图片…" else message, style = MaterialTheme.typography.bodyMedium)
                 Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
                     if (allowed && !importing) {

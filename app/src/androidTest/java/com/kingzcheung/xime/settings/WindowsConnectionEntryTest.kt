@@ -95,7 +95,7 @@ class WindowsConnectionEntryTest {
                 }
             }
         }
-        rule.onNodeWithText("扫码添加另一台设备").assertIsDisplayed()
+        rule.onNodeWithText("扫码连接").assertIsDisplayed()
         rule.onNodeWithText("正在同步").assertIsDisplayed()
         rule.onNodeWithText("不在当前网络").assertIsDisplayed()
         listOf("home", "office", "tablet").forEach { rule.onNodeWithTag("windows-saved:$it").assertExists() }

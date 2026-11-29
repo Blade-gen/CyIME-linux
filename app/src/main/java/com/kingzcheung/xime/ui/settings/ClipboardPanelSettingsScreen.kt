@@ -101,7 +101,7 @@ fun ClipboardPanelSettingsContent(onBack: () -> Unit, onNavigateToGroups: () -> 
                 SettingsItem(
                     icon = Icons.TwoTone.Sync,
                     title = "剪贴板同步",
-                    subtitle = "扫码连接电脑，和其他手机、平板互相同步",
+                    subtitle = "扫码连接电脑、手机或平板，互相同步",
                     onClick = onNavigateToSync,
                     showArrow = true,
                 )

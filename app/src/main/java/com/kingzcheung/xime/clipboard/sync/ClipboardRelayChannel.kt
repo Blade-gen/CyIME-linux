@@ -59,7 +59,7 @@ object ClipboardRelayChannel {
     val configured = _configured.asStateFlow()
     private val _enabled = MutableStateFlow(false)
     val enabled = _enabled.asStateFlow()
-    /** 「扫码连接电脑」扫到的同步码，交给设置页填进表单。 */
+    /** 「扫码连接」扫到的同步码，交给设置页填进表单。 */
     val scannedCode = MutableStateFlow<String?>(null)
 
     fun initialize(context: Context) {
