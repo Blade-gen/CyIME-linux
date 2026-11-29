@@ -4492,8 +4492,16 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
         hardwareCursorImmediateOnly = acceptedMode == InputConnection.CURSOR_UPDATE_IMMEDIATE
         if (acceptedMode == 0) uiState.value = uiState.value.copy(cursorAnchor = null, editorBounds = null)
-        debugLog("Hardware cursor request package=${currentInputEditorInfo?.packageName} mode=$acceptedMode")
+        // 「问题反馈」录日志时也记（注音用户 11-29 查候选窗不跟光标：QQ、Compose 应用到底给不给光标位置）。
+        // 宿主不肯报光标（accepted=false）或一直没报来（没有下面的 anchor 行），候选窗就只能放在固定的地方。
+        hardwareAnchorLogged = null
+        FileLogger.i("HardwareCursor") {
+            "request app=${currentInputEditorInfo?.packageName} accepted=${acceptedMode != 0} mode=$acceptedMode"
+        }
     }
+
+    /** 这个输入框上次记到日志里的「有没有光标位置」；变了才再记一行，不每个字都记。 */
+    private var hardwareAnchorLogged: Boolean? = null
 
     private val trackedConnectionLock = Any()
     private var trackedConnection: TrackedInputConnection? = null
@@ -4628,8 +4636,16 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
         try {
             val anchor = resolveHardwareCursorAnchor(info)
-            uiState.value = uiState.value.copy(cursorAnchor = anchor, editorBounds = resolveHardwareEditorBounds(info))
+            val editorBounds = resolveHardwareEditorBounds(info)
+            uiState.value = uiState.value.copy(cursorAnchor = anchor, editorBounds = editorBounds)
             debugLog("Hardware cursor anchor=$anchor markerFlags=${info.insertionMarkerFlags}")
+            if (hardwareAnchorLogged != (anchor != null)) {
+                hardwareAnchorLogged = anchor != null
+                FileLogger.i("HardwareCursor") {
+                    "anchor app=${currentInputEditorInfo?.packageName} caret=${anchor != null} editor=${editorBounds != null} " +
+                        "markerFlags=${info.insertionMarkerFlags}"
+                }
+            }
         } catch (e: Exception) {
             uiState.value = uiState.value.copy(cursorAnchor = null, editorBounds = null)
             FileLogger.e(TAG, "onUpdateCursorAnchorInfo failed", e)
