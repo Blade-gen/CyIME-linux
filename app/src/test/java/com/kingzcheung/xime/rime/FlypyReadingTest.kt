@@ -33,6 +33,20 @@ class FlypyReadingTest {
         assertEquals(null, mergedDoublePinyinFullPreedit("BUGC", "", "", merged14Groups))
     }
 
+    /** 11-29 平板 14 键小鹤打 glg（广告 gl gc 的 gao 只按了 g）：编码条显示双拼键 gl'g，应是 guang'g。 */
+    @Test fun lastSyllableTypedShortShowsItsInitial() {
+        assertEquals("guang'g", mergedDoublePinyinFullPreedit("GlG", flypyReading("guang gao"), "guang gao", merged14Groups))
+        assertEquals("guang'gao", mergedDoublePinyinFullPreedit("GlGC", flypyReading("guang gao"), "guang gao", merged14Groups))
+        // zh ch sh 一个键（v i u）显示两个字母。
+        assertEquals("ni'sh", mergedDoublePinyinFullPreedit("BUU", flypyReading("ni shi"), "ni shi", merged14Groups))
+        // 零声母：a 键显示 a。
+        assertEquals("ni'a", mergedDoublePinyinFullPreedit("BUA", flypyReading("ni ai"), "ni ai", merged14Groups))
+        // 中间的字只按一个键、最后一个字没按：对不上。
+        assertEquals(null, mergedDoublePinyinFullPreedit("BUG", flypyReading("ni hao ma"), "ni hao ma", merged14Groups))
+        // 按的键不是首选读音的开头：对不上。
+        assertEquals(null, mergedDoublePinyinFullPreedit("GlB", flypyReading("guang gao"), "guang gao", merged14Groups))
+    }
+
     /** 双拼九键开着「编码显示双拼键」：数字按首选读音换成双拼键，两键一字；对不上时 null，照原来显示拼音。 */
     @Test fun nineKeyDoublePinyinShowsTheSchemeKeys() {
         val flypy = com.kingzcheung.xime.settings.DoublePinyinScheme.FLYPY

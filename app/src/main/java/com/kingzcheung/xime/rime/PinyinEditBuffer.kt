@@ -259,17 +259,43 @@ internal fun shortenedReading(preedit: String, reading: String, groups: List<Str
 /**
  * 「双拼编码显示全拼」开着时合并键（14 键、自建布局）上的双拼：打的键和首选读音换成的双拼键 [keysReading] 逐个对得上，
  * 就显示首选的全拼 [spelling]（shuang'pin），和 26 键双拼一样；首选只盖住前面几个键时，后面没对上的键照打的显示。
+ * 最后一个字只按了一个键（广告 gl gc 只按了 glg）时，这个字显示声母（guang'g；zh ch sh 整个显示），和双拼九键一样；
+ * 以前读音比按键长就对不上，编码条显示双拼键 gl'g（11-29 平板 14 键小鹤）。
  * 一个键都对不上时返回 null，照原来显示双拼键。
  */
 internal fun mergedDoublePinyinFullPreedit(raw: String, keysReading: String, spelling: String, groups: List<String>): String? {
     val input = PinyinEditBuffer.normalized(raw).replace("'", "")
-    val keys = PinyinEditBuffer.normalized(keysReading).replace("'", "")
+    val keySyllables = PinyinEditBuffer.normalized(keysReading).split('\'').filter { it.isNotEmpty() }
     val syllables = spelling.trim().split(' ', '\'').filter { it.isNotEmpty() }
-    if (keys.isEmpty() || keys.length > input.length || syllables.isEmpty()) return null
+    if (keySyllables.isEmpty() || syllables.isEmpty() || input.isEmpty()) return null
     if (syllables.any { syllable -> syllable.any { it !in 'a'..'z' && it != 'ü' } }) return null
-    if (keys.indices.any { groupRepresentative(input[it], groups) != groupRepresentative(keys[it], groups) }) return null
-    val rest = input.drop(keys.length)
-    return syllables.joinToString("'") + if (rest.isEmpty()) "" else "'$rest"
+    fun same(a: Char, b: Char) = groupRepresentative(a, groups) == groupRepresentative(b, groups)
+    // 双拼键和全拼音节一一对应时逐字对；对不上（读音里有方案拼不出的音节）时按整串对，不截短。
+    if (keySyllables.size != syllables.size) {
+        val keys = keySyllables.joinToString("")
+        if (keys.length > input.length || keys.indices.any { !same(input[it], keys[it]) }) return null
+        val rest = input.drop(keys.length)
+        return syllables.joinToString("'") + if (rest.isEmpty()) "" else "'$rest"
+    }
+    val shown = mutableListOf<String>()
+    var used = 0
+    for ((index, keys) in keySyllables.withIndex()) {
+        val left = input.length - used
+        if (left >= keys.length) {
+            if (keys.indices.any { !same(input[used + it], keys[it]) }) return null
+            shown.add(syllables[index])
+            used += keys.length
+            continue
+        }
+        // 只有最后一个字可以只按一部分；还有字一个键都没按时对不上。
+        if (left <= 0 || index != keySyllables.lastIndex || (0 until left).any { !same(input[used + it], keys[it]) }) return null
+        val pinyin = syllables[index]
+        val retroflex = pinyin.length > 2 && pinyin[1] == 'h' && pinyin[0] in "zcs"
+        shown.add(pinyin.take(if (retroflex) 2 else 1))
+        used += left
+    }
+    val rest = input.drop(used)
+    return shown.joinToString("'") + if (rest.isEmpty()) "" else "'$rest"
 }
 
 /** 14 键编码条找读音时，除了首选再往后看几个候选。 */
