@@ -91,6 +91,9 @@ fun SymbolKeyboardLayout(
     }
     val textLabel = LocalTextModeLabel.current
     val japanese = LocalKeyboardPunctuation.current?.japanese == true
+    // 英文键盘（英文直接输入、中文键盘的英文状态、西德法意俄等字母键盘）：符号页印什么上屏什么，「中」页的 ，。“” 不再被换成 ,."
+    // （11-30 他报：英文键盘里打开符号，中文符号上屏变成英文符号）。中文键盘本来就原样上屏；日文照旧跟全角/半角走。
+    val literalPage = LocalKeyboardPunctuation.current.let { it != null && !it.japanese && !it.chinese && !it.numberPanel }
     // 「按键符号 › 常用符号栏」里自己填的符号、短语排在「常用」页最前面，按原样上屏（默认的「符号」键进的就是这个面板）。
     val ownCommon = LocalKeyboardInputPreferences.current.symbolsFor(SideSymbolTarget.COMMON).orEmpty()
     val displayCategories = remember(recentSymbols, textLabel, japanese, ownCommon) {
@@ -169,7 +172,7 @@ fun SymbolKeyboardLayout(
                 // 邮箱后缀这类一格一串字的页：少排几列、原样上屏、字小一号（用户 11-25）。
                 val wide = category.columns > 0
                 val pageColumns = if (wide) category.columns else columns
-                val preserveWidth = category.id == "englishSymbols" || wide
+                val preserveWidth = category.id == "englishSymbols" || wide || literalPage
 
                 if (category.symbols.isEmpty()) {
                     // 最近使用为空时的占位提示
