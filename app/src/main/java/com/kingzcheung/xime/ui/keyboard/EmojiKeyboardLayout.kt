@@ -41,6 +41,7 @@ import coil.request.ImageRequest
 import com.kingzcheung.xime.clipboard.ClipboardManager
 import com.kingzcheung.xime.data.EmojiCategory
 import com.kingzcheung.xime.data.EmojiSkinTone
+import com.kingzcheung.xime.data.ExpressionPanelMemory
 import com.kingzcheung.xime.data.RecentUsageStore
 import com.kingzcheung.xime.plugin.ExtensionManager
 import com.kingzcheung.xime.plugin.core.api.PluginResultItem
@@ -64,13 +65,19 @@ fun EmojiKeyboardLayout(
     /** 删除键按下：按键音和振动（同 26 键删除键）。 */
     onDeletePress: (() -> Unit)? = null,
 ) {
-    var faces by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    // 上次在 Emoji 还是颜文字，打开回到那里。
+    var faces by remember { mutableStateOf(ExpressionPanelMemory.kaomojiMode(context)) }
+    val chooseFaces: (Boolean) -> Unit = { value ->
+        faces = value
+        ExpressionPanelMemory.setKaomojiMode(context, value)
+    }
     val modeTabs: @Composable RowScope.() -> Unit = {
         ExpressionTab("Emoji", !faces, textColor, accentColor, Modifier.testTag("expression-emoji")) {
-            onHapticFeedback?.invoke(); faces = false
+            onHapticFeedback?.invoke(); chooseFaces(false)
         }
         ExpressionTab("颜文字", faces, textColor, accentColor, Modifier.testTag("expression-kaomoji")) {
-            onHapticFeedback?.invoke(); faces = true
+            onHapticFeedback?.invoke(); chooseFaces(true)
         }
     }
     Box(modifier.fillMaxSize().keyboardPanelBackground(backgroundColor).padding(bottom = bottomPaddingDp.dp)) {
@@ -105,17 +112,35 @@ private fun EmojiContent(
         listOf(EmojiCategory(name = "最近使用", icon = "🕘", emojis = recentEmojis)) +
             allCategories.filter { !it.isPlugin } + allCategories.filter { it.isPlugin }
     }
-    // 打开时有最近使用就停在「最近使用」；还没有记录时才去第一个内置分类（笑脸）。
+    // 打开时回到上次看的那一页（11-29）；没记过、或那一页的插件已经卸掉时：有最近使用就停在「最近使用」，
+    // 还没有记录才去第一个内置分类（笑脸）。
+    val savedPage = remember { ExpressionPanelMemory.emojiPage(context) }
+    val savedIndex = remember { ExpressionPanelMemory.indexOf(categories.map(ExpressionPanelMemory::emojiPageKey), savedPage) }
     val startOnRecent = remember { recentEmojis.isNotEmpty() }
-    val pager = rememberPagerState(initialPage = if (!startOnRecent && categories.size > 1) 1 else 0,
-        pageCount = { categories.size })
-    var initialCategoryChosen by remember { mutableStateOf(startOnRecent || categories.size > 1) }
+    val initialPage = savedIndex ?: if (!startOnRecent && categories.size > 1) 1 else 0
+    val pager = rememberPagerState(initialPage = initialPage, pageCount = { categories.size })
+    var initialCategoryChosen by remember { mutableStateOf(savedIndex != null || startOnRecent || categories.size > 1) }
+    // 上次停在插件的分类、插件的分类还没读出来：读出来时再跳过去；这之前手动换过页就不跳了。
+    var savedPagePending by remember { mutableStateOf(savedPage != null && savedIndex == null) }
     val tabs = rememberLazyListState()
     val scope = rememberCoroutineScope()
     LaunchedEffect(categories.size) {
         if (!initialCategoryChosen && categories.size > 1) {
             pager.scrollToPage(1)
             initialCategoryChosen = true
+        }
+    }
+    LaunchedEffect(categories) {
+        if (!savedPagePending) return@LaunchedEffect
+        ExpressionPanelMemory.indexOf(categories.map(ExpressionPanelMemory::emojiPageKey), savedPage)?.let {
+            pager.scrollToPage(it)
+            savedPagePending = false
+        }
+    }
+    LaunchedEffect(pager.settledPage) {
+        if (savedPagePending && pager.settledPage != initialPage) savedPagePending = false
+        if (!savedPagePending) categories.getOrNull(pager.settledPage)?.let {
+            ExpressionPanelMemory.setEmojiPage(context, ExpressionPanelMemory.emojiPageKey(it))
         }
     }
     LaunchedEffect(pager.currentPage, categories.size) {

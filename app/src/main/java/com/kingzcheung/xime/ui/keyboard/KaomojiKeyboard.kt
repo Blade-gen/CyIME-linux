@@ -26,6 +26,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kingzcheung.xime.data.ExpressionPanelMemory
 import com.kingzcheung.xime.data.KaomojiData
 import com.kingzcheung.xime.data.RecentUsageStore
 import kotlinx.coroutines.launch
@@ -46,8 +47,15 @@ internal fun KaomojiKeyboard(onSelect: (String) -> Unit, modifier: Modifier = Mo
     // Same as the emoji panel: page 0 is 最近, page i + 1 is category i, in tab order;
     // swiping the grid left/right moves between categories and the tab strip follows.
     val categories = KaomojiData.categories
-    // 打开时有记录就停在「最近」，没有记录才去第一个分类（和表情面板一样）。
-    val pager = rememberPagerState(initialPage = if (recent.isEmpty()) 1 else 0, pageCount = { categories.size + 1 })
+    // 打开时回到上次看的那一页（11-29，和表情面板一样）；没记过时有记录就停在「最近」，没有记录才去第一个分类。
+    val pageKeys = remember(categories) { listOf(ExpressionPanelMemory.KAOMOJI_RECENT) + categories.map { it.name } }
+    val initialPage = remember {
+        ExpressionPanelMemory.indexOf(pageKeys, ExpressionPanelMemory.kaomojiPage(context)) ?: if (recent.isEmpty()) 1 else 0
+    }
+    val pager = rememberPagerState(initialPage = initialPage, pageCount = { categories.size + 1 })
+    LaunchedEffect(pager.settledPage) {
+        pageKeys.getOrNull(pager.settledPage)?.let { ExpressionPanelMemory.setKaomojiPage(context, it) }
+    }
     val tabs = rememberLazyListState()
     val scope = rememberCoroutineScope()
     LaunchedEffect(pager.currentPage) {

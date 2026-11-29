@@ -2,6 +2,8 @@ package com.kingzcheung.xime.ui
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.material3.MaterialTheme
@@ -13,6 +15,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.kingzcheung.xime.data.EmojiCategory
+import com.kingzcheung.xime.data.ExpressionPanelMemory
 import com.kingzcheung.xime.plugin.ExtensionManager
 import com.kingzcheung.xime.ui.keyboard.EmojiKeyboardLayout
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,8 +36,16 @@ class EmojiPanelNavigationTest {
     private val recentPrefs = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         .getSharedPreferences("recent_usage", android.content.Context.MODE_PRIVATE)
     private val savedRecent = recentPrefs.getString(RecentUsageStore.KEY_RECENT_EMOJIS, null)
-    @Before fun clearRecent() { recentPrefs.edit().remove(RecentUsageStore.KEY_RECENT_EMOJIS).commit() }
-    @After fun restoreRecent() { recentPrefs.edit().putString(RecentUsageStore.KEY_RECENT_EMOJIS, savedRecent).commit() }
+    // 上次看的那一页也记在这里（11-29 打开回到上次那页）：同样从空开始，结束后放回。
+    private val pageKeys = listOf(ExpressionPanelMemory.KEY_MODE, ExpressionPanelMemory.KEY_EMOJI_PAGE)
+    private val savedPages = pageKeys.associateWith { recentPrefs.getString(it, null) }
+    @Before fun clearRecent() {
+        recentPrefs.edit().remove(RecentUsageStore.KEY_RECENT_EMOJIS).apply { pageKeys.forEach(::remove) }.commit()
+    }
+    @After fun restoreRecent() {
+        recentPrefs.edit().putString(RecentUsageStore.KEY_RECENT_EMOJIS, savedRecent)
+            .apply { savedPages.forEach { (key, value) -> putString(key, value) } }.commit()
+    }
 
     @Test fun opensOnRecentWhenThereIsHistory() {
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
@@ -46,6 +57,27 @@ class EmojiPanelNavigationTest {
     @Test fun opensOnTheFirstBuiltinCategoryWhenRecentIsEmpty() {
         show(com.kingzcheung.xime.data.EmojiData.categories)
         rule.onNodeWithTag("emoji-category:1").assertIsSelected()
+    }
+
+    @Test fun reopensOnTheLastBrowsedCategory() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        RecentUsageStore.record(context, RecentUsageStore.KEY_RECENT_EMOJIS, "😀")
+        var shown by androidx.compose.runtime.mutableStateOf(true)
+        categories.value = com.kingzcheung.xime.data.EmojiData.categories
+        rule.setContent { CompositionLocalProvider(LocalDensity provides Density(1f)) { MaterialTheme {
+            if (shown) EmojiKeyboardLayout(onEmojiSelect = {}, onBack = {}, backgroundColor = Color(0xFF211E29),
+                textColor = Color.White, accentColor = Color(0xFFCEB7F7), modifier = Modifier.size(400.dp, 184.dp))
+        } } }
+        rule.onNodeWithTag("emoji-category:0").assertIsSelected()
+        rule.onNodeWithTag("emoji-category:3").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("emoji-category:3").assertIsSelected()
+        shown = false
+        rule.waitForIdle()
+        shown = true
+        rule.waitForIdle()
+        // 有最近记录也回到上次那一页，不再回「最近使用」。
+        rule.onNodeWithTag("emoji-category:3").assertIsSelected()
     }
 
     private fun show(items: List<EmojiCategory>, width: Int = 400, height: Int = 184, bottomPadding: Int = 0) {

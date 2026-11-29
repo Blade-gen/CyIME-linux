@@ -9,6 +9,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.kingzcheung.xime.data.ExpressionPanelMemory
 import com.kingzcheung.xime.data.KaomojiData
 import com.kingzcheung.xime.data.RecentUsageStore
 import com.kingzcheung.xime.ui.keyboard.KaomojiKeyboard
@@ -25,8 +26,15 @@ class KaomojiLayoutTest {
     private val recentPrefs = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         .getSharedPreferences("recent_usage", android.content.Context.MODE_PRIVATE)
     private val savedRecent = recentPrefs.getString(RecentUsageStore.KEY_RECENT_KAOMOJI, null)
-    @Before fun clearRecent() { recentPrefs.edit().remove(RecentUsageStore.KEY_RECENT_KAOMOJI).commit() }
-    @After fun restoreRecent() { recentPrefs.edit().putString(RecentUsageStore.KEY_RECENT_KAOMOJI, savedRecent).commit() }
+    // 上次看的那一页也记在这里（11-29 打开回到上次那页）：同样从空开始，结束后放回。
+    private val savedPage = recentPrefs.getString(ExpressionPanelMemory.KEY_KAOMOJI_PAGE, null)
+    @Before fun clearRecent() {
+        recentPrefs.edit().remove(RecentUsageStore.KEY_RECENT_KAOMOJI).remove(ExpressionPanelMemory.KEY_KAOMOJI_PAGE).commit()
+    }
+    @After fun restoreRecent() {
+        recentPrefs.edit().putString(RecentUsageStore.KEY_RECENT_KAOMOJI, savedRecent)
+            .putString(ExpressionPanelMemory.KEY_KAOMOJI_PAGE, savedPage).commit()
+    }
 
     @Test fun opensOnRecentWhenThereIsHistoryOtherwiseOnTheFirstCategory() {
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
@@ -40,6 +48,8 @@ class KaomojiLayoutTest {
         }
         rule.onNodeWithTag("kaomoji-category:0").assertIsSelected()
         RecentUsageStore.record(context, RecentUsageStore.KEY_RECENT_KAOMOJI, KaomojiData.categories.first().faces.first())
+        // 只看「没记过上次那页」时的默认：把刚才记下的那页去掉。
+        recentPrefs.edit().remove(ExpressionPanelMemory.KEY_KAOMOJI_PAGE).commit()
         withHistory = true
         rule.waitForIdle()
         rule.onNodeWithTag("kaomoji-recent").assertIsSelected()
@@ -91,6 +101,23 @@ class KaomojiLayoutTest {
         val nodes = rule.onAllNodesWithTag("kaomoji:$face")
         val index = nodes.fetchSemanticsNodes().indexOfFirst { it.boundsInRoot.left >= 0f && it.boundsInRoot.left < 320f }
         nodes[index].performClick()
+    }
+
+    @Test fun reopensOnTheLastBrowsedCategory() {
+        var shown by mutableStateOf(true)
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f)) {
+                MaterialTheme { Box(Modifier.requiredSize(320.dp, 320.dp)) { if (shown) KaomojiKeyboard({}) } }
+            }
+        }
+        rule.onNodeWithTag("kaomoji-category:0").assertIsSelected()
+        rule.onNodeWithTag("kaomoji-pages").performTouchInput { swipeLeft() }
+        rule.onNodeWithTag("kaomoji-category:1").assertIsSelected()
+        shown = false
+        rule.waitForIdle()
+        shown = true
+        rule.waitForIdle()
+        rule.onNodeWithTag("kaomoji-category:1").assertIsSelected()
     }
 
     @Test fun swipingTheGridMovesBetweenCategoriesLikeTheEmojiPanel() {
