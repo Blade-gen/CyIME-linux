@@ -334,6 +334,16 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
             "SelectAll ${info?.packageName} type=0x${Integer.toHexString(info?.inputType ?: 0)} " +
                 "options=0x${Integer.toHexString(info?.imeOptions ?: 0)} $message")
     })
+    private val editorPaste = EditorPaste(
+        readClipboardText = { service.clipboardTextForPaste() },
+        commit = { text -> service.commitPastedText(text); service.hideClipboardSuggestionsAfterPaste() },
+        schedule = { delay, check -> service.mainHandler.postDelayed(check, delay) },
+        unschedule = { check -> service.mainHandler.removeCallbacks(check) },
+        log = { message ->
+            val info = service.currentInputEditorInfo
+            FileLogger.w(XimeInputMethodService.TAG, "Paste ${info?.packageName} type=0x${Integer.toHexString(info?.inputType ?: 0)} $message")
+        },
+    )
     private val pendingCursorSteps = PendingCursorSteps()
     private val japaneseKanaComposer = JapaneseKanaComposer()
     private var japaneseKanaSession = Long.MIN_VALUE
@@ -554,6 +564,38 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         }.onFailure { Log.w("ImeSchemaController", "Could not copy the selection", it) }
     }
 
+    /**
+     * 编辑面板的「剪切」。先交给应用；应用不接剪切菜单时，键盘把选中的字写进系统剪贴板再删掉（和 [copySelection] 同一规则）。
+     */
+    private fun cutSelection(connection: InputConnection) {
+        if (connection.performContextMenuAction(android.R.id.cut)) return
+        if (com.kingzcheung.xime.settings.IncognitoState.passwordField) return
+        val selected = connection.getSelectedText(InputConnection.GET_TEXT_WITH_STYLES)?.takeIf { it.isNotEmpty() } ?: return
+        val copied = runCatching {
+            val clipboard = service.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText(null, selected))
+        }.onFailure { Log.w("ImeSchemaController", "Could not cut the selection", it) }.isSuccess
+        // 没写进剪贴板就不删，免得字丢了。
+        if (copied) connection.commitText("", 1)
+    }
+
+    /** 粘贴：先交给应用，应用不接或没粘上时输入法读剪贴板上屏，见 [EditorPaste]。键盘自己的输入框照旧交给它自己。 */
+    private fun pasteClipboard(connection: InputConnection, plain: Boolean) {
+        service.dismissPredictionsForPaste()
+        if (service.uiState.value.inputTarget.isInternal) {
+            val accepted = connection.performContextMenuAction(if (plain) android.R.id.pasteAsPlainText else android.R.id.paste)
+            if (accepted) service.hideClipboardSuggestionsAfterPaste()
+            return
+        }
+        val session = service.uiState.value.inputSessionId
+        val pasted = editorPaste.paste(connection, plain) {
+            service.currentInputConnection === connection && service.uiState.value.inputSessionId == session &&
+                !service.uiState.value.inputTarget.isInternal && !service.candidateState.value.isComposing
+        }
+        if (pasted) service.hideClipboardSuggestionsAfterPaste()
+        else if (plain) Toast.makeText(service, "剪贴板里没有文字", Toast.LENGTH_SHORT).show()
+    }
+
     // 编辑面板的所有动作与选择、移光标同一个按键队列、同一个输入框，按点的顺序执行（审计 F05：
     // 以前全选/复制/剪切/粘贴/撤销直接作用于当前连接，排在前面的扩选还没执行就剪了旧选区）。
     internal fun handleToolbarEditingAction(action: String) {
@@ -568,7 +610,7 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
             } else editCursor { EditorTabKey.send(it, backward) }
             return
         }
-        if (service.isTerminalEditor()) {
+        if (service.isTerminalEditor() && !selectsInTerminalTypedTextBox(action)) {
             val key = TerminalEditor.keyForEditingAction(action)
             when {
                 key != null -> editCursor { TerminalEditor.sendKeys(it, key) }
@@ -587,14 +629,8 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
             "newline" -> editCursor { service.keyRouter.performIdleEnter(it, shift = true) }
             "select_all" -> editCursor { selectAllGuard.selectAll(it) }
             "copy" -> editCursor { copySelection(it) }
-            "cut" -> editCursor { it.performContextMenuAction(android.R.id.cut) }
-            "paste", "paste_plain" -> editCursor {
-                service.dismissPredictionsForPaste()
-                val plain = action == "paste_plain"
-                val accepted = it.performContextMenuAction(if (plain) android.R.id.pasteAsPlainText else android.R.id.paste)
-                if (accepted) service.hideClipboardSuggestionsAfterPaste()
-                if (plain && !accepted) Toast.makeText(service, "当前输入框不支持粘贴纯文本", Toast.LENGTH_SHORT).show()
-            }
+            "cut" -> editCursor { cutSelection(it) }
+            "paste", "paste_plain" -> editCursor { pasteClipboard(it, plain = action == "paste_plain") }
             "select_begin" -> editCursor { editorCursor.beginSelection(it) }
             "select_end" -> editCursor(finishComposition = false) { editorCursor.endSelection(it) }
             "select_reset" -> editCursor(finishComposition = false) { editorCursor.resetSelection() }
@@ -613,6 +649,18 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
                     internalEditorLines())
             }
         }
+    }
+
+    /** 见 [TerminalEditor.selectsLikeTextBox]。全选、开始选择时记一行（只记应用包名、输入类型和走了哪条路），真机核对用。 */
+    private fun selectsInTerminalTypedTextBox(action: String): Boolean {
+        val connection = service.currentInputConnection ?: return false
+        val info = service.currentInputEditorInfo ?: return false
+        val textBox = TerminalEditor.selectsLikeTextBox(action, info.inputType, connection)
+        // 真机核对用：选择、全选在这类框里走了哪条路（读不出文字的照旧按终端，什么都不发）。
+        if (action == "select_all" || action == "select_begin")
+            FileLogger.w(XimeInputMethodService.TAG, "Terminal-type editor ${info.packageName} " +
+                "type=0x${Integer.toHexString(info.inputType)}: $action ${if (textBox) "as text box" else "unreadable, as terminal"}")
+        return textBox
     }
 
     /**

@@ -3349,8 +3349,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         when (actionId) {
             android.R.id.undo, android.R.id.redo ->
                 editorConnection()?.let { sendUndoShortcut(it, redo = actionId == android.R.id.redo) }
-            android.R.id.paste -> if (!pasteIntoTerminal() && editorConnection()?.performContextMenuAction(actionId) == true)
-                hideClipboardSuggestionsAfterPaste()
+            // 手势的全选、复制、剪切、粘贴和编辑面板同一条路（同一个按键队列、同样的兜底）：
+            // 以前直接问输入框，输入框不接时什么都不发生（11-30 用户：粘贴、全选必须在任何应用都能用）。
+            android.R.id.selectAll -> schemaController.handleToolbarEditingAction("select_all")
+            android.R.id.copy -> schemaController.handleToolbarEditingAction("copy")
+            android.R.id.cut -> schemaController.handleToolbarEditingAction("cut")
+            android.R.id.paste -> schemaController.handleToolbarEditingAction("paste")
             else -> editorConnection()?.performContextMenuAction(actionId)
         }
     }
@@ -5702,15 +5706,23 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     /** 终端不接系统粘贴菜单：直接上屏剪贴板文字。不是终端返回 false，由调用方照常交给宿主。 */
     internal fun pasteIntoTerminal(): Boolean {
         if (!isTerminalEditor()) return false
-        val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-        val text = runCatching { clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this) }
-            .getOrNull()?.toString().orEmpty()
+        val text = clipboardTextForPaste().orEmpty()
         if (text.isNotEmpty()) {
             dismissPredictionsForPaste()
             commitPastedText(text)
             hideClipboardSuggestionsAfterPaste()
         }
         return true
+    }
+
+    /**
+     * 输入法自己读系统剪贴板里的文字，用来直接上屏（终端、不接粘贴或没粘上的输入框，见 [EditorPaste]）。
+     * 输入法是默认输入法，系统允许它读；应用被单独关了剪贴板权限时这里照样读得到。没有文字（图片等）返回 null。
+     */
+    internal fun clipboardTextForPaste(): String? {
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        return runCatching { clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this) }
+            .getOrNull()?.toString()?.takeIf { it.isNotEmpty() }
     }
 
     /**

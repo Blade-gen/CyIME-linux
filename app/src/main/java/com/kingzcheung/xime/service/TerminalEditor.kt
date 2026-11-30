@@ -1,7 +1,9 @@
 package com.kingzcheung.xime.service
 
 import android.content.Context
+import android.text.InputType
 import android.view.KeyEvent
+import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 import com.kingzcheung.xime.settings.SettingsPreferences
 
@@ -40,6 +42,17 @@ internal object TerminalEditor {
         val down = if (event.action == KeyEvent.ACTION_DOWN) event else KeyEvent.changeAction(event, KeyEvent.ACTION_DOWN)
         ic.sendKeyEvent(down)
         ic.sendKeyEvent(KeyEvent.changeAction(down, KeyEvent.ACTION_UP))
+    }
+
+    /**
+     * #772：声明成 TYPE_NULL、其实是普通文本框的输入框（抖音直播间评论框的报告：编辑面板的全选、选择没反应，
+     * 按住 !@# 的 Ctrl+A 能全选——只有终端分支会让这两条路结果不同）。真终端（Termux、ConnectBot）的连接读不出
+     * 文字（getExtractedText 是 null）；读得出文字的是文本框，全选和选择按普通输入框做。别的动作照旧按终端。
+     */
+    fun selectsLikeTextBox(action: String, inputType: Int, ic: InputConnection): Boolean {
+        if (action != "select_all" && !action.startsWith("select_")) return false
+        if (inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_NULL) return false
+        return runCatching { ic.getExtractedText(ExtractedTextRequest(), 0)?.text != null }.getOrDefault(false)
     }
 
     /** 编辑面板与手势里的光标动作在终端里对应的按键；选择类动作终端没有选区，按普通移动处理。 */

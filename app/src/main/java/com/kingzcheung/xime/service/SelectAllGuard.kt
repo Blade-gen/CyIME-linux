@@ -4,11 +4,14 @@ import android.os.SystemClock
 import android.view.inputmethod.ExtractedText
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
+import com.kingzcheung.xime.keyboard.CtrlShortcuts
 
 /**
  * 全选（编辑面板「全选」、按住 !@# 的 Ctrl+A、九键 Ctrl+4）：先让输入框自己全选（performContextMenuAction），
  * 再读一次输入框核对真的选上了；没选上就按读到的全文长度 setSelection(0, 长度) 补一次。
  * 全选后 [WINDOW_MS] 内宿主把选区收成句尾光标（字没变）也补一次，只补一次，不来回拉扯。
+ * 全选和 setSelection 都没选上（再读一次核对），或读不到文字、宿主又不接全选：最后发一次 Ctrl+A，交给输入框
+ * 自己的快捷键（#772：有的输入框只认 Ctrl+A）。全选本来就生效的输入框不发，不碰 11-02 微信收到模拟 Ctrl+A 的问题。
  *
  * #93 / #129 / #158（荣耀 Magic8、Android 17、微信）：全选有时光标跳到句尾、有时没反应，退出聊天再进又不行，
  * 开发机复现不了。其他输入框全选本来就正常时，核对通过，不多做任何事。
@@ -17,6 +20,9 @@ import android.view.inputmethod.InputConnection
 internal class SelectAllGuard(
     private val clock: () -> Long = SystemClock::uptimeMillis,
     private val log: (String) -> Unit = {},
+    private val sendCtrlA: (InputConnection) -> Unit = { connection ->
+        CtrlShortcuts.keyEvents('a', SystemClock.uptimeMillis()).forEach { connection.sendKeyEvent(it) }
+    },
 ) {
     private class Pending(val connection: InputConnection, val text: String, val at: Long, val repaired: Boolean)
 
@@ -28,8 +34,11 @@ internal class SelectAllGuard(
         val after = read(connection)
         val text = after?.fullText()
         if (after == null || text == null) {
-            // WebView 等读不到全文：只能交给宿主自己的全选。
-            if (!accepted) log("menu=false unreadable")
+            // WebView 等读不到全文：只能交给宿主自己的全选；宿主连全选都不接时发 Ctrl+A。
+            if (!accepted) {
+                runCatching { sendCtrlA(connection) }
+                log("menu=false unreadable keys=ctrl+a")
+            }
             return
         }
         if (text.isEmpty()) return
@@ -38,7 +47,12 @@ internal class SelectAllGuard(
             return
         }
         val repaired = setAll(connection, text.length)
-        log("menu=$accepted after=${after.selectionStart},${after.selectionEnd}/${text.length} setSelection=$repaired")
+        // 再读一次：setSelection 也没选上（宿主不认）时发 Ctrl+A。读不到就不发，免得选上了又多发一次。
+        val check = read(connection)
+        val keys = check != null && check.fullText() == text && !check.coversAll(text.length)
+        if (keys) runCatching { sendCtrlA(connection) }
+        log("menu=$accepted after=${after.selectionStart},${after.selectionEnd}/${text.length} setSelection=$repaired" +
+            if (keys) " keys=ctrl+a" else "")
         pending = Pending(connection, text, clock(), repaired = true)
     }
 

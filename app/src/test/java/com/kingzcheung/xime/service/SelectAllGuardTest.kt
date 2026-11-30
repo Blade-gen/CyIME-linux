@@ -11,7 +11,8 @@ import org.mockito.kotlin.*
 class SelectAllGuardTest {
     private var now = 1_000L
     private val logs = mutableListOf<String>()
-    private val guard = SelectAllGuard(clock = { now }, log = { logs += it })
+    private val ctrlA = mutableListOf<InputConnection>()
+    private val guard = SelectAllGuard(clock = { now }, log = { logs += it }, sendCtrlA = { ctrlA += it })
 
     /** 一个假输入框：[onMenu] 决定宿主收到全选后选区变成什么。 */
     private class Field(var text: String, var start: Int, var end: Int = start, var offset: Int = 0) {
@@ -27,6 +28,39 @@ class SelectAllGuardTest {
                 start = it.getArgument(0); end = it.getArgument(1); true
             }
         }
+    }
+
+    @Test fun `ordinary field that selects all gets no Ctrl+A`() {
+        // 普通输入框：全选生效，什么都不补，也不发按键（11-02 微信收到模拟 Ctrl+A 会出问题）。
+        val field = Field("你好世界", 4)
+        guard.selectAll(field.ic)
+        assertTrue(ctrlA.isEmpty())
+        // 不接全选、setSelection 补上了：也不发。
+        val repaired = Field("你好世界", 4).apply { onMenu = {} }
+        guard.selectAll(repaired.ic)
+        assertTrue(ctrlA.isEmpty())
+    }
+
+    @Test fun `custom field that ignores select all and setSelection gets Ctrl+A once`() {
+        // #772 自定义框：全选菜单和 setSelection 都不认，只认 Ctrl+A。
+        val field = Field("你好世界", 4).apply { onMenu = {} }
+        whenever(field.ic.setSelection(any(), any())).thenReturn(true)
+        guard.selectAll(field.ic)
+        verify(field.ic).setSelection(0, 4)
+        assertEquals(listOf(field.ic), ctrlA)
+        assertTrue(logs.single().endsWith("keys=ctrl+a"))
+    }
+
+    @Test fun `webview field without full text only gets Ctrl+A when select all is refused`() {
+        // WebView 等只给一段文字：读不出总长，接了全选就交给它自己，不发按键。
+        val partial = Field("世界", 2, offset = 10).apply { onMenu = {} }
+        guard.selectAll(partial.ic)
+        assertTrue(ctrlA.isEmpty())
+        // 读不到文字、全选也不接：发一次 Ctrl+A。
+        val refusing = mock<InputConnection> { on { performContextMenuAction(any()) } doReturn false }
+        guard.selectAll(refusing)
+        assertEquals(listOf(refusing), ctrlA)
+        verify(refusing, never()).setSelection(any(), any())
     }
 
     @Test fun `host that selects all is left alone`() {
