@@ -25,6 +25,8 @@ data class InstalledCellDictionary(
     val known: Int = 0,
     /** 导入时按内置词库注过音（1.16）。没注过、又有跳过的行：同一个文件再导入一次会重新转换，不直接用旧结果。 */
     val readingsChecked: Boolean = false,
+    /** 导入时留了 Rime 词典自己的权重（#773）。之前导入的同一个文件再导入一次会重新转换，不再用权重全是 100 的旧结果。 */
+    val weightsKept: Boolean = false,
 )
 
 @Serializable
@@ -242,7 +244,7 @@ class CellDictionaryStore(val directory: File) {
         val id = "local_${hash.take(24)}"
         // 1.15 导入时跳过了没写拼音的行：现在能注音了，同一个文件再导入就重新转换一次。
         fun reusable(it: InstalledCellDictionary) = dictionaryFile(id).isFile &&
-            (annotator == null || it.readingsChecked || it.skipped == 0)
+            it.weightsKept && (annotator == null || it.readingsChecked || it.skipped == 0)
         read().installed.firstOrNull { it.id == id }?.let { if (reusable(it)) return it }
         val converted = File.createTempFile(".import-", ".tmp", directory)
         val strokeWords = File.createTempFile(".import-", ".tmp", directory)
@@ -257,7 +259,8 @@ class CellDictionaryStore(val directory: File) {
                 val old = read()
                 old.installed.firstOrNull { it.id == id }?.let { if (reusable(it)) return@synchronized it }
                 val entry = InstalledCellDictionary(id, "本地词库", "本地导入", summary.count, summary.skipped, "", hash,
-                    summary.english.size, summary.stroke, summary.annotated, summary.known, annotator != null)
+                    summary.english.size, summary.stroke, summary.annotated, summary.known, annotator != null,
+                    weightsKept = true)
                 Files.move(converted.toPath(), dictionaryFile(id).toPath(), StandardCopyOption.REPLACE_EXISTING,
                     StandardCopyOption.ATOMIC_MOVE)
                 if (summary.stroke == 0) strokeWordsFile(id).delete()

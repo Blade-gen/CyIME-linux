@@ -192,6 +192,7 @@ object ScelDictionary {
     }
 
     internal fun Appendable.rimeLine(entry: DictEntry) {
-        append(entry.word).append('\t').append(entry.code).append("\t100\n")
+        append(entry.word).append('\t').append(entry.code).append('\t')
+            .append((entry.weight ?: TxtCellDictionary.DEFAULT_WEIGHT).toString()).append('\n')
     }
 }

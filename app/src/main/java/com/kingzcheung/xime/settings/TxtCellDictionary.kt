@@ -13,7 +13,9 @@ import java.text.Normalizer
  * (Baidu), `你好(ni|hao) 20000` (Baidu mobile), `nihao<TAB>你好<TAB>zh-CN` (Gboard's dictionary.txt), Rime user
  * dictionary snapshots (`ni hao<TAB>你好<TAB>c=3 d=0.9 t=12`). Fields are
  * separated by tabs, spaces or commas; pinyin may be written with spaces, apostrophes or run
- * together (nihao). A count column is ignored: every word gets the same weight as SCEL imports.
+ * together (nihao). A count column of another input method is ignored: those words get the same weight as SCEL
+ * imports. A Rime .dict.yaml keeps its own weight column (#773), read by the `columns:` of its header (default text,
+ * code, weight); a line without a weight gets 100.
  * Lines without pinyin are skipped and counted, unless an [Annotator] reads them from the built-in dictionary. UTF-8, UTF-16 (with BOM) and GB18030 are read.
  * A line without Chinese characters is an English word (`Ame`, `Team Spirit`, `Ame<TAB>ame<TAB>100`): its text
  * before the first tab, kept as written, goes to the English candidates of every keyboard.
@@ -58,7 +60,12 @@ object TxtCellDictionary {
         val (charset, bom) = charset(open)
         // A Rime .dict.yaml: only the entries after its header, the first "..." line after line one.
         var header = -1
-        lines(open, charset, bom) { index, line -> if (header < 0 && index > 0 && line == "...") header = index }
+        val headerLines = ArrayList<String>()
+        lines(open, charset, bom) { index, line ->
+            if (header < 0 && index > 0 && line == "...") header = index
+            if (header < 0 && headerLines.size < 1000) headerLines += line
+        }
+        val columns = if (header >= 0) rimeColumns(headerLines) else null
         val seen = LongSet()
         val english = LinkedHashSet<String>()
         val strokeSeen = LongSet()
@@ -66,13 +73,19 @@ object TxtCellDictionary {
         // 有 [annotator] 时，读不出拼音的中文词和单字先记下，读完再按内置词库一起注音（11-26）。
         val pending = LinkedHashSet<String>()
         val singleCodes = HashMap<String, String>()
+        // Rime 词典自己写的权重（#773）：没写拼音、读完才注音的词也带着。
+        val pendingWeights = HashMap<String, Int>()
         lines(open, charset, bom) { index, raw ->
             if (index <= header) return@lines
-            val line = raw.trim()
-            if (line.isEmpty() || line.startsWith("#")) return@lines
-            val latin = englishWord(line)
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty() || trimmed.startsWith("#")) return@lines
+            val latin = englishWord(trimmed)
             if (latin != null) { english += latin; return@lines }
-            val entry = parseLine(line)
+            val row = columns?.let { rimeRow(raw, it) }
+            // Rime 行只看词和拼音两列，权重、stem 等列不混进拼音。
+            val line = row?.line ?: trimmed
+            val weight = row?.weight ?: DEFAULT_WEIGHT
+            val entry = parseLine(line)?.copy(weight = weight)
             if (entry == null) {
                 val strokeWord = strokeWord(line)
                 if (strokeWord != null) {
@@ -82,6 +95,7 @@ object TxtCellDictionary {
                 val text = if (annotator == null) null else chineseText(line)
                 if (text == null) { skipped++; return@lines }
                 pending += text
+                if (weight != DEFAULT_WEIGHT && text !in pendingWeights) pendingWeights[text] = weight
                 if (text.length == 1) singleCode(line, text)?.let { singleCodes[text] = it }
                 require(seen.size + pending.size + english.size + strokeSeen.size <= MAX_ENTRIES) { "词库超过 200 万条词语，请拆分后导入" }
                 return@lines
@@ -100,7 +114,7 @@ object TxtCellDictionary {
                     singleCodes[text]
                 } else PinyinAnnotation.annotate(text, readings)?.also { annotated++ }
                 if (code == null) { skipped++; continue }
-                if (seen.add(key(text, code))) sink(DictEntry(text, code, 100))
+                if (seen.add(key(text, code))) sink(DictEntry(text, code, pendingWeights[text] ?: DEFAULT_WEIGHT))
             }
         }
         require(seen.size > 0 || english.isNotEmpty() || strokeSeen.size > 0 || known > 0) {
@@ -163,7 +177,48 @@ object TxtCellDictionary {
             .joinToString(" ").lowercase()).replace('ü', 'v').replace("u:", "v")
         if (pinyin.isEmpty() || !letters.matches(pinyin)) return null
         val code = syllables(pinyin, text.length) ?: return null
-        return DictEntry(text, code, 100)
+        return DictEntry(text, code, DEFAULT_WEIGHT)
+    }
+
+    /** 没写权重的词（别的输入法的词频列不读，SCEL 也一样）。 */
+    const val DEFAULT_WEIGHT = 100
+
+    /** Rime 词典的列（表头 `columns:`），没写时是 text、code、weight。 */
+    internal data class RimeColumns(val text: Int, val code: Int, val weight: Int)
+
+    internal fun rimeColumns(header: List<String>): RimeColumns {
+        var names: List<String>? = null
+        for ((i, raw) in header.withIndex()) {
+            val line = raw.substringBefore(" #").trimEnd()
+            if (!line.startsWith("columns:")) continue
+            val inline = line.removePrefix("columns:").trim()
+            names = if (inline.startsWith("[")) inline.trim('[', ']').split(',').map { it.trim().trim('"', '\'') }
+            else header.drop(i + 1).map { it.substringBefore(" #").trim() }.takeWhile { it.startsWith("-") }
+                .map { it.removePrefix("-").trim().trim('"', '\'') }
+            break
+        }
+        val list = names?.takeIf { "text" in it } ?: return RimeColumns(0, 1, 2)
+        return RimeColumns(list.indexOf("text"), list.indexOf("code"), list.indexOf("weight"))
+    }
+
+    internal class RimeRow(val line: String, val weight: Int?)
+
+    /** Rime 的一行（只用 tab 分列）：词和拼音拼回「词<TAB>拼音」，权重另给；没有 text 列的行是 null。 */
+    internal fun rimeRow(raw: String, columns: RimeColumns): RimeRow? {
+        val fields = raw.split('\t')
+        val text = fields.getOrNull(columns.text)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val code = if (columns.code >= 0) fields.getOrNull(columns.code)?.trim().orEmpty() else ""
+        val weight = if (columns.weight >= 0) rimeWeight(fields.getOrNull(columns.weight)?.trim().orEmpty()) else null
+        return RimeRow(if (code.isEmpty()) text else "$text\t$code", weight)
+    }
+
+    private val number = Regex("\\d{1,18}(?:\\.\\d+)?")
+
+    /** Rime 权重：整数原样，小数四舍五入；百分数（相对预设词表，导入的词库不带预设词表）和别的写法当没写。 */
+    internal fun rimeWeight(value: String): Int? {
+        if (!number.matches(value)) return null
+        return value.toBigDecimal().setScale(0, java.math.RoundingMode.HALF_UP)
+            .min(Int.MAX_VALUE.toBigDecimal()).toInt()
     }
 
     private val strokeCode = Regex("[hspnz']+")
