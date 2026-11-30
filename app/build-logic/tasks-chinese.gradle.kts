@@ -205,7 +205,8 @@ val prepareChineseDictionaries by tasks.registering {
         }
         // 候选里显示表情只给表情（#496）。雾凇的 emoji.json 还套着 others.txt（英文月份、偏旁、化学式、数学和单位符号……），
         // 只开表情也出符号，开着「打符号名出符号」时加号、平方这些出两遍。只留 emoji.txt，再去掉里面的货币符号和 © ® ™
-        // （符号表里有人民币符号、版权符号这些）。
+        // （符号表里有人民币符号、版权符号这些）。others.txt 里的偏旁部首名（提手旁 扌、三点水 氵）搬进了「打符号名出符号」的
+        // opencc/cyime_symbols.txt（11-30 群友：打提手旁不出扌了），四种键盘都在词后面跟出部首。
         File(root, "opencc/emoji.json").writeText("""
             {
               "name": "Chinese to Emoji (CyIME: emoji only)",

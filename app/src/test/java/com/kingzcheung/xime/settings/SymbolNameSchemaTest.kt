@@ -56,6 +56,16 @@ class SymbolNameSchemaTest {
         assertEquals(listOf("½"), byName["二分之一"])
         assertEquals(listOf("θ", "Θ"), byName["西塔"])
         assertEquals(listOf("α", "Α"), byName["阿尔法"])
+        // 偏旁部首名（11-30：雾凇 others.txt 去掉后打提手旁不出扌了）：部首紧跟在名字后面，排第二。
+        assertEquals(listOf("扌"), byName["提手旁"])
+        assertEquals(listOf("氵"), byName["三点水"])
+        assertEquals(listOf("亻"), byName["单人旁"])
+        assertEquals(listOf("艹"), byName["草字头"])
+        assertEquals(listOf("辶"), byName["走之旁"])
+        // 常用词和地名不跟部首（横山、方框），也不放手机上显示不出来的扩展区字。方框原来就是符号名（□），不加部首「囗」。
+        assertTrue(listOf("横山", "春字头").none { it in byName })
+        assertEquals(listOf("□"), byName["方框"])
+        assertTrue(byName.values.flatten().all { form -> form.codePoints().allMatch { it < 0x10000 } })
         // 希腊字母只收多字中文名：派、缪、纽这类单字是常打的字，交给希腊字母开关（拼音名）去管。
         assertTrue(listOf("派", "缪", "纽", "肉").none { it in byName })
     }
