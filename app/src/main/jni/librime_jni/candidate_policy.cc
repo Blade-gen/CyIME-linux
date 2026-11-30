@@ -1030,9 +1030,11 @@ class CandidatePolicy : public Filter {
     auto* omission = idle && OmissionLookup(input.size()) ? Omission() : nullptr;
     auto* letters = pause_letters_ ? dynamic_cast<Memory*>(omission) : nullptr;
     auto* omission_memory = dynamic_cast<Memory*>(omission);
-    // ln units. 广告 against 光噶 (26 keys) and 逛哈 (14 keys) is beyond 7; at 2.0, four of 5638 correctly typed 14-key
-    // words gave way to a completion (能挖 to 能玩, 会被删 to 会悲伤), none from 6 on.
-    constexpr double kCompletionMargin = 6.0;
+    // ln units. At 2.0, four of 5638 correctly typed 14-key words gave way to a completion (能挖 to 能玩, 会被删 to
+    // 会悲伤). 2026-11-30: with the word model on devices (v9) 广告 is only 5.69 above 逛哈 (14 keys, GUABGGA), so at
+    // 6.0 it stayed third; on 12095 correctly typed 14-key and 26-key words and clauses, 5.5 lets no completion lead
+    // that 6.0 did not, under v9 or the next model.
+    constexpr double kCompletionMargin = 5.5;
     std::function<bool(const an<Candidate>&, const an<Candidate>&)> completion_leads;
     if (edit_model_)
       completion_leads = [this](const an<Candidate>& word, const an<Candidate>& first) {
