@@ -159,6 +159,11 @@ data class KeyboardInputPreferences(
     val sideSymbols: Map<String, String> = emptyMap(),
     val cursorGesture: CursorGestureMode = if (spaceHold == SpaceHoldAction.CURSOR) CursorGestureMode.SPACE else CursorGestureMode.NONE,
     val neighborCorrection: Boolean = true,
+    /**
+     * 九键打字时纠错（11-30 他要做成开关、标出慢多少，默认关）：不等停顿，打字途中就查按到上下左右的键、多按一下，
+     * 每个词最多纠一处、纠出的词至少两个字。每键要多查很多，见 [T9_TYPING_CORRECTION_KEY]。
+     */
+    val t9TypingCorrection: Boolean = false,
     /** 双拼 26 键邻键纠错，默认关；方案补丁见 SpellingPatches。 */
     val doublePinyinCorrection: Boolean = false,
     /** 双拼 26 键每个键上写出翘舌声母和韵母（双拼键位提示），默认关；见 DoublePinyinKeyHints。 */
@@ -408,6 +413,8 @@ data class KeyboardInputPreferences(
         const val LANGUAGE_KEY_IME_PICKER_KEY = "language_key_ime_picker"
         /** 九键去掉 0 键合并大回车，见 [t9MergeZeroIntoEnter]。新键（11-15），读不到就是关。 */
         const val T9_MERGE_ZERO_ENTER_KEY = "t9_merge_zero_enter"
+        /** 九键打字时纠错，见 [t9TypingCorrection]。新键（11-30），读不到就是关；也是性能表里的 id。 */
+        const val T9_TYPING_CORRECTION_KEY = "t9_typing_correction"
         /** 笔画键盘去掉 0 键合并大回车，见 [strokeMergeZeroIntoEnter]。新键（11-17），读不到就是关。 */
         const val STROKE_MERGE_ZERO_ENTER_KEY = "stroke_merge_zero_enter"
         /** 九键空格上滑输入 0，见 [t9SpaceSwipeUpZero]。新键（11-22），读不到就是关。 */
@@ -515,6 +522,7 @@ data class KeyboardInputPreferences(
                 symbolKeyHoldSeconds = normalizeSymbolKeyHoldSeconds(prefs.getFloat("symbol_key_hold_seconds", 1f)),
                 candidateDragPercent = normalizeCandidateDragPercent(prefs.getFloat("t9_candidate_drag_percent", 50f)),
                 neighborCorrection = prefs.getBoolean("neighbor_correction", true),
+                t9TypingCorrection = prefs.getBoolean(T9_TYPING_CORRECTION_KEY, false),
                 doublePinyinCorrection = prefs.getBoolean(com.kingzcheung.xime.settings.SpellingPatches.DOUBLE_PINYIN_CORRECTION_KEY, false),
                 doublePinyinKeyHints = prefs.getBoolean(DOUBLE_PINYIN_KEY_HINTS_KEY, false),
                 doublePinyinKeyHintsWithCorners = prefs.getBoolean(DOUBLE_PINYIN_KEY_HINTS_WITH_CORNERS_KEY, false),
@@ -599,6 +607,7 @@ data class KeyboardInputPreferences(
             .putFloat("symbol_key_hold_seconds", normalizeSymbolKeyHoldSeconds(symbolKeyHoldSeconds))
             .putFloat("t9_candidate_drag_percent", normalizeCandidateDragPercent(candidateDragPercent))
             .putBoolean("neighbor_correction", neighborCorrection)
+            .putBoolean(T9_TYPING_CORRECTION_KEY, t9TypingCorrection)
             .putBoolean(com.kingzcheung.xime.settings.SpellingPatches.DOUBLE_PINYIN_CORRECTION_KEY, doublePinyinCorrection)
             .putBoolean(DOUBLE_PINYIN_KEY_HINTS_KEY, doublePinyinKeyHints)
             .putBoolean(DOUBLE_PINYIN_KEY_HINTS_WITH_CORNERS_KEY, doublePinyinKeyHintsWithCorners)

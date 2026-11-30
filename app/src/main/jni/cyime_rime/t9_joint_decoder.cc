@@ -78,6 +78,22 @@ static int T9FuzzyInitials(const SyllableGraph& graph, const Code& code, size_t 
   return best;
 }
 
+// Whether `code` reads [pos, target) through syllables none of which is a correction (a word longer than the input
+// reads its rest by prediction). ScriptSyllabifier::IsCorrection takes the first path it finds and counts an edge it
+// cannot find as typed: 希望 over 84926 (8 for 9, then wang completed) passed as typed and beat 体验, typed exactly.
+static bool T9ReadsUncorrected(const SyllableGraph& graph, const Code& code, size_t depth, size_t pos, size_t target) {
+  if (depth == code.size() || pos == target) return pos == target;
+  const auto from = graph.edges.find(pos);
+  if (from == graph.edges.end()) return false;
+  for (const auto& to : from->second) {
+    if (to.first > target) continue;
+    const auto spelling = to.second.find(code[depth]);
+    if (spelling == to.second.end() || spelling->second.is_correction) continue;
+    if (T9ReadsUncorrected(graph, code, depth + 1, to.first, target)) return true;
+  }
+  return false;
+}
+
 static double T9WholeTextPrior(GramDb* db, const string& text) {
   if (!db || utf8::distance(text.begin(), text.end()) > grammar::kMaxEncodedUnicode) return -1;
   T9_WORK_COUNT(whole_text_priors); T9_WORK_COUNT(gram_lookups);
@@ -624,6 +640,13 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
         if (std::any_of(to.second.begin(), to.second.end(),
                         [](const auto& spelling) { return T9FuzzyInitialSpelling(spelling.second); }))
           fuzzy_initial_edges.emplace_back(from.first, to.first);
+  // Spans of corrected syllables (九键打字时纠错 on): only a word over one of them can be a correction.
+  vector<std::pair<size_t, size_t>> correction_edges;
+  if (q.enable_correction)
+    for (const auto& from : syllables.edges)
+      for (const auto& to : from.second)
+        if (std::any_of(to.second.begin(), to.second.end(), [](const auto& spelling) { return spelling.second.is_correction; }))
+          correction_edges.emplace_back(from.first, to.first);
   auto extend = [&](const WordGraph& words, map<size_t, vector<an<T9Line>>>& out, bool tail, size_t tail_lines) {
   for (const auto& start : words) {
     const auto found = states.find(start.first);
@@ -639,6 +662,21 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
         for (const auto& entry : end.second)
           fuzzy_initials.push_back(T9FuzzyInitials(syllables, entry->code, 0, static_cast<size_t>(start.first),
                                                    static_cast<size_t>(end.first)));
+      }
+      // Whether each word reads its span only through a corrected syllable: the same for every line it extends, and a
+      // search of the syllable graph each time (nine keys with correction on: about a third of each key's time).
+      // A word over a corrected span counts as corrected unless it also reads the span without a correction
+      // (not ScriptSyllabifier::IsCorrection: it follows the first path it finds, so 发个 over 3243 could pass through a
+      // corrected edge and pay as a slip while typed exactly, and 大哥 came first).
+      vector<char> corrected;
+      if (q.enable_correction) {
+        const bool over_correction = std::any_of(correction_edges.begin(), correction_edges.end(), [&](const auto& edge) {
+          return edge.first >= static_cast<size_t>(start.first) && edge.second <= static_cast<size_t>(end.first);
+        });
+        corrected.reserve(end.second.size());
+        for (const auto& entry : end.second)
+          corrected.push_back(over_correction && !T9ReadsUncorrected(syllables, entry->code, 0,
+                                  static_cast<size_t>(start.first), static_cast<size_t>(end.first)) ? 1 : 0);
       }
       size_t used = 0;
       for (const auto& previous : found->second) {
@@ -718,8 +756,8 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
           // Apply the same score before allocating a path. Strictly worse
           // paths cannot enter a full beam; equal scores still reach tie-breaks.
           // Keyboard-neighbour corrections (26-key touch typing): the word model scores a corrected
-          // word as if it had been typed, so charge it t9/correction_penalty (nine-key has no corrector).
-          if (q.enable_correction && q.IsCorrection(entry->code, end.first, start.first))
+          // word as if it had been typed, so charge it t9/correction_penalty (nine keys: only with 九键打字时纠错 on).
+          if (!corrected.empty() && corrected[static_cast<size_t>(&entry - end.second.data())])
             score += o.t9_correction_penalty_;
           // t9/fuzzy_initial_penalty: a word reached only through a fuzzy initial (T9FuzzyInitials) pays for each.
           if (!fuzzy_initials.empty()) {
