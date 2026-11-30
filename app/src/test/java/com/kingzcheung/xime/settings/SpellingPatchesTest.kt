@@ -348,7 +348,7 @@ class SpellingPatchesTest {
         assertTrue(SpellingPatches.leadLines({ read++; ice }, TypoStrength.LEAD_DEFAULT).isEmpty())
         assertEquals(0, read)
         assertEquals(listOf("\"t9/correction_lead_bias\": 99.0"), SpellingPatches.leadLines({ ice }, TypoStrength.Lead.NEVER))
-        assertEquals(listOf("\"t9/correction_lead_bias\": 0.0"), SpellingPatches.leadLines({ ice }, TypoStrength.Lead.STANDARD))
+        assertEquals(listOf("\"t9/correction_lead_bias\": 1.5"), SpellingPatches.leadLines({ ice }, TypoStrength.Lead.STANDARD))
         assertEquals(listOf("\"t9/correction_lead_bias\": -2.3"), SpellingPatches.leadLines({ ice }, TypoStrength.Lead.EAGER))
         // 14 键等不纠错的方案没有这个键，什么都不写。
         assertTrue(SpellingPatches.leadLines({ schema }, TypoStrength.Lead.NEVER).isEmpty())

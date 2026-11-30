@@ -20,7 +20,9 @@ object TypoStrength {
         NEVER("never", "不抢第一", 99.0),
         CAREFUL_MORE("careful_more", "很保守", 4.6),
         CAREFUL("careful", "保守", 2.3),
-        STANDARD("standard", "标准", 0.0),
+        /** 11-30 起 1.5（原 0.0）：打对的排第一优先（用户 11-29）。6457 句打对的日常句子里纠错句抢第一 20 → 6，
+         *  3350 个打错的例子第一个就纠回 51.4% → 49.9%。 */
+        STANDARD("standard", "标准", 1.5),
         EAGER("eager", "积极", -2.3);
 
         companion object {
