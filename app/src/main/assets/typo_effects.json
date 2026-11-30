@@ -1,486 +1,486 @@
 {
  "version": 1,
- "measuredAt": "2026-11-16",
+ "measuredAt": "2026-11-30",
  "fullPinyin": {
   "cleanCases": 5638,
   "states": {
    "lead:never": {
     "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 29.8, "wordTop3": 96.2, "sentenceFirst": 40.0, "sentenceTop3": 90.8},
-     "double": {"wordFirst": 0.0, "wordTop3": 83.1, "sentenceFirst": 0.0, "sentenceTop3": 29.2},
-     "extra": {"wordFirst": 0.4, "wordTop3": 57.1, "sentenceFirst": 0.0, "sentenceTop3": 19.2},
-     "omit": {"wordFirst": 20.0, "wordTop3": 54.9, "sentenceFirst": 14.2, "sentenceTop3": 64.2},
-     "swapin": {"wordFirst": 32.2, "wordTop3": 79.3, "sentenceFirst": 29.2, "sentenceTop3": 71.7}
+     "sub": {"wordFirst": 30.5, "wordTop3": 96.0, "sentenceFirst": 40.8, "sentenceTop3": 91.7},
+     "double": {"wordFirst": 37.3, "wordTop3": 90.2, "sentenceFirst": 59.2, "sentenceTop3": 95.0},
+     "extra": {"wordFirst": 1.5, "wordTop3": 55.5, "sentenceFirst": 2.5, "sentenceTop3": 22.5},
+     "omit": {"wordFirst": 20.0, "wordTop3": 57.3, "sentenceFirst": 18.3, "sentenceTop3": 68.3},
+     "swapin": {"wordFirst": 57.3, "wordTop3": 95.5, "sentenceFirst": 63.3, "sentenceTop3": 91.7}
     }
    },
    "lead:never-swap": {
     "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 29.8, "wordTop3": 96.4, "sentenceFirst": 40.0, "sentenceTop3": 90.8},
-     "double": {"wordFirst": 0.0, "wordTop3": 83.5, "sentenceFirst": 0.0, "sentenceTop3": 29.2},
-     "extra": {"wordFirst": 0.4, "wordTop3": 57.6, "sentenceFirst": 0.0, "sentenceTop3": 19.2},
-     "omit": {"wordFirst": 20.0, "wordTop3": 55.3, "sentenceFirst": 14.2, "sentenceTop3": 64.2},
-     "swapin": {"wordFirst": 29.8, "wordTop3": 34.7, "sentenceFirst": 29.2, "sentenceTop3": 31.7}
+     "sub": {"wordFirst": 30.5, "wordTop3": 96.2, "sentenceFirst": 40.8, "sentenceTop3": 91.7},
+     "double": {"wordFirst": 37.8, "wordTop3": 91.6, "sentenceFirst": 60.0, "sentenceTop3": 95.0},
+     "extra": {"wordFirst": 1.5, "wordTop3": 57.3, "sentenceFirst": 2.5, "sentenceTop3": 23.3},
+     "omit": {"wordFirst": 20.0, "wordTop3": 57.3, "sentenceFirst": 17.5, "sentenceTop3": 68.3},
+     "swapin": {"wordFirst": 32.4, "wordTop3": 35.5, "sentenceFirst": 35.8, "sentenceTop3": 36.7}
     }
    },
    "lead:never-extra": {
     "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 30.4, "wordTop3": 96.4, "sentenceFirst": 42.5, "sentenceTop3": 91.7},
-     "double": {"wordFirst": 0.0, "wordTop3": 6.9, "sentenceFirst": 0.0, "sentenceTop3": 0.8},
-     "extra": {"wordFirst": 0.4, "wordTop3": 4.2, "sentenceFirst": 0.0, "sentenceTop3": 0.8},
-     "omit": {"wordFirst": 20.0, "wordTop3": 55.1, "sentenceFirst": 14.2, "sentenceTop3": 65.0},
-     "swapin": {"wordFirst": 32.2, "wordTop3": 76.4, "sentenceFirst": 29.2, "sentenceTop3": 70.8}
+     "sub": {"wordFirst": 31.1, "wordTop3": 96.2, "sentenceFirst": 43.3, "sentenceTop3": 92.5},
+     "double": {"wordFirst": 0.0, "wordTop3": 6.4, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "extra": {"wordFirst": 0.5, "wordTop3": 4.2, "sentenceFirst": 0.0, "sentenceTop3": 3.3},
+     "omit": {"wordFirst": 20.0, "wordTop3": 57.3, "sentenceFirst": 18.3, "sentenceTop3": 69.2},
+     "swapin": {"wordFirst": 57.8, "wordTop3": 95.1, "sentenceFirst": 64.2, "sentenceTop3": 91.7}
     }
    },
    "lead:never-omit": {
     "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 29.8, "wordTop3": 98.4, "sentenceFirst": 40.0, "sentenceTop3": 88.3},
-     "double": {"wordFirst": 0.0, "wordTop3": 83.8, "sentenceFirst": 0.0, "sentenceTop3": 29.2},
-     "extra": {"wordFirst": 0.4, "wordTop3": 57.1, "sentenceFirst": 0.0, "sentenceTop3": 20.0},
-     "omit": {"wordFirst": 20.0, "wordTop3": 23.6, "sentenceFirst": 14.2, "sentenceTop3": 17.5},
-     "swapin": {"wordFirst": 32.2, "wordTop3": 79.5, "sentenceFirst": 29.2, "sentenceTop3": 72.5}
+     "sub": {"wordFirst": 30.5, "wordTop3": 98.4, "sentenceFirst": 40.8, "sentenceTop3": 88.3},
+     "double": {"wordFirst": 37.3, "wordTop3": 90.7, "sentenceFirst": 59.2, "sentenceTop3": 95.0},
+     "extra": {"wordFirst": 1.5, "wordTop3": 55.5, "sentenceFirst": 2.5, "sentenceTop3": 25.0},
+     "omit": {"wordFirst": 20.0, "wordTop3": 24.0, "sentenceFirst": 18.3, "sentenceTop3": 20.8},
+     "swapin": {"wordFirst": 57.3, "wordTop3": 95.8, "sentenceFirst": 63.3, "sentenceTop3": 91.7}
     }
    },
    "lead:never-swap-extra": {
     "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 30.4, "wordTop3": 96.5, "sentenceFirst": 42.5, "sentenceTop3": 91.7},
-     "double": {"wordFirst": 0.0, "wordTop3": 6.7, "sentenceFirst": 0.0, "sentenceTop3": 0.8},
-     "extra": {"wordFirst": 0.4, "wordTop3": 4.4, "sentenceFirst": 0.0, "sentenceTop3": 0.8},
-     "omit": {"wordFirst": 20.0, "wordTop3": 55.5, "sentenceFirst": 14.2, "sentenceTop3": 65.0},
-     "swapin": {"wordFirst": 29.8, "wordTop3": 30.5, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
+     "sub": {"wordFirst": 31.1, "wordTop3": 96.4, "sentenceFirst": 43.3, "sentenceTop3": 92.5},
+     "double": {"wordFirst": 0.0, "wordTop3": 6.7, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "extra": {"wordFirst": 0.5, "wordTop3": 4.2, "sentenceFirst": 0.0, "sentenceTop3": 3.3},
+     "omit": {"wordFirst": 20.0, "wordTop3": 57.3, "sentenceFirst": 17.5, "sentenceTop3": 69.2},
+     "swapin": {"wordFirst": 29.8, "wordTop3": 30.9, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
     }
    },
    "lead:never-swap-omit": {
     "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 29.8, "wordTop3": 98.2, "sentenceFirst": 40.0, "sentenceTop3": 88.3},
-     "double": {"wordFirst": 0.0, "wordTop3": 75.3, "sentenceFirst": 0.0, "sentenceTop3": 28.3},
-     "extra": {"wordFirst": 0.4, "wordTop3": 47.6, "sentenceFirst": 0.0, "sentenceTop3": 20.0},
-     "omit": {"wordFirst": 20.0, "wordTop3": 23.6, "sentenceFirst": 14.2, "sentenceTop3": 17.5},
-     "swapin": {"wordFirst": 29.8, "wordTop3": 34.4, "sentenceFirst": 29.2, "sentenceTop3": 31.7}
+     "sub": {"wordFirst": 30.5, "wordTop3": 98.2, "sentenceFirst": 40.8, "sentenceTop3": 89.2},
+     "double": {"wordFirst": 37.8, "wordTop3": 87.3, "sentenceFirst": 60.0, "sentenceTop3": 95.0},
+     "extra": {"wordFirst": 1.5, "wordTop3": 48.0, "sentenceFirst": 2.5, "sentenceTop3": 25.0},
+     "omit": {"wordFirst": 20.0, "wordTop3": 23.3, "sentenceFirst": 17.5, "sentenceTop3": 20.8},
+     "swapin": {"wordFirst": 32.4, "wordTop3": 35.5, "sentenceFirst": 35.8, "sentenceTop3": 36.7}
     }
    },
    "lead:never-extra-omit": {
     "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 30.4, "wordTop3": 98.5, "sentenceFirst": 42.5, "sentenceTop3": 90.0},
-     "double": {"wordFirst": 0.0, "wordTop3": 6.4, "sentenceFirst": 0.0, "sentenceTop3": 1.7},
-     "extra": {"wordFirst": 0.4, "wordTop3": 5.3, "sentenceFirst": 0.0, "sentenceTop3": 1.7},
-     "omit": {"wordFirst": 20.0, "wordTop3": 23.6, "sentenceFirst": 14.2, "sentenceTop3": 17.5},
-     "swapin": {"wordFirst": 32.2, "wordTop3": 76.9, "sentenceFirst": 29.2, "sentenceTop3": 71.7}
+     "sub": {"wordFirst": 31.1, "wordTop3": 98.5, "sentenceFirst": 43.3, "sentenceTop3": 90.0},
+     "double": {"wordFirst": 0.0, "wordTop3": 5.8, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "extra": {"wordFirst": 0.5, "wordTop3": 4.4, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "omit": {"wordFirst": 20.0, "wordTop3": 24.0, "sentenceFirst": 18.3, "sentenceTop3": 20.8},
+     "swapin": {"wordFirst": 57.8, "wordTop3": 95.3, "sentenceFirst": 64.2, "sentenceTop3": 91.7}
     }
    },
    "lead:never-swap-extra-omit": {
     "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 30.4, "wordTop3": 98.5, "sentenceFirst": 42.5, "sentenceTop3": 90.0},
-     "double": {"wordFirst": 0.0, "wordTop3": 6.4, "sentenceFirst": 0.0, "sentenceTop3": 0.8},
-     "extra": {"wordFirst": 0.4, "wordTop3": 5.5, "sentenceFirst": 0.0, "sentenceTop3": 1.7},
-     "omit": {"wordFirst": 20.0, "wordTop3": 23.6, "sentenceFirst": 14.2, "sentenceTop3": 17.5},
-     "swapin": {"wordFirst": 29.8, "wordTop3": 31.3, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
+     "sub": {"wordFirst": 31.1, "wordTop3": 98.5, "sentenceFirst": 43.3, "sentenceTop3": 90.8},
+     "double": {"wordFirst": 0.0, "wordTop3": 6.4, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "extra": {"wordFirst": 0.5, "wordTop3": 4.4, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "omit": {"wordFirst": 20.0, "wordTop3": 23.3, "sentenceFirst": 17.5, "sentenceTop3": 20.8},
+     "swapin": {"wordFirst": 29.8, "wordTop3": 31.6, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
     }
    },
    "lead:careful_more": {
-    "cleanBroken": 4,
+    "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 49.8, "wordTop3": 96.0, "sentenceFirst": 82.5, "sentenceTop3": 94.2},
-     "double": {"wordFirst": 7.3, "wordTop3": 83.3, "sentenceFirst": 0.0, "sentenceTop3": 29.2},
-     "extra": {"wordFirst": 2.4, "wordTop3": 57.3, "sentenceFirst": 0.8, "sentenceTop3": 20.8},
-     "omit": {"wordFirst": 20.5, "wordTop3": 54.7, "sentenceFirst": 15.8, "sentenceTop3": 64.2},
-     "swapin": {"wordFirst": 38.5, "wordTop3": 79.3, "sentenceFirst": 32.5, "sentenceTop3": 72.5}
+     "sub": {"wordFirst": 52.2, "wordTop3": 96.5, "sentenceFirst": 78.3, "sentenceTop3": 95.0},
+     "double": {"wordFirst": 64.5, "wordTop3": 91.5, "sentenceFirst": 91.7, "sentenceTop3": 96.7},
+     "extra": {"wordFirst": 4.2, "wordTop3": 55.6, "sentenceFirst": 3.3, "sentenceTop3": 24.2},
+     "omit": {"wordFirst": 20.5, "wordTop3": 57.5, "sentenceFirst": 20.0, "sentenceTop3": 68.3},
+     "swapin": {"wordFirst": 70.7, "wordTop3": 95.5, "sentenceFirst": 86.7, "sentenceTop3": 93.3}
     }
    },
    "lead:careful_more-swap": {
-    "cleanBroken": 4,
+    "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 50.0, "wordTop3": 96.2, "sentenceFirst": 82.5, "sentenceTop3": 94.2},
-     "double": {"wordFirst": 7.3, "wordTop3": 83.6, "sentenceFirst": 0.0, "sentenceTop3": 29.2},
-     "extra": {"wordFirst": 2.4, "wordTop3": 58.0, "sentenceFirst": 0.8, "sentenceTop3": 20.8},
-     "omit": {"wordFirst": 20.5, "wordTop3": 55.3, "sentenceFirst": 15.8, "sentenceTop3": 64.2},
-     "swapin": {"wordFirst": 30.0, "wordTop3": 34.7, "sentenceFirst": 29.2, "sentenceTop3": 31.7}
+     "sub": {"wordFirst": 52.5, "wordTop3": 96.5, "sentenceFirst": 78.3, "sentenceTop3": 95.0},
+     "double": {"wordFirst": 65.3, "wordTop3": 92.7, "sentenceFirst": 91.7, "sentenceTop3": 96.7},
+     "extra": {"wordFirst": 4.2, "wordTop3": 57.6, "sentenceFirst": 3.3, "sentenceTop3": 24.2},
+     "omit": {"wordFirst": 20.4, "wordTop3": 57.3, "sentenceFirst": 19.2, "sentenceTop3": 68.3},
+     "swapin": {"wordFirst": 32.9, "wordTop3": 35.5, "sentenceFirst": 35.8, "sentenceTop3": 36.7}
     }
    },
    "lead:careful_more-extra": {
-    "cleanBroken": 4,
+    "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 50.2, "wordTop3": 96.2, "sentenceFirst": 84.2, "sentenceTop3": 95.0},
-     "double": {"wordFirst": 0.0, "wordTop3": 7.1, "sentenceFirst": 0.0, "sentenceTop3": 0.8},
-     "extra": {"wordFirst": 0.7, "wordTop3": 4.7, "sentenceFirst": 0.8, "sentenceTop3": 1.7},
-     "omit": {"wordFirst": 20.5, "wordTop3": 54.9, "sentenceFirst": 15.8, "sentenceTop3": 65.0},
-     "swapin": {"wordFirst": 38.4, "wordTop3": 76.4, "sentenceFirst": 32.5, "sentenceTop3": 71.7}
+     "sub": {"wordFirst": 52.7, "wordTop3": 96.7, "sentenceFirst": 80.0, "sentenceTop3": 95.8},
+     "double": {"wordFirst": 0.0, "wordTop3": 6.5, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "extra": {"wordFirst": 0.9, "wordTop3": 4.7, "sentenceFirst": 0.8, "sentenceTop3": 5.0},
+     "omit": {"wordFirst": 20.5, "wordTop3": 57.5, "sentenceFirst": 20.0, "sentenceTop3": 69.2},
+     "swapin": {"wordFirst": 72.0, "wordTop3": 95.1, "sentenceFirst": 87.5, "sentenceTop3": 93.3}
     }
    },
    "lead:careful_more-omit": {
-    "cleanBroken": 4,
+    "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 49.8, "wordTop3": 98.2, "sentenceFirst": 82.5, "sentenceTop3": 93.3},
-     "double": {"wordFirst": 7.3, "wordTop3": 84.0, "sentenceFirst": 0.0, "sentenceTop3": 29.2},
-     "extra": {"wordFirst": 2.4, "wordTop3": 57.3, "sentenceFirst": 0.8, "sentenceTop3": 20.8},
-     "omit": {"wordFirst": 20.4, "wordTop3": 23.6, "sentenceFirst": 15.8, "sentenceTop3": 17.5},
-     "swapin": {"wordFirst": 38.5, "wordTop3": 79.5, "sentenceFirst": 32.5, "sentenceTop3": 73.3}
+     "sub": {"wordFirst": 52.2, "wordTop3": 98.5, "sentenceFirst": 78.3, "sentenceTop3": 93.3},
+     "double": {"wordFirst": 64.5, "wordTop3": 92.0, "sentenceFirst": 91.7, "sentenceTop3": 96.7},
+     "extra": {"wordFirst": 4.2, "wordTop3": 55.6, "sentenceFirst": 3.3, "sentenceTop3": 25.8},
+     "omit": {"wordFirst": 20.5, "wordTop3": 24.0, "sentenceFirst": 20.0, "sentenceTop3": 20.8},
+     "swapin": {"wordFirst": 70.7, "wordTop3": 95.8, "sentenceFirst": 86.7, "sentenceTop3": 93.3}
     }
    },
    "lead:careful_more-swap-extra": {
-    "cleanBroken": 4,
+    "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 50.4, "wordTop3": 96.4, "sentenceFirst": 84.2, "sentenceTop3": 95.0},
-     "double": {"wordFirst": 0.0, "wordTop3": 6.9, "sentenceFirst": 0.0, "sentenceTop3": 0.8},
-     "extra": {"wordFirst": 0.7, "wordTop3": 4.7, "sentenceFirst": 0.8, "sentenceTop3": 1.7},
-     "omit": {"wordFirst": 20.5, "wordTop3": 55.5, "sentenceFirst": 15.8, "sentenceTop3": 65.0},
-     "swapin": {"wordFirst": 29.8, "wordTop3": 30.5, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
+     "sub": {"wordFirst": 52.9, "wordTop3": 96.7, "sentenceFirst": 80.0, "sentenceTop3": 95.8},
+     "double": {"wordFirst": 0.0, "wordTop3": 6.9, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "extra": {"wordFirst": 0.9, "wordTop3": 4.7, "sentenceFirst": 0.8, "sentenceTop3": 4.2},
+     "omit": {"wordFirst": 20.4, "wordTop3": 57.3, "sentenceFirst": 19.2, "sentenceTop3": 69.2},
+     "swapin": {"wordFirst": 29.8, "wordTop3": 30.9, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
     }
    },
    "lead:careful_more-swap-omit": {
-    "cleanBroken": 4,
+    "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 50.0, "wordTop3": 98.0, "sentenceFirst": 82.5, "sentenceTop3": 93.3},
-     "double": {"wordFirst": 7.3, "wordTop3": 75.3, "sentenceFirst": 0.0, "sentenceTop3": 28.3},
-     "extra": {"wordFirst": 2.4, "wordTop3": 47.6, "sentenceFirst": 0.8, "sentenceTop3": 20.8},
-     "omit": {"wordFirst": 20.4, "wordTop3": 23.6, "sentenceFirst": 15.8, "sentenceTop3": 17.5},
-     "swapin": {"wordFirst": 30.0, "wordTop3": 34.4, "sentenceFirst": 29.2, "sentenceTop3": 31.7}
+     "sub": {"wordFirst": 52.5, "wordTop3": 98.2, "sentenceFirst": 78.3, "sentenceTop3": 94.2},
+     "double": {"wordFirst": 65.3, "wordTop3": 90.2, "sentenceFirst": 91.7, "sentenceTop3": 96.7},
+     "extra": {"wordFirst": 4.2, "wordTop3": 48.2, "sentenceFirst": 3.3, "sentenceTop3": 25.8},
+     "omit": {"wordFirst": 20.4, "wordTop3": 23.6, "sentenceFirst": 19.2, "sentenceTop3": 20.8},
+     "swapin": {"wordFirst": 32.9, "wordTop3": 35.5, "sentenceFirst": 35.8, "sentenceTop3": 36.7}
     }
    },
    "lead:careful_more-extra-omit": {
-    "cleanBroken": 4,
+    "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 50.2, "wordTop3": 98.4, "sentenceFirst": 84.2, "sentenceTop3": 95.0},
-     "double": {"wordFirst": 0.0, "wordTop3": 6.4, "sentenceFirst": 0.0, "sentenceTop3": 1.7},
-     "extra": {"wordFirst": 0.7, "wordTop3": 5.8, "sentenceFirst": 0.8, "sentenceTop3": 2.5},
-     "omit": {"wordFirst": 20.4, "wordTop3": 23.6, "sentenceFirst": 15.8, "sentenceTop3": 17.5},
-     "swapin": {"wordFirst": 38.4, "wordTop3": 76.9, "sentenceFirst": 32.5, "sentenceTop3": 72.5}
+     "sub": {"wordFirst": 52.7, "wordTop3": 98.7, "sentenceFirst": 80.0, "sentenceTop3": 95.0},
+     "double": {"wordFirst": 0.0, "wordTop3": 6.2, "sentenceFirst": 0.0, "sentenceTop3": 6.7},
+     "extra": {"wordFirst": 0.9, "wordTop3": 5.3, "sentenceFirst": 0.8, "sentenceTop3": 5.8},
+     "omit": {"wordFirst": 20.5, "wordTop3": 24.0, "sentenceFirst": 20.0, "sentenceTop3": 20.8},
+     "swapin": {"wordFirst": 72.0, "wordTop3": 95.3, "sentenceFirst": 87.5, "sentenceTop3": 93.3}
     }
    },
    "lead:careful_more-swap-extra-omit": {
-    "cleanBroken": 4,
+    "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 50.4, "wordTop3": 98.4, "sentenceFirst": 84.2, "sentenceTop3": 95.0},
-     "double": {"wordFirst": 0.0, "wordTop3": 6.4, "sentenceFirst": 0.0, "sentenceTop3": 0.8},
-     "extra": {"wordFirst": 0.7, "wordTop3": 6.0, "sentenceFirst": 0.8, "sentenceTop3": 2.5},
-     "omit": {"wordFirst": 20.4, "wordTop3": 23.6, "sentenceFirst": 15.8, "sentenceTop3": 17.5},
-     "swapin": {"wordFirst": 29.8, "wordTop3": 31.3, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
+     "sub": {"wordFirst": 52.9, "wordTop3": 98.5, "sentenceFirst": 80.0, "sentenceTop3": 95.8},
+     "double": {"wordFirst": 0.0, "wordTop3": 6.9, "sentenceFirst": 0.0, "sentenceTop3": 5.8},
+     "extra": {"wordFirst": 0.9, "wordTop3": 5.1, "sentenceFirst": 0.8, "sentenceTop3": 5.8},
+     "omit": {"wordFirst": 20.4, "wordTop3": 23.6, "sentenceFirst": 19.2, "sentenceTop3": 20.8},
+     "swapin": {"wordFirst": 29.8, "wordTop3": 31.6, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
     }
    },
    "lead:careful": {
-    "cleanBroken": 14,
+    "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 55.8, "wordTop3": 96.0, "sentenceFirst": 82.5, "sentenceTop3": 94.2},
-     "double": {"wordFirst": 10.9, "wordTop3": 83.3, "sentenceFirst": 0.0, "sentenceTop3": 29.2},
-     "extra": {"wordFirst": 3.5, "wordTop3": 57.3, "sentenceFirst": 0.8, "sentenceTop3": 20.8},
-     "omit": {"wordFirst": 20.7, "wordTop3": 55.5, "sentenceFirst": 15.8, "sentenceTop3": 64.2},
-     "swapin": {"wordFirst": 39.8, "wordTop3": 79.3, "sentenceFirst": 32.5, "sentenceTop3": 72.5}
+     "sub": {"wordFirst": 58.7, "wordTop3": 96.7, "sentenceFirst": 83.3, "sentenceTop3": 95.0},
+     "double": {"wordFirst": 73.8, "wordTop3": 93.3, "sentenceFirst": 94.2, "sentenceTop3": 96.7},
+     "extra": {"wordFirst": 5.5, "wordTop3": 55.8, "sentenceFirst": 3.3, "sentenceTop3": 25.0},
+     "omit": {"wordFirst": 20.5, "wordTop3": 57.3, "sentenceFirst": 20.0, "sentenceTop3": 68.3},
+     "swapin": {"wordFirst": 73.5, "wordTop3": 95.5, "sentenceFirst": 87.5, "sentenceTop3": 93.3}
     }
    },
    "lead:careful-swap": {
-    "cleanBroken": 14,
+    "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 56.0, "wordTop3": 96.2, "sentenceFirst": 82.5, "sentenceTop3": 94.2},
-     "double": {"wordFirst": 10.9, "wordTop3": 83.6, "sentenceFirst": 0.0, "sentenceTop3": 29.2},
-     "extra": {"wordFirst": 3.5, "wordTop3": 58.2, "sentenceFirst": 0.8, "sentenceTop3": 20.8},
-     "omit": {"wordFirst": 20.7, "wordTop3": 55.6, "sentenceFirst": 15.8, "sentenceTop3": 64.2},
-     "swapin": {"wordFirst": 30.0, "wordTop3": 34.7, "sentenceFirst": 29.2, "sentenceTop3": 31.7}
+     "sub": {"wordFirst": 58.7, "wordTop3": 96.7, "sentenceFirst": 83.3, "sentenceTop3": 95.0},
+     "double": {"wordFirst": 74.4, "wordTop3": 94.2, "sentenceFirst": 94.2, "sentenceTop3": 96.7},
+     "extra": {"wordFirst": 5.5, "wordTop3": 57.6, "sentenceFirst": 3.3, "sentenceTop3": 25.0},
+     "omit": {"wordFirst": 20.4, "wordTop3": 57.5, "sentenceFirst": 19.2, "sentenceTop3": 68.3},
+     "swapin": {"wordFirst": 32.9, "wordTop3": 35.5, "sentenceFirst": 35.8, "sentenceTop3": 36.7}
     }
    },
    "lead:careful-extra": {
-    "cleanBroken": 13,
+    "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 56.0, "wordTop3": 96.2, "sentenceFirst": 84.2, "sentenceTop3": 95.0},
-     "double": {"wordFirst": 0.0, "wordTop3": 7.1, "sentenceFirst": 0.0, "sentenceTop3": 0.8},
-     "extra": {"wordFirst": 0.7, "wordTop3": 4.7, "sentenceFirst": 0.8, "sentenceTop3": 1.7},
-     "omit": {"wordFirst": 20.7, "wordTop3": 55.8, "sentenceFirst": 15.8, "sentenceTop3": 65.0},
-     "swapin": {"wordFirst": 39.6, "wordTop3": 76.4, "sentenceFirst": 32.5, "sentenceTop3": 71.7}
+     "sub": {"wordFirst": 58.9, "wordTop3": 96.7, "sentenceFirst": 85.0, "sentenceTop3": 95.8},
+     "double": {"wordFirst": 0.0, "wordTop3": 6.7, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "extra": {"wordFirst": 0.9, "wordTop3": 4.7, "sentenceFirst": 0.8, "sentenceTop3": 5.0},
+     "omit": {"wordFirst": 20.5, "wordTop3": 57.3, "sentenceFirst": 20.0, "sentenceTop3": 69.2},
+     "swapin": {"wordFirst": 74.5, "wordTop3": 95.1, "sentenceFirst": 88.3, "sentenceTop3": 93.3}
     }
    },
    "lead:careful-omit": {
-    "cleanBroken": 14,
+    "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 55.8, "wordTop3": 98.2, "sentenceFirst": 82.5, "sentenceTop3": 93.3},
-     "double": {"wordFirst": 10.9, "wordTop3": 84.0, "sentenceFirst": 0.0, "sentenceTop3": 29.2},
-     "extra": {"wordFirst": 3.5, "wordTop3": 57.3, "sentenceFirst": 0.8, "sentenceTop3": 20.8},
-     "omit": {"wordFirst": 20.5, "wordTop3": 23.6, "sentenceFirst": 15.8, "sentenceTop3": 17.5},
-     "swapin": {"wordFirst": 39.8, "wordTop3": 79.5, "sentenceFirst": 32.5, "sentenceTop3": 73.3}
+     "sub": {"wordFirst": 58.7, "wordTop3": 98.7, "sentenceFirst": 83.3, "sentenceTop3": 93.3},
+     "double": {"wordFirst": 73.8, "wordTop3": 93.8, "sentenceFirst": 94.2, "sentenceTop3": 96.7},
+     "extra": {"wordFirst": 5.5, "wordTop3": 55.8, "sentenceFirst": 3.3, "sentenceTop3": 25.8},
+     "omit": {"wordFirst": 20.5, "wordTop3": 24.0, "sentenceFirst": 20.0, "sentenceTop3": 20.8},
+     "swapin": {"wordFirst": 73.5, "wordTop3": 95.8, "sentenceFirst": 87.5, "sentenceTop3": 93.3}
     }
    },
    "lead:careful-swap-extra": {
-    "cleanBroken": 13,
+    "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 56.2, "wordTop3": 96.4, "sentenceFirst": 84.2, "sentenceTop3": 95.0},
-     "double": {"wordFirst": 0.0, "wordTop3": 6.9, "sentenceFirst": 0.0, "sentenceTop3": 0.8},
-     "extra": {"wordFirst": 0.7, "wordTop3": 4.7, "sentenceFirst": 0.8, "sentenceTop3": 1.7},
-     "omit": {"wordFirst": 20.7, "wordTop3": 56.0, "sentenceFirst": 15.8, "sentenceTop3": 65.0},
-     "swapin": {"wordFirst": 29.8, "wordTop3": 30.5, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
+     "sub": {"wordFirst": 58.9, "wordTop3": 96.7, "sentenceFirst": 85.0, "sentenceTop3": 95.8},
+     "double": {"wordFirst": 0.0, "wordTop3": 6.9, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "extra": {"wordFirst": 0.9, "wordTop3": 4.7, "sentenceFirst": 0.8, "sentenceTop3": 4.2},
+     "omit": {"wordFirst": 20.4, "wordTop3": 57.5, "sentenceFirst": 19.2, "sentenceTop3": 69.2},
+     "swapin": {"wordFirst": 29.8, "wordTop3": 30.9, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
     }
    },
    "lead:careful-swap-omit": {
-    "cleanBroken": 14,
+    "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 56.0, "wordTop3": 98.0, "sentenceFirst": 82.5, "sentenceTop3": 93.3},
-     "double": {"wordFirst": 10.9, "wordTop3": 75.3, "sentenceFirst": 0.0, "sentenceTop3": 28.3},
-     "extra": {"wordFirst": 3.5, "wordTop3": 47.6, "sentenceFirst": 0.8, "sentenceTop3": 20.8},
-     "omit": {"wordFirst": 20.5, "wordTop3": 23.6, "sentenceFirst": 15.8, "sentenceTop3": 17.5},
-     "swapin": {"wordFirst": 30.0, "wordTop3": 34.4, "sentenceFirst": 29.2, "sentenceTop3": 31.7}
+     "sub": {"wordFirst": 58.7, "wordTop3": 98.4, "sentenceFirst": 83.3, "sentenceTop3": 94.2},
+     "double": {"wordFirst": 74.4, "wordTop3": 92.4, "sentenceFirst": 94.2, "sentenceTop3": 96.7},
+     "extra": {"wordFirst": 5.5, "wordTop3": 48.2, "sentenceFirst": 3.3, "sentenceTop3": 25.8},
+     "omit": {"wordFirst": 20.4, "wordTop3": 23.6, "sentenceFirst": 19.2, "sentenceTop3": 20.8},
+     "swapin": {"wordFirst": 32.9, "wordTop3": 35.5, "sentenceFirst": 35.8, "sentenceTop3": 36.7}
     }
    },
    "lead:careful-extra-omit": {
-    "cleanBroken": 13,
+    "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 56.0, "wordTop3": 98.4, "sentenceFirst": 84.2, "sentenceTop3": 95.0},
-     "double": {"wordFirst": 0.0, "wordTop3": 6.4, "sentenceFirst": 0.0, "sentenceTop3": 1.7},
-     "extra": {"wordFirst": 0.7, "wordTop3": 5.8, "sentenceFirst": 0.8, "sentenceTop3": 2.5},
-     "omit": {"wordFirst": 20.5, "wordTop3": 23.6, "sentenceFirst": 15.8, "sentenceTop3": 17.5},
-     "swapin": {"wordFirst": 39.6, "wordTop3": 76.9, "sentenceFirst": 32.5, "sentenceTop3": 72.5}
+     "sub": {"wordFirst": 58.9, "wordTop3": 98.7, "sentenceFirst": 85.0, "sentenceTop3": 95.0},
+     "double": {"wordFirst": 0.0, "wordTop3": 6.4, "sentenceFirst": 0.0, "sentenceTop3": 6.7},
+     "extra": {"wordFirst": 0.9, "wordTop3": 5.3, "sentenceFirst": 0.8, "sentenceTop3": 5.8},
+     "omit": {"wordFirst": 20.5, "wordTop3": 24.0, "sentenceFirst": 20.0, "sentenceTop3": 20.8},
+     "swapin": {"wordFirst": 74.5, "wordTop3": 95.3, "sentenceFirst": 88.3, "sentenceTop3": 93.3}
     }
    },
    "lead:careful-swap-extra-omit": {
-    "cleanBroken": 13,
+    "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 56.2, "wordTop3": 98.4, "sentenceFirst": 84.2, "sentenceTop3": 95.0},
-     "double": {"wordFirst": 0.0, "wordTop3": 6.4, "sentenceFirst": 0.0, "sentenceTop3": 0.8},
-     "extra": {"wordFirst": 0.7, "wordTop3": 6.0, "sentenceFirst": 0.8, "sentenceTop3": 2.5},
-     "omit": {"wordFirst": 20.5, "wordTop3": 23.6, "sentenceFirst": 15.8, "sentenceTop3": 17.5},
-     "swapin": {"wordFirst": 29.8, "wordTop3": 31.3, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
+     "sub": {"wordFirst": 58.9, "wordTop3": 98.5, "sentenceFirst": 85.0, "sentenceTop3": 95.8},
+     "double": {"wordFirst": 0.0, "wordTop3": 6.9, "sentenceFirst": 0.0, "sentenceTop3": 5.8},
+     "extra": {"wordFirst": 0.9, "wordTop3": 5.1, "sentenceFirst": 0.8, "sentenceTop3": 5.8},
+     "omit": {"wordFirst": 20.4, "wordTop3": 23.6, "sentenceFirst": 19.2, "sentenceTop3": 20.8},
+     "swapin": {"wordFirst": 29.8, "wordTop3": 31.6, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
     }
    },
    "lead:standard": {
-    "cleanBroken": 47,
+    "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 62.2, "wordTop3": 96.0, "sentenceFirst": 84.2, "sentenceTop3": 94.2},
-     "double": {"wordFirst": 16.9, "wordTop3": 83.3, "sentenceFirst": 0.0, "sentenceTop3": 29.2},
-     "extra": {"wordFirst": 5.3, "wordTop3": 57.3, "sentenceFirst": 0.8, "sentenceTop3": 20.8},
-     "omit": {"wordFirst": 20.7, "wordTop3": 56.0, "sentenceFirst": 15.8, "sentenceTop3": 64.2},
-     "swapin": {"wordFirst": 40.2, "wordTop3": 79.3, "sentenceFirst": 32.5, "sentenceTop3": 72.5}
+     "sub": {"wordFirst": 61.6, "wordTop3": 96.7, "sentenceFirst": 83.3, "sentenceTop3": 95.0},
+     "double": {"wordFirst": 77.3, "wordTop3": 93.5, "sentenceFirst": 94.2, "sentenceTop3": 96.7},
+     "extra": {"wordFirst": 6.9, "wordTop3": 55.8, "sentenceFirst": 3.3, "sentenceTop3": 25.0},
+     "omit": {"wordFirst": 20.5, "wordTop3": 57.1, "sentenceFirst": 20.0, "sentenceTop3": 68.3},
+     "swapin": {"wordFirst": 74.2, "wordTop3": 95.5, "sentenceFirst": 88.3, "sentenceTop3": 93.3}
     }
    },
    "lead:standard-swap": {
-    "cleanBroken": 47,
+    "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 62.4, "wordTop3": 96.2, "sentenceFirst": 84.2, "sentenceTop3": 94.2},
-     "double": {"wordFirst": 16.9, "wordTop3": 83.6, "sentenceFirst": 0.0, "sentenceTop3": 29.2},
-     "extra": {"wordFirst": 5.3, "wordTop3": 58.2, "sentenceFirst": 0.8, "sentenceTop3": 20.8},
-     "omit": {"wordFirst": 20.7, "wordTop3": 56.2, "sentenceFirst": 15.8, "sentenceTop3": 64.2},
-     "swapin": {"wordFirst": 30.2, "wordTop3": 34.7, "sentenceFirst": 29.2, "sentenceTop3": 31.7}
+     "sub": {"wordFirst": 61.6, "wordTop3": 96.7, "sentenceFirst": 83.3, "sentenceTop3": 95.0},
+     "double": {"wordFirst": 77.8, "wordTop3": 94.4, "sentenceFirst": 94.2, "sentenceTop3": 96.7},
+     "extra": {"wordFirst": 6.9, "wordTop3": 57.6, "sentenceFirst": 3.3, "sentenceTop3": 25.0},
+     "omit": {"wordFirst": 20.4, "wordTop3": 57.3, "sentenceFirst": 19.2, "sentenceTop3": 68.3},
+     "swapin": {"wordFirst": 33.1, "wordTop3": 35.5, "sentenceFirst": 35.8, "sentenceTop3": 36.7}
     }
    },
    "lead:standard-extra": {
-    "cleanBroken": 44,
+    "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 62.7, "wordTop3": 96.2, "sentenceFirst": 85.8, "sentenceTop3": 95.0},
-     "double": {"wordFirst": 0.0, "wordTop3": 7.1, "sentenceFirst": 0.0, "sentenceTop3": 0.8},
-     "extra": {"wordFirst": 0.7, "wordTop3": 4.4, "sentenceFirst": 0.8, "sentenceTop3": 1.7},
-     "omit": {"wordFirst": 20.7, "wordTop3": 56.4, "sentenceFirst": 15.8, "sentenceTop3": 65.0},
-     "swapin": {"wordFirst": 40.0, "wordTop3": 76.4, "sentenceFirst": 32.5, "sentenceTop3": 71.7}
+     "sub": {"wordFirst": 61.8, "wordTop3": 96.7, "sentenceFirst": 85.0, "sentenceTop3": 95.8},
+     "double": {"wordFirst": 0.0, "wordTop3": 6.7, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "extra": {"wordFirst": 0.9, "wordTop3": 4.7, "sentenceFirst": 0.8, "sentenceTop3": 5.0},
+     "omit": {"wordFirst": 20.5, "wordTop3": 57.1, "sentenceFirst": 20.0, "sentenceTop3": 69.2},
+     "swapin": {"wordFirst": 74.9, "wordTop3": 95.1, "sentenceFirst": 89.2, "sentenceTop3": 93.3}
     }
    },
    "lead:standard-omit": {
-    "cleanBroken": 47,
+    "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 62.2, "wordTop3": 98.2, "sentenceFirst": 84.2, "sentenceTop3": 93.3},
-     "double": {"wordFirst": 16.9, "wordTop3": 84.0, "sentenceFirst": 0.0, "sentenceTop3": 29.2},
-     "extra": {"wordFirst": 5.3, "wordTop3": 57.3, "sentenceFirst": 0.8, "sentenceTop3": 20.8},
-     "omit": {"wordFirst": 20.5, "wordTop3": 23.6, "sentenceFirst": 15.8, "sentenceTop3": 17.5},
-     "swapin": {"wordFirst": 40.2, "wordTop3": 79.6, "sentenceFirst": 32.5, "sentenceTop3": 73.3}
+     "sub": {"wordFirst": 61.6, "wordTop3": 98.7, "sentenceFirst": 83.3, "sentenceTop3": 93.3},
+     "double": {"wordFirst": 77.3, "wordTop3": 94.0, "sentenceFirst": 94.2, "sentenceTop3": 96.7},
+     "extra": {"wordFirst": 6.9, "wordTop3": 55.8, "sentenceFirst": 3.3, "sentenceTop3": 25.8},
+     "omit": {"wordFirst": 20.5, "wordTop3": 24.0, "sentenceFirst": 20.0, "sentenceTop3": 20.8},
+     "swapin": {"wordFirst": 74.2, "wordTop3": 95.8, "sentenceFirst": 88.3, "sentenceTop3": 93.3}
     }
    },
    "lead:standard-swap-extra": {
-    "cleanBroken": 44,
+    "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 62.9, "wordTop3": 96.4, "sentenceFirst": 85.8, "sentenceTop3": 95.0},
-     "double": {"wordFirst": 0.0, "wordTop3": 6.9, "sentenceFirst": 0.0, "sentenceTop3": 0.8},
-     "extra": {"wordFirst": 0.7, "wordTop3": 4.4, "sentenceFirst": 0.8, "sentenceTop3": 1.7},
-     "omit": {"wordFirst": 20.7, "wordTop3": 56.5, "sentenceFirst": 15.8, "sentenceTop3": 65.0},
-     "swapin": {"wordFirst": 29.8, "wordTop3": 30.5, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
+     "sub": {"wordFirst": 61.8, "wordTop3": 96.7, "sentenceFirst": 85.0, "sentenceTop3": 95.8},
+     "double": {"wordFirst": 0.0, "wordTop3": 6.9, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "extra": {"wordFirst": 0.9, "wordTop3": 4.7, "sentenceFirst": 0.8, "sentenceTop3": 4.2},
+     "omit": {"wordFirst": 20.4, "wordTop3": 57.3, "sentenceFirst": 19.2, "sentenceTop3": 69.2},
+     "swapin": {"wordFirst": 29.8, "wordTop3": 30.9, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
     }
    },
    "lead:standard-swap-omit": {
-    "cleanBroken": 47,
+    "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 62.4, "wordTop3": 98.0, "sentenceFirst": 84.2, "sentenceTop3": 93.3},
-     "double": {"wordFirst": 16.9, "wordTop3": 75.3, "sentenceFirst": 0.0, "sentenceTop3": 28.3},
-     "extra": {"wordFirst": 5.3, "wordTop3": 47.5, "sentenceFirst": 0.8, "sentenceTop3": 20.8},
-     "omit": {"wordFirst": 20.5, "wordTop3": 23.6, "sentenceFirst": 15.8, "sentenceTop3": 17.5},
-     "swapin": {"wordFirst": 30.2, "wordTop3": 34.4, "sentenceFirst": 29.2, "sentenceTop3": 31.7}
+     "sub": {"wordFirst": 61.6, "wordTop3": 98.4, "sentenceFirst": 83.3, "sentenceTop3": 94.2},
+     "double": {"wordFirst": 77.8, "wordTop3": 92.7, "sentenceFirst": 94.2, "sentenceTop3": 96.7},
+     "extra": {"wordFirst": 6.9, "wordTop3": 48.2, "sentenceFirst": 3.3, "sentenceTop3": 25.8},
+     "omit": {"wordFirst": 20.4, "wordTop3": 23.6, "sentenceFirst": 19.2, "sentenceTop3": 20.8},
+     "swapin": {"wordFirst": 33.1, "wordTop3": 35.5, "sentenceFirst": 35.8, "sentenceTop3": 36.7}
     }
    },
    "lead:standard-extra-omit": {
-    "cleanBroken": 44,
+    "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 62.7, "wordTop3": 98.4, "sentenceFirst": 85.8, "sentenceTop3": 95.0},
-     "double": {"wordFirst": 0.0, "wordTop3": 6.4, "sentenceFirst": 0.0, "sentenceTop3": 1.7},
-     "extra": {"wordFirst": 0.7, "wordTop3": 5.8, "sentenceFirst": 0.8, "sentenceTop3": 2.5},
-     "omit": {"wordFirst": 20.5, "wordTop3": 23.6, "sentenceFirst": 15.8, "sentenceTop3": 17.5},
-     "swapin": {"wordFirst": 40.0, "wordTop3": 77.1, "sentenceFirst": 32.5, "sentenceTop3": 72.5}
+     "sub": {"wordFirst": 61.8, "wordTop3": 98.7, "sentenceFirst": 85.0, "sentenceTop3": 95.0},
+     "double": {"wordFirst": 0.0, "wordTop3": 6.4, "sentenceFirst": 0.0, "sentenceTop3": 6.7},
+     "extra": {"wordFirst": 0.9, "wordTop3": 5.3, "sentenceFirst": 0.8, "sentenceTop3": 5.8},
+     "omit": {"wordFirst": 20.5, "wordTop3": 24.0, "sentenceFirst": 20.0, "sentenceTop3": 20.8},
+     "swapin": {"wordFirst": 74.9, "wordTop3": 95.3, "sentenceFirst": 89.2, "sentenceTop3": 93.3}
     }
    },
    "lead:standard-swap-extra-omit": {
-    "cleanBroken": 44,
+    "cleanBroken": 2,
     "kinds": {
-     "sub": {"wordFirst": 62.9, "wordTop3": 98.4, "sentenceFirst": 85.8, "sentenceTop3": 95.0},
-     "double": {"wordFirst": 0.0, "wordTop3": 6.4, "sentenceFirst": 0.0, "sentenceTop3": 0.8},
-     "extra": {"wordFirst": 0.7, "wordTop3": 6.0, "sentenceFirst": 0.8, "sentenceTop3": 2.5},
-     "omit": {"wordFirst": 20.5, "wordTop3": 23.6, "sentenceFirst": 15.8, "sentenceTop3": 17.5},
-     "swapin": {"wordFirst": 29.8, "wordTop3": 31.3, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
+     "sub": {"wordFirst": 61.8, "wordTop3": 98.5, "sentenceFirst": 85.0, "sentenceTop3": 95.8},
+     "double": {"wordFirst": 0.0, "wordTop3": 6.9, "sentenceFirst": 0.0, "sentenceTop3": 5.8},
+     "extra": {"wordFirst": 0.9, "wordTop3": 5.1, "sentenceFirst": 0.8, "sentenceTop3": 5.8},
+     "omit": {"wordFirst": 20.4, "wordTop3": 23.6, "sentenceFirst": 19.2, "sentenceTop3": 20.8},
+     "swapin": {"wordFirst": 29.8, "wordTop3": 31.6, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
     }
    },
    "lead:eager": {
-    "cleanBroken": 109,
+    "cleanBroken": 5,
     "kinds": {
-     "sub": {"wordFirst": 68.0, "wordTop3": 96.0, "sentenceFirst": 85.8, "sentenceTop3": 93.3},
-     "double": {"wordFirst": 20.2, "wordTop3": 83.3, "sentenceFirst": 0.0, "sentenceTop3": 29.2},
-     "extra": {"wordFirst": 6.2, "wordTop3": 57.5, "sentenceFirst": 0.8, "sentenceTop3": 20.8},
-     "omit": {"wordFirst": 20.7, "wordTop3": 57.1, "sentenceFirst": 15.8, "sentenceTop3": 64.2},
-     "swapin": {"wordFirst": 40.4, "wordTop3": 79.3, "sentenceFirst": 32.5, "sentenceTop3": 72.5}
+     "sub": {"wordFirst": 68.0, "wordTop3": 96.7, "sentenceFirst": 87.5, "sentenceTop3": 94.2},
+     "double": {"wordFirst": 85.5, "wordTop3": 93.8, "sentenceFirst": 94.2, "sentenceTop3": 96.7},
+     "extra": {"wordFirst": 8.2, "wordTop3": 56.2, "sentenceFirst": 3.3, "sentenceTop3": 24.2},
+     "omit": {"wordFirst": 20.5, "wordTop3": 57.3, "sentenceFirst": 20.0, "sentenceTop3": 68.3},
+     "swapin": {"wordFirst": 75.8, "wordTop3": 95.5, "sentenceFirst": 90.0, "sentenceTop3": 93.3}
     }
    },
    "lead:eager-swap": {
-    "cleanBroken": 109,
+    "cleanBroken": 5,
     "kinds": {
-     "sub": {"wordFirst": 68.2, "wordTop3": 96.2, "sentenceFirst": 85.8, "sentenceTop3": 93.3},
-     "double": {"wordFirst": 20.2, "wordTop3": 83.6, "sentenceFirst": 0.0, "sentenceTop3": 29.2},
-     "extra": {"wordFirst": 6.2, "wordTop3": 58.2, "sentenceFirst": 0.8, "sentenceTop3": 20.8},
-     "omit": {"wordFirst": 20.7, "wordTop3": 57.3, "sentenceFirst": 15.8, "sentenceTop3": 64.2},
-     "swapin": {"wordFirst": 30.4, "wordTop3": 34.7, "sentenceFirst": 29.2, "sentenceTop3": 31.7}
+     "sub": {"wordFirst": 68.0, "wordTop3": 96.7, "sentenceFirst": 87.5, "sentenceTop3": 94.2},
+     "double": {"wordFirst": 86.0, "wordTop3": 94.7, "sentenceFirst": 94.2, "sentenceTop3": 96.7},
+     "extra": {"wordFirst": 8.2, "wordTop3": 58.0, "sentenceFirst": 3.3, "sentenceTop3": 24.2},
+     "omit": {"wordFirst": 20.2, "wordTop3": 57.3, "sentenceFirst": 19.2, "sentenceTop3": 68.3},
+     "swapin": {"wordFirst": 33.3, "wordTop3": 35.3, "sentenceFirst": 35.8, "sentenceTop3": 36.7}
     }
    },
    "lead:eager-extra": {
-    "cleanBroken": 98,
+    "cleanBroken": 5,
     "kinds": {
-     "sub": {"wordFirst": 68.7, "wordTop3": 96.2, "sentenceFirst": 87.5, "sentenceTop3": 94.2},
-     "double": {"wordFirst": 0.0, "wordTop3": 6.9, "sentenceFirst": 0.0, "sentenceTop3": 0.8},
-     "extra": {"wordFirst": 0.7, "wordTop3": 4.4, "sentenceFirst": 0.8, "sentenceTop3": 1.7},
-     "omit": {"wordFirst": 20.9, "wordTop3": 57.3, "sentenceFirst": 15.8, "sentenceTop3": 65.0},
-     "swapin": {"wordFirst": 40.2, "wordTop3": 76.4, "sentenceFirst": 32.5, "sentenceTop3": 71.7}
+     "sub": {"wordFirst": 68.4, "wordTop3": 96.7, "sentenceFirst": 89.2, "sentenceTop3": 95.0},
+     "double": {"wordFirst": 0.0, "wordTop3": 6.5, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "extra": {"wordFirst": 0.9, "wordTop3": 4.2, "sentenceFirst": 0.8, "sentenceTop3": 5.0},
+     "omit": {"wordFirst": 20.7, "wordTop3": 57.3, "sentenceFirst": 20.0, "sentenceTop3": 69.2},
+     "swapin": {"wordFirst": 76.7, "wordTop3": 95.1, "sentenceFirst": 90.8, "sentenceTop3": 93.3}
     }
    },
    "lead:eager-omit": {
-    "cleanBroken": 109,
+    "cleanBroken": 5,
     "kinds": {
-     "sub": {"wordFirst": 68.0, "wordTop3": 98.2, "sentenceFirst": 85.8, "sentenceTop3": 93.3},
-     "double": {"wordFirst": 20.2, "wordTop3": 84.0, "sentenceFirst": 0.0, "sentenceTop3": 29.2},
-     "extra": {"wordFirst": 6.2, "wordTop3": 57.5, "sentenceFirst": 0.8, "sentenceTop3": 20.8},
-     "omit": {"wordFirst": 20.4, "wordTop3": 23.6, "sentenceFirst": 15.8, "sentenceTop3": 17.5},
-     "swapin": {"wordFirst": 40.4, "wordTop3": 79.6, "sentenceFirst": 32.5, "sentenceTop3": 73.3}
+     "sub": {"wordFirst": 68.0, "wordTop3": 98.7, "sentenceFirst": 87.5, "sentenceTop3": 93.3},
+     "double": {"wordFirst": 85.5, "wordTop3": 94.4, "sentenceFirst": 94.2, "sentenceTop3": 96.7},
+     "extra": {"wordFirst": 8.2, "wordTop3": 56.2, "sentenceFirst": 3.3, "sentenceTop3": 26.7},
+     "omit": {"wordFirst": 20.5, "wordTop3": 24.0, "sentenceFirst": 20.0, "sentenceTop3": 20.8},
+     "swapin": {"wordFirst": 75.8, "wordTop3": 95.8, "sentenceFirst": 90.0, "sentenceTop3": 93.3}
     }
    },
    "lead:eager-swap-extra": {
-    "cleanBroken": 98,
+    "cleanBroken": 5,
     "kinds": {
-     "sub": {"wordFirst": 68.9, "wordTop3": 96.4, "sentenceFirst": 87.5, "sentenceTop3": 94.2},
-     "double": {"wordFirst": 0.0, "wordTop3": 6.7, "sentenceFirst": 0.0, "sentenceTop3": 0.8},
-     "extra": {"wordFirst": 0.7, "wordTop3": 4.4, "sentenceFirst": 0.8, "sentenceTop3": 1.7},
-     "omit": {"wordFirst": 20.9, "wordTop3": 57.5, "sentenceFirst": 15.8, "sentenceTop3": 65.0},
-     "swapin": {"wordFirst": 29.8, "wordTop3": 30.5, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
+     "sub": {"wordFirst": 68.4, "wordTop3": 96.7, "sentenceFirst": 89.2, "sentenceTop3": 95.0},
+     "double": {"wordFirst": 0.0, "wordTop3": 6.7, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "extra": {"wordFirst": 0.9, "wordTop3": 4.0, "sentenceFirst": 0.8, "sentenceTop3": 4.2},
+     "omit": {"wordFirst": 20.4, "wordTop3": 57.3, "sentenceFirst": 19.2, "sentenceTop3": 69.2},
+     "swapin": {"wordFirst": 29.8, "wordTop3": 30.9, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
     }
    },
    "lead:eager-swap-omit": {
-    "cleanBroken": 109,
+    "cleanBroken": 5,
     "kinds": {
-     "sub": {"wordFirst": 68.2, "wordTop3": 98.0, "sentenceFirst": 85.8, "sentenceTop3": 93.3},
-     "double": {"wordFirst": 20.2, "wordTop3": 75.3, "sentenceFirst": 0.0, "sentenceTop3": 28.3},
-     "extra": {"wordFirst": 6.2, "wordTop3": 47.1, "sentenceFirst": 0.8, "sentenceTop3": 20.8},
-     "omit": {"wordFirst": 20.4, "wordTop3": 23.6, "sentenceFirst": 15.8, "sentenceTop3": 17.5},
-     "swapin": {"wordFirst": 30.4, "wordTop3": 34.4, "sentenceFirst": 29.2, "sentenceTop3": 31.7}
+     "sub": {"wordFirst": 68.0, "wordTop3": 98.4, "sentenceFirst": 87.5, "sentenceTop3": 94.2},
+     "double": {"wordFirst": 86.0, "wordTop3": 93.1, "sentenceFirst": 94.2, "sentenceTop3": 96.7},
+     "extra": {"wordFirst": 8.2, "wordTop3": 47.5, "sentenceFirst": 3.3, "sentenceTop3": 26.7},
+     "omit": {"wordFirst": 20.2, "wordTop3": 23.6, "sentenceFirst": 19.2, "sentenceTop3": 20.8},
+     "swapin": {"wordFirst": 33.3, "wordTop3": 35.5, "sentenceFirst": 35.8, "sentenceTop3": 36.7}
     }
    },
    "lead:eager-extra-omit": {
-    "cleanBroken": 98,
+    "cleanBroken": 5,
     "kinds": {
-     "sub": {"wordFirst": 68.7, "wordTop3": 98.4, "sentenceFirst": 87.5, "sentenceTop3": 95.0},
-     "double": {"wordFirst": 0.0, "wordTop3": 6.4, "sentenceFirst": 0.0, "sentenceTop3": 1.7},
-     "extra": {"wordFirst": 0.7, "wordTop3": 5.8, "sentenceFirst": 0.8, "sentenceTop3": 2.5},
-     "omit": {"wordFirst": 20.5, "wordTop3": 23.6, "sentenceFirst": 15.8, "sentenceTop3": 17.5},
-     "swapin": {"wordFirst": 40.2, "wordTop3": 77.1, "sentenceFirst": 32.5, "sentenceTop3": 72.5}
+     "sub": {"wordFirst": 68.4, "wordTop3": 98.7, "sentenceFirst": 89.2, "sentenceTop3": 95.0},
+     "double": {"wordFirst": 0.0, "wordTop3": 6.5, "sentenceFirst": 0.0, "sentenceTop3": 6.7},
+     "extra": {"wordFirst": 0.9, "wordTop3": 5.3, "sentenceFirst": 0.8, "sentenceTop3": 6.7},
+     "omit": {"wordFirst": 20.7, "wordTop3": 24.0, "sentenceFirst": 20.0, "sentenceTop3": 20.8},
+     "swapin": {"wordFirst": 76.7, "wordTop3": 95.3, "sentenceFirst": 90.8, "sentenceTop3": 93.3}
     }
    },
    "lead:eager-swap-extra-omit": {
-    "cleanBroken": 98,
+    "cleanBroken": 5,
     "kinds": {
-     "sub": {"wordFirst": 68.9, "wordTop3": 98.4, "sentenceFirst": 87.5, "sentenceTop3": 95.0},
-     "double": {"wordFirst": 0.0, "wordTop3": 6.4, "sentenceFirst": 0.0, "sentenceTop3": 0.8},
-     "extra": {"wordFirst": 0.7, "wordTop3": 6.0, "sentenceFirst": 0.8, "sentenceTop3": 2.5},
-     "omit": {"wordFirst": 20.5, "wordTop3": 23.6, "sentenceFirst": 15.8, "sentenceTop3": 17.5},
-     "swapin": {"wordFirst": 29.8, "wordTop3": 31.3, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
+     "sub": {"wordFirst": 68.4, "wordTop3": 98.5, "sentenceFirst": 89.2, "sentenceTop3": 95.8},
+     "double": {"wordFirst": 0.0, "wordTop3": 6.9, "sentenceFirst": 0.0, "sentenceTop3": 5.8},
+     "extra": {"wordFirst": 0.9, "wordTop3": 5.1, "sentenceFirst": 0.8, "sentenceTop3": 6.7},
+     "omit": {"wordFirst": 20.4, "wordTop3": 23.6, "sentenceFirst": 19.2, "sentenceTop3": 20.8},
+     "swapin": {"wordFirst": 29.8, "wordTop3": 31.8, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
     }
    },
    "nomap": {
-    "cleanBroken": 2,
+    "cleanBroken": 0,
     "kinds": {
-     "sub": {"wordFirst": 0.0, "wordTop3": 10.0, "sentenceFirst": 0.0, "sentenceTop3": 4.2},
-     "double": {"wordFirst": 0.0, "wordTop3": 16.7, "sentenceFirst": 0.0, "sentenceTop3": 0.8},
-     "extra": {"wordFirst": 0.0, "wordTop3": 13.8, "sentenceFirst": 0.0, "sentenceTop3": 2.5},
-     "omit": {"wordFirst": 19.8, "wordTop3": 49.6, "sentenceFirst": 15.0, "sentenceTop3": 66.7},
+     "sub": {"wordFirst": 0.0, "wordTop3": 9.3, "sentenceFirst": 0.0, "sentenceTop3": 7.5},
+     "double": {"wordFirst": 0.0, "wordTop3": 14.4, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "extra": {"wordFirst": 0.0, "wordTop3": 11.6, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "omit": {"wordFirst": 19.6, "wordTop3": 53.5, "sentenceFirst": 17.5, "sentenceTop3": 72.5},
      "swapin": {"wordFirst": 29.8, "wordTop3": 32.5, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
     }
    },
    "nomap-swap": {
-    "cleanBroken": 2,
+    "cleanBroken": 0,
     "kinds": {
-     "sub": {"wordFirst": 0.0, "wordTop3": 10.0, "sentenceFirst": 0.0, "sentenceTop3": 4.2},
-     "double": {"wordFirst": 0.0, "wordTop3": 16.7, "sentenceFirst": 0.0, "sentenceTop3": 0.8},
-     "extra": {"wordFirst": 0.0, "wordTop3": 13.8, "sentenceFirst": 0.0, "sentenceTop3": 2.5},
-     "omit": {"wordFirst": 19.8, "wordTop3": 49.6, "sentenceFirst": 15.0, "sentenceTop3": 66.7},
+     "sub": {"wordFirst": 0.0, "wordTop3": 9.3, "sentenceFirst": 0.0, "sentenceTop3": 7.5},
+     "double": {"wordFirst": 0.0, "wordTop3": 14.4, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "extra": {"wordFirst": 0.0, "wordTop3": 11.6, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "omit": {"wordFirst": 19.6, "wordTop3": 53.5, "sentenceFirst": 17.5, "sentenceTop3": 72.5},
      "swapin": {"wordFirst": 29.8, "wordTop3": 32.5, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
     }
    },
    "nomap-extra": {
-    "cleanBroken": 2,
+    "cleanBroken": 0,
     "kinds": {
-     "sub": {"wordFirst": 0.0, "wordTop3": 10.0, "sentenceFirst": 0.0, "sentenceTop3": 4.2},
-     "double": {"wordFirst": 0.0, "wordTop3": 16.7, "sentenceFirst": 0.0, "sentenceTop3": 0.8},
-     "extra": {"wordFirst": 0.0, "wordTop3": 13.8, "sentenceFirst": 0.0, "sentenceTop3": 2.5},
-     "omit": {"wordFirst": 19.8, "wordTop3": 49.6, "sentenceFirst": 15.0, "sentenceTop3": 66.7},
+     "sub": {"wordFirst": 0.0, "wordTop3": 9.3, "sentenceFirst": 0.0, "sentenceTop3": 7.5},
+     "double": {"wordFirst": 0.0, "wordTop3": 14.4, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "extra": {"wordFirst": 0.0, "wordTop3": 11.6, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "omit": {"wordFirst": 19.6, "wordTop3": 53.5, "sentenceFirst": 17.5, "sentenceTop3": 72.5},
      "swapin": {"wordFirst": 29.8, "wordTop3": 32.5, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
     }
    },
    "nomap-omit": {
-    "cleanBroken": 2,
+    "cleanBroken": 0,
     "kinds": {
-     "sub": {"wordFirst": 0.0, "wordTop3": 11.3, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
-     "double": {"wordFirst": 0.0, "wordTop3": 17.8, "sentenceFirst": 0.0, "sentenceTop3": 0.8},
-     "extra": {"wordFirst": 0.0, "wordTop3": 14.9, "sentenceFirst": 0.0, "sentenceTop3": 2.5},
-     "omit": {"wordFirst": 19.6, "wordTop3": 24.0, "sentenceFirst": 15.0, "sentenceTop3": 15.8},
+     "sub": {"wordFirst": 0.0, "wordTop3": 10.9, "sentenceFirst": 0.0, "sentenceTop3": 8.3},
+     "double": {"wordFirst": 0.0, "wordTop3": 16.2, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "extra": {"wordFirst": 0.0, "wordTop3": 14.0, "sentenceFirst": 0.0, "sentenceTop3": 5.8},
+     "omit": {"wordFirst": 19.6, "wordTop3": 24.0, "sentenceFirst": 17.5, "sentenceTop3": 20.0},
      "swapin": {"wordFirst": 29.8, "wordTop3": 33.1, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
     }
    },
    "nomap-swap-extra": {
-    "cleanBroken": 2,
+    "cleanBroken": 0,
     "kinds": {
-     "sub": {"wordFirst": 0.0, "wordTop3": 10.0, "sentenceFirst": 0.0, "sentenceTop3": 4.2},
-     "double": {"wordFirst": 0.0, "wordTop3": 16.7, "sentenceFirst": 0.0, "sentenceTop3": 0.8},
-     "extra": {"wordFirst": 0.0, "wordTop3": 13.8, "sentenceFirst": 0.0, "sentenceTop3": 2.5},
-     "omit": {"wordFirst": 19.8, "wordTop3": 49.6, "sentenceFirst": 15.0, "sentenceTop3": 66.7},
+     "sub": {"wordFirst": 0.0, "wordTop3": 9.3, "sentenceFirst": 0.0, "sentenceTop3": 7.5},
+     "double": {"wordFirst": 0.0, "wordTop3": 14.4, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "extra": {"wordFirst": 0.0, "wordTop3": 11.6, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "omit": {"wordFirst": 19.6, "wordTop3": 53.5, "sentenceFirst": 17.5, "sentenceTop3": 72.5},
      "swapin": {"wordFirst": 29.8, "wordTop3": 32.5, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
     }
    },
    "nomap-swap-omit": {
-    "cleanBroken": 2,
+    "cleanBroken": 0,
     "kinds": {
-     "sub": {"wordFirst": 0.0, "wordTop3": 11.3, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
-     "double": {"wordFirst": 0.0, "wordTop3": 17.8, "sentenceFirst": 0.0, "sentenceTop3": 0.8},
-     "extra": {"wordFirst": 0.0, "wordTop3": 14.9, "sentenceFirst": 0.0, "sentenceTop3": 2.5},
-     "omit": {"wordFirst": 19.6, "wordTop3": 24.0, "sentenceFirst": 15.0, "sentenceTop3": 15.8},
+     "sub": {"wordFirst": 0.0, "wordTop3": 10.9, "sentenceFirst": 0.0, "sentenceTop3": 8.3},
+     "double": {"wordFirst": 0.0, "wordTop3": 16.2, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "extra": {"wordFirst": 0.0, "wordTop3": 14.0, "sentenceFirst": 0.0, "sentenceTop3": 5.8},
+     "omit": {"wordFirst": 19.6, "wordTop3": 24.0, "sentenceFirst": 17.5, "sentenceTop3": 20.0},
      "swapin": {"wordFirst": 29.8, "wordTop3": 33.1, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
     }
    },
    "nomap-extra-omit": {
-    "cleanBroken": 2,
+    "cleanBroken": 0,
     "kinds": {
-     "sub": {"wordFirst": 0.0, "wordTop3": 11.3, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
-     "double": {"wordFirst": 0.0, "wordTop3": 17.8, "sentenceFirst": 0.0, "sentenceTop3": 0.8},
-     "extra": {"wordFirst": 0.0, "wordTop3": 14.9, "sentenceFirst": 0.0, "sentenceTop3": 2.5},
-     "omit": {"wordFirst": 19.6, "wordTop3": 24.0, "sentenceFirst": 15.0, "sentenceTop3": 15.8},
+     "sub": {"wordFirst": 0.0, "wordTop3": 10.9, "sentenceFirst": 0.0, "sentenceTop3": 8.3},
+     "double": {"wordFirst": 0.0, "wordTop3": 16.2, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "extra": {"wordFirst": 0.0, "wordTop3": 14.0, "sentenceFirst": 0.0, "sentenceTop3": 5.8},
+     "omit": {"wordFirst": 19.6, "wordTop3": 24.0, "sentenceFirst": 17.5, "sentenceTop3": 20.0},
      "swapin": {"wordFirst": 29.8, "wordTop3": 33.1, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
     }
    },
    "nomap-swap-extra-omit": {
-    "cleanBroken": 2,
+    "cleanBroken": 0,
     "kinds": {
-     "sub": {"wordFirst": 0.0, "wordTop3": 11.3, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
-     "double": {"wordFirst": 0.0, "wordTop3": 17.8, "sentenceFirst": 0.0, "sentenceTop3": 0.8},
-     "extra": {"wordFirst": 0.0, "wordTop3": 14.9, "sentenceFirst": 0.0, "sentenceTop3": 2.5},
-     "omit": {"wordFirst": 19.6, "wordTop3": 24.0, "sentenceFirst": 15.0, "sentenceTop3": 15.8},
+     "sub": {"wordFirst": 0.0, "wordTop3": 10.9, "sentenceFirst": 0.0, "sentenceTop3": 8.3},
+     "double": {"wordFirst": 0.0, "wordTop3": 16.2, "sentenceFirst": 0.0, "sentenceTop3": 5.0},
+     "extra": {"wordFirst": 0.0, "wordTop3": 14.0, "sentenceFirst": 0.0, "sentenceTop3": 5.8},
+     "omit": {"wordFirst": 19.6, "wordTop3": 24.0, "sentenceFirst": 17.5, "sentenceTop3": 20.0},
      "swapin": {"wordFirst": 29.8, "wordTop3": 33.1, "sentenceFirst": 29.2, "sentenceTop3": 29.2}
     }
    }
