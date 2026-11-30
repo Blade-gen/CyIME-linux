@@ -71,6 +71,11 @@ struct T9ScriptOptions {
   // over 事后). 2026-11-25 他：「你直接改词权」.
   double t9_whole_word_weight_margin_ = 0;
   double t9_ngram_eos_weight_ = 0;
+  // t9/ngram_suffix_history (characters, 0 = off): after a model word of at least this many characters (明天下午三点),
+  // the next word is also scored after the last two words that word splits into (下午 三点), and the better of the two
+  // counts. The long word's own pairs are few, so 开会 after it fell back to its corpus frequency and lost to 来回
+  // (2026-11-30 平板 r1: 三点开会 came out 三点来回 while 三点 开会 is far likelier than 三点 来回).
+  int t9_ngram_suffix_history_ = 0;
   // Sentence-final particles (t9/final_particles: 吗, 呢, 吧…) and t9/particle_eos_weight: when one of
   // the first whole-input sentences ends with such a particle, every finished sentence is ordered with
   // that weight of ln P(</s> | last words), so 我们吗 beats 我们那 and 礼貌吗 beats 礼貌嘛 at the end of

@@ -160,6 +160,7 @@ void T9ScriptOptions::LoadT9Options(Config* config, Context* context) {
     config->GetDouble("t9/whole_word_weight_margin", &t9_whole_word_weight_margin_);
     config->GetBool("t9/ngram_sentence_start", &t9_ngram_sentence_start_);
     config->GetDouble("t9/ngram_eos_weight", &t9_ngram_eos_weight_);
+    config->GetInt("t9/ngram_suffix_history", &t9_ngram_suffix_history_);
     config->GetDouble("t9/particle_eos_weight", &t9_particle_eos_weight_);
     config->GetBool("t9/particle_bigram_after_start", &t9_particle_bigram_after_start_);
     config->GetDouble("t9/particle_alternative_margin", &t9_particle_alternative_margin_);

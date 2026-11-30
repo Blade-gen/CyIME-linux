@@ -45,6 +45,8 @@ struct T9Line {
   Code code;
   int32_t lm_id = ::T9NgramModel::kUnseen;    // last model word, history of the next word
   int32_t lm_prev = ::T9NgramModel::kUnseen;  // the model word before it
+  // t9/ngram_suffix_history: the last two words a long last model word splits into, or kUnseen.
+  int32_t suffix_id = ::T9NgramModel::kUnseen, suffix_prev = ::T9NgramModel::kUnseen;
 };
 
 // The fewest syllables of `code` (from `depth`) over the graph from pos to target that the keys spell only as the
@@ -134,7 +136,7 @@ struct T9JointCache {
   hash_set<string> blacklist;
   using Options = std::tuple<size_t, size_t, size_t, size_t, size_t,
                             double, double, double, string, bool, bool, bool,
-                            const void*, double, bool, double, bool, double, double, double>;
+                            const void*, double, bool, double, bool, double, double, double, int>;
   Options options;
 };
 
@@ -310,7 +312,7 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
         q.translator->enable_word_completion(), q.translator->complete_short_prefix(),
         o.t9_ngram_.get(), o.t9_ngram_user_weight_, o.t9_ngram_sentence_start_, o.t9_ngram_eos_weight_,
         o.t9_ngram_merge_segmentations_, o.t9_ngram_dictionary_prior_, o.t9_ngram_user_input_weight_,
-        o.t9_whole_word_weight_margin_};
+        o.t9_whole_word_weight_margin_, o.t9_ngram_suffix_history_};
     if (cache->dict_checksum != prism->dict_file_checksum() ||
         cache->schema_checksum != prism->schema_file_checksum() ||
         cache->user_revision != revision || cache->user_tick != tick ||
@@ -548,6 +550,34 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
   struct T9LmEntry {
     int32_t id; vector<int32_t> parts; double reading = 0; bool particle = false;
     bool typo = false, typo_follow = false;
+    int32_t suffix_id = ::T9NgramModel::kUnseen, suffix_prev = ::T9NgramModel::kUnseen;
+  };
+  // t9/ngram_suffix_history: a long model word split into shorter model words by corpus frequency (as
+  // T9NgramModel::Decompose, without the whole word itself); the last two are the history it ends with.
+  auto suffix_history = [&](const string& text, T9LmEntry* lm) {
+    vector<size_t> starts;
+    for (size_t i = 0; i < text.size(); ++i)
+      if ((static_cast<unsigned char>(text[i]) & 0xC0) != 0x80) starts.push_back(i);
+    const size_t n = starts.size();
+    if (o.t9_ngram_suffix_history_ <= 0 || n < static_cast<size_t>(o.t9_ngram_suffix_history_)) return;
+    starts.push_back(text.size());
+    constexpr size_t kMaxChars = 8;
+    vector<double> best(n + 1, -std::numeric_limits<double>::infinity());
+    vector<size_t> back(n + 1, 0);
+    vector<int32_t> ids(n + 1, ::T9NgramModel::kUnseen);
+    best[0] = 0;
+    for (size_t i = 0; i < n; ++i) {
+      if (!std::isfinite(best[i])) continue;
+      for (size_t j = i + 1; j <= n && j - i <= kMaxChars && j - i < n; ++j) {
+        const int32_t id = o.t9_ngram_->Id(text.data() + starts[i], starts[j] - starts[i]);
+        if (id == ::T9NgramModel::kUnseen) continue;
+        const double score = best[i] + o.t9_ngram_->Start(id, false);
+        if (score > best[j]) { best[j] = score; back[j] = i; ids[j] = id; }
+      }
+    }
+    if (!std::isfinite(best[n])) return;
+    lm->suffix_id = ids[n];
+    if (back[n] > 0) lm->suffix_prev = ids[back[n]];
   };
   std::unordered_map<const DictEntry*, T9LmEntry> lm_entries;
   auto lm_entry_of = [&](const an<DictEntry>& entry) -> const T9LmEntry& {
@@ -555,6 +585,7 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
     if (found != lm_entries.end()) return found->second;
     T9LmEntry lm{o.t9_ngram_->Id(entry->text), {}};
     if (lm.id == ::T9NgramModel::kUnseen) o.t9_ngram_->Decompose(entry->text, &lm.parts);
+    else suffix_history(entry->text, &lm);
     if (const auto* typos = o.t9_ngram_typo_bigrams_.get()) {
       const int32_t head = lm.parts.empty() ? lm.id : lm.parts.front();
       for (const auto& pair : *typos) if (pair.second == head) lm.typo_follow = true;
@@ -634,6 +665,10 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
               lp = o.t9_ngram_->Chain(previous->lm_prev, previous->lm_id, first, o.t9_ngram_sentence_start_,
                                     lm.parts, &lm_prev, &lm_id,
                                     lm.typo || lm.typo_follow ? o.t9_ngram_typo_bigrams_.get() : nullptr);
+              if (!first && previous->suffix_id != ::T9NgramModel::kUnseen)
+                lp = std::max(lp, o.t9_ngram_->Chain(previous->suffix_prev, previous->suffix_id, false, false, lm.parts,
+                                                     nullptr, nullptr,
+                                                     lm.typo || lm.typo_follow ? o.t9_ngram_typo_bigrams_.get() : nullptr));
               if (o.t9_ngram_dictionary_prior_ > 0 && std::isfinite(entry->weight) && !typo_unconfirmed) {
                 // A dictionary (or cell-pack) word the corpus never contained: its dictionary
                 // frequency is the only evidence for the whole word, so mix it in as a unigram
@@ -660,6 +695,8 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
               lp = lm.particle && o.t9_particle_bigram_after_start_ && previous->lm_prev == o.t9_ngram_->Bos()
                   ? o.t9_ngram_->LogProb(previous->lm_id, lm.id)
                   : o.t9_ngram_->LogProb3(previous->lm_prev, previous->lm_id, lm.id);
+              if (previous->suffix_id != ::T9NgramModel::kUnseen)
+                lp = std::max(lp, o.t9_ngram_->LogProb3(previous->suffix_prev, previous->suffix_id, lm.id));
             }
             if (entry->commit_count > 0 && o.t9_ngram_user_weight_ > 0 && !typo_unconfirmed) {
               // User layer: P = (1-λ)·P(base) + λ·P(user), where P(user) is the user dictionary's own
@@ -706,6 +743,11 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
           line->end = end.first;
           line->lm_id = lm_id;
           line->lm_prev = lm_prev;
+          if (o.t9_ngram_ && o.t9_ngram_suffix_history_ > 0) {
+            const auto& lm = lm_entry_of(entry);
+            line->suffix_id = lm.suffix_id;
+            line->suffix_prev = lm.suffix_prev;
+          }
           line->text = previous->text + entry->text;
           if (line->end == total) line->prior = T9WholeTextPrior(o.t9_gram_db_, line->text);
           line->code = previous->code;
