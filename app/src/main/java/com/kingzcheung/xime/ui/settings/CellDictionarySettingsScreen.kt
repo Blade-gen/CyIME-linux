@@ -99,8 +99,9 @@ fun CellDictionarySettingsPanel(
     val installed = dictionaries.installed.associateBy { it.id }
     val builtinIds = CellDictionaryCatalog.builtins.map { it.id }.toSet()
     val catalogIds = CellDictionaryCatalog.offers.map { it.id }.toSet() + builtinIds
-    fun matches(name: String, group: String) =
-        query.isBlank() || name.contains(query.trim(), ignoreCase = true) || group.contains(query.trim())
+    fun matches(name: String, group: String, aliases: String = "") =
+        query.isBlank() || name.contains(query.trim(), ignoreCase = true) || group.contains(query.trim()) ||
+            aliases.contains(query.trim(), ignoreCase = true)
     // One list grouped by category: built-in first, then Sogou, then the user's own imports.
     val rows = buildList {
         CellDictionaryCatalog.builtins.forEach { builtin ->
@@ -112,7 +113,7 @@ fun CellDictionarySettingsPanel(
         dictionaries.installed.filter { it.id !in catalogIds }.forEach {
             add(DictionaryItem(it.id, it.name, MY_IMPORTS, it, null, ""))
         }
-    }.filter { matches(it.name, it.category) }.groupBy { it.category }
+    }.filter { matches(it.name, it.category, it.offer?.aliases.orEmpty()) }.groupBy { it.category }
     // 每个词库各自让打字慢多少，底部写开着的合计（CellDictionaryCost，全是生僻词时的最坏估计）。
     val selectedEntries = dictionaries.installed.filter { it.id in dictionaries.selected }.sumOf { it.count }
     fun share(id: String, entries: Int): Double {

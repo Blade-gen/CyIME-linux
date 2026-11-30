@@ -153,6 +153,6 @@ class ScelDictionaryTest {
             "${offer.sourceId}\t${offer.name}\t${result.entries.size}\t${result.skipped}"
         }
         File(directory, "parsed-counts.tsv").writeText(rows.joinToString("\n") + "\n")
-        assertEquals(37, rows.size)
+        assertEquals(47, rows.size)
     }
 }

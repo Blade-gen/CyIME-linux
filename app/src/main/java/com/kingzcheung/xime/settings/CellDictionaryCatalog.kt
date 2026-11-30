@@ -1,7 +1,13 @@
 package com.kingzcheung.xime.settings
 
-/** Curated links verified against Sogou's public index on 2026-10-02; no word data bundled. */
-data class CellDictionaryOffer(val sourceId: Int, val name: String, val category: String, val entryCount: Int, val downloadBytes: Int) {
+/**
+ * Curated links verified against Sogou's public index on 2026-10-02; no word data bundled.
+ * [aliases]: other words people search for it by (测绘学 for 测绘词汇大全), separated by spaces; never shown.
+ */
+data class CellDictionaryOffer(
+    val sourceId: Int, val name: String, val category: String, val entryCount: Int, val downloadBytes: Int,
+    val aliases: String = "",
+) {
     val id: String get() = "sogou_$sourceId"
     val sourceUrl: String get() = "https://pinyin.sogou.com/dict/detail/index/$sourceId"
     val downloadUrl: String get() = "https://pinyin.sogou.com/d/dict/download_cell.php?id=$sourceId&name=$id"
@@ -70,12 +76,24 @@ object CellDictionaryCatalog {
         CellDictionaryOffer(61481, "我的世界（Minecraft）", "电子游戏", 1576, 64688),
         CellDictionaryOffer(15203, "物理词汇大全", "自然科学", 13107, 455528),
         CellDictionaryOffer(15205, "化学化工词汇大全", "自然科学", 13264, 479284),
+        CellDictionaryOffer(15208, "地理地质词汇大全", "自然科学", 3124, 116362, "地理学 地质学"),
+        CellDictionaryOffer(15120, "气象词汇大全", "自然科学", 1230, 48112, "大气 大气科学 气象学"),
+        CellDictionaryOffer(15206, "动物词汇大全", "自然科学", 37092, 1365112, "动物学"),
+        CellDictionaryOffer(1389, "古生物学常用词汇", "自然科学", 125, 13706, "化石"),
         CellDictionaryOffer(15097, "成语俗语", "人文科学", 46785, 1645056),
         CellDictionaryOffer(2, "古诗词名句", "人文科学", 16948, 632054),
         CellDictionaryOffer(15128, "法律词汇大全", "社会科学", 4560, 171542),
         CellDictionaryOffer(15127, "财经金融词汇大全", "社会科学", 11379, 408968),
         CellDictionaryOffer(15117, "计算机词汇大全", "工程与应用科学", 10300, 363014),
         CellDictionaryOffer(15118, "建筑词汇大全", "工程与应用科学", 7479, 260250),
+        // Subject dictionaries (2026-12-01, he asked for 测绘、船舶、大气科学、GIS…; ids, counts and sizes from each
+        // detail page, downloads checked). Sogou's own 词汇大全 where there is one; GIS and 古生物 only have user uploads.
+        CellDictionaryOffer(20660, "测绘词汇大全", "工程与应用科学", 2586, 103312, "测绘学"),
+        CellDictionaryOffer(65759, "GIS行业词库", "工程与应用科学", 1800, 84182, "地理信息 地理信息系统 测绘"),
+        CellDictionaryOffer(15152, "船舶港口词汇大全", "工程与应用科学", 4277, 153392, "船舶工程 港口 航运"),
+        CellDictionaryOffer(15121, "电力词汇大全", "工程与应用科学", 19133, 738802, "电气 电气工程"),
+        CellDictionaryOffer(15122, "电子词汇大全", "工程与应用科学", 5596, 202236, "电子工程 电子学"),
+        CellDictionaryOffer(15154, "道路词汇大全", "工程与应用科学", 4237, 143036, "公路 公路运输 交通"),
         CellDictionaryOffer(15149, "农业词汇大全", "农林渔畜", 8874, 289030),
         CellDictionaryOffer(1345, "林业树种名词库", "农林渔畜", 4111, 143186),
         CellDictionaryOffer(15125, "医学词汇大全", "医学", 90047, 3747198),
