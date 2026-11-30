@@ -323,7 +323,8 @@ class CellDictionaryTest {
         assertEquals(0, entry.skipped)
         assertTrue(entry.id.startsWith("local_"))
         val text = store.dictionaryFile(entry.id).readText()
-        assertTrue(text.endsWith("阿爸\ta ba\t100\n阿坝\ta ba\t100\n三月\tsan yue\t100\n世界\tshi jie\t100\n"))
+        // #773：Rime 词典留原权重。这里第三列是行号，每个词留第一次出现的那个。
+        assertTrue(text.endsWith("阿爸\ta ba\t0\n阿坝\ta ba\t1\n三月\tsan yue\t2\n世界\tshi jie\t3\n"))
         assertTrue(directoryHasNoTemp(store.directory))
         val rime = temp.newFolder()
         val schemas = listOf(SchemaMeta("rime_ice", "拼音"))
