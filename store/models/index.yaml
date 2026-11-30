@@ -1,6 +1,21 @@
 # 网上模型目录（App 的 RemoteModelVersions 读它）：只给 App 里已有的模型补新版本，最新的放前面。
 # 每个文件都要写 sha256 和 sizeBytes、地址用 https，否则 App 不收。魔搭一份由 scripts/store/sync_modelscope.py store 同步。
 models:
+  - id: t9-ngram
+    name: 整句模型
+    category: candidate
+    versions:
+      - version: v10d
+        date: "2026-11-29"
+        changelog: 用新语料（聊天、评论、弹幕）重新训练，流行说法、B站这类中英混合词和一些口语句式更准；比上一版小约 20 MB
+        size: 181.3 MB
+        files:
+          - name: t9_ngram.lm
+            url: "https://www.modelscope.cn/models/Cyletix/cyime-model/resolve/master/sentence-model-v10d.lm"
+            sha256: "1e213c5513247a14eac69d4c18e1d14838caba7700840ffbf8ada6635e8ce751"
+            sizeBytes: 190158296
+            mirrors:
+              - "https://github.com/Cyletix/CyIME/releases/download/models/sentence-model-v10d.lm"
   - id: ochwpro
     name: 手写模型
     category: handwriting
