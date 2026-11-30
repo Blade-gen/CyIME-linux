@@ -5159,6 +5159,16 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         com.kingzcheung.xime.runtime.adaptation.CpuBenchmarkRunner.keyboardShown = true
         backgroundMotionWindowShown.value = true
         imeWindowShown = true
+        // 切换输入法回来后第一次弹出，键盘直接贴到最底、压在导航栏上，「留出导航按钮」也不管用，收起再弹出才对（11-30 群友，
+        // 机型和导航方式还没拿到）。这份推断是：那一次只拿到还没算上导航栏的 insets，之后系统不再派发。弹出后的下一帧按当时的
+        // insets 重算一次底部，并请系统重新派发一次；底部怎么留（决策表 classifyBottomNav）一点不改。
+        window.window?.decorView?.let { decor ->
+            decor.post {
+                if (!imeWindowShown) return@post
+                updateKeyboardBottomInsets(decor.rootWindowInsets)
+                decor.requestApplyInsets()
+            }
+        }
         wakeHiddenKeyboard()
         inputStallWatchdog?.start()
         HeapReclaim.onKeyboardShown()
