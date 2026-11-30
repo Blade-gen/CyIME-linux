@@ -269,7 +269,8 @@ class PolicyTranslation : public Translation {
                     const std::function<bool(const an<Candidate>&, const an<Candidate>&, bool, int, bool)>& pause_likely = nullptr,
                     Dictionary* pause_letters = nullptr, bool merged_corrections = false,
                     Dictionary* omission_dict = nullptr,
-                    const std::function<bool(const an<Candidate>&, const an<Candidate>&)>& completion_leads = nullptr)
+                    const std::function<bool(const an<Candidate>&, const an<Candidate>&)>& completion_leads = nullptr,
+                    bool deep_mixed = false)
       : source_(source), end_(input.size()), drop_corrections_(drop_corrections),
         merged_corrections_(merged_corrections) {
     // Bound the work independently of dictionary size. This is native candidate
@@ -278,6 +279,26 @@ class PolicyTranslation : public Translation {
       auto cand = Prepare(source_->Peek());
       source_->Next();
       if (cand) head_.push_back(cand);
+    }
+    // Double pinyin with 双拼简拼 (deep_mixed): the main translator lists every word read through initials before
+    // the mixed-word table gets a turn (librime elects between neighbouring translators only), so 大V for dav came
+    // 71st and B超 for bic 86th, after 大众 打折 … and 彼此 爆炒 …. When the first 64 hold no mixed word spelt by the
+    // whole input, up to 256 more are read ahead for one; the rest keep their order and follow the first 64.
+    // Reading stops at the first candidate for part of the input: by then a whole-input word of the table would
+    // already have been elected over it (a longer candidate wins), so typing that has no mixed word pays little.
+    if (deep_mixed && !numeric && !head_.empty() && head_.back()->start() == 0 && head_.back()->end() == end_ &&
+        std::none_of(head_.begin(), head_.end(), [&](const auto& c) { return MixedWord(c, end_); })) {
+      for (size_t i = 0; i < 256 && !source_->exhausted(); ++i) {
+        auto cand = source_->Peek();
+        if (cand && (cand->start() != 0 || cand->end() != end_)) break;
+        source_->Next();
+        if (!cand) continue;
+        if (MixedWord(cand, end_)) {
+          if (auto prepared = Prepare(cand)) head_.push_back(prepared);
+          break;
+        }
+        tail_.push_back(cand);
+      }
     }
     // Chinese candidates use native matching evidence and native weights only.
     // Preserve the slots of English, dates, commands and pinned non-Phrase items.
@@ -395,17 +416,7 @@ class PolicyTranslation : public Translation {
     // not lose to those guesses; Chinese words spelling every key in full (频段 for PC端's pcdt) keep their order.
     // Double pinyin's mixed-word tables only (en_dicts/cn_en_<scheme>); 26 keys' cyime_cn_en is not changed.
     if (!numeric && !input.empty()) {
-      const auto mixed = std::find_if(head_.begin(), head_.end(), [&](const auto& c) {
-        if (c->start() != 0 || c->end() != end_ || (c->type() != "table" && c->type() != "user_table")) return false;
-        const auto p = As<Phrase>(Candidate::GetGenuineCandidate(c));
-        if (!p || !p->language() || p->language()->name().rfind("en_dicts/cn_en_", 0) != 0) return false;
-        bool latin = false, other = false;
-        for (unsigned char ch : p->text()) {
-          if (std::isalpha(ch)) latin = true;
-          else if (ch >= 0x80) other = true;
-        }
-        return latin && other;
-      });
+      const auto mixed = std::find_if(head_.begin(), head_.end(), [&](const auto& c) { return MixedWord(c, end_); });
       if (mixed != head_.end()) {
         auto insertion = mixed;
         while (insertion != head_.begin()) {
@@ -851,6 +862,19 @@ class PolicyTranslation : public Translation {
       std::rotate(second, first, first + 1);
     }
   }
+  // A word of double pinyin's mixed-word tables (en_dicts/cn_en_<scheme>) with letters and Chinese, spelt by the
+  // whole input.
+  static bool MixedWord(const an<Candidate>& c, size_t end) {
+    if (!c || c->start() != 0 || c->end() != end || (c->type() != "table" && c->type() != "user_table")) return false;
+    const auto p = As<Phrase>(Candidate::GetGenuineCandidate(c));
+    if (!p || !p->language() || p->language()->name().rfind("en_dicts/cn_en_", 0) != 0) return false;
+    bool latin = false, other = false;
+    for (unsigned char ch : p->text()) {
+      if (std::isalpha(ch)) latin = true;
+      else if (ch >= 0x80) other = true;
+    }
+    return latin && other;
+  }
   an<Candidate> Prepare(an<Candidate> cand) {
     if (!cand || hidden.count(cand->text())) return nullptr;
     // Two letters or fewer in full pinyin: only a one-key slip on a whole syllable is corrected (wp → 我, ni typed
@@ -885,6 +909,10 @@ class PolicyTranslation : public Translation {
   }
   void Advance() {
     if (position_ < head_.size()) { current_ = head_[position_++]; return; }
+    while (tail_position_ < tail_.size()) {
+      current_ = Prepare(tail_[tail_position_++]);
+      if (current_) return;
+    }
     while (!source_->exhausted()) {
       current_ = Prepare(source_->Peek()); source_->Next();
       if (current_) return;
@@ -892,11 +920,12 @@ class PolicyTranslation : public Translation {
     set_exhausted(true);
   }
   an<Translation> source_;
-  size_t end_, position_ = 0;
+  size_t end_, position_ = 0, tail_position_ = 0;
   bool drop_corrections_ = false;
   bool merged_corrections_ = false;
   bool merged_corrected_whole_ = false;
   CandidateList head_;
+  CandidateList tail_;  // read ahead past the first 64 for a mixed word (deep_mixed), not yet prepared
   std::set<std::string> seen_;
   an<Candidate> current_;
 };
@@ -914,6 +943,12 @@ class CandidatePolicy : public Filter {
     // Swapped-letter correction is on only in full pinyin (26 keys); double pinyin, 14 keys and nine keys
     // keep their short-input corrections (a two-key slip in double pinyin is a whole syllable).
     engine_->schema()->config()->GetBool("translator/cyime_transposition_correction", &full_pinyin_);
+    // Double pinyin's mixed-word table (cn_en/user_dict: en_dicts/cn_en_<scheme>); see PolicyTranslation.
+    {
+      string mixed_dict;
+      mixed_table_ = engine_->schema()->config()->GetString("cn_en/user_dict", &mixed_dict) &&
+                     mixed_dict.rfind("en_dicts/cn_en_", 0) == 0;
+    }
     // Merged keys (14 keys) correct neighbouring keys with a fixed key grid; see PolicyTranslation::Prepare.
     string merged_neighbors;
     merged_corrections_ = engine_->schema()->config()->GetString("translator/cyime_merged_key_neighbors", &merged_neighbors) &&
@@ -1073,7 +1108,7 @@ class CandidatePolicy : public Filter {
                                   whole || tail ? &particles_ : nullptr, tail ? comp.back().start : 0, short_letters,
                                   correction_lead_bias_, pause_kinds, pause_likely, letters ? letters->dict() : nullptr,
                                   merged_corrections_, omission_memory ? omission_memory->dict() : nullptr,
-                                  completion_leads);
+                                  completion_leads, mixed_table_ && whole);
   }
  private:
   Translator* Omission() {
@@ -1109,6 +1144,7 @@ class CandidatePolicy : public Filter {
   BasicParticleChoices particles_;
   bool selected_tail_ = false;
   bool full_pinyin_ = false;
+  bool mixed_table_ = false;
 };
 
 bool StoreHidden(const std::set<std::string>& next) {
