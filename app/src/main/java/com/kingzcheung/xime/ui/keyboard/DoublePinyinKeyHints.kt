@@ -138,6 +138,21 @@ internal fun fitDoublePinyinWithCorners(
     initial: String?, finals: List<String>, upLabel: String?, downLabel: String?,
     widthDp: Float, heightDp: Float, hintSp: Float, labelSp: Float, fontScale: Float,
 ): DoublePinyinCornerLayout? {
+    // 键矮的时候（开着数字行，字母行只剩原来的 4/4.8 高）角标和键位提示先一起缩小，缩到 6sp 还放不下才退回只画键位提示。
+    // 以前按原字号一试放不下就退回，手机上开了数字行，所有键的角标都没了（11-30 群友：关掉数字行就正常）。
+    var sp = hintSp
+    while (true) {
+        fitDoublePinyinWithCornersAt(initial, finals, upLabel, downLabel, widthDp, heightDp, sp, labelSp, fontScale)
+            ?.let { return it }
+        if (sp - 0.5f < MIN_FONT_SP - 0.001f) return null
+        sp -= 0.5f
+    }
+}
+
+private fun fitDoublePinyinWithCornersAt(
+    initial: String?, finals: List<String>, upLabel: String?, downLabel: String?,
+    widthDp: Float, heightDp: Float, hintSp: Float, labelSp: Float, fontScale: Float,
+): DoublePinyinCornerLayout? {
     val fs = fontScale.coerceAtLeast(0.1f)
     val inner = widthDp - 2 * CORNER_SIDE_PADDING_DP
     if (inner <= 0f || heightDp <= 0f) return null
@@ -147,9 +162,12 @@ internal fun fitDoublePinyinWithCorners(
     val topSp = if (topEm <= 0f) hintSp else minOf(hintSp, (inner - topGap) / (topEm * fs))
     if (topSp < MIN_FONT_SP) return null
     val topBand = TOP_PADDING_DP + hintSp * 1.2f * fs
-    // 下层：至少放得下两行最小字号的韵母，至多两行原字号；同一键盘每个键一样高。
-    val bottomBand = (heightDp * 0.34f).coerceIn(BOTTOM_PADDING_DP + 2 * MIN_FONT_SP * LINE_HEIGHT_EM * fs,
-        BOTTOM_PADDING_DP + 2 * hintSp * LINE_HEIGHT_EM * fs)
+    // 下层：至少放得下最小字号的韵母（一行排得下就留一行，否则两行），至多两行原字号。
+    val downEmAtMin = cornerTextEm(downLabel)
+    val oneLineWidth = inner - if (downEmAtMin > 0f) downEmAtMin * MIN_FONT_SP * fs + CORNER_GAP_DP else 0f
+    val minLines = if (finals.isEmpty() || cornerTextEm(finals.joinToString(" ")) * MIN_FONT_SP * fs <= oneLineWidth) 1 else 2
+    val bottomBand = (heightDp * 0.34f).coerceIn(BOTTOM_PADDING_DP + minLines * MIN_FONT_SP * LINE_HEIGHT_EM * fs,
+        maxOf(BOTTOM_PADDING_DP + minLines * MIN_FONT_SP * LINE_HEIGHT_EM * fs, BOTTOM_PADDING_DP + 2 * hintSp * LINE_HEIGHT_EM * fs))
     val middle = heightDp - topBand - bottomBand - 2 * LETTER_CLEARANCE_DP
     val letterSp = minOf(labelSp, middle / (1.2f * fs))
     if (letterSp < MIN_LETTER_SP) return null

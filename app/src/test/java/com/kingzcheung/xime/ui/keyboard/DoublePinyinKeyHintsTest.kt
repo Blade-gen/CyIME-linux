@@ -110,6 +110,20 @@ class DoublePinyinKeyHintsTest {
         }
     }
 
+    @Test fun numberRowKeysStillShowHintsAndCorners() {
+        // 开着数字行，手机竖屏字母键约 34×38 dp（键盘总高不变，多 0.8 排）：多数键角标和键位提示都在，缩小也不重叠
+        // （11-30 群友：开数字行后角标全没了）。韵母要排两行的小鹤 s（ong iong）太矮，仍退回只画键位提示。
+        val hints = doublePinyinKeyHints(DoublePinyinScheme.FLYPY)
+        var shown = 0
+        for (key in 'a'..'z') {
+            val layout = fitDoublePinyinWithCorners(hints[key]?.initial, hints[key]?.finals.orEmpty(), defaultUp[key], null,
+                34f, 38f, 9f, 18f, 1f) ?: continue
+            assertNoOverlap("$key 34x38", hints[key], defaultUp[key], null, 34f, 38f, 1f, layout)
+            shown++
+        }
+        assertTrue("开数字行时放得下的键 $shown", shown >= 24)
+    }
+
     @Test fun downCornersShrinkOrFallBackButNeverOverlap() {
         val flypyKeys = doublePinyinKeyHints(DoublePinyinScheme.FLYPY)
         for (down in listOf("'", "撤", "撤销", "金钅𠂊勺")) for ((w, h) in listOf(34f to 46f, 80f to 58f)) for (key in 'a'..'z') {
