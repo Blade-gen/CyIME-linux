@@ -1787,6 +1787,10 @@ private fun PreeditPreview(text: String, visuals: CandidateBarVisuals, onEdit: (
     // 气泡在键盘外面（上方），键盘的玻璃模糊盖不到它：开玻璃时给气泡单独垫一块同样的实时模糊（用户反馈 10-31
     // 「字母显示栏的模糊会消失」：气泡底色和按键一样半透明，后面却是没模糊的应用）。区域按气泡在输入法窗口里的位置算。
     val bubbleBounds = remember { mutableStateOf<IntRect?>(null) }
+    // 气泡最宽不超过输入法窗口实际的像素宽（两边各留 margin），整块留在屏幕里。原来按 screenWidthDp 换的 dp 限宽、按弹窗量到的
+    // 窗口宽摆位置：平板横屏长句时气泡比屏幕宽，又从键盘左边开始，第一行右边被屏幕切掉（11-30 平板 r9 截图）。
+    val root = LocalView.current.rootView
+    val rootWidthPx = { root.width.takeIf { it > 0 } }
     // 气泡默认贴着键盘左边（用户 10-20 要求恢复）：不跟光标，所有应用位置一样；11-21 起可选居中、靠右。
     val positionProvider = remember(margin, gap, align) {
         object : PopupPositionProvider {
@@ -1797,9 +1801,11 @@ private fun PreeditPreview(text: String, visuals: CandidateBarVisuals, onEdit: (
                     SettingsPreferences.PREEDIT_ALIGN_RIGHT -> anchorBounds.right - popupContentSize.width
                     else -> anchorBounds.left
                 }
+                // 弹窗量到的窗口可能比输入法窗口宽：右边按两者里窄的那个收，气泡整块留在屏幕里。
+                val width = minOf(windowSize.width, rootWidthPx() ?: windowSize.width)
                 return IntOffset(
                     x.coerceIn(margin,
-                        (windowSize.width - popupContentSize.width - margin).coerceAtLeast(margin)),
+                        (width - popupContentSize.width - margin).coerceAtLeast(margin)),
                     (anchorBounds.top - popupContentSize.height - gap).coerceIn(0,
                         (windowSize.height - popupContentSize.height).coerceAtLeast(0)),
                 ).also { offset ->
@@ -1829,7 +1835,11 @@ private fun PreeditPreview(text: String, visuals: CandidateBarVisuals, onEdit: (
     Popup(popupPositionProvider = positionProvider,
         properties = PopupProperties(focusable = false, dismissOnBackPress = false,
             dismissOnClickOutside = false, clippingEnabled = true)) {
-        PreeditLabel(text, visuals, edit.takeUnless { hidden }, Modifier.widthIn(max = screenWidth - 16.dp)
+        // 弹窗里的 dp 按弹窗自己的 density：像素宽在这里换，不用外面候选栏（可能放大过）的 dp。
+        val popupDensity = LocalDensity.current
+        val maxWidth = rootWidthPx()?.let { px -> with(popupDensity) { (px - 2 * margin).coerceAtLeast(0).toDp() } }
+            ?: (screenWidth - 16.dp)
+        PreeditLabel(text, visuals, edit.takeUnless { hidden }, Modifier.widthIn(max = maxWidth)
             .heightIn(min = 44.dp).padding(vertical = 6.dp).then(if (hidden) HiddenPreeditBubble else Modifier),
             solidBackground = bubbleColor, maxLines = PREEDIT_BUBBLE_MAX_LINES)
     }
