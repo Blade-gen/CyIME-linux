@@ -59,6 +59,11 @@ class CustomKeyboardLayoutTest {
         // qw、er 两组：点按的代表字母和长按选的另一个字母都能打（不用整表 xlit，xlit 会把 wen 解成“额”）。
         assertEquals(listOf("derive/[w]/q/", "derive/[r]/e/"), algebra.items.takeLast(2).map { (it as YamlScalar).content })
         assertFalse(algebra.items.any { (it as YamlScalar).content.startsWith("xlit/abcdefghijklmnopqrstuvwxyz/") })
+        // 拼错的写法降成 fuzz（as 合并时 hso 撞上 hao，haole 出瘦了）；它前面的 v/u 写法仍是 derive。
+        val rules = algebra.items.map { (it as YamlScalar).content }
+        assertTrue(rules.contains("fuzz/([zcs])h([aeiu])\$/\$1\$2h/"))
+        assertFalse(rules.any { it.startsWith("derive/([zcs])h") })
+        assertTrue(rules.contains("derive/^([jqxy])u/\$1v/"))
         assertEquals(layout.name, (entry(entry(node, "schema") as YamlMap, "name") as YamlScalar).content)
     }
     @Test fun legacyTransliterationIsReplacedByPerGroupDerivation() {
