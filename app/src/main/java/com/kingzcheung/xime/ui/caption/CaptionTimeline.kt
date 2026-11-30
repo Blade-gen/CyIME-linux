@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -100,7 +101,8 @@ private fun blocksByTrack(controller: CaptionController): Pair<Map<Int, List<Blo
         if (line.text.isEmpty()) continue
         val speaker = line.speakerId
         if (speaker != null && controller.speakers.any { it.id == speaker && it.ignored }) continue
-        val joins = open != null && speaker == openSpeaker && line.wallMs - openEnd < BLOCK_GAP_MS &&
+        if (!controller.shows(line)) continue
+        val joins = open != null && speaker == openSpeaker && !line.startsMessage && line.wallMs - openEnd < BLOCK_GAP_MS &&
             open!!.sumOf { it.text.length } + line.text.length <= BLOCK_MAX_CHARS
         if (!joins) { close(); open = ArrayList(); openSpeaker = speaker }
         open!!.add(line)
@@ -135,7 +137,8 @@ private fun silenceShift(segments: List<SegmentUi>): Map<Long, Long> {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun CaptionTimeline(controller: CaptionController, fontSp: Int, onSpeakerTap: (SpeakerUi) -> Unit, onBlockLongPress: (Turn) -> Unit) {
+internal fun CaptionTimeline(controller: CaptionController, fontSp: Int, selection: CaptionSelection, onSpeakerTap: (SpeakerUi) -> Unit,
+    onBlockTap: (Turn) -> Unit, onBlockLongPress: (Turn) -> Unit) {
     val (tracks, live) = blocksByTrack(controller)
     val speakers = controller.speakers.filter { !it.ignored && tracks.containsKey(it.id) }
     val hidden = controller.segments.count { line -> line.text.isNotEmpty() && controller.speakers.any { it.id == line.speakerId && it.ignored } }
@@ -162,7 +165,7 @@ internal fun CaptionTimeline(controller: CaptionController, fontSp: Int, onSpeak
     }
 
     // Layout in time order, never overlapping, one line per block.
-    val segments = controller.segments.filter { it.text.isNotEmpty() }
+    val segments = controller.segments.filter { it.text.isNotEmpty() && controller.shows(it) }
     val origin = segments.minOfOrNull { it.wallMs } ?: 0L
     val shift = silenceShift(segments)
     fun x(ms: Long, segmentId: Long): Dp = dpPerSecond * ((ms - origin - (shift[segmentId] ?: 0L)) / 1000f)
@@ -200,7 +203,8 @@ internal fun CaptionTimeline(controller: CaptionController, fontSp: Int, onSpeak
     val scope = rememberCoroutineScope()
     var glide by remember { mutableStateOf<Job?>(null) }
     var following by remember { mutableStateOf(true) }
-    fun idle() = !touching && System.currentTimeMillis() - lastTouch >= IDLE_RETURN_MS
+    // While a block is picked the page stays where the reader is.
+    fun idle() = !selection.active && !touching && System.currentTimeMillis() - lastTouch >= IDLE_RETURN_MS
     fun catchUp() {
         if (glide?.isActive == true) return
         glide = scope.launch {
@@ -219,7 +223,7 @@ internal fun CaptionTimeline(controller: CaptionController, fontSp: Int, onSpeak
     LaunchedEffect(touching, lastTouch) {
         if (touching) return@LaunchedEffect
         delay(IDLE_RETURN_MS)
-        if (!touching) catchUp()
+        if (!touching && !selection.active) catchUp()
     }
     LaunchedEffect(returnRequest) { if (returnRequest > 0) catchUp() }
 
@@ -262,24 +266,24 @@ internal fun CaptionTimeline(controller: CaptionController, fontSp: Int, onSpeak
                         Text("正在说", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                // Long-press the words to select and copy them; a tap on a block asks who really said it.
-                androidx.compose.foundation.text.selection.SelectionContainer(Modifier.weight(1f)) {
-                Box(Modifier.horizontalScroll(horizontal)) {
+                // Tap a block: quick bar; long-press: every action (复制、改字、是谁说的…).
+                Box(Modifier.weight(1f).horizontalScroll(horizontal)) {
                     Column(Modifier.width(maxOf(end, boxWidth - LABEL_WIDTH)), verticalArrangement = Arrangement.spacedBy(TRACK_SPACING)) {
                         speakers.forEachIndexed { index, speaker ->
                             Box(Modifier.fillMaxWidth().height(trackHeight)) {
                                 for ((block, left, width) in laid[speaker.id].orEmpty()) {
-                                    TimelineBlock(block.turn, left, width, trackHeight, speakerAccent(speaker.colorIndex), fontSp, onBlockLongPress)
+                                    TimelineBlock(block.turn, left, width, trackHeight, speakerAccent(speaker.colorIndex), fontSp,
+                                    selection.has(block.turn), onBlockTap, onBlockLongPress)
                                 }
                             }
                         }
                         if (showLive) Box(Modifier.fillMaxWidth().height(trackHeight)) {
                             for ((block, left, width) in liveLaid) {
-                                TimelineBlock(block.turn, left, width, trackHeight, MaterialTheme.colorScheme.outline, fontSp, null)
+                                TimelineBlock(block.turn, left, width, trackHeight, MaterialTheme.colorScheme.outline, fontSp,
+                                    selection.has(block.turn), onBlockTap, onBlockLongPress)
                             }
                         }
                     }
-                }
                 }
             }
         }
@@ -312,11 +316,13 @@ private fun TrackLabel(speaker: SpeakerUi, index: Int, height: Dp, onTap: (Speak
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TimelineBlock(turn: Turn, left: Dp, width: Dp, height: Dp, accent: Color, fontSp: Int, onLongPress: ((Turn) -> Unit)?) {
-    val time = remember(turn.key) { clock.format(Date(turn.segments.first().wallMs)) }
+private fun TimelineBlock(turn: Turn, left: Dp, width: Dp, height: Dp, accent: Color, fontSp: Int, picked: Boolean,
+    onTap: (Turn) -> Unit, onLongPress: (Turn) -> Unit) {
+    val time = remember(turn.key) { clock.format(Date(turn.segments.first().wallMs)) } + marksOf(turn.segments)
     Row(Modifier.offset(x = left).width(width).height(height)
         .clip(RoundedCornerShape(CaptionStyle.Corner)).background(MaterialTheme.colorScheme.surfaceContainerHigh.translucent(.86f))
-        .combinedClickable(onClick = { onLongPress?.invoke(turn) })) {
+        .then(if (picked) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(CaptionStyle.Corner)) else Modifier)
+        .combinedClickable(onClick = { onTap(turn) }, onLongClick = { onLongPress(turn) })) {
         Box(Modifier.width(6.dp).fillMaxHeight().background(accent))
         Box(Modifier.fillMaxSize().padding(start = 10.dp, end = 12.dp), contentAlignment = Alignment.CenterStart) {
             ProgressiveText(turn.segments, fontSize = fontSp.sp, lineHeight = (fontSp * 1.3f).sp, color = MaterialTheme.colorScheme.onSurface,

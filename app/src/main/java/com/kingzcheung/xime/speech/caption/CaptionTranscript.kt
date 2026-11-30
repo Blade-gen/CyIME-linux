@@ -59,6 +59,16 @@ internal class CaptionTranscript {
         return moved
     }
 
+    /** The reader corrected the words of a line (「改字」); the speaker and times stay. */
+    fun edit(id: Long, text: String) { entries[id]?.text = text }
+
+    /** Puts a removed line back (「撤销」 after 「删除」); the page keeps the display order. */
+    fun restore(entry: Entry) { if (!entries.containsKey(entry.id)) entries[entry.id] = entry }
+
+    /** A line the reader made by cutting one in two (「拆成两句」): already final. */
+    fun add(id: Long, text: String, startMs: Long, endMs: Long, speakerId: Int?): Entry =
+        Entry(id).also { it.text = text; it.startMs = startMs; it.endMs = endMs; it.confirmed = true; it.speakerId = speakerId; entries[id] = it }
+
     fun remove(id: Long) { entries.remove(id) }
     fun clear() = entries.clear()
 }

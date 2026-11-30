@@ -36,3 +36,27 @@ internal fun captionEvent(rawEvent: String): String {
     val event = rawEvent.removePrefix("<|").removeSuffix("|>").trim()
     return if (event.isEmpty() || event.equals("Speech", ignoreCase = true)) "" else event
 }
+
+/**
+ * Whether recognised [heard] is the phone's own 「朗读」 of [spoken] picked up by the microphone: it
+ * follows the read words in order (longest common subsequence, punctuation ignored) and is most of
+ * their length. An answer said over the reading is kept even when it repeats a few of its words
+ * (「在二楼，三号窗口」, 「对，三号窗口」).
+ */
+internal fun isReadAloudEcho(heard: String, spoken: String): Boolean {
+    val a = heard.lowercase().filter { it.isLetterOrDigit() }
+    val b = spoken.lowercase().filter { it.isLetterOrDigit() }
+    if (a.isEmpty() || b.isEmpty() || a.length < ECHO_LENGTH * b.length) return false
+    var previous = IntArray(b.length + 1)
+    for (x in a) {
+        val row = IntArray(b.length + 1)
+        for (j in b.indices) row[j + 1] = if (x == b[j]) previous[j] + 1 else maxOf(previous[j + 1], row[j])
+        previous = row
+    }
+    return previous[b.length] >= ECHO_SHARE * a.length
+}
+
+/** The heard words follow the reading this closely… */
+private const val ECHO_SHARE = .8f
+/** …and are at least this much of it (a short answer repeating a few read words is not an echo). */
+private const val ECHO_LENGTH = .6f

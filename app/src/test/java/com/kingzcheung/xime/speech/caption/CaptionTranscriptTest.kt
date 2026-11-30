@@ -48,4 +48,24 @@ class CaptionTranscriptTest {
         assertNotNull(transcript.update(9, "后到的文字", 0, 0, 0, true, ""))
         assertEquals(1, transcript[9]!!.speakerId)
     }
+
+    /** 改字、拆开、删除后撤销（user 2026-11-29）: the saved transcript follows what the reader did. */
+    @Test fun `edited, split and restored lines keep their place and words`() {
+        val transcript = CaptionTranscript()
+        transcript.update(1, "下面我们来播放一段音频", 0, 2000, 0, true, "")
+        transcript.assign(1, 1, true)
+        transcript.edit(1, "下面我们来播放")
+        val tail = transcript.add(-5, "一段音频", 0, 0, 1)
+        assertTrue(tail.confirmed)
+        assertEquals(1, tail.speakerId)
+        assertEquals(listOf("下面我们来播放", "一段音频"), transcript.entries().map { it.text })
+        val removed = transcript[1]!!
+        transcript.remove(1)
+        assertNull(transcript[1])
+        transcript.restore(removed)
+        assertEquals("下面我们来播放", transcript[1]!!.text)
+        transcript.restore(removed)
+        assertEquals("restoring twice keeps one line", 2, transcript.size)
+        assertNull("a late result for the restored (closed) line is still refused", transcript.update(1, "迟到", 0, 0, 0, true, ""))
+    }
 }

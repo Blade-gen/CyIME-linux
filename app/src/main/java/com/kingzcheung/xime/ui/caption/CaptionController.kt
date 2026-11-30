@@ -76,6 +76,12 @@ class SegmentUi(val id: Long, val wallMs: Long) {
     var durationMs by mutableStateOf(0L)
     /** Shown in a lane once it has a speaker and something to read. */
     val placed: Boolean get() = speakerId != null && text.isNotEmpty()
+    /** The reader changed the words (「改字」); shown as 「已改」. */
+    var edited by mutableStateOf(false)
+    /** Begins its own message even right after the same speaker (the second half of 「拆成两句」). */
+    var startsMessage by mutableStateOf(false)
+    /** Offline translation asked for with 「翻译」, shown under the words; null = not asked. */
+    var translation by mutableStateOf<String?>(null)
 }
 
 /**
@@ -193,8 +199,13 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
     val segments = mutableStateListOf<SegmentUi>()
     var fontLevel by mutableStateOf(prefs.getInt("font", 1)); private set
     var darkTheme by mutableStateOf(prefs.getBoolean("dark", false)); private set
-    /** true: one horizontal track per speaker on a time axis (default); false: vertical transcript. */
-    var timeline by mutableStateOf(prefs.getBoolean("timeline", true)); private set
+    /**
+     * How the words are laid out, chosen by the reader (user 2026-11-30: not by turning the screen; the
+     * landscape lanes left a tablet almost empty). The old "timeline" flag never drove the page, so it is
+     * not read: everyone starts on 连续字幕.
+     */
+    var display by mutableStateOf(CaptionDisplay.fromKey(prefs.getString(KEY_DISPLAY, null))); private set
+    fun chooseDisplay(next: CaptionDisplay) { display = next; prefs.edit().putString(KEY_DISPLAY, next.key).apply() }
     var speakerModelReady by mutableStateOf(speakerModelFile() != null); private set
     var downloadState by mutableStateOf<ModelDownloadState>(ModelDownloadState.Idle); private set
     /** Wall-clock millis of session audio time zero; segment times are relative to it. */
@@ -373,7 +384,17 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
     override fun onSegment(id: Long, text: String, startMs: Long, endMs: Long, boundary: Int, confirmed: Boolean, event: String) {
         val now = SystemClock.elapsedRealtime()
         main.post {
+            if (id in deleted) return@post
+            // 「朗读」 plays through the speaker and the microphone hears it. A sentence begun while the phone
+            // reads aloud is kept (someone may answer over it, e.g. 「对，三号窗口」); only if its final words
+            // are the read-aloud words themselves is it dropped as the phone's own voice.
+            if (transcript[id] == null && (ttsSpeaking || SystemClock.elapsedRealtime() - ttsEndedAt < TTS_ECHO_MS)) heardWhileSpeaking += id
             val line = transcript.update(id, text, startMs, endMs, boundary, confirmed, event) ?: return@post
+            if (confirmed && heardWhileSpeaking.remove(id) && com.kingzcheung.xime.speech.caption.isReadAloudEcho(text, spokenText)) {
+                transcript.remove(id); deleted += id
+                segments.firstOrNull { it.id == id }?.let { segments.remove(it) }
+                return@post
+            }
             // Placed by when it was said (session time), not when its text arrived: split pieces of an
             // earlier sentence come after SenseVoice and must not land behind the next sentence.
             val ui = segments.firstOrNull { it.id == id } ?: SegmentUi(id, sessionStartedAt + startMs).also {
@@ -665,7 +686,12 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
         if (from == into) return
         transcript.mergeSpeakers(from, into)
         for (segment in segments) if (segment.speakerId == from) { segment.speakerId = into; segment.confident = true }
+        val gone = speakers.firstOrNull { it.id == from }
         speakers.removeAll { it.id == from }
+        // Same rule as the automatic merge: the person who stays takes the earlier number.
+        val kept = speakers.firstOrNull { it.id == into }
+        if (gone != null && kept != null && kept.id in 1 until SELF_SPEAKER && !kept.named && gone.ordinal in 1 until kept.ordinal) kept.renumber(gone.ordinal)
+        if (onlySpeaker == from) onlySpeaker = into
         io.execute { client.mergeSpeakers(from, into) }
     }
 
@@ -712,8 +738,201 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
         trimHistory()
     }
 
-    fun cycleFont() { fontLevel = (fontLevel + 1) % FONT_SP.size; prefs.edit().putInt("font", fontLevel).apply() }
-    fun toggleLayout() { timeline = !timeline; prefs.edit().putBoolean("timeline", timeline).apply() }
+    // ---- what the reader does with the lines (点一句 / 长按 / 多选 / 人物卡) ----
+
+    /** A short note for the page to show once (toast), e.g. why 朗读 or 翻译 did not work; the page clears it. */
+    var notice by mutableStateOf("")
+
+    /** Lines the reader deleted: a late result for one of them must not bring it back. */
+    private val deleted = HashSet<Long>()
+
+    /** 「只看这个人」: only this speaker's lines are shown; null = everyone. */
+    var onlySpeaker by mutableStateOf<Int?>(null); private set
+    fun showOnly(speakerId: Int?) { onlySpeaker = speakerId }
+    /** Whether a line is on the page under the 「只看这个人」 filter. */
+    fun shows(line: SegmentUi): Boolean = onlySpeaker.let { it == null || line.speakerId == it }
+
+    fun linesOf(ids: Collection<Long>): List<SegmentUi> {
+        val wanted = ids.toHashSet()
+        return segments.filter { it.id in wanted }
+    }
+
+    /** The words alone (one message), or one line per sentence with who and when (several messages). */
+    fun textOf(ids: Collection<Long>, withNames: Boolean): String {
+        val lines = linesOf(ids)
+        return if (withNames) lines.mapNotNull { lineOf(it) }.joinToString("\n") else lines.joinToString("") { it.text }
+    }
+
+    fun copy(text: String): Boolean {
+        if (text.isEmpty()) return false
+        val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("字幕", text))
+        return true
+    }
+
+    /** Everything one person said, with times (人物卡 「复制这个人说的全部」). */
+    fun textOfSpeaker(speakerId: Int): String = segments.filter { it.speakerId == speakerId }.mapNotNull { lineOf(it) }.joinToString("\n")
+
+    /**
+     * 「改字」: the words of a message become [text]. A message may hold several recognised sentences;
+     * the first takes the new words and the others go. A sentence still being spoken is not edited.
+     */
+    fun editText(ids: List<Long>, text: String): Boolean {
+        val lines = linesOf(ids)
+        val first = lines.firstOrNull() ?: return false
+        if (lines.any { !it.confirmed }) return false
+        val words = text.trim()
+        if (words.isEmpty()) { delete(ids); return true }
+        if (words == lines.joinToString("") { it.text }) return true
+        first.text = words; first.reveal.showAll(); first.edited = true; first.translation = null
+        transcript.edit(first.id, words)
+        for (line in lines.drop(1)) { segments.remove(line); transcript.remove(line.id); deleted += line.id }
+        scheduleSave()
+        return true
+    }
+
+    /**
+     * 「拆成两句」 at [at] in [text]: the words before stay, the rest becomes its own message by the same
+     * person, right after it; returns the new line's id so the page can ask who said it.
+     */
+    fun splitAt(ids: List<Long>, text: String, at: Int): Long? {
+        val head = text.substring(0, at.coerceIn(0, text.length)).trim()
+        val tail = text.substring(at.coerceIn(0, text.length)).trim()
+        if (head.isEmpty() || tail.isEmpty()) return null
+        val lines = linesOf(ids)
+        val first = lines.firstOrNull() ?: return null
+        val last = lines.last()
+        if (!editText(ids, head)) return null
+        val id = -System.nanoTime().coerceAtLeast(1L)
+        val line = SegmentUi(id, last.wallMs + 1)
+        line.text = tail; line.reveal.showAll(); line.confirmed = true; line.edited = true; line.startsMessage = true
+        line.speakerId = first.speakerId; line.confident = true
+        transcript.add(id, tail, 0L, 0L, first.speakerId)
+        segments.add(segments.indexOf(first) + 1, line)
+        scheduleSave()
+        return id
+    }
+
+    /**
+     * 「并到上一句」: a sentence cut in two joins the message before it. It takes that speaker (and
+     * teaches the voice model so, like 「是谁说的」); the joined words show as one message.
+     */
+    fun joinWithPrevious(ids: List<Long>): Boolean {
+        val lines = linesOf(ids)
+        val first = lines.firstOrNull() ?: return false
+        if (lines.any { !it.confirmed }) return false
+        val previous = segments.subList(0, segments.indexOf(first)).lastOrNull { it.text.isNotEmpty() && it.confirmed &&
+            it.speakerId != REPLY_SPEAKER && shows(it) && speakers.none { s -> s.id == it.speakerId && s.ignored } } ?: return false
+        previous.speakerId?.let { who -> for (line in lines) if (line.speakerId != who) reassign(line.id, who) }
+        val joined = previous.text + lines.joinToString("") { it.text }
+        previous.text = joined; previous.reveal.showAll(); previous.edited = true; previous.translation = null
+        transcript.edit(previous.id, joined)
+        for (line in lines) { segments.remove(line); transcript.remove(line.id); deleted += line.id }
+        scheduleSave()
+        return true
+    }
+
+    /** 「删除」: returns how to put the lines back (「撤销」), or null when nothing was removed. */
+    fun delete(ids: Collection<Long>): (() -> Unit)? {
+        val gone = linesOf(ids).filter { it.confirmed }.map { segments.indexOf(it) to it }
+        if (gone.isEmpty()) return null
+        val entries = gone.mapNotNull { (_, line) -> transcript[line.id] }
+        for ((_, line) in gone) { segments.remove(line); transcript.remove(line.id); deleted += line.id }
+        scheduleSave()
+        return {
+            for ((index, line) in gone.sortedBy { (at, _) -> at }) {
+                if (segments.any { it.id == line.id }) continue
+                segments.add(index.coerceIn(0, segments.size), line)
+                deleted -= line.id
+            }
+            entries.forEach { transcript.restore(it) }
+            scheduleSave()
+        }
+    }
+
+    /** 「改成某人」 for several messages at once. */
+    fun reassignAll(ids: Collection<Long>, speakerId: Int) { for (line in linesOf(ids)) reassign(line.id, speakerId) }
+
+    // 「朗读」: the phone's own text-to-speech, started on first use and shut with the page.
+    private var tts: android.speech.tts.TextToSpeech? = null
+    private var ttsReady = false
+    private var ttsPending: String? = null
+    @Volatile private var ttsSpeaking = false
+    @Volatile private var ttsEndedAt = 0L
+    /** What the phone last read aloud, and the sentences that began while it did. */
+    private var spokenText = ""
+    private val heardWhileSpeaking = HashSet<Long>()
+    /** The phone is reading aloud (shown with a 「停止」 button). */
+    var speaking by mutableStateOf(false); private set
+    fun stopSpeaking() { tts?.stop(); speaking = false; ttsSpeaking = false; ttsEndedAt = SystemClock.elapsedRealtime() }
+    fun speak(text: String) {
+        if (text.isBlank()) return
+        val engine = tts
+        if (engine != null && ttsReady) { say(engine, text); return }
+        ttsPending = text
+        if (engine != null) return
+        tts = android.speech.tts.TextToSpeech(app) { status ->
+            tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) { ttsSpeaking = true; main.post { speaking = true } }
+                override fun onDone(utteranceId: String?) = ended()
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) = ended()
+                override fun onStop(utteranceId: String?, interrupted: Boolean) = ended()
+                private fun ended() { ttsSpeaking = false; ttsEndedAt = SystemClock.elapsedRealtime(); main.post { speaking = false } }
+            })
+            main.post {
+                ttsReady = status == android.speech.tts.TextToSpeech.SUCCESS
+                if (!ttsReady) {
+                    notice = "这部手机没有可用的朗读（文字转语音），可以在系统设置里装一个"
+                    ttsPending = null; tts?.shutdown(); tts = null
+                    return@post
+                }
+                val pending = ttsPending
+                ttsPending = null
+                tts?.let { if (pending != null) say(it, pending) }
+            }
+        }
+    }
+
+    private fun say(engine: android.speech.tts.TextToSpeech, text: String) {
+        spokenText = text
+        val chinese = text.any { it in '\u4e00'..'\u9fff' }
+        runCatching { engine.setLanguage(if (chinese) java.util.Locale.SIMPLIFIED_CHINESE else java.util.Locale.US) }
+        engine.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "caption")
+    }
+
+    /**
+     * 「翻译」: Chinese ↔ English with the offline translation models (same as the translate bar); the
+     * result shows under the words. Returns a reason when it cannot (e.g. model not downloaded yet,
+     * in which case the download starts).
+     */
+    fun translate(ids: List<Long>): String? {
+        val lines = linesOf(ids)
+        val first = lines.firstOrNull() ?: return null
+        val text = lines.joinToString("") { it.text }
+        val chinese = text.any { it in '\u4e00'..'\u9fff' }
+        val (from, to) = if (chinese) "zh" to "en" else "en" to "zh"
+        val translation = com.kingzcheung.xime.translate.OfflineTranslation
+        val status = translation.status(app, from, to)
+        when (status.state) {
+            com.kingzcheung.xime.plugin.core.lua.OfflineTranslateHostApi.STATE_UNSUPPORTED ->
+                return "用不了离线翻译" + status.reason.let { if (it.isEmpty()) "" else "：$it" }
+            com.kingzcheung.xime.plugin.core.lua.OfflineTranslateHostApi.STATE_MISSING -> {
+                translation.download(app, from, to)
+                return "正在下载离线翻译模型（${status.sizeMb} MB），下完再点「翻译」"
+            }
+            com.kingzcheung.xime.plugin.core.lua.OfflineTranslateHostApi.STATE_DOWNLOADING -> return "离线翻译模型正在下载（${status.progress}%）"
+        }
+        first.translation = "…"
+        translation.translate(app, text, from, to, object : com.kingzcheung.xime.plugin.core.lua.OfflineTranslateListener {
+            override fun onDone(text: String) { main.post { first.translation = text.trim() } }
+            override fun onError(message: String) { main.post { first.translation = null; notice = "翻译没成功：$message" } }
+        })
+        return null
+    }
+
+    fun cycleFont() = chooseFont((fontLevel + 1) % FONT_SP.size)
+    fun chooseFont(level: Int) { fontLevel = level.coerceIn(0, FONT_SP.size - 1); prefs.edit().putInt("font", fontLevel).apply() }
     fun toggleTheme() { darkTheme = !darkTheme; prefs.edit().putBoolean("dark", darkTheme).apply() }
 
     /**
@@ -846,6 +1065,7 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
 
     fun release() {
         CaptionCapture.removeLostListener(captureLost)
+        tts?.shutdown(); tts = null
         exit()
         io.shutdown()
     }
@@ -866,6 +1086,9 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
         private const val AUTO_SAVE_DELAY_MS = 3_000L
         /** Phone's sound silent this long: the floating bar shrinks to a small pill. */
         private const val QUIET_MS = 4_000L
+        private const val KEY_DISPLAY = "display"
+        /** After 「朗读」 ends, the room echo and the last words still in the recognizer belong to the phone. */
+        private const val TTS_ECHO_MS = 800L
         const val SAVE_FOLDER = "CyIME字幕"
         val FONT_SP = intArrayOf(24, 32, 44)
         val FONT_LABEL = arrayOf("大", "特大", "巨大")
