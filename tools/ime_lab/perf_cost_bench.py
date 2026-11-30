@@ -219,7 +219,6 @@ def measure(args, keys, label, out_dir):
     result = {
         "label": label, "keys": len(rows),
         "keyMs": round(statistics.median(r["total"] for r in rows) / 1000, 2),
-        "keyP90Ms": round(key_latency_report.percentile([r["total"] for r in rows], 90) / 1000, 2),
         "keyP95Ms": round(key_latency_report.percentile([r["total"] for r in rows], 95) / 1000, 2),
         "engineMs": round(statistics.median(r.get("engine", 0) for r in rows) / 1000, 2),
         "memoryMb": pss_mb(args.serial), "batteryC": battery_temp(args.serial),
@@ -338,12 +337,8 @@ def main():
     base_mb = sum(base_mem) / len(base_mem) if base_mem else None
     noise = max(0.5, abs(results["baseline"]["keyMs"] - results["baseline_end"]["keyMs"]))
 
-    base_p90 = (results["baseline"]["keyP90Ms"] + results["baseline_end"]["keyP90Ms"]) / 2
-
     def delta(r):
-        # 中位多几 ms 进表（设置页写「打字约慢 X ms」用它）；p90 多几 ms 一起记下，报告里给中位和 p90 两个数。
         result = {"keyMs": round(max(0.0, r["keyMs"] - base), 2),
-                  "keyP90Ms": round(max(0.0, r["keyP90Ms"] - base_p90), 2),
                   "memoryMb": None if base_mb is None or r["memoryMb"] is None else round(max(0.0, r["memoryMb"] - base_mb), 1)}
         if args.merge:
             # Measured in its own session (e.g. on the nine-key keyboard): percentages use this baseline.

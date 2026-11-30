@@ -107,9 +107,6 @@ object PerformanceCosts {
         GLIDE_PREVIEW("glide_preview", "滑行时实时显示词"),
         // t9_ 开头：九键上的手势，按九键测、按九键基线算百分比。
         T9_GLIDE("t9_glide_typing", "九键滑行"),
-        // 九键打字时纠错（11-30）：每键都多查邻键、多按，句子越长越慢；按九键测（perf_cost_bench --layout t9），
-        // 测的词要用长句（--words 见 t9-correct 说明），短词测不出来。
-        T9_TYPING_CORRECTION("t9_typing_correction", "九键打字时纠错"),
         // 开着 = 玻璃和液态玻璃都开；单开它会连玻璃一起开，实测值要减去玻璃那一项再写进表。
         LIQUID_GLASS("liquid_glass", "液态玻璃"),
         // 「液态玻璃强度」的后两档（标准就是上面那一项，不另记）。开着 = 液态玻璃开着并且选的是这一档，两档只会开一档；
@@ -199,7 +196,6 @@ object PerformanceCosts {
             Item.GLIDE_TYPING -> input.glideTyping
             Item.GLIDE_PREVIEW -> input.glidePreview
             Item.T9_GLIDE -> input.t9GlideTyping
-            Item.T9_TYPING_CORRECTION -> input.t9TypingCorrection
             Item.LIQUID_GLASS -> FrostedGlassPreferences.readProfiles(context).dark.enabled && SettingsPreferences.glassLiquid(context)
             Item.PRESS_BUBBLE -> SettingsPreferences.shouldShowPressBubble(context)
             Item.DOUBLE_PINYIN_KEY_HINTS -> input.doublePinyinKeyHints
@@ -278,7 +274,6 @@ object PerformanceCosts {
             Item.GLIDE_TYPING -> input.copy(glideTyping = on).save(context)
             Item.GLIDE_PREVIEW -> input.copy(glidePreview = on).save(context)
             Item.T9_GLIDE -> input.copy(t9GlideTyping = on).save(context)
-            Item.T9_TYPING_CORRECTION -> input.copy(t9TypingCorrection = on).save(context)
             // 和主题页一样：开液态玻璃时玻璃没开就一起开；关只关液态这一层，玻璃留给 GLASS 那一项管。
             Item.LIQUID_GLASS -> {
                 if (on) FrostedGlassPreferences.saveProfiles(context, FrostedGlassPreferences.readProfiles(context).withEnabled(true))

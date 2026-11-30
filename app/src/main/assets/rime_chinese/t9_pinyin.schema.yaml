@@ -53,15 +53,6 @@ t9:
   ngram_sentence_start: true
   # 句尾概率强度：整句排序时加上“在这里结束”的概率；打字途中不一定是句尾，强度由调参集确定，0 为不用。
   ngram_eos_weight: 0
-  # 长词后面的词也按它拆出的最后两个词接着算，取两者较好的（字数 ≥ 这个值的模型词，0 为不用）。2026-11-30 平板 r1：
-  # 「明天下午三点」在模型里是一个词，跟在它后面的搭配太少，开会退回词频，输给了来回（三点来回别迟到）。
-  # 2 和 3 在九键干净集上首选变差 185、8 句，4 不变。
-  ngram_suffix_history: 4
-  # 九键打字时纠错开着时，整句解码照样用上一键的结果接着算（不开时每键从头组句，慢好几倍）。
-  cache_with_correction: true
-  # 九键打字时纠错开着时，纠出的词每处扣 9（ln，约 1/8000）：扣 4.6（默认）时九键干净集 1880 句里 34 句按对了也被
-  # 纠错抢了第一（体验→希望、爱到死→产品），扣 9 时剩 1 句；纠回打错的比例几乎不变。开关关着时没有纠出的词，不起作用。
-  correction_penalty: -9.0
   # 句尾语气词（与 app/data/sentence_final_particles.txt 同一张表，构建时检查）。2026-11-02「礼貌吗打不出来」：
   # 九键 5462662 只显示一条整句「济南吗」，「礼貌吗」整个候选栏都没有。下面三条只在输入能以语气词结尾时起作用：
   # 1. 前三条整句里有以语气词结尾的，就按 particle_eos_weight 加上“句子在这里结束”的概率排（我们吗 胜过 我们那）；
@@ -234,17 +225,6 @@ translator:
   max_homophones: 32
   max_sentences: 3
   prism: t9_pinyin
-  # 九键打字时纠错（2026-11-30，设置里单独开关，默认关）：不等停顿，按到上下左右的键、多按一下也给出想打的词
-  # （两个键按反打字途中只纠回极少数，主要还是停一下后纠）。只在会话选项 cyime_t9_typing_correction 开着时起作用，关着时不查、不变慢。每个词最多纠一处，
-  # 纠出的词至少两个字（单字纠错多出几十个，又几乎都不是想打的）。停一下后的纠错（t9/digit_edit_*）照旧。
-  enable_correction: true
-  cyime_neighbor_correction: true
-  cyime_merged_key_neighbors: "2:35;3:26;4:57;5:2468;6:359;7:48;8:579;9:68"
-  cyime_merged_neighbor_option: cyime_t9_typing_correction
-  cyime_extra_letter_correction: true
-  cyime_transposition_correction: true
-  cyime_max_word_corrections: 1
-  cyime_corrected_word_min_syllables: 2
   spelling_hints: 100
   always_show_comments: true
   comment_format: []

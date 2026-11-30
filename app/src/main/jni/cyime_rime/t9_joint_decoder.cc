@@ -45,8 +45,6 @@ struct T9Line {
   Code code;
   int32_t lm_id = ::T9NgramModel::kUnseen;    // last model word, history of the next word
   int32_t lm_prev = ::T9NgramModel::kUnseen;  // the model word before it
-  // t9/ngram_suffix_history: the last two words a long last model word splits into, or kUnseen.
-  int32_t suffix_id = ::T9NgramModel::kUnseen, suffix_prev = ::T9NgramModel::kUnseen;
 };
 
 // The fewest syllables of `code` (from `depth`) over the graph from pos to target that the keys spell only as the
@@ -76,22 +74,6 @@ static int T9FuzzyInitials(const SyllableGraph& graph, const Code& code, size_t 
     if (best == 0) break;
   }
   return best;
-}
-
-// Whether `code` reads [pos, target) through syllables none of which is a correction (a word longer than the input
-// reads its rest by prediction). ScriptSyllabifier::IsCorrection takes the first path it finds and counts an edge it
-// cannot find as typed: 希望 over 84926 (8 for 9, then wang completed) passed as typed and beat 体验, typed exactly.
-static bool T9ReadsUncorrected(const SyllableGraph& graph, const Code& code, size_t depth, size_t pos, size_t target) {
-  if (depth == code.size() || pos == target) return pos == target;
-  const auto from = graph.edges.find(pos);
-  if (from == graph.edges.end()) return false;
-  for (const auto& to : from->second) {
-    if (to.first > target) continue;
-    const auto spelling = to.second.find(code[depth]);
-    if (spelling == to.second.end() || spelling->second.is_correction) continue;
-    if (T9ReadsUncorrected(graph, code, depth + 1, to.first, target)) return true;
-  }
-  return false;
 }
 
 static double T9WholeTextPrior(GramDb* db, const string& text) {
@@ -152,7 +134,7 @@ struct T9JointCache {
   hash_set<string> blacklist;
   using Options = std::tuple<size_t, size_t, size_t, size_t, size_t,
                             double, double, double, string, bool, bool, bool,
-                            const void*, double, bool, double, bool, double, double, double, int>;
+                            const void*, double, bool, double, bool, double, double, double>;
   Options options;
 };
 
@@ -328,7 +310,7 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
         q.translator->enable_word_completion(), q.translator->complete_short_prefix(),
         o.t9_ngram_.get(), o.t9_ngram_user_weight_, o.t9_ngram_sentence_start_, o.t9_ngram_eos_weight_,
         o.t9_ngram_merge_segmentations_, o.t9_ngram_dictionary_prior_, o.t9_ngram_user_input_weight_,
-        o.t9_whole_word_weight_margin_, o.t9_ngram_suffix_history_};
+        o.t9_whole_word_weight_margin_};
     if (cache->dict_checksum != prism->dict_file_checksum() ||
         cache->schema_checksum != prism->schema_file_checksum() ||
         cache->user_revision != revision || cache->user_tick != tick ||
@@ -566,34 +548,6 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
   struct T9LmEntry {
     int32_t id; vector<int32_t> parts; double reading = 0; bool particle = false;
     bool typo = false, typo_follow = false;
-    int32_t suffix_id = ::T9NgramModel::kUnseen, suffix_prev = ::T9NgramModel::kUnseen;
-  };
-  // t9/ngram_suffix_history: a long model word split into shorter model words by corpus frequency (as
-  // T9NgramModel::Decompose, without the whole word itself); the last two are the history it ends with.
-  auto suffix_history = [&](const string& text, T9LmEntry* lm) {
-    vector<size_t> starts;
-    for (size_t i = 0; i < text.size(); ++i)
-      if ((static_cast<unsigned char>(text[i]) & 0xC0) != 0x80) starts.push_back(i);
-    const size_t n = starts.size();
-    if (o.t9_ngram_suffix_history_ <= 0 || n < static_cast<size_t>(o.t9_ngram_suffix_history_)) return;
-    starts.push_back(text.size());
-    constexpr size_t kMaxChars = 8;
-    vector<double> best(n + 1, -std::numeric_limits<double>::infinity());
-    vector<size_t> back(n + 1, 0);
-    vector<int32_t> ids(n + 1, ::T9NgramModel::kUnseen);
-    best[0] = 0;
-    for (size_t i = 0; i < n; ++i) {
-      if (!std::isfinite(best[i])) continue;
-      for (size_t j = i + 1; j <= n && j - i <= kMaxChars && j - i < n; ++j) {
-        const int32_t id = o.t9_ngram_->Id(text.data() + starts[i], starts[j] - starts[i]);
-        if (id == ::T9NgramModel::kUnseen) continue;
-        const double score = best[i] + o.t9_ngram_->Start(id, false);
-        if (score > best[j]) { best[j] = score; back[j] = i; ids[j] = id; }
-      }
-    }
-    if (!std::isfinite(best[n])) return;
-    lm->suffix_id = ids[n];
-    if (back[n] > 0) lm->suffix_prev = ids[back[n]];
   };
   std::unordered_map<const DictEntry*, T9LmEntry> lm_entries;
   auto lm_entry_of = [&](const an<DictEntry>& entry) -> const T9LmEntry& {
@@ -601,7 +555,6 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
     if (found != lm_entries.end()) return found->second;
     T9LmEntry lm{o.t9_ngram_->Id(entry->text), {}};
     if (lm.id == ::T9NgramModel::kUnseen) o.t9_ngram_->Decompose(entry->text, &lm.parts);
-    else suffix_history(entry->text, &lm);
     if (const auto* typos = o.t9_ngram_typo_bigrams_.get()) {
       const int32_t head = lm.parts.empty() ? lm.id : lm.parts.front();
       for (const auto& pair : *typos) if (pair.second == head) lm.typo_follow = true;
@@ -640,13 +593,6 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
         if (std::any_of(to.second.begin(), to.second.end(),
                         [](const auto& spelling) { return T9FuzzyInitialSpelling(spelling.second); }))
           fuzzy_initial_edges.emplace_back(from.first, to.first);
-  // Spans of corrected syllables (九键打字时纠错 on): only a word over one of them can be a correction.
-  vector<std::pair<size_t, size_t>> correction_edges;
-  if (q.enable_correction)
-    for (const auto& from : syllables.edges)
-      for (const auto& to : from.second)
-        if (std::any_of(to.second.begin(), to.second.end(), [](const auto& spelling) { return spelling.second.is_correction; }))
-          correction_edges.emplace_back(from.first, to.first);
   auto extend = [&](const WordGraph& words, map<size_t, vector<an<T9Line>>>& out, bool tail, size_t tail_lines) {
   for (const auto& start : words) {
     const auto found = states.find(start.first);
@@ -662,21 +608,6 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
         for (const auto& entry : end.second)
           fuzzy_initials.push_back(T9FuzzyInitials(syllables, entry->code, 0, static_cast<size_t>(start.first),
                                                    static_cast<size_t>(end.first)));
-      }
-      // Whether each word reads its span only through a corrected syllable: the same for every line it extends, and a
-      // search of the syllable graph each time (nine keys with correction on: about a third of each key's time).
-      // A word over a corrected span counts as corrected unless it also reads the span without a correction
-      // (not ScriptSyllabifier::IsCorrection: it follows the first path it finds, so 发个 over 3243 could pass through a
-      // corrected edge and pay as a slip while typed exactly, and 大哥 came first).
-      vector<char> corrected;
-      if (q.enable_correction) {
-        const bool over_correction = std::any_of(correction_edges.begin(), correction_edges.end(), [&](const auto& edge) {
-          return edge.first >= static_cast<size_t>(start.first) && edge.second <= static_cast<size_t>(end.first);
-        });
-        corrected.reserve(end.second.size());
-        for (const auto& entry : end.second)
-          corrected.push_back(over_correction && !T9ReadsUncorrected(syllables, entry->code, 0,
-                                  static_cast<size_t>(start.first), static_cast<size_t>(end.first)) ? 1 : 0);
       }
       size_t used = 0;
       for (const auto& previous : found->second) {
@@ -703,10 +634,6 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
               lp = o.t9_ngram_->Chain(previous->lm_prev, previous->lm_id, first, o.t9_ngram_sentence_start_,
                                     lm.parts, &lm_prev, &lm_id,
                                     lm.typo || lm.typo_follow ? o.t9_ngram_typo_bigrams_.get() : nullptr);
-              if (!first && previous->suffix_id != ::T9NgramModel::kUnseen)
-                lp = std::max(lp, o.t9_ngram_->Chain(previous->suffix_prev, previous->suffix_id, false, false, lm.parts,
-                                                     nullptr, nullptr,
-                                                     lm.typo || lm.typo_follow ? o.t9_ngram_typo_bigrams_.get() : nullptr));
               if (o.t9_ngram_dictionary_prior_ > 0 && std::isfinite(entry->weight) && !typo_unconfirmed) {
                 // A dictionary (or cell-pack) word the corpus never contained: its dictionary
                 // frequency is the only evidence for the whole word, so mix it in as a unigram
@@ -733,8 +660,6 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
               lp = lm.particle && o.t9_particle_bigram_after_start_ && previous->lm_prev == o.t9_ngram_->Bos()
                   ? o.t9_ngram_->LogProb(previous->lm_id, lm.id)
                   : o.t9_ngram_->LogProb3(previous->lm_prev, previous->lm_id, lm.id);
-              if (previous->suffix_id != ::T9NgramModel::kUnseen)
-                lp = std::max(lp, o.t9_ngram_->LogProb3(previous->suffix_prev, previous->suffix_id, lm.id));
             }
             if (entry->commit_count > 0 && o.t9_ngram_user_weight_ > 0 && !typo_unconfirmed) {
               // User layer: P = (1-λ)·P(base) + λ·P(user), where P(user) is the user dictionary's own
@@ -756,8 +681,8 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
           // Apply the same score before allocating a path. Strictly worse
           // paths cannot enter a full beam; equal scores still reach tie-breaks.
           // Keyboard-neighbour corrections (26-key touch typing): the word model scores a corrected
-          // word as if it had been typed, so charge it t9/correction_penalty (nine keys: only with 九键打字时纠错 on).
-          if (!corrected.empty() && corrected[static_cast<size_t>(&entry - end.second.data())])
+          // word as if it had been typed, so charge it t9/correction_penalty (nine-key has no corrector).
+          if (q.enable_correction && q.IsCorrection(entry->code, end.first, start.first))
             score += o.t9_correction_penalty_;
           // t9/fuzzy_initial_penalty: a word reached only through a fuzzy initial (T9FuzzyInitials) pays for each.
           if (!fuzzy_initials.empty()) {
@@ -781,11 +706,6 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
           line->end = end.first;
           line->lm_id = lm_id;
           line->lm_prev = lm_prev;
-          if (o.t9_ngram_ && o.t9_ngram_suffix_history_ > 0) {
-            const auto& lm = lm_entry_of(entry);
-            line->suffix_id = lm.suffix_id;
-            line->suffix_prev = lm.suffix_prev;
-          }
           line->text = previous->text + entry->text;
           if (line->end == total) line->prior = T9WholeTextPrior(o.t9_gram_db_, line->text);
           line->code = previous->code;
