@@ -80,7 +80,8 @@
         "t9_fuzzy_in_ing": {"keyMs": 0.05, "keyP95Ms": 0.50, "baselineKeyMs": 39.0, "basis": "engine"},
         "t9_fuzzy_ian_iang": {"keyMs": 0.05, "keyP95Ms": 0.50, "baselineKeyMs": 39.0, "basis": "engine"},
         "t9_fuzzy_uan_uang": {"keyMs": 0.05, "keyP95Ms": 0.50, "baselineKeyMs": 39.0, "basis": "engine"},
-        "t9_glide_typing": {"keyMs": 0.0, "memoryMb": 6, "baselineKeyMs": 39.0, "estimated": true}
+        "t9_glide_typing": {"keyMs": 0.0, "memoryMb": 6, "baselineKeyMs": 39.0, "estimated": true},
+        "t9_typing_correction": {"keyMs": 12.0, "keyP95Ms": 15.0, "memoryMb": 0, "baselineKeyMs": 39.0, "estimated": true}
       }
     }
   ]

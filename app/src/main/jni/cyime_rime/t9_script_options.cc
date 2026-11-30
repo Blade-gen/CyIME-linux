@@ -35,6 +35,11 @@ void T9ScriptOptions::LoadT9Options(Config* config, Context* context) {
   if (context) t9_left_context_ = context->get_property("cyime_left_context");
   if (context) t9_neighbors_ = context->get_property("cyime_neighbors");
   if (!config) return;
+  // 九键打字时纠错 (translator/cyime_merged_neighbor_option) reads a different syllable graph on and off: like the
+  // measured key geometry it goes into the decoded cache's key, so sentences decoded before the switch moved are not reused.
+  string merged_option;
+  if (context && config->GetString("translator/cyime_merged_neighbor_option", &merged_option) && !merged_option.empty())
+    t9_neighbors_ += context->get_option(merged_option) ? "\x1f+" : "\x1f-";
   config->GetBool("t9/joint_decoder", &t9_joint_);
   config->GetBool("t9/decoded_cache", &t9_decoded_cache_);
   config->GetBool("t9/sentence_rescore", &t9_sentence_rescore_);
