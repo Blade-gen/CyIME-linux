@@ -389,6 +389,34 @@ class PolicyTranslation : public Translation {
         std::rotate(insertion, exact, exact + 1);
       }
     }
+    // 2026-11-30 group chat (double pinyin with 双拼简拼 on: C罗 16th, 大V Q币 B超 not in the first 30): a mixed word
+    // whose code is the whole input (clo C罗, qbi Q币) is typed out in full, while 简拼 makes every key an initial too
+    // and fills the menu with words read through initials (村落 c'lo, 铅笔 q'bi). As a whole English word above, it does
+    // not lose to those guesses; Chinese words spelling every key in full (频段 for PC端's pcdt) keep their order.
+    // Double pinyin's mixed-word tables only (en_dicts/cn_en_<scheme>); 26 keys' cyime_cn_en is not changed.
+    if (!numeric && !input.empty()) {
+      const auto mixed = std::find_if(head_.begin(), head_.end(), [&](const auto& c) {
+        if (c->start() != 0 || c->end() != end_ || (c->type() != "table" && c->type() != "user_table")) return false;
+        const auto p = As<Phrase>(Candidate::GetGenuineCandidate(c));
+        if (!p || !p->language() || p->language()->name().rfind("en_dicts/cn_en_", 0) != 0) return false;
+        bool latin = false, other = false;
+        for (unsigned char ch : p->text()) {
+          if (std::isalpha(ch)) latin = true;
+          else if (ch >= 0x80) other = true;
+        }
+        return latin && other;
+      });
+      if (mixed != head_.end()) {
+        auto insertion = mixed;
+        while (insertion != head_.begin()) {
+          const auto phrase = As<Phrase>(Candidate::GetGenuineCandidate(*(insertion - 1)));
+          if (!phrase || HanCharacters(phrase->text()).empty() ||
+              (SpellingCoverage(phrase) >= 1.0 && !Corrected(phrase))) break;
+          --insertion;
+        }
+        std::rotate(insertion, mixed, mixed + 1);
+      }
+    }
     // Imported English words (CellDictionaryEnglish) come right after the first Chinese
     // candidate on nine keys, where short digit codes collide with common Chinese: they
     // never take the first place from it.
