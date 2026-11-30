@@ -1020,6 +1020,20 @@ val prepareChineseDictionaries by tasks.registering {
         val flypySeparatorRules = listOf("derive/^aa\$/a'/", "derive/^oo\$/o'/", "derive/^ee\$/e'/", "abbrev/^(.).+\$/\$1'/")
             .joinToString("") { "    - \"$it\"\n" }
         doublePinyin.writeText(doublePinyin.readText().replace(flypyAbbrevOff, flypySeparatorRules + flypyAbbrevOff))
+        // Mixed words (B站, T恤, U盘) in double pinyin, 2026-11-30 (group chat, 首道双拼 with 双拼简拼 on: 「B站打不出来，
+        // 候选也找不到，想固定都没办法」): upstream ranks its cn_en table at initial_quality 0.5 (a candidate total of
+        // 1.0), below every pinyin word, and with abbreviations on each letter of bvj also reads as a syllable, so 霸占
+        // 备战 不沾 … came first and B站 was the 123rd candidate. 1.6 (total 2.1) puts the table word ahead of words read
+        // through abbreviations (1.87) and still behind words whose every syllable is typed in full (2.2): goig stays
+        // 过程, not Go程. Full pinyin's 2.2 (above) would put Go程 first. Generated schemes (首道, 自然码 …) copy it.
+        // Cloud host engine, model v10b: 514 mixed words typed by their codes, first 410 -> 490 (abbreviations on:
+        // 256 -> 478, first three 306 -> 487); 6457 sentences and 5182 words typed clean, abbreviations off and on:
+        // no first choice changes (while typing, 39 sentences show a mixed word first after an odd key, dzb 逗B).
+        val flypyCnEn = "\ncn_en:\n  dictionary: \"\"\n  user_dict: en_dicts/cn_en_flypy\n  db_class: stabledb\n" +
+            "  enable_completion: true\n  enable_sentence: false\n  initial_quality: 0.5\n"
+        check(doublePinyin.readText().split(flypyCnEn).size == 2) { "Upstream double_pinyin_flypy cn_en changed" }
+        doublePinyin.writeText(doublePinyin.readText().replace(flypyCnEn,
+            flypyCnEn.replace("initial_quality: 0.5", "initial_quality: 1.6")))
         // enable_correction: upstream flypy has no such line, so the replace below never applied and double pinyin had
         // no corrector at all. With it on, the keyboard decides: 双拼邻键纠错 on sends its layout (full correction), off
         // sends it marked "~;" so only a pair that spells nothing is corrected (wp for wo had no candidate at all).
