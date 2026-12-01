@@ -431,6 +431,22 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
     /** 跟着光标前正在打的那串数字，打完才记（见 [NumberHistory]）。主线程用。 */
     private val numberRun = NumberRunTracker()
 
+    /**
+     * 退格前：光标前还是正在打的那串数字时丢掉（在改它），已经打完、接着打了别的时把它记下（见 [NumberRunTracker.onDelete]）。
+     * 没有跟着的数字时不读输入框，退格不多一次读取。主线程调用。
+     */
+    private fun finishNumberRunBeforeDelete() {
+        if (!numberRun.pending) return
+        val before = runCatching {
+            service.currentInputConnection?.getTextBeforeCursor(DigitPhrases.CONTEXT_LENGTH, 0)?.toString()
+        }.getOrNull()
+        val finished = numberRun.onDelete(before) ?: return
+        // 跟着数字时已经读过记下的号码（loaded 不为 null），这里不碰文件；文件在后台写。
+        if (!NumberHistory.isEnabled(service) || NumberHistory.loaded() == null ||
+            com.kingzcheung.xime.settings.IncognitoState.active) return
+        NumberHistory.record(service, finished)
+    }
+
     /** 打数字给的那一组：先是「我的短语」，再是记下的常用数字。 */
     private fun digitWords(typed: String, phrases: List<com.kingzcheung.xime.settings.DictEntry>, numbers: NumberMemory?): List<String> {
         val code = DigitPhrases.code(typed)
@@ -3036,8 +3052,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             withEditor {
                 if (owner != service.uiState.value.inputSessionId) return@withEditor
                 val digitsBefore = if (candState.isDigitPhraseList) digitPhraseContext() else null
-                // 删过的那串数字不按打的记（接着打时从输入框里重新读整串）。
-                numberRun.reset()
+                // 正在改的那串数字不按打的记（接着打时从输入框里重新读整串）；早就打完的那串这时记下。
+                finishNumberRunBeforeDelete()
                 service.sendDeleteKey()
                 // 打数字给的短语：按删后剩下的数字重新给。
                 if (digitsBefore != null) refreshDigitPhrasesAfterDelete(digitsBefore.dropLastCharacter())
@@ -3146,7 +3162,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                     val word = rejectedCommitBefore(clearing = false)
                     deletedBefore = characterAboutToBeDeleted()
                     if (candState.isDigitPhraseList) digitsBefore = digitPhraseContext()
-                    numberRun.reset()
+                    finishNumberRunBeforeDelete()
                     service.sendDeleteKey()
                     word
                 }

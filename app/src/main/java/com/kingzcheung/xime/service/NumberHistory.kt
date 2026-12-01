@@ -163,9 +163,27 @@ internal class NumberRunTracker {
         return previous?.takeIf(NumberMemory::learnable)
     }
 
-    /** 退格、选了候选、换了别的东西：这一串不记。 */
+    /** 选了候选、到了算式里或无痕：这一串不记。 */
     fun reset() {
         run = null
+    }
+
+    /** 有还没交出去的一串（退格时先看这个，没有就不读输入框）。 */
+    val pending: Boolean get() = run != null
+
+    /**
+     * 退格前调用，[before] 是退格前光标前的文字（null：读不到，这时丢掉不记）。
+     * 光标前还是这一串（或它的开头）：是在改这串数字，丢掉，接着打时从输入框里重新读整串。
+     * 光标前已经不是它（打完号码又打了中文再删字、发出去后在新的一行删字）：这一串早就打完了，返回它去记。
+     * 12-01 以前不管哪种都丢掉：两次号码之间只要删过一个字就记不上，「联想常用数字」几乎从来出不来。
+     */
+    fun onDelete(before: String?): String? {
+        val previous = run ?: return null
+        run = null
+        if (before == null) return null
+        val atCursor = DigitPhrases.typedDigits(before)?.let(DigitPhrases::code)
+        if (atCursor != null && previous.startsWith(atCursor)) return null
+        return previous.takeIf(NumberMemory::learnable)
     }
 
     companion object {

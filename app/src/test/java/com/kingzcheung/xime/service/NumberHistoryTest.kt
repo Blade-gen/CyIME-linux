@@ -129,4 +129,54 @@ class NumberHistoryTest {
         assertEquals("99998", t.onDigit(null))
         assertNull(t.onDigit("1"))
     }
+
+    @Test
+    fun deleteAfterFinishedNumberStillRecordsIt() {
+        // 12-01：打完号码，接着打中文时删了一个字，再打号码。以前删字就把上一串丢了，打几次都记不上。
+        val t = NumberRunTracker()
+        var text = "电话 "
+        for (c in "13812345678") { text += c; t.onDigit(text) }
+        text += "好的谢谢"
+        assertTrue(t.pending)
+        assertEquals("13812345678", t.onDelete(text))
+        assertFalse(t.pending)
+        // 交过了：下一串开始时不再交一次。
+        assertNull(t.onDigit(text.dropLast(1) + "1"))
+    }
+
+    @Test
+    fun deleteInsideTheNumberDropsIt() {
+        val t = NumberRunTracker()
+        var text = ""
+        for (c in "13812345679") { text += c; t.onDigit(text) }
+        // 光标还在这串后面删：是在改，打错的不记。
+        assertNull(t.onDelete(text))
+        // 删了一位改对：从输入框重新读整串，接着跟，打完照常交出。
+        text = text.dropLast(1) + "8"
+        assertNull(t.onDigit(text))
+        assertEquals("13812345678", t.onDigit("$text 1"))
+        // 读不到输入框：丢掉。
+        t.onDigit("99998888")
+        assertNull(t.onDelete(null))
+        // 太短的不交。
+        t.onDigit("12")
+        assertNull(t.onDelete("12，"))
+    }
+
+    @Test
+    fun typedTwiceWithDeletesInBetweenIsSuggested() {
+        // 整个流程：打号码 → 打别的、删字 → 再打号码 → 打别的、删字 → 打开头两位就给出。
+        val m = NumberMemory()
+        val t = NumberRunTracker()
+        fun typeNumber(prefix: String, number: String): String {
+            var text = prefix
+            for (c in number) { text += c; t.onDigit(text)?.let { m.record(it, 1) } }
+            return text
+        }
+        repeat(2) {
+            val text = typeNumber("", "13812345678") + "收到了吗"
+            t.onDelete(text)?.let { m.record(it, 1) }
+        }
+        assertEquals(listOf("13812345678"), m.suggestions("13"))
+    }
 }
