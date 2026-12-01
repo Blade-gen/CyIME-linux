@@ -191,7 +191,10 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 val literal = when (key) {
                     "space" -> " "
                     "word_separator" -> "'"
-                    else -> if (key.length == 1) { if (shifted) key.uppercase() else key } else ""
+                    // 数字键盘左栏、数字行里自己填的多字内容（手机号、短语）照填的字上屏（12-02 群友：登录页手机号框里
+                    // 把左栏改成手机号，点了没反应）。以前这里只认一个字，多字的一律当功能键丢掉。框收不下的字（中文）照旧不上。
+                    else -> if (key.length == 1) { if (shifted) key.uppercase() else key }
+                        else if (DirectFieldPhrases.isCellText(key, sideCellTexts())) key else ""
                 }
                 if (typeFieldPhraseCode(literal)) return true
                 fieldPhraseCode = ""
@@ -209,13 +212,24 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
 
     /** Not a paste API: only a keyboard key or explicit keyboard-symbol gesture uses it. */
     internal suspend fun commitDirectFieldLiteral(text: String): Boolean {
-        // 电话、数字框打的数字也给数字短语：短语表在这里读（按键队列里，不在主线程），没变时不重读。
-        val phrases = if (offersDirectFieldDigitPhrases(text)) DigitPhrases.phrases(service) else emptyList()
-        return commitDirectFieldLiteral(text, phrases)
+        // 电话、数字框打的数字也给数字短语和记下的常用号码：短语表、号码在这里读（按键队列里，不在主线程），没变时不重读。
+        val offers = offersDirectFieldDigitPhrases(text)
+        val phrases = if (offers && DigitPhrases.isEnabled(service)) DigitPhrases.phrases(service) else emptyList()
+        val numbers = if (offers && NumberHistory.isEnabled(service)) NumberHistory.load(service) else null
+        return commitDirectFieldLiteral(text, phrases, numbers)
+    }
+
+    /** 数字键盘左栏、数字行上现在的各格（没改过就是默认的 + - * / 和 1-0）。 */
+    private fun sideCellTexts(): List<String> {
+        val prefs = SettingsPreferences.getPrefsPublic(service)
+        return listOf(com.kingzcheung.xime.ui.keyboard.SideSymbolTarget.NUMBER,
+            com.kingzcheung.xime.ui.keyboard.SideSymbolTarget.NUMBER_ROW).flatMap { target ->
+            target.resolve(com.kingzcheung.xime.ui.keyboard.SideSymbolTarget.parse(prefs.getString(target.prefKey, null)))
+        }
     }
 
     private suspend fun commitDirectFieldLiteral(text: String,
-        phrases: List<com.kingzcheung.xime.settings.DictEntry>): Boolean = withEditor {
+        phrases: List<com.kingzcheung.xime.settings.DictEntry>, numbers: NumberMemory?): Boolean = withEditor {
         if (!usesDirectFieldInput) return@withEditor false
         val literal = service.editorInputPolicy.field.typedLiteral(text)
         service.predictionManager.invalidatePendingPredictions()
@@ -232,7 +246,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 if (numberField && c == '.') service.sendDownUpKeyEvents(KeyEvent.KEYCODE_PERIOD)
                 else service.sendKeyChar(c)
             }
-            if (phrases.isNotEmpty()) offerDirectFieldDigitPhrases(phrases)
+            if (phrases.isNotEmpty() || numbers != null) offerDirectFieldDigitPhrases(phrases, numbers)
             return@withEditor true
         }
         val committed = service.currentInputConnection?.commitText(literal, 1) == true
@@ -328,21 +342,22 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
     private fun offersDirectFieldDigitPhrases(text: String): Boolean =
         text.lastOrNull()?.let { it in '0'..'9' || it in '０'..'９' } == true &&
             service.editorInputPolicy.field.kind in digitPhraseFieldKinds &&
-            !service.hasHardwareKeyboard && DigitPhrases.isEnabled(service)
+            !service.hasHardwareKeyboard && (DigitPhrases.isEnabled(service) || NumberHistory.isEnabled(service))
 
     /**
      * 电话、数字框打完一个数字后：光标前那串数字正好是「我的短语」的编码时放到候选栏，和普通输入框的「数字出短语」一样
      * （编码打全才出）。框里收不下的短语（邮箱、带字母的）不给。数字是按键发的，应用按顺序处理完才回答读光标前的字，
      * 所以这里读到的已经带着刚打的数字。主线程调用。
      */
-    private fun offerDirectFieldDigitPhrases(phrases: List<com.kingzcheung.xime.settings.DictEntry>) {
+    private fun offerDirectFieldDigitPhrases(phrases: List<com.kingzcheung.xime.settings.DictEntry>, numbers: NumberMemory?) {
         if (service.isSecretEditor()) return
         val ic = service.currentInputConnection ?: return
         if (runCatching { !ic.getSelectedText(0).isNullOrEmpty() }.getOrDefault(true)) return
         val before = runCatching { ic.getTextBeforeCursor(DigitPhrases.CONTEXT_LENGTH, 0)?.toString() }.getOrNull()
         val typed = DigitPhrases.typedDigits(before) ?: return
         val field = service.editorInputPolicy.field
-        val words = DigitPhrases.matchingForField(DigitPhrases.code(typed), phrases) { field.typedLiteral(it) == it }
+        // 「我的短语」和记下的常用号码（12-02 群友：登录页手机号框也要能出常用号码）；这类框里不记号码，以前就不记。
+        val words = digitWords(typed, phrases, numbers).filter { field.typedLiteral(it) == it }
         if (words.isEmpty()) return
         service.predictionManager.invalidatePendingPredictions()
         // 联想上下文对上光标前的文字：光标更新时才不会当成上下文变了，把短语清掉。
