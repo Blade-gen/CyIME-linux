@@ -8,6 +8,8 @@ import groovy.json.JsonSlurper
 // - 笔画、仓颉、速成：码表里有这个字。
 // - 手写：内置模型的类别里有，或者有生僻字模板（hanzi_rare_och.json）。模板只说明「能出」，认得准不准另看
 //   tools/handwriting_training/rare_recognition_check.py。
+// - 表情（12-01：🌚 找不到）：面板有 tools/emoji/emoji-test-18.0.txt 里全部原色表情，每个都能用中文词搜到
+//   （雾凇表 + CLDR 中文注释 assets/emoji/emoji_words_zh.tsv）。肤色由 EmojiCoverageTest 查。
 // 报告写在 build/reports/char-coverage.txt。表外的字（炤 这类 GBK 字）按他 11-20 的规矩跟「生僻字」开关，
 // 不算缺字，只在报告里列个数。
 val charCoverageReport = layout.buildDirectory.file("reports/char-coverage.txt")
@@ -26,6 +28,13 @@ val checkCharacterCoverage by tasks.registering {
     inputs.dir(cangjieRoot)
     inputs.file(rareTemplates)
     inputs.file(modelIndex).optional()
+    // 表情（12-01：🌚 找不到）：面板要有 Unicode 最新一版的全部表情（肤色、组合在长按里），每个都要搜得到中文词。
+    val emojiTest = rootProject.file("tools/emoji/emoji-test-18.0.txt")
+    val emojiPanel = file("src/main/java/com/kingzcheung/xime/data/EmojiData.kt")
+    val emojiWords = file("src/main/assets/emoji/emoji_words_zh.tsv")
+    inputs.file(emojiTest)
+    inputs.file(emojiPanel)
+    inputs.file(emojiWords)
     outputs.file(charCoverageReport)
     doLast {
         val standard = LinkedHashMap<String, List<String>>()
@@ -80,9 +89,27 @@ val checkCharacterCoverage by tasks.registering {
             handwritingNote = "手写：没查"
         }
 
+        // 表情：变体选择符（FE0F/FE0E）不算，❤ 和 ❤️ 是一个表情。带肤色的在长按里（EmojiCoverageTest 查），这里只查原色。
+        fun plainEmoji(text: String) = text.replace("\uFE0F", "").replace("\uFE0E", "")
+        fun skinToned(text: String) = text.codePoints().anyMatch { it in 0x1F3FB..0x1F3FF }
+        val unicodeEmoji = emojiTest.readLines().filter { it.isNotBlank() && !it.startsWith("#") }.map { line ->
+            line.substringBefore('\t').split(' ').joinToString("") { String(Character.toChars(it.toInt(16))) }
+        }.filterNot(::skinToned)
+        check(unicodeEmoji.size > 1900) { "${emojiTest.name}: ${unicodeEmoji.size} emoji" }
+        val panelSource = emojiPanel.readText()
+        val panelEmoji = Regex("emojis = listOf\\(([^)]*)\\)").findAll(panelSource)
+            .flatMap { block -> Regex("\"([^\"]+)\"").findAll(block.groupValues[1]).map { it.groupValues[1] } }.toList()
+        val panelSet = panelEmoji.map(::plainEmoji).toSet()
+        gaps["表情面板缺（Emoji ${emojiTest.name.substringAfter("emoji-test-").substringBefore(".txt")}）"] =
+            unicodeEmoji.filter { plainEmoji(it) !in panelSet }
+        val searchable = HashSet<String>()
+        listOf(File(chinese, "opencc/emoji.txt"), emojiWords).forEach { table ->
+            table.forEachLine { line -> if ('\t' in line) line.substringAfter('\t').split(' ').drop(1).forEach { searchable += plainEmoji(it) } }
+        }
+        gaps["表情搜不到中文词"] = panelEmoji.filter { plainEmoji(it) !in searchable }.distinct()
         val failed = gaps.filterValues { it.isNotEmpty() }
         val report = buildString {
-            appendLine("缺字门禁：通用规范汉字表 8105 字（${standardFile.name}）")
+            appendLine("缺字门禁：通用规范汉字表 8105 字（${standardFile.name}）、Unicode 表情（${emojiTest.name}）")
             gaps.forEach { (what, missing) -> appendLine("$what：${missing.size}" + if (missing.isEmpty()) "" else "  " + missing.take(200).joinToString(" ")) }
             appendLine(handwritingNote)
             appendLine(if (failed.isEmpty()) "通过" else "不通过")

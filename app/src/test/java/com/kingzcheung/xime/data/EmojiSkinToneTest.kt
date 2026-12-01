@@ -34,7 +34,7 @@ class EmojiSkinToneTest {
 
     @Test
     fun `没有肤色的表情不弹`() {
-        listOf("😀", "❤️", "🐶", "🦾", "👪", "👯", "🤼", "👨‍👩‍👧", "🧑‍🧑‍🧒", "👨‍👦", "🧞", "1️⃣", "🇨🇳")
+        listOf("😀", "❤️", "🐶", "🦾", "👪", "👨‍👩‍👧", "🧑‍🧑‍🧒", "👨‍👦", "🧞", "1️⃣", "🇨🇳")
             .forEach { assertFalse(it, EmojiSkinTone.supports(it)) }
     }
 

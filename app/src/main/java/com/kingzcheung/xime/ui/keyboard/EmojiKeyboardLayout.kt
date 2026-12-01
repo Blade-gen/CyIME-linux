@@ -42,7 +42,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.kingzcheung.xime.clipboard.ClipboardManager
 import com.kingzcheung.xime.data.EmojiCategory
-import com.kingzcheung.xime.data.EmojiSkinTone
+import com.kingzcheung.xime.data.EmojiData
 import com.kingzcheung.xime.data.ExpressionPanelMemory
 import com.kingzcheung.xime.data.RecentUsageStore
 import com.kingzcheung.xime.plugin.ExtensionManager
@@ -238,7 +238,7 @@ private fun EmojiContent(
                         items(rows) { row ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                 row.forEach { emoji ->
-                                    val tones = remember(emoji) { EmojiSkinTone.variants(emoji) }
+                                    val tones = remember(emoji) { EmojiData.drawableTones(emoji) }
                                     EmojiButton(emoji, {
                                         recordRecent(emoji)
                                         onEmojiSelect(emoji)

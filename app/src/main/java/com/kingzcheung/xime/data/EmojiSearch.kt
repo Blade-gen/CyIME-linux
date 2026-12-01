@@ -152,6 +152,11 @@ internal class EmojiSearchIndex(
 internal object EmojiSearch {
     /** The 雾凇 emoji table in the package (tasks-chinese.gradle.kts keeps only its emoji). */
     const val TABLE_ASSET = "rime_ice/opencc/emoji.txt"
+    /**
+     * Unicode CLDR 的中文表情名和关键词（tools/emoji/build_emoji_words.py）：雾凇表没有词的表情也搜得到
+     * （🌚 搜「月亮」「黑脸」，12-01 群友找不到）。同一格式，接在雾凇表后面。
+     */
+    const val CLDR_ASSET = "emoji/emoji_words_zh.tsv"
 
     @Volatile private var cached: EmojiSearchIndex? = null
 
@@ -159,9 +164,11 @@ internal object EmojiSearch {
         synchronized(this@EmojiSearch) {
             cached ?: run {
                 val panel = EmojiData.drawableCategories.flatMap { it.emojis }
-                val lines = runCatching {
-                    context.applicationContext.assets.open(TABLE_ASSET).bufferedReader().use { it.readLines() }
-                }.getOrDefault(emptyList())
+                val lines = listOf(TABLE_ASSET, CLDR_ASSET).flatMap { asset ->
+                    runCatching {
+                        context.applicationContext.assets.open(asset).bufferedReader().use { it.readLines() }
+                    }.getOrDefault(emptyList())
+                }
                 EmojiSearchIndex.build(lines.asSequence(), panel, AndroidPinyinInitials::initialOf) { cp ->
                     runCatching { Character.getName(cp) }.getOrNull()
                 }.also { cached = it }
