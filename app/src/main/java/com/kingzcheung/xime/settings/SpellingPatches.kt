@@ -271,7 +271,8 @@ object SpellingPatches {
                 // 三种都开着（默认）时不读方案文件：什么都不写，同以前。
                 listOf(fuzzyPart(schema, fuzzy) ?: return@write null) +
                     (if (typos.size == Typo.entries.size) emptyList<Part>() else typoParts(schema(), typos)) +
-                    Part(LEAD_BIAS, leadLines(schema, lead))
+                    Part(LEAD_BIAS, leadLines(schema, lead)) +
+                    Part(SymbolShortcodes.KEY, SymbolShortcodes.lines(schema()))
             } || changed
         }
         // 导入、扩展里装的全拼方案只写模糊音；错字开关、首字偏好是按自带方案调的，不动它们。
@@ -283,7 +284,8 @@ object SpellingPatches {
             changed = write(rimeDir, id) { schema ->
                 listOf(doublePinyinPart(schema, doublePinyinFuzzy, abbreviation, id) ?: return@write null,
                     Part(CORRECTION, if (correction) listOf("\"$CORRECTION\": true") else emptyList()),
-                    Part(PREEDIT_FORMAT, if (rawPreedit) rawPreeditLines(preeditFormatOf(schema()).orEmpty()) else emptyList())) +
+                    Part(PREEDIT_FORMAT, if (rawPreedit) rawPreeditLines(preeditFormatOf(schema()).orEmpty()) else emptyList()),
+                    Part(SymbolShortcodes.KEY, SymbolShortcodes.lines(schema()))) +
                     // 12-01 统一辅助码：形码不再靠方案里的 search.lua 筛（只能筛第一个字、整句被丢掉），改由输入法交给引擎
                     // （AuxCodeController）；这里只把以前写进去的那几项清掉，方案恢复原样。
                     auxCodeParts(null, null)
