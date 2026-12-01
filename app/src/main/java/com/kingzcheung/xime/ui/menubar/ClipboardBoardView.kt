@@ -90,6 +90,8 @@ internal fun ConnectedClipboardBoard(
     val failure by store.pasteFailure.collectAsState()
     val screenshotsNeedAccess by store.screenshotsNeedAccess.collectAsState()
     var storedPins by remember { mutableStateOf(prefs.getStringSet("pins", emptySet()).orEmpty().toSet()) }
+    // 固定内容拖好的顺序（用户 12-01），存在 board prefs 里。
+    var pinOrder by remember { mutableStateOf(decodePinOrder(prefs.getString(CLIPBOARD_PIN_ORDER_KEY, null))) }
     var pendingTextPins by remember { mutableStateOf(emptyMap<Long, Boolean>()) }
     var pendingPinJobs by remember { mutableStateOf(emptyMap<Long, Job>()) }
     val scope = rememberCoroutineScope()
@@ -222,7 +224,12 @@ internal fun ConnectedClipboardBoard(
             groupStore.setReturnTab(tab.key)
             if (adding) groupStore.setAddTarget((tab as? ClipboardTab.Group)?.group?.id)
         },
-        onReorderGroup = groupStore::setRecordOrder)
+        onReorderGroup = groupStore::setRecordOrder,
+        pinOrder = pinOrder,
+        onReorderPins = { keys ->
+            pinOrder = keys
+            prefs.edit().putString(CLIPBOARD_PIN_ORDER_KEY, encodePinOrder(keys)).apply()
+        })
 }
 
 /** Closes the keyboard this board is in (it runs inside the input method service). */
@@ -353,6 +360,10 @@ internal fun ClipboardBoardView(
     onFormOpen: (ClipboardTab, Boolean) -> Unit = { _, _ -> },
     /** Saves the order a group's records were dragged to while selecting (group id, record keys); null: no sorting. */
     onReorderGroup: ((String, List<String>) -> Unit)? = null,
+    /** The order the fixed records were dragged to (record keys); see [inPinOrder]. */
+    pinOrder: List<String> = emptyList(),
+    /** Saves the dragged order of the fixed records (「排序」 on a fixed record); null: no sorting. */
+    onReorderPins: ((List<String>) -> Unit)? = null,
     /** Whether recent gallery photos are included in the screenshot feed. */
     galleryPhotosEnabled: Boolean = false,
 ) {
@@ -379,6 +390,9 @@ internal fun ClipboardBoardView(
     var removing by remember { mutableStateOf(emptySet<String>()) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var selecting by remember { mutableStateOf(false) }
+    // 「排序」：多选时固定内容排成一条一行，长按拖动（和分组排序一样）；退出多选就结束。
+    var sortingPins by remember { mutableStateOf(false) }
+    LaunchedEffect(selecting) { if (!selecting) sortingPins = false }
     // Kept passwords the user chose to see (#95); hidden again when the board closes.
     var revealed by remember { mutableStateOf(emptySet<String>()) }
     var pinsExpanded by remember(initialImages) { mutableStateOf(false) }
@@ -391,8 +405,8 @@ internal fun ClipboardBoardView(
     var deleting by remember { mutableStateOf<List<ClipboardCard>?>(null) }
     // True while the delete confirmation is the "clear all unfixed" one.
     var clearingAll by remember { mutableStateOf(false) }
-    val all = remember(textItems, images, pins, removing) {
-        clipboardCards(textItems, images, ClipboardFilter.ALL, pins).filterNot { it.key in removing }
+    val all = remember(textItems, images, pins, removing, pinOrder) {
+        clipboardCards(textItems, images, ClipboardFilter.ALL, pins, pinOrder).filterNot { it.key in removing }
     }
     LaunchedEffect(textItems, images) {
         if (removing.isNotEmpty()) removing = removing.intersect(
@@ -697,10 +711,20 @@ internal fun ClipboardBoardView(
                 }
                 // 多选时在自定义分组里：记录排成「排列」面板那样的一条一行，点选、长按拖动排序（用户 11-14）。
                 val sortGroup = (tab as? ClipboardTab.Group)?.group?.id?.takeIf { selecting && onReorderGroup != null }
+                // 「全部」里排序固定内容：只列固定的（折起来的也列全），拖完松手就存（用户 12-01）。
+                val sortPins = selecting && sortingPins && onReorderPins != null && sortGroup == null &&
+                    (tab as? ClipboardTab.Category)?.filter == ClipboardFilter.ALL
                 if (sortGroup != null) ClipboardGroupSortList(cards, selected, revealed,
                     onToggle = { key -> selected = if (key in selected) selected - key else selected + key },
                     onToggleAll = { selected = toggleClipboardSection(selected, cards.mapTo(mutableSetOf()) { it.key }) },
                     onSave = { onReorderGroup?.invoke(sortGroup, it) })
+                else if (sortPins) {
+                    val fixed = cards.filter { it.key in pins }
+                    ClipboardGroupSortList(fixed, selected, revealed,
+                        onToggle = { key -> selected = if (key in selected) selected - key else selected + key },
+                        onToggleAll = { selected = toggleClipboardSection(selected, fixed.mapTo(mutableSetOf()) { it.key }) },
+                        onSave = { onReorderPins?.invoke(it) })
+                }
                 // A different category or photo feed must own a different lazy composition.
                 // Merely clearing records does not immediately clear fade-out item layers.
                 else key(tab.key, searchQuery, listLayout, photoAccess, galleryPhotosEnabled) {
@@ -836,6 +860,13 @@ internal fun ClipboardBoardView(
                 add(LongPressMenuEntry(Icons.Default.DoneAll, "多选") {
                     selecting = true; selected = setOf(card.key)
                 })
+                // 固定的记录在「全部」里可以排序：拖成自己要的先后（用户 12-01）。
+                if (onReorderPins != null && card.key in pins && (tab as? ClipboardTab.Category)?.filter == ClipboardFilter.ALL &&
+                    content.pinnedCount > 1) {
+                    add(LongPressMenuEntry(Icons.Default.SwapVert, "排序", tag = "clipboard-item-sort-pins") {
+                        selecting = true; sortingPins = true; selected = emptySet()
+                    })
+                }
             }
             keyboardMenuEntries[0] = actions
             LongPressMenuOverlay(anchor.position.bounds, anchor.position.occupied,
