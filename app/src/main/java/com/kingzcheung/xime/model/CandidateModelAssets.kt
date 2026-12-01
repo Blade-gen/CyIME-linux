@@ -30,12 +30,18 @@ internal object CandidateModelAssets {
             SettingsPreferences.getPrefsPublic(context).getBoolean(disabledKey(model.id), false)
     }
 
-    fun filterBundledManifest(context: Context, manifest: String): String = manifest.lineSequence()
-        .filterNot { line ->
-            val name = line.split('\t').getOrNull(3).orEmpty()
-            isDisabledAsset(context, name) || hasEnabledDownload(context, name)
-        }
-        .joinToString("\n")
+    fun filterBundledManifest(context: Context, manifest: String): String {
+        val runtime = File(context.filesDir, "rime")
+        val installed = runCatching { File(runtime, ".cyime-bundled-manifest").readText() }.getOrDefault("")
+        val modelNames = catalog().flatMap { model -> model.versions.flatMap { it.files }.map { it.name } }.toSet()
+        return manifest.lineSequence()
+            .filterNot { line ->
+                val name = line.split('\t').getOrNull(3).orEmpty()
+                isDisabledAsset(context, name) || hasEnabledDownload(context, name) ||
+                    keepsOtherModelFile(runtime, installed, name, modelNames)
+            }
+            .joinToString("\n")
+    }
 
     /** 用户下载过同名的候选模型（如九键词组模型）时，安装包自带的那份不再同步回 rime/，免得把用户的选择换回去。 */
     private fun hasEnabledDownload(context: Context, name: String): Boolean = catalog().any { model ->
@@ -250,6 +256,18 @@ internal fun isEarlierBundledCopy(
     name: String, file: File, known: Map<String, List<Pair<String, Long>>> = EARLIER_BUNDLED_FILES,
 ): Boolean = file.isFile && known[name].orEmpty().any { (sha256, size) ->
     file.length() == size && runCatching { verifyModelDigest(file, sha256) }.isSuccess
+}
+
+/**
+ * 安装包自带的候选模型（整句模型，完整版带完整的，2026-12-02 起轻量版带小档）只放进还没有这个文件、或者里面
+ * 还是上次自带那份（[installedManifest] 里同名同大小）的 rime/。用户自己放的、以前的安装包带的、别处拷来的同名模型
+ * 都留着，不换成安装包里的小模型。只比大小：这一步每次启动都跑，不能把一两百 MB 的模型算一遍哈希。
+ */
+internal fun keepsOtherModelFile(runtime: File, installedManifest: String, name: String, modelNames: Set<String>): Boolean {
+    if (name !in modelNames) return false
+    val existing = File(runtime, name).takeIf { it.isFile } ?: return false
+    val previous = installedManifest.lineSequence().map { it.split('\t') }.firstOrNull { it.size == 4 && it[3] == name }
+    return previous?.get(1)?.toLongOrNull() != existing.length()
 }
 
 /** [file] 与安装包清单里同名条目的大小和哈希一致。 */

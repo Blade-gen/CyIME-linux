@@ -31,7 +31,8 @@ BEGIN, END = "<!-- 自动生成：开始（scripts/release_evidence.py，重跑�
 # Model catalogs that pin a SHA256 for every downloadable or bundled model file.
 CATALOGS = ("app/src/main/java/com/kingzcheung/xime/model/BuiltinModelCatalog.kt",
             "app/src/main/java/com/kingzcheung/xime/model/CandidateModelCatalog.kt",
-            "app/src/main/java/com/kingzcheung/xime/speech/SpeechModelCatalog.kt")
+            "app/src/main/java/com/kingzcheung/xime/speech/SpeechModelCatalog.kt",
+            "app/build-logic/tasks-sentence-model.gradle.kts")
 DATA_PREFIXES = ("assets/bundled-models/", "assets/cell_dictionaries/", "assets/gloss/", "assets/rime_chinese/t9_ngram.lm")
 LARGE = 1024 * 1024
 JST = timezone(timedelta(hours=9))
