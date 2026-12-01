@@ -67,6 +67,49 @@ local function full_pinyin(s)
   return ok
 end
 
+-- Merged-key layouts (a custom layout with a and s on one key sends a for both): the schema reads every letter of a
+-- group as any of its letters (speller algebra derive/[s]/a/). Input that reads as whole syllables that way is pinyin
+-- typed right (danahi = dan'shi on an a/s key) and gets no mixed candidate, the same as plain whole pinyin above
+-- (plain whole pinyin itself still goes to pinyin_word below, unchanged)
+-- (群友 17 键 12-01: dan'shi gave 大拿hi first). groups: typed letter -> the letters it stands for.
+local function merged_groups(env)
+  local list = env.engine.schema.config:get_list("speller/algebra")
+  local groups, any = {}, false
+  if not list then return groups, any end
+  for k = 0, list.size - 1 do
+    local item = list:get_value_at(k)
+    local from, to
+    if item and item.value then from, to = item.value:match("^derive/%[(%l+)%]/(%l)/$") end
+    if from then
+      groups[to] = (groups[to] or to) .. from
+      any = true
+    end
+  end
+  return groups, any
+end
+
+local function merged_whole_pinyin(s, groups)
+  local function match(piece, at, built)
+    if at > #piece then return SYLLABLES[built] == true end
+    local c = piece:sub(at, at)
+    for letter in (groups[c] or c):gmatch(".") do
+      if PREFIXES[built .. letter] and match(piece, at + 1, built .. letter) then return true end
+    end
+    return false
+  end
+  local n, ok = #s, {}
+  ok[n + 1] = true
+  for i = n, 1, -1 do
+    for len = 1, 6 do
+      if i + len - 1 <= n and ok[i + len] and match(s:sub(i, i + len - 1), 1, "") then
+        ok[i] = true
+        break
+      end
+    end
+  end
+  return ok[1] == true
+end
+
 local words  -- lowercase spelling → dictionary text; loaded once per Lua state
 local mixed_words = {}  -- the cn_en part of words
 -- The first four letters of every word of four letters or more. A sentence of thirty letters asked the word list
@@ -330,6 +373,7 @@ end
 
 local function init(env)
   env.converted, env.cached = {}, 0
+  env.merged, env.has_merged = merged_groups(env)
   local context = env.engine.context
   if context:get_option(OPTION) then make_pinyin(env) end
   env.option = context.option_update_notifier:connect(function(ctx, name)
@@ -349,6 +393,9 @@ end
 local function translator(input, seg, env)
   if not env.engine.context:get_option(OPTION) then return end
   if not env.pinyin then return end
+  if env.has_merged and input:match("^%l+$") and not full_pinyin(input)[1] and merged_whole_pinyin(input, env.merged) then
+    return
+  end
   local parts = split(input) or pinyin_word(input)
   if not parts then return end
   local out = {}
