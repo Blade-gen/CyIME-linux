@@ -194,4 +194,16 @@ class ZhuyinKeysTest {
         // 按偏的键不当「只打声母」读（ㄔㄘ 这类两个键原来要 0.2–0.7 秒）。
         assertTrue(schema.contains("\n  cyime_correct_into_initials: false\n"))
     }
+
+    /** yuzlyn 12-01「碼字長一點就出現字母了」：编码条上没并进整句的尾巴是大千键码，要换回注音符号（云端实测的两处）。 */
+    @Test fun `the unconverted tail shows bopomofo, not the 大千 key codes`() {
+        assertEquals("ㄨㄛˇ ㄇㄣ˙ ㄒㄧㄢˋㄗ", ZhuyinKeys.displayPreedit("ㄨㄛˇ ㄇㄣ˙ ㄒㄧㄢˋy", "ji3ap7vu04y"))
+        assertEquals("ㄨㄛˇ ㄇㄣ˙ ㄒㄧㄢˋ ㄗㄞˋㄑㄩˋ", ZhuyinKeys.displayPreedit("ㄨㄛˇ ㄇㄣ˙ ㄒㄧㄢˋ ㄗㄞˋfm4", "ji3ap7vu04y94fm4"))
+        assertEquals("ㄅㄉˇˋㄓˊ˙ㄝㄡㄥㄤㄦ", ZhuyinKeys.displayPreedit("1234567,./;-", "1234567,./;-"))
+        assertEquals("ㄋㄧˇ ㄏㄠˇ", ZhuyinKeys.displayPreedit("ㄋㄧˇ ㄏㄠˇ", "su3cl3"))
+        assertEquals("", ZhuyinKeys.displayPreedit("", ""))
+        // 已经选好的词里的小写字母、数字不换（T恤 3D），只换后面没转的尾巴。
+        assertEquals("T恤ㄖ", ZhuyinKeys.displayPreedit("T恤b", "wu,4vu4b"))
+        assertEquals("3Dㄖㄣ", ZhuyinKeys.displayPreedit("3Dbp", "zt dbp"))
+    }
 }

@@ -621,6 +621,9 @@ class RimeEngine {
                 (nativePinyinEditSnapshot().getOrNull(1)?.toIntOrNull() ?: input.length) < input.length) return reading
         }
         if (doublePinyinKeysPreedit && com.kingzcheung.xime.settings.DoublePinyinSchemes.isT9(schema)) return t9DoublePinyinPreedit(input, preedit, spelling, schema)
+        // 注音：没转成字的尾巴 Rime 照大千键码原样显示（ㄒㄧㄢˋy、ㄗㄞˋfm4），换回注音符号（yuzlyn 12-01「碼字長一點就出現字母了」）。
+        if (profile.scheme == com.kingzcheung.xime.settings.InputScheme.ZHUYIN && !nativeIsAsciiMode())
+            return com.kingzcheung.xime.service.ZhuyinKeys.displayPreedit(preedit, input)
         val groups = if (profile.layout == com.kingzcheung.xime.settings.InputLayout.MERGED14) merged14Groups else
             com.kingzcheung.xime.settings.CustomKeyboardLayouts.forSchema(schema)?.mergedGroups.orEmpty()
         if (groups.none { it.length > 1 } || nativeIsAsciiMode()) return preedit
