@@ -55,3 +55,14 @@
 -keepclassmembers,allowobfuscation,allowshrinking class com.kingzcheung.xime.ui.keyboard.T9KeyboardLayoutKt {
     *** T9KeyboardContent*(...);
 }
+
+# KeyboardView 的内容 lambda 同理（12-01）：加了键盘下方那排按钮后它到了 261 个寄存器（上一个包 252）。
+# 那一排的外壳挪成单独函数 KeyboardBottomRowHost 后还有 257，所以把 KeyboardView 和它的 lambda 也钉住，
+# 不让 R8 把里层 lambda 再内联进外层。
+-keepclassmembers,allowobfuscation,allowshrinking class com.kingzcheung.xime.ui.keyboard.KeyboardViewKt {
+    *** KeyboardView*(...);
+    *** KeyboardBottomRowHost*(...);
+    *** KeyboardVoiceNoticeLayer*(...);
+    *** KeyboardSchemePreparingLayer*(...);
+    *** KeyboardDeployOverlay*(...);
+}

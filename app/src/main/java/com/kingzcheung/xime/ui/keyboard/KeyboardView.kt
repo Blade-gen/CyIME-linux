@@ -1214,11 +1214,9 @@ fun KeyboardView(
         // 无痕只在它自己的位置（工具栏或菜单）显示开启状态，不额外插入图标。
         val toolbarQuickActions = (if (inlineEditor.active) inlineEditor.toolbar else state.toolbarButtons).mapNotNull(::quickAction)
         // 底部按钮栏开着却显示不出来（横屏、悬浮、高度不够）时，那几个按钮放进菜单「排列」前面；直接编辑时不放（底部那排原样保留）。
-        val bottomShown = state.bottomRowDp > 0
         val menuQuickActions = (if (inlineEditor.active) inlineEditor.menu
-            else if (bottomShown) state.menuButtons
+            else if (state.bottomRowDp > 0) state.menuButtons
             else QuickActionLayout.menuWithBottom(state.menuButtons, state.bottomButtons)).mapNotNull(::quickAction)
-        val bottomQuickActions = if (bottomShown) state.bottomButtons.mapNotNull(::quickAction) else emptyList()
         val unusedQuickActions = if (inlineEditor.active) inlineEditor.unused.mapNotNull(::quickAction) else emptyList()
         val startInlineEditing: (() -> Unit)? = callbacks.onUpdateQuickActions?.takeIf { inlineEditingEnabled }?.let { {
             toolbarFeedback()
@@ -2572,85 +2570,25 @@ fun KeyboardView(
             // 键盘下方那排按钮（用户 12-01，默认关）：键盘已按 bottomRowDp 加高，按键区高度不变。
             // 这一排贴着卡片底边（导航条那一条上面）；底部留白照旧在按键区里，也就是按键和这一排之间。
             if (state.bottomRowDp > 0) {
-                val editingInline = inlineEditor.active
-                val bottomLayout = QuickActionLayout(state.toolbarButtons, state.menuButtons, state.bottomButtons)
-                // 菜单里直接编辑只管工具栏和菜单：这一排变淡、不接触摸，也不当拖放目标（不把编辑器传进去）。
-                CompositionLocalProvider(LocalInlineQuickActionEditor provides null) {
-                    KeyboardBottomButtonRow(
-                        actions = bottomQuickActions,
-                        visuals = CandidateBarVisuals(
-                            backgroundColor = Color.Transparent,
-                            textColor = candidateTextColor,
-                            dividerColor = dividerColor,
-                            accentColor = accentColor,
-                            selectedTextColor = candidateSelectedTextColor,
-                            isDarkTheme = state.isDarkTheme,
-                            preeditBackgroundColor = keyBgColor,
-                        ),
-                        voiceAmplitude = voiceAmplitudeState.value,
-                        voiceState = state.voiceRecognitionState,
-                        // 长按两秒拖动换位后保存；这个键盘上没显示的（别的键盘专用、语音关着时的麦克风）按原位置放回。
-                        onReorder = if (editingInline) null else callbacks.onUpdateQuickActions?.let { save ->
-                            { ids: List<String> ->
-                                save(QuickActionLayout.restoreHidden(
-                                    QuickActionLayout(bottomLayout.toolbar, bottomLayout.menu, ids), bottomLayout,
-                                    bottomLayout.bottom.toSet() - ids.toSet()))
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().height(state.bottomRowDp.dp)
-                            .graphicsLayer { alpha = if (editingInline) .38f else 1f }
-                            .then(if (editingInline) Modifier.clearAndSetSemantics {}.pointerInput(Unit) {
-                                awaitPointerEventScope {
-                                    while (true) {
-                                        awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                                            .changes.forEach { it.consume() }
-                                    }
-                                }
-                            } else Modifier),
-                    )
-                }
+                // 外壳单独一个函数（KeyboardBottomRowHost）：写在这个大 lambda 里会让它在正式包里超过 256 个寄存器（R8 会写错指令，见 proguard-rules.pro）。
+                // 这一排的按钮就地算，不留成整段都活着的局部变量（省寄存器）。
+                KeyboardBottomRowHost(state, inlineEditor, state.bottomButtons.mapNotNull(::quickAction), candidateTextColor, dividerColor, accentColor,
+                    candidateSelectedTextColor, keyBgColor, voiceAmplitudeState, callbacks.onUpdateQuickActions)
             }
 
             val configuration = LocalConfiguration.current
             val isLandscapeBottom = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         }
 
-        state.voiceNotice?.let { notice ->
-            // 语音没起来、原因是模型没下载或坏了：点这行提示直接打开 设置 → 语音转文本 去下载（11-25 用户）。
-            val opensSettings = com.kingzcheung.xime.speech.SpeechStartProblems.opensSettings(notice)
-            Box(Modifier.matchParentSize().then(Modifier.zIndex(21f)), contentAlignment = Alignment.TopCenter) {
-                Text(notice, color = keyTextColor, fontSize = 13.sp, maxLines = 3,
-                    modifier = Modifier.padding(8.dp).background(keyboardBgColor.copy(alpha = 0.95f), RoundedCornerShape(8.dp))
-                        .then(if (opensSettings) Modifier.clickable {
-                            keyboardContext.startActivity(com.kingzcheung.xime.service.settingsActivityIntent(keyboardContext,
-                                com.kingzcheung.xime.ui.settings.SettingsRoutes.SpeechToText))
-                        } else Modifier)
-                        .padding(horizontal = 12.dp, vertical = 6.dp).testTag("voice-notice"),
-                    textDecoration = if (opensSettings) androidx.compose.ui.text.style.TextDecoration.Underline else null)
-            }
-        }
+        // 下面三块盖在键盘上的提示（语音没起来、方案还在加载、正在加载词库）各自是单独的函数：写在这个大 lambda 里
+        // 它在正式包里会超过 256 个寄存器，R8 会写错指令（见 proguard-rules.pro）。
+        state.voiceNotice?.let { notice -> KeyboardVoiceNoticeLayer(notice, keyTextColor, keyboardBgColor, keyboardContext) }
 
         // 点了还在部署的方案：这块键盘就是那个方案在加载，和「正在加载词库」同一个样子，好了自动换上。
-        // 不再在别的键盘上方挂一行一直转的提示：翻到数字、符号、手写、语音、英文时不显示；点「先不换」留在原来的键盘（用户 11-25）。
+        // 不再在别的键盘上方挂一行一直转的提示：翻到数字、符号、手写、语音、英文时不显示；点「先不换」留在原来的键盘
         state.schemePreparing?.takeIf {
             schemePreparingShown(underlyingPage, overlayVisible, state.isVoiceMode, state.isHandwritingMode, state.isAsciiMode)
-        }?.let { name ->
-            Box(Modifier.matchParentSize().zIndex(21f).background(keyboardBgColor.copy(alpha = 0.97f))
-                .testTag("scheme-preparing").clickable {}, contentAlignment = Alignment.Center) {
-                Column(Modifier.padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("正在加载「$name」", color = keyTextColor, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(10.dp))
-                    androidx.compose.material3.LinearProgressIndicator(Modifier.width(180.dp),
-                        color = keyTextColor, trackColor = keyTextColor.copy(alpha = 0.18f))
-                    Spacer(Modifier.height(10.dp))
-                    Text("好了自动换上", color = keyTextColor.copy(alpha = 0.85f),
-                        style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
-                    if (callbacks.onCancelSchemePreparing != null) TextButton(onClick = { callbacks.onCancelSchemePreparing?.invoke() }) {
-                        Text("先不换", color = keyTextColor)
-                    }
-                }
-            }
-        }
+        }?.let { name -> KeyboardSchemePreparingLayer(name, keyTextColor, keyboardBgColor, callbacks.onCancelSchemePreparing) }
 
         state.rejectedCommitText?.let { rejected ->
             Box(Modifier.matchParentSize().then(Modifier.zIndex(20f))) {
@@ -2659,79 +2597,8 @@ fun KeyboardView(
             }
         }
 
-        // A short startup (the IME service recreated, the engine still resident) must not flash
-        // "正在加载词库" and a progress bar on every keyboard open. The plain panel still covers the
-        // keys at once (input stays gated by InputReadiness); the words and bar follow only when
-        // loading really takes a while, or right away for an error.
-        var deployNoticeVisible by remember { mutableStateOf(false) }
-        LaunchedEffect(state.isDeploying) {
-            deployNoticeVisible = false
-            if (state.isDeploying) {
-                kotlinx.coroutines.delay(DEPLOY_NOTICE_DELAY_MS)
-                deployNoticeVisible = true
-            }
-        }
-        if (state.isDeploying) {
-            val isError = state.deploymentMessage.contains("超时") || state.deploymentMessage.contains("失败")
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight()
-                    // 不透明的键盘底色：玻璃下面板几乎透明，挡不住下面的按键和文字。
-                    .background(keyboardBgColor.copy(alpha = 0.97f))
-                    .testTag("deploy-overlay")
-                    .clickable {},
-                contentAlignment = Alignment.Center
-            ) {
-                if (deployNoticeVisible || isError) Column(
-                    modifier = Modifier.padding(horizontal = 24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "正在加载词库",
-                        color = keyTextColor,
-                        style = androidx.compose.material3.MaterialTheme.typography.titleMedium
-                    )
-                    if (!isError) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        androidx.compose.material3.LinearProgressIndicator(
-                            modifier = Modifier.width(180.dp).testTag("deploy-progress"),
-                            color = keyTextColor, trackColor = keyTextColor.copy(alpha = 0.18f))
-                        Spacer(modifier = Modifier.height(10.dp))
-                    }
-                    Text(
-                        text = state.deploymentMessage.ifEmpty { "正在初始化..." },
-                        color = keyTextColor.copy(alpha = 0.85f),
-                        textAlign = TextAlign.Center,
-                        style = androidx.compose.material3.MaterialTheme.typography.bodyMedium
-                    )
-                    if (isError) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "正在自动处理，未就绪前无法输入",
-                            color = keyTextColor.copy(alpha = 0.5f),
-                            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                            textAlign = TextAlign.Center
-                        )
-                    } else {
-                        Text(
-                            text = "首次使用或更新后需要一点时间，完成后自动恢复键盘；期间的按键不会补输入",
-                            color = keyTextColor.copy(alpha = 0.7f),
-                            textAlign = TextAlign.Center,
-                            style = androidx.compose.material3.MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TextButton(onClick = { callbacks.onSwitchKeyboard?.invoke() }) {
-                            Text("切换输入法", color = keyTextColor)
-                        }
-                        TextButton(onClick = { callbacks.onHideKeyboard?.invoke() }) {
-                            Text("收起", color = keyTextColor)
-                        }
-                    }
-                }
-            }
-        }
+        KeyboardDeployOverlay(state.isDeploying, state.deploymentMessage, keyTextColor, keyboardBgColor,
+            callbacks.onSwitchKeyboard, callbacks.onHideKeyboard)
 
         // 长按候选忘掉学习记录：键盘视图内确认覆盖层（同窗口不夺焦点，
         // 避免焦点型弹窗导致 IME 被系统收起）；确认后按来源分发——
@@ -3568,3 +3435,180 @@ internal fun schemePreparingShown(page: KeyboardPage, overlayVisible: Boolean, v
     handwritingMode: Boolean, asciiMode: Boolean): Boolean =
     page is KeyboardPage.Main && (page.type == MainType.FULL || page.type == MainType.STROKE) &&
         !overlayVisible && !voiceMode && !handwritingMode && !asciiMode
+
+/**
+ * 键盘下方那排按钮的外壳（用户 12-01，默认关）：菜单里直接编辑时这一排变淡、不接触摸，也不当拖放目标。
+ * 从 KeyboardView 的大 lambda 里挪出来的，行为不变；proguard-rules.pro 里钉住不让 R8 内联回去。
+ */
+@Composable
+private fun KeyboardBottomRowHost(
+    state: KeyboardUiState,
+    inlineEditor: InlineQuickActionEditor,
+    bottomQuickActions: List<ToolbarAction>,
+    candidateTextColor: Color,
+    dividerColor: Color,
+    accentColor: Color,
+    candidateSelectedTextColor: Color,
+    keyBgColor: Color,
+    voiceAmplitudeState: State<Float>,
+    onUpdateQuickActions: ((QuickActionLayout) -> Unit)?,
+) {
+    val editingInline = inlineEditor.active
+    val bottomLayout = QuickActionLayout(state.toolbarButtons, state.menuButtons, state.bottomButtons)
+    // 菜单里直接编辑只管工具栏和菜单：这一排变淡、不接触摸，也不当拖放目标（不把编辑器传进去）。
+    CompositionLocalProvider(LocalInlineQuickActionEditor provides null) {
+        KeyboardBottomButtonRow(
+            actions = bottomQuickActions,
+            visuals = CandidateBarVisuals(
+                backgroundColor = Color.Transparent,
+                textColor = candidateTextColor,
+                dividerColor = dividerColor,
+                accentColor = accentColor,
+                selectedTextColor = candidateSelectedTextColor,
+                isDarkTheme = state.isDarkTheme,
+                preeditBackgroundColor = keyBgColor,
+            ),
+            voiceAmplitude = voiceAmplitudeState.value,
+            voiceState = state.voiceRecognitionState,
+            // 长按两秒拖动换位后保存；这个键盘上没显示的（别的键盘专用、语音关着时的麦克风）按原位置放回。
+            onReorder = if (editingInline) null else onUpdateQuickActions?.let { save ->
+                { ids: List<String> ->
+                    save(QuickActionLayout.restoreHidden(
+                        QuickActionLayout(bottomLayout.toolbar, bottomLayout.menu, ids), bottomLayout,
+                        bottomLayout.bottom.toSet() - ids.toSet()))
+                }
+            },
+            modifier = Modifier.fillMaxWidth().height(state.bottomRowDp.dp)
+                .graphicsLayer { alpha = if (editingInline) .38f else 1f }
+                .then(if (editingInline) Modifier.clearAndSetSemantics {}.pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                .changes.forEach { it.consume() }
+                        }
+                    }
+                } else Modifier),
+        )
+    }
+}
+
+/** 语音没起来时盖在键盘顶上的一行提示；原因是模型没下载或坏了时点它直接打开 设置 → 语音转文本（11-25 用户）。 */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.KeyboardVoiceNoticeLayer(
+    notice: String, keyTextColor: Color, keyboardBgColor: Color, keyboardContext: android.content.Context,
+) {
+    val opensSettings = com.kingzcheung.xime.speech.SpeechStartProblems.opensSettings(notice)
+    Box(Modifier.matchParentSize().then(Modifier.zIndex(21f)), contentAlignment = Alignment.TopCenter) {
+        Text(notice, color = keyTextColor, fontSize = 13.sp, maxLines = 3,
+            modifier = Modifier.padding(8.dp).background(keyboardBgColor.copy(alpha = 0.95f), RoundedCornerShape(8.dp))
+                .then(if (opensSettings) Modifier.clickable {
+                    keyboardContext.startActivity(com.kingzcheung.xime.service.settingsActivityIntent(keyboardContext,
+                        com.kingzcheung.xime.ui.settings.SettingsRoutes.SpeechToText))
+                } else Modifier)
+                .padding(horizontal = 12.dp, vertical = 6.dp).testTag("voice-notice"),
+            textDecoration = if (opensSettings) androidx.compose.ui.text.style.TextDecoration.Underline else null)
+    }
+}
+
+/** 点了还在部署的方案：这块键盘就是那个方案在加载，和「正在加载词库」同一个样子，好了自动换上。 */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.KeyboardSchemePreparingLayer(
+    name: String, keyTextColor: Color, keyboardBgColor: Color, onCancel: (() -> Unit)?,
+) {
+    Box(Modifier.matchParentSize().zIndex(21f).background(keyboardBgColor.copy(alpha = 0.97f))
+        .testTag("scheme-preparing").clickable {}, contentAlignment = Alignment.Center) {
+        Column(Modifier.padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("正在加载「$name」", color = keyTextColor, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(10.dp))
+            androidx.compose.material3.LinearProgressIndicator(Modifier.width(180.dp),
+                color = keyTextColor, trackColor = keyTextColor.copy(alpha = 0.18f))
+            Spacer(Modifier.height(10.dp))
+            Text("好了自动换上", color = keyTextColor.copy(alpha = 0.85f),
+                style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
+            if (onCancel != null) TextButton(onClick = { onCancel() }) {
+                Text("先不换", color = keyTextColor)
+            }
+        }
+    }
+}
+
+/**
+ * 「正在加载词库」盖板。A short startup (the IME service recreated, the engine still resident) must not flash
+ * "正在加载词库" and a progress bar on every keyboard open. The plain panel still covers the keys at once (input
+ * stays gated by InputReadiness); the words and bar follow only when loading really takes a while, or right away
+ * for an error.
+ */
+@Composable
+private fun KeyboardDeployOverlay(
+    isDeploying: Boolean, deploymentMessage: String, keyTextColor: Color, keyboardBgColor: Color,
+    onSwitchKeyboard: (() -> Unit)?, onHideKeyboard: (() -> Unit)?,
+) {
+    var deployNoticeVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(isDeploying) {
+        deployNoticeVisible = false
+        if (isDeploying) {
+            kotlinx.coroutines.delay(DEPLOY_NOTICE_DELAY_MS)
+            deployNoticeVisible = true
+        }
+    }
+    if (!isDeploying) return
+    val isError = deploymentMessage.contains("超时") || deploymentMessage.contains("失败")
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxHeight()
+            // 不透明的键盘底色：玻璃下面板几乎透明，挡不住下面的按键和文字。
+            .background(keyboardBgColor.copy(alpha = 0.97f))
+            .testTag("deploy-overlay")
+            .clickable {},
+        contentAlignment = Alignment.Center
+    ) {
+        if (deployNoticeVisible || isError) Column(
+            modifier = Modifier.padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "正在加载词库",
+                color = keyTextColor,
+                style = androidx.compose.material3.MaterialTheme.typography.titleMedium
+            )
+            if (!isError) {
+                Spacer(modifier = Modifier.height(10.dp))
+                androidx.compose.material3.LinearProgressIndicator(
+                    modifier = Modifier.width(180.dp).testTag("deploy-progress"),
+                    color = keyTextColor, trackColor = keyTextColor.copy(alpha = 0.18f))
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+            Text(
+                text = deploymentMessage.ifEmpty { "正在初始化..." },
+                color = keyTextColor.copy(alpha = 0.85f),
+                textAlign = TextAlign.Center,
+                style = androidx.compose.material3.MaterialTheme.typography.bodyMedium
+            )
+            if (isError) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "正在自动处理，未就绪前无法输入",
+                    color = keyTextColor.copy(alpha = 0.5f),
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center
+                )
+            } else {
+                Text(
+                    text = "首次使用或更新后需要一点时间，完成后自动恢复键盘；期间的按键不会补输入",
+                    color = keyTextColor.copy(alpha = 0.7f),
+                    textAlign = TextAlign.Center,
+                    style = androidx.compose.material3.MaterialTheme.typography.bodyMedium
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TextButton(onClick = { onSwitchKeyboard?.invoke() }) {
+                    Text("切换输入法", color = keyTextColor)
+                }
+                TextButton(onClick = { onHideKeyboard?.invoke() }) {
+                    Text("收起", color = keyTextColor)
+                }
+            }
+        }
+    }
+}
