@@ -11,7 +11,9 @@
   （speller/algebra）把每个读音算成精确字母编码，合并键（大写，AU = as 键 + ui 键）逐位换成键上的字母再查，
   对得上几个读音就补几个读音的字（AU 补 ai、si、su，带读音注释）；侧滑选定的字母（小写）只对自己。
   简拼、模糊音、纠错和手动分词的规则不算：只在打满一个完整读音时补。
-  不进主词库：九键回放里整表导入让每键查词量翻了一倍多。开关关着时不读文件、不做任何事。
+  不进主词库：九键回放里整表导入让每键查词量翻了一倍多。开关关着时不读这些表。
+  规范字的规范读音（12-01，他：手写、打字补了还是缺字）：通用规范汉字表 8105 字在主词库里没有的规范读音
+  （cyime_standard_readings.txt，一百来条：单 shan、识 zhi、行 heng、嗯 ng）不看开关，一直按同样的查法补。
   学习（11-24，他：默认放后面靠降权重，选多了照样按学习往前调，不许用规则把它们排除在学习之外）：这里给的候选只是
   默认的低权重（排在主词库同音字后面）；选中后按读音记进这个方案的用户词库，和别的词一样，主翻译器从用户词库按学习
   权重给出它（选得多就往前，长按删除忘掉记录、固定照常）。原来的做法是另记一个小文件、按次数给固定分（1 次 2.2005、
@@ -25,13 +27,16 @@
   注音（11-20）同 14 键、双拼：按注音方案的拼写规则把读音算成大千键码再查。
 --]]
 -- 排在同音字后面的先后：中文生僻字、日文汉字、韩文汉字、粤语字（选过的字从用户词库按学习权重出，不在这里排）。
+-- 第一张不看开关（12-01 缺字门禁）：通用规范汉字表 8105 字在主词库里没有的规范读音（单 shan、识 zhi、嗯 ng），
+-- 构建时按 data/cyime_standard_chars.tsv 生成。和下面各表一样只补单字、排在主词库同音字后面，选过照常学习。
 local LISTS = {
+  { always = true, mark = "", readings = "/cyime_standard_readings.txt" },
   { option = "cyime_rare_chars", file = "/cyime_rare.txt", mark = "", readings = "/cyime_rare_readings.txt" },
   { option = "cyime_japanese_kanji", file = "/cyime_japanese.txt", mark = "日" },
   { option = "cyime_korean_hanja", file = "/cyime_korean.txt", mark = "韩" },
   { option = "cyime_cantonese_chars", file = "/cyime_cantonese.txt", mark = "粤" },
 }
-local CANTONESE = LISTS[4]
+local CANTONESE = LISTS[5]
 
 -- 粤语常用字（GitHub #72）：开着粤语字时默认权重排在主词库所有同音字之后、生僻字之前（11-20 起跟「粤语字」开关）。
 -- 冇 在主词库里读 mao，这里补上粤语读音 mou。只在粤语字开着时出现；选过以后从用户词库按学习权重出。
@@ -196,7 +201,7 @@ local function load_chars(list)
     rows[#rows + 1] = text .. "\t" .. code .. "\n"
   end
   if list.readings then read_rows(list.readings, function(text, code) add(text, code, false) end) end
-  read_rows(list.file, function(text, code) add(text, code, true) end)
+  if list.file then read_rows(list.file, function(text, code) add(text, code, true) end) end
   for code, same in pairs(by_code) do chars[code] = table.concat(same) end
   for code, same in pairs(by_word) do words[code] = table.concat(same) end
   for keys, rows in pairs(by_keys) do digits[keys] = table.concat(rows) end
@@ -208,7 +213,7 @@ end
 local function lists_on(ctx)
   local on = {}
   for _, list in ipairs(LISTS) do
-    if ctx:get_option(list.option) then load_chars(list); on[#on + 1] = list end
+    if list.always or ctx:get_option(list.option) then load_chars(list); on[#on + 1] = list end
   end
   return on
 end

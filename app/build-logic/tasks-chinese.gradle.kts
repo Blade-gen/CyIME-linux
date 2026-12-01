@@ -159,6 +159,9 @@ val prepareChineseDictionaries by tasks.registering {
     inputs.file(mixedInput)
     val rareChars = file("data/cyime_rare_chars.lua")
     inputs.file(rareChars)
+    // 通用规范汉字表 8105 字和规范读音（tools/dictionaries/standard_chars/build_standard_chars.py），缺字门禁用。
+    val standardChars = file("data/cyime_standard_chars.tsv")
+    inputs.file(standardChars)
     // 日文汉字、韩文汉字、粤语字（他 11-20：是什么就叫什么），各自一个默认关的开关，不进主词库也不算生僻字。
     val japaneseKanji = file("data/cyime_japanese_kanji.txt")
     inputs.file(japaneseKanji)
@@ -1267,7 +1270,29 @@ val prepareChineseDictionaries by tasks.registering {
                 fields[1] !in commonReadings.getValue(fields[0]) && line != "雫\tna"
         }.distinct()
         check(rareReadings.any { it == "谜\tmei" } && rareReadings.size in 300..2000) { "Upstream readings changed: ${rareReadings.size}" }
-        File(root, "cyime_rare_readings.txt").writeText((rareReadings + faintReadings).distinct().joinToString("\n", postfix = "\n"))
+        // 缺字门禁（他 12-01：手写、打字补了还缺）：通用规范汉字表 8105 字的每个规范读音（data/cyime_standard_chars.tsv，
+        // 《通用规范汉字字典》）都要不开生僻字开关就能打出来。8105 字表里没有的规范读音（上面挪走的 单 shan、识 zhi、
+        // 行 heng、尉 yu，雾凇本来就没收的 嗯 ng、呣 m）写进 cyime_standard_readings.txt，lua/cyime_rare_chars.lua 一直补：
+        // 只在整段输入正好是这个读音（组词时是开头那个读音）时补成单字候选，排在同音字后面，不进整句，所以不会再出
+        // 上面「怎么做的呢」那种整句拿它凑字的事。这些读音不再跟生僻字开关（开着时也不重复出）。
+        val standardReadings = ArrayList<String>()
+        val standardSet = HashSet<String>()
+        standardChars.readLines().filter { it.isNotBlank() && !it.startsWith("#") }.forEach { line ->
+            val fields = line.split('\t')
+            check(fields.size == 2 && fields[0].codePointCount(0, fields[0].length) == 1) { "Bad row in ${standardChars.name}: $line" }
+            standardSet += fields[0]
+            fields[1].split(' ').forEach { code ->
+                if (code !in commonReadings[fields[0]].orEmpty()) standardReadings += fields[0] + "\t" + code
+            }
+        }
+        check(standardSet.size == 8105) { "${standardChars.name} must list the 8105 characters: ${standardSet.size}" }
+        check("单\tshan" in standardReadings && "呢\tne" !in standardReadings && standardReadings.size in 50..400) {
+            "Standard readings missing from 8105.dict.yaml changed: ${standardReadings.size}"
+        }
+        File(root, "cyime_standard_readings.txt").writeText(standardReadings.joinToString("\n", postfix = "\n"))
+        val standardReadingSet = standardReadings.toHashSet()
+        File(root, "cyime_rare_readings.txt").writeText((rareReadings + faintReadings).distinct()
+            .filter { it !in standardReadingSet }.joinToString("\n", postfix = "\n"))
         var largeBody = false
         val rare = largeTable.readLines().filter { line ->
             if (!largeBody) { largeBody = line.trimEnd() == "..."; return@filter false }

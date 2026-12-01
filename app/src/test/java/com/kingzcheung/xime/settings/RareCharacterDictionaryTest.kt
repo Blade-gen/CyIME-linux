@@ -100,8 +100,10 @@ class RareCharacterDictionaryTest {
             .filter { it.isNotBlank() && !it.startsWith("#") }.map { it.split('\t') }
         val readings = File(root, "cyime_rare_readings.txt").readLines().filter { it.isNotEmpty() }.map { it.split('\t') }
         assertTrue(listOf("谜", "mei") in readings)
-        // 他 11-29：常用字几乎不用的读音（呢 ni）也跟开关走，主词库里 呢 只读 ne；了 liao（受不了）留着。
-        assertTrue(listOf("呢", "ni") in readings)
+        // 他 11-29：常用字几乎不用的读音挪出主词库（整句不拿 呢 ni 凑字），主词库里 呢 只读 ne；了 liao（受不了）留着。
+        // 其中通用规范字典里的规范读音（呢 ni、单 shan）12-01 起不跟开关，见 standardReadingsAlwaysTypable；不规范的（呗 bai）跟开关。
+        assertTrue(listOf("呗", "bai") in readings)
+        assertFalse(listOf("呢", "ni") in readings)
         assertTrue(common.any { it[0] == "呢" && it[1] == "ne" })
         assertTrue(common.any { it[0] == "了" && it[1] == "liao" })
         readings.forEach { row ->
@@ -123,5 +125,31 @@ class RareCharacterDictionaryTest {
         val japanese = com.kingzcheung.xime.settings.CharacterSwitchLists.parse(File(root, "cyime_japanese.txt").readText())
         assertTrue("沢" in japanese && "槻" in japanese)
         assertFalse("榎本武扬" in japanese)
+    }
+
+    /**
+     * 缺字门禁（他 12-01：手写、打字补了还是缺字）：通用规范汉字表 8105 字的每个规范读音（data/cyime_standard_chars.tsv）
+     * 都要不开任何开关就能打出来：在主词库的字表里，或者在一直开着的 cyime_standard_readings.txt 里（只补单字，不进整句）。
+     */
+    @Test fun standardReadingsAlwaysTypable() {
+        val standard = File("data/cyime_standard_chars.tsv").readLines().filter { it.isNotBlank() && !it.startsWith("#") }
+            .map { it.split('\t') }
+        assertEquals(8105, standard.size)
+        val common = File(root, "cn_dicts/8105.dict.yaml").readLines().dropWhile { it.trimEnd() != "..." }.drop(1)
+            .filter { it.isNotBlank() && !it.startsWith("#") }.map { it.split('\t').take(2) }.toSet()
+        val always = File(root, "cyime_standard_readings.txt").readLines().filter { it.isNotEmpty() }.map { it.split('\t') }.toSet()
+        val missing = standard.flatMap { (text, codes) -> codes.split(' ').map { listOf(text, it) } }
+            .filter { it !in common && it !in always }
+        assertEquals("规范字的规范读音打不出来：$missing", emptyList<List<String>>(), missing)
+        listOf("单" to "shan", "识" to "zhi", "行" to "heng", "尉" to "yu", "呢" to "ni", "嗯" to "ng", "呣" to "m")
+            .forEach { (ch, code) -> assertTrue("$ch $code", listOf(ch, code) in always) }
+        // 不重复：主词库里有的不进这张表；生僻字开关的读音表不再重复带它们。
+        always.forEach { assertFalse(it.toString(), it in common) }
+        val rare = File(root, "cyime_rare_readings.txt").readLines().filter { it.isNotEmpty() }.map { it.split('\t') }.toSet()
+        always.forEach { assertFalse(it.toString(), it in rare) }
+        // 一直开着：lua 里这张表不看开关，主词库外的规范读音在 26 键、九键、14 键、双拼、注音都走同一个翻译器。
+        val lua = File(root, "lua/cyime_rare_chars.lua").readText()
+        assertTrue(lua.contains("{ always = true, mark = \"\", readings = \"/cyime_standard_readings.txt\" },"))
+        assertTrue(lua.contains("if list.always or ctx:get_option(list.option) then"))
     }
 }
