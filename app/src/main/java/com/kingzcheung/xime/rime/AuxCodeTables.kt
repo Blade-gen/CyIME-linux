@@ -38,6 +38,25 @@ internal class AuxCodeTables(
         return out.takeIf { it.isNotEmpty() }?.toString()
     }
 
+    /**
+     * 双拼自动识别交给引擎的形码表：每行“码\t字”，两码一行，再加每个首字母一行（只打了一码时用）。
+     * 约 700 行、50 KB，开关打开后只传一次。没选形码表时为空。
+     */
+    fun autoTable(): String {
+        if (shapes.isEmpty()) return ""
+        val byCode = java.util.TreeMap<String, StringBuilder>()
+        for ((char, codes) in shapes) {
+            val added = HashSet<String>(4)
+            for (code in codes) {
+                if (code.isEmpty()) continue
+                for (key in listOf(code.take(2), code.take(1))) {
+                    if (added.add(key)) byCode.getOrPut(key) { StringBuilder() }.append(char)
+                }
+            }
+        }
+        return buildString { for ((code, chars) in byCode) append(code).append('\t').append(chars).append('\n') }
+    }
+
     companion object {
         private const val TONE_TABLE = "handwriting/hanzi_pinyin.tsv"
         private const val STROKE_TABLE = "rime_chinese/stroke.dict.yaml"

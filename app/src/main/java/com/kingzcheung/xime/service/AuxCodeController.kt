@@ -49,6 +49,8 @@ internal class AuxCodeController(private val service: XimeInputMethodService) {
         const val ENABLED_KEY = "aux_code_enabled"
         /** 实体键盘「数字键直接打声调」，默认关：开了以后打字中 1–5 是声调，不再选第几个候选。 */
         const val TONE_DIGITS_KEY = "aux_code_tone_digits"
+        /** 双拼自动识别，默认关：选了形码表时，双拼 26 键不按「辅」直接在拼音后面打两个形码字母也认。 */
+        const val AUTO_KEY = "aux_code_auto"
 
         fun enabled(prefs: android.content.SharedPreferences): Boolean =
             prefs.getBoolean(ENABLED_KEY, false) ||
@@ -204,8 +206,32 @@ internal class AuxCodeController(private val service: XimeInputMethodService) {
         }
     }
 
+    /** 已经交给引擎的自动识别形码表（形码表 id）；null = 没交（关着）。 */
+    @Volatile private var autoSent: String? = null
+
+    /**
+     * 双拼自动识别（开关默认关）：每段输入的第一个字母时看一次要不要把形码表交给引擎，之后每键不再问。
+     * 读表放后台；表到之前照常打字，只是还没有形码读法。
+     */
+    private fun syncAuto() {
+        val state = service.uiState.value
+        val want = if (!state.isAsciiMode && state.inputProfile.scheme == InputScheme.DOUBLE_PINYIN &&
+            state.inputProfile.layout.kind == LayoutKind.ALPHABETIC && prefs().getBoolean(AUTO_KEY, false))
+            shapeSchema() else null
+        if (want == autoSent) return
+        autoSent = want
+        if (want == null) { service.rimeEngine.setAuxAuto(ByteArray(0)); return }
+        Thread({
+            runCatching {
+                val table = tables().takeIf { tablesShape == want }?.autoTable().orEmpty()
+                if (autoSent == want) service.rimeEngine.setAuxAuto(table.toByteArray(Charsets.UTF_8))
+            }
+        }, "aux-code-auto").apply { isDaemon = true; start() }
+    }
+
     /** 每次交出候选前（按键队列里）：输入变了就同步，删到条件前面或上屏了就去掉。没在用辅助码时什么都不做。 */
     fun onResult(result: RimeProcessResult) {
+        if (result.inputText.length == 1) syncAuto()
         if (session.isEmpty) {
             if (!warmed && result.inputText.isNotEmpty()) warm()
             return

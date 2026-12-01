@@ -42,6 +42,7 @@ public final class AuxCodeProbe {
         // 两个位置同时：wo men xu yao zai 的 xu 只许“须”、zai 只许“在”。
         two(e, dp ? "vegewftiwomfxuyczdtclyyixx" : "zhegewentiwomenxuyaozaitaolunyixia",
             dp ? 14 : 17, "须", 6, dp ? 18 : 23, "再", 8);
+        if (dp) auto(e, new File(args[1], "cyime_aux_flypy.dict.yaml"));
       }
       System.out.println(failures == 0 ? "PROBE PASS" : "PROBE FAIL " + failures);
     } finally { e.nativeDestroy(); }
@@ -121,6 +122,84 @@ public final class AuxCodeProbe {
     check(after.length() > i2 && after.substring(i1, i1 + 1).equals(c1) && after.substring(i2, i2 + 1).equals(c2),
         "both constraints hold in one sentence");
     e.nativeSetAuxCode(spec(""));
+  }
+
+  /** 双拼辅助码自动识别：形码表交给引擎后，最后一两个字母也当前一个字的形码，第一候选不变。 */
+  static void auto(RimeEngine e, File shapeDict) throws Exception {
+    java.util.Map<String, StringBuilder> table = new java.util.TreeMap<>();
+    for (String line : java.nio.file.Files.readAllLines(shapeDict.toPath(), StandardCharsets.UTF_8)) {
+      String[] f = line.split("\t");
+      if (f.length < 2 || f[0].codePointCount(0, f[0].length()) != 1 || !f[1].matches("[a-z]{1,2}")) continue;
+      table.computeIfAbsent(f[1], k -> new StringBuilder()).append(f[0]);
+      table.computeIfAbsent(f[1].substring(0, 1), k -> new StringBuilder()).append(f[0]);
+    }
+    StringBuilder spec = new StringBuilder();
+    for (java.util.Map.Entry<String, StringBuilder> en : table.entrySet())
+      spec.append(en.getKey()).append('\t').append(en.getValue()).append('\n');
+    byte[] bytes = spec.toString().getBytes(StandardCharsets.UTF_8);
+    System.out.println("auto table " + table.size() + " codes, " + bytes.length + " bytes");
+    String[][] cases = {
+      // 打的字母, 应出现的候选, 位置：first = 最后两码拼不成音节，整句只有辅助码读法读得完，排第一；
+      // second = 平常读法也读得完，第一候选不变，辅助码读法排 2–4。
+      {"vegewftiwomfxuyczdar", "这个问题我们需要再", "first"},
+      {"zdar", "再", "first"},
+      {"zda", "再", "second"},
+      {"tadeyisc", "他的异", "second"},
+    };
+    for (String[] c : cases) {
+      e.nativeSetAuxAuto(new byte[0]);
+      T9MixedLearnProbe.type(e, c[0]);
+      String[][] plain = e.nativeInspectCandidates(10);
+      e.nativeSetAuxAuto(bytes);
+      T9MixedLearnProbe.type(e, c[0]);
+      String[][] rows = e.nativeInspectCandidates(10);
+      System.out.println("auto " + c[0] + ": plain=" + T9MixedLearnProbe.head(plain, 5) + " auto=" + T9MixedLearnProbe.head(rows, 6));
+      int at = T9MixedLearnProbe.rank(rows, c[1]);
+      if (c[2].equals("first")) {
+        check(at == 1, c[1] + " first: the plain reading cannot read the last letters (got " + at + ")");
+      } else {
+        check(rows.length > 0 && plain.length > 0 && rows[0][0].equals(plain[0][0]), "first candidate unchanged (" + plain[0][0] + ")");
+        check(at >= 2 && at <= 4, c[1] + " listed at 2-4 (got " + at + ")");
+      }
+    }
+    // 选辅助码读法的候选：形码字母一起吃掉，不留尾巴（不记词）。
+    T9MixedLearnProbe.type(e, "zdar");
+    int pick = T9MixedLearnProbe.rank(e.nativeInspectCandidates(10), "再") - 1;
+    e.nativeSetOption("_cyime_incognito", true);
+    boolean selected = pick >= 0 && e.nativeSelectCandidateByGlobalIndex(pick);
+    String committed = e.nativeCommit();
+    e.nativeSetOption("_cyime_incognito", false);
+    check(selected && "再".equals(committed) && e.nativeGetInput().isEmpty(),
+        "picking it commits 再 and leaves no letters (committed=" + committed + ", left=" + e.nativeGetInput() + ")");
+    // 不像形码（最后两码没有字）：和关着一样。
+    e.nativeSetAuxAuto(new byte[0]);
+    T9MixedLearnProbe.type(e, "vegewftiwomfxuyczdtclyyixx");
+    String off = T9MixedLearnProbe.head(e.nativeInspectCandidates(10), 10);
+    e.nativeSetAuxAuto(bytes);
+    T9MixedLearnProbe.type(e, "vegewftiwomfxuyczdtclyyixx");
+    String on = T9MixedLearnProbe.head(e.nativeInspectCandidates(10), 10);
+    System.out.println("sentence off=" + off + "\n         on =" + on);
+    check(on.startsWith(off.substring(0, off.indexOf(',') > 0 ? off.indexOf(',') : off.length())), "sentence keeps its first candidate with auto on");
+    // 每键耗时：同一句逐键打，开/关各 5 轮取中位。
+    String[] keys = {"vegewftiwomfxuyczdtclyyixx", "tadeyijmwomfykgdzpvs", "womfmkqmiqvigkdeyitmvsbuyc"};
+    for (int round = 0; round < 2; round++) {
+      boolean onRound = round == 1;
+      e.nativeSetAuxAuto(onRound ? bytes : new byte[0]);
+      java.util.List<Long> times = new java.util.ArrayList<>();
+      for (int rep = 0; rep < 6; rep++) for (String k : keys) {
+        e.nativeSetInput("");
+        for (char ch : k.toCharArray()) {
+          long t0 = System.nanoTime();
+          e.nativeProcessKey(ch, 0);
+          e.nativeInspectCandidates(10);
+          if (rep > 0) times.add(System.nanoTime() - t0);
+        }
+      }
+      java.util.Collections.sort(times);
+      System.out.printf("per-key %s: median %.2f ms, p90 %.2f ms (n=%d)%n", onRound ? "auto ON " : "auto OFF",
+          times.get(times.size() / 2) / 1e6, times.get(times.size() * 9 / 10) / 1e6, times.size());
+    }
+    e.nativeSetAuxAuto(new byte[0]);
   }
 
   static void check(boolean ok, String message) {

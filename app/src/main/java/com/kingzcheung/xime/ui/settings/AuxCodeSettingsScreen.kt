@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.twotone.AutoAwesome
 import androidx.compose.material.icons.twotone.Dialpad
 import androidx.compose.material.icons.twotone.FilterAlt
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +37,7 @@ internal fun AuxCodeSettingsContent(back: () -> Unit) {
     val keyboardPrefs = com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences()
     var enabled by remember { mutableStateOf(prefs.getBoolean(AuxCodeController.ENABLED_KEY, false)) }
     var toneDigits by remember { mutableStateOf(prefs.getBoolean(AuxCodeController.TONE_DIGITS_KEY, false)) }
+    var auto by remember { mutableStateOf(prefs.getBoolean(AuxCodeController.AUTO_KEY, false)) }
     KeyboardSettingsScaffold("辅助码", back, preview = true, modifier = Modifier.testTag("aux-code-settings")) { modifier ->
         Column(modifier.settingsVerticalScroll().padding(horizontal = 16.dp).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -57,7 +59,18 @@ internal fun AuxCodeSettingsContent(back: () -> Unit) {
             }
             // 形码表（原「双拼方案 › 辅助码」，键名不变）：选了以后 26 键「辅」后打两个字母；全拼、双拼都能用。
             Column(Modifier.settingsSearchAnchor("形码")) {
-                SettingsSection(title = "形码") { DoublePinyinAuxCodeSetting(keyboardPrefs) }
+                SettingsSection(title = "形码") {
+                    DoublePinyinAuxCodeSetting(keyboardPrefs)
+                    // 双拼自动识别（12-01，默认关）：不按「辅」，拼音后面直接打两个形码字母也认；第一候选读得完时不变。
+                    SettingsToggleItem(Icons.TwoTone.AutoAwesome, "双拼自动识别",
+                        "双拼 26 键不按「辅」，打完拼音直接接两个形码字母，候选里多出按形码筛过的几个。打字略慢",
+                        checked = auto,
+                        lockMessage = if (!keyboardPrefs.doublePinyinAuxCode && !auto) "先在上面选一张形码表" else null,
+                        onCheckedChange = { on ->
+                            prefs.edit().putBoolean(AuxCodeController.AUTO_KEY, on).apply()
+                            auto = on
+                        })
+                }
             }
             Column(Modifier.settingsSearchAnchor("数字键直接打声调")) {
                 SettingsSection(title = "实体键盘") {
@@ -74,6 +87,7 @@ internal fun AuxCodeSettingsContent(back: () -> Unit) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
                         "26 键选了形码：打完拼音按「辅」，再打两个形码字母，自动收起接着打下一个字",
+                        "开了双拼自动识别：不按「辅」也行，拼音后面直接打两个形码字母，选候选时形码一起吃掉",
                         "九键、14 键、没选形码的 26 键：按「辅」后点 横竖撇点折 和 1–4 声，点「完成」接着打",
                         "实体键盘：` 后字母是形码（没选形码时 h s p n z 是笔画），1–5 是声调",
                         "退格先退辅助码；候选栏拼音后面显示补了什么，如“辅 nz·ˇ”",

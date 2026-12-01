@@ -592,6 +592,10 @@ class RimeEngine {
     private external fun nativeConversionPreview(): String
     private external fun nativeHighlightCandidate(index: Int): Boolean
     private external fun nativeSetAuxCode(spec: ByteArray): Boolean
+    private external fun nativeSetAuxAuto(table: ByteArray)
+
+    /** 双拼辅助码自动识别的形码表（[AuxCodeTables.autoTable]）；关掉传空。表留在引擎里，会话重建后自动补上。 */
+    internal fun setAuxAuto(table: ByteArray) { locked { nativeSetAuxAuto(table) } }
     private external fun nativeGetAuxCode(): ByteArray?
 
     private var phraseReadings: Map<Pair<String, String>, String>? = null

@@ -132,6 +132,15 @@ class AuxCodeSessionTest {
         assertTrue('好' in both)
     }
 
+    @Test fun autoTableListsTwoLetterAndFirstLetterCodes() {
+        val rows = AuxCodeTables.load(::asset, "cyime_aux_flypy").autoTable().lineSequence()
+            .filter { it.isNotEmpty() }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
+        assertTrue('再' in rows.getValue("ar"))   // 小鹤形码：再 ar
+        assertTrue('再' in rows.getValue("a"))
+        assertTrue(rows.keys.all { it.length in 1..2 && it.all { c -> c in 'a'..'z' } })
+        assertEquals("", AuxCodeTables.load(::asset, null).autoTable())
+    }
+
     @Test fun strokesFilterCharacters() {
         assumeTrue("笔画表是构建时生成的", File("build/generated/stroke-assets/rime_chinese/stroke.dict.yaml").isFile)
         val t = AuxCodeTables.load(::asset, null)

@@ -281,6 +281,7 @@ public:
         if ((rime->get_option(session_id_, "_cyime_incognito") != 0) != incognito_) {
             rime->set_option(session_id_, "_cyime_incognito", incognito_ ? True : False);
         }
+        syncAuxAuto();  // 双拼辅助码自动识别的形码表：会话重建后补上（关着时只看一个空串）
     }
 
     void setIncognito(bool on) {
@@ -461,6 +462,27 @@ public:
         return true;
     }
 
+    // 双拼辅助码自动识别（开关默认关）：形码表（“码\t字”每行）放进上下文属性 cyime_aux_auto，引擎把最后一两个字母
+    // 也当成前一个字的形码再出一组候选。表只传一次，会话重建后按键时自动补上；关掉传空串。
+    void syncAuxAuto() {
+        if (aux_auto_table_.empty() && !aux_auto_dirty_) return;
+        if (!rime || !session_id_) return;
+        auto session = rime::Service::instance().GetSession(static_cast<rime::SessionId>(session_id_));
+        if (!session || !session->context()) return;
+        auto ctx = session->context();
+        const std::string& current = ctx->get_property("cyime_aux_auto");
+        if (current.size() != aux_auto_table_.size() || (aux_auto_dirty_ && current != aux_auto_table_))
+            ctx->set_property("cyime_aux_auto", aux_auto_table_);
+        aux_auto_dirty_ = false;
+    }
+
+    void setAuxAuto(std::string table) {
+        if (table == aux_auto_table_) return;
+        aux_auto_table_ = std::move(table);
+        aux_auto_dirty_ = true;
+        syncAuxAuto();
+    }
+
     bool saveClearUndo() {
         discardClearUndo();
         auto session = rime::Service::instance().GetSession(static_cast<rime::SessionId>(session_id_));
@@ -553,6 +575,7 @@ public:
         for (const auto& option : source->context()->options()) ctx->set_option(option.first, option.second);
         for (const auto& property : source->context()->properties()) ctx->set_property(property.first, property.second);
         ctx->set_property("cyime_aux", "");  // 辅助码按主会话的输入位置记，隔离会话不用
+        ctx->set_property("cyime_aux_auto", "");
         ctx->set_property(cyime::pinyin_selection::kProperty, "");
         ctx->set_property(cyime::pinyin_selection::kAppliedProperty, "");
         ctx->set_property(cyime::pinyin_selection::kAllowAbbreviationProperty, "1");
@@ -718,6 +741,7 @@ public:
         for (const auto& option : ctx->options()) local->set_option(option.first, option.second);
         for (const auto& property : ctx->properties()) local->set_property(property.first, property.second);
         local->set_property("cyime_aux", "");  // 辅助码按主会话的输入位置记，隔离会话不用
+        local->set_property("cyime_aux_auto", "");
         if (lengths.empty() || lengths.size() % 2 != 0) return false;
         rime::DictEntry middle = original->entry();
         middle.text.clear();
@@ -913,6 +937,7 @@ public:
         for (const auto& option : original->options()) ctx->set_option(option.first, option.second);
         for (const auto& property : original->properties()) ctx->set_property(property.first, property.second);
         ctx->set_property("cyime_aux", "");  // 辅助码按主会话的输入位置记，隔离会话不用
+        ctx->set_property("cyime_aux_auto", "");
         ctx->set_input(input);
         auto composition = original->composition();
         ctx->set_composition(std::move(composition));
@@ -2093,6 +2118,8 @@ private:
     RimeSessionId session_id_ = 0;
     RimeSessionId aux_session_ = 0;          // 辅助码：清空输入时清条件的回调接在哪个会话上
     rime::connection aux_connection_;
+    std::string aux_auto_table_;             // 双拼辅助码自动识别的形码表（开关关着时为空）
+    bool aux_auto_dirty_ = false;
     std::string schema_before_maintenance_;
     bool incognito_ = false;
     std::string user_data_dir_;
@@ -2483,6 +2510,17 @@ Java_com_kingzcheung_xime_rime_RimeEngine_nativeSetAuxCode(JNIEnv* env, jobject,
         if (length > 0) env->GetByteArrayRegion(spec, 0, length, reinterpret_cast<jbyte*>(&value[0]));
     }
     return Rime::Instance().setAuxCode(value) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_kingzcheung_xime_rime_RimeEngine_nativeSetAuxAuto(JNIEnv* env, jobject, jbyteArray table) {
+    std::string value;
+    if (table) {
+        const jsize length = env->GetArrayLength(table);
+        value.resize(static_cast<size_t>(length));
+        if (length > 0) env->GetByteArrayRegion(table, 0, length, reinterpret_cast<jbyte*>(&value[0]));
+    }
+    Rime::Instance().setAuxAuto(std::move(value));
 }
 
 JNIEXPORT jbyteArray JNICALL
