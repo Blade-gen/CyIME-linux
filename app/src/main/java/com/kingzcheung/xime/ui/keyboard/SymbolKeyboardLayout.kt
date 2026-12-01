@@ -51,6 +51,12 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -211,6 +217,7 @@ fun SymbolKeyboardLayout(
                                         fontSize = if (wide) (symbolFontSize.value * 0.62f).sp else symbolFontSize,
                                         textColor = textColor,
                                         backgroundColor = keyBgColor,
+                                        scriptBase = category.id == "superscriptSubscript",
                                     )
                                 }
                                 repeat(pageColumns - rowSymbols.size) {
@@ -328,6 +335,8 @@ private fun SymbolButton(
     backgroundColor: Color,
     preserveWidth: Boolean = false,
     fontSize: androidx.compose.ui.unit.TextUnit = KeyboardKeyMetrics.LabelSize,
+    /** 上下标页：键上在符号前画一个淡的 x，看得出是上标还是下标（只画在键上，上屏的还是符号本身）。 */
+    scriptBase: Boolean = false,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -344,8 +353,10 @@ private fun SymbolButton(
                     LocalKeyboardInputPreferences.current.frostedGlass, pressed = isPressed))),
         contentAlignment = Alignment.Center
     ) {
+        val label = if (preserveWidth) symbol else punctuationKeyLabel(symbol)
+        val baseColor = (if (textColor.isSpecified) textColor else LocalContentColor.current).copy(alpha = 0.35f)
         Text(
-            text = if (preserveWidth) symbol else punctuationKeyLabel(symbol),
+            text = if (scriptBase) scriptKeyLabel(label, baseColor) else AnnotatedString(label),
             fontSize = fontSize,
             textAlign = TextAlign.Center,
             color = textColor,
@@ -385,4 +396,10 @@ private fun SymbolCategoryTab(
         if (isSelected) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth(.55f)
             .height(2.dp).background(textColor))
     }
+}
+
+/** 上下标键上的字：淡色的 x 加上这个上标或下标（x² x₂），语义文字仍是符号本身。 */
+internal fun scriptKeyLabel(symbol: String, baseColor: Color): AnnotatedString = buildAnnotatedString {
+    withStyle(SpanStyle(color = baseColor)) { append("x") }
+    append(symbol)
 }

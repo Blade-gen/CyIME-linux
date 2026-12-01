@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
 
 /**
  * 用户 11-15「数字行角标就不用显示了，只在长按模式下直接弹出菜单 1/2 1/3 1/4 …… 1/8」：
- * 数字行键上不画 ! @ # 角标；数字键长按弹出 ½ 到 ⅛，松手输入选中的那个；点按照旧输入数字。
+ * 数字行键上不画 ! @ # 角标；数字键长按出自己的几分之一（7 → ⅐，用户 12-01：长按 7 不能出 ½），点按照旧输入数字。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], application = Application::class, qualifiers = "w800dp-h800dp-mdpi")
@@ -63,8 +63,10 @@ class NumberRowLongPressTest {
     }
 
     @Test fun `digit keys pop the fraction menu and only those`() {
-        assertEquals(listOf("½", "⅓", "¼", "⅕", "⅙", "⅐", "⅛"), NUMBER_ROW_FRACTIONS)
-        for (digit in "1234567890") assertEquals(NUMBER_ROW_FRACTIONS, numberRowLongPressItems(digit.toString()))
+        val expected = mapOf("2" to "½", "3" to "⅓", "4" to "¼", "5" to "⅕", "6" to "⅙", "7" to "⅐", "8" to "⅛", "9" to "⅑", "0" to "⅒")
+        for ((digit, fraction) in expected) assertEquals(digit, listOf(fraction), numberRowLongPressItems(digit))
+        // 没有一分之一：1 不弹。
+        assertNull(numberRowLongPressItems("1"))
         // 自己加进数字行的符号、短语不弹。
         assertNull(numberRowLongPressItems("@"))
         assertNull(numberRowLongPressItems("，"))
@@ -80,9 +82,8 @@ class NumberRowLongPressTest {
         show()
         rule.onNodeWithTag("number-row-key:2", useUnmergedTree = true).performTouchInput { longClick(durationMillis = 900L) }
         rule.waitForIdle()
-        assertTrue("弹出了分数菜单 $menus", menus.any { it == NUMBER_ROW_FRACTIONS })
-        assertEquals(1, typed.size)
-        assertTrue("长按输入的是分数：$typed", typed.single() in NUMBER_ROW_FRACTIONS)
+        assertTrue("长按 3 弹出 ⅓：$menus", menus.any { it == listOf("⅓") })
+        assertEquals(listOf("⅓"), typed)
         typed.clear()
         rule.onNodeWithTag("number-row-key:2", useUnmergedTree = true).performTouchInput { down(center); advanceEventTime(60L); up() }
         rule.waitForIdle()

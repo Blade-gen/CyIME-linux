@@ -157,7 +157,7 @@ keyboard:
         - [z, x, c, v, b, n, m]
     keys:
       # ── 第一行 ──
-      # long_press 顺序：小写 → 大写 → 拼音四声（ā á ǎ à，v 键是 ü ǖ ǘ ǚ ǜ）；西文变音字母只在西欧语言键盘，英文只留 o 的 ø（11-24 他）
+      # long_press 顺序：小写 → 大写 → 拼音四声（ā á ǎ à，v 键是 ü ǖ ǘ ǚ ǜ）；中文只多留 o 的 ø（空集），其余西文变音在英文和西欧语言键盘（他 11-24「中文去掉 仅英文支持 最多留一个 ø」，12-01 复述）
       # swipe_down 显示对应的五笔字根（action:none 仅显示不上屏）
       # display: bubble → 气泡显示；key → 显示在按键上（最多显示 2 个字）
       q: { tap: "q", swipe_up: "1", swipe_down: { label: "金 钅𠂊勺㐅 犭𱼀", action: "none", display: "bubble" }, long_press: { display: "bubble", values: ["q", "Q"] } }
@@ -168,7 +168,7 @@ keyboard:
       y: { tap: "y", swipe_up: "6", swipe_down: { label: "言讠文方广亠丶乀", action: "none", display: "bubble" }, long_press: { display: "bubble", values: ["y", "Y"] } }
       u: { tap: "u", swipe_up: "7", swipe_down: { label: "立六辛冫丬门疒丷䒑", action: "none", display: "bubble" }, long_press: { display: "bubble", values: ["u", "U", "ū", "ú", "ǔ", "ù", "ü"] } }
       i: { tap: "i", swipe_up: "8", swipe_down: { label: "水氵小氺头𭕄⺌", action: "none", display: "bubble" }, long_press: { display: "bubble", values: ["i", "I", "ī", "í", "ǐ", "ì"] } }
-      o: { tap: "o", swipe_up: "9", swipe_down: { label: "火灬米", action: "none", display: "bubble" }, long_press: { display: "bubble", values: ["o", "O", "ō", "ó", "ǒ", "ò"] } }
+      o: { tap: "o", swipe_up: "9", swipe_down: { label: "火灬米", action: "none", display: "bubble" }, long_press: { display: "bubble", values: ["o", "O", "ō", "ó", "ǒ", "ò", "ø"] } }
       p: { tap: "p", swipe_up: "0", swipe_down: { label: "之辶冖宀廴礻", action: "none", display: "bubble" }, long_press: { display: "bubble", values: ["p", "P"] } }
 
       # ── 第二行 ──
@@ -210,19 +210,20 @@ keyboard:
         - [z, x, c, v, b, n, m]
     keys:
       # ── 第一行 ──
+      # long_press：大小写 → 西文变音（é ü ñ ç ß ø…，他 11-24「仅英文支持」「英语 西欧对应的键盘才需要」，12-01「英文键盘上反而打不出来了」）
       q: { tap: "q", swipe_up: "1", long_press: { display: "bubble", values: ["q", "Q"] } }
       w: { tap: "w", swipe_up: "2", long_press: { display: "bubble", values: ["w", "W"] } }
-      e: { tap: "e", swipe_up: "3", long_press: { display: "bubble", values: ["e", "E"] } }
+      e: { tap: "e", swipe_up: "3", long_press: { display: "bubble", values: ["e", "E", "è", "é", "ê", "ë"] } }
       r: { tap: "r", swipe_up: "4", long_press: { display: "bubble", values: ["r", "R"] } }
       t: { tap: "t", swipe_up: "5", long_press: { display: "bubble", values: ["t", "T"] } }
-      y: { tap: "y", swipe_up: "6", long_press: { display: "bubble", values: ["y", "Y"] } }
-      u: { tap: "u", swipe_up: "7", long_press: { display: "bubble", values: ["u", "U"] } }
-      i: { tap: "i", swipe_up: "8", long_press: { display: "bubble", values: ["i", "I"] } }
-      o: { tap: "o", swipe_up: "9", long_press: { display: "bubble", values: ["o", "O", "ø"] } }
+      y: { tap: "y", swipe_up: "6", long_press: { display: "bubble", values: ["y", "Y", "ÿ"] } }
+      u: { tap: "u", swipe_up: "7", long_press: { display: "bubble", values: ["u", "U", "ù", "ú", "û", "ü"] } }
+      i: { tap: "i", swipe_up: "8", long_press: { display: "bubble", values: ["i", "I", "ì", "í", "î", "ï"] } }
+      o: { tap: "o", swipe_up: "9", long_press: { display: "bubble", values: ["o", "O", "ò", "ó", "ô", "õ", "ö", "ø"] } }
       p: { tap: "p", swipe_up: "0", long_press: { display: "bubble", values: ["p", "P"] } }
       # ── 第二行 ──
-      a: { tap: "a", swipe_up: "~", long_press: { display: "bubble", values: ["a", "A"] } }
-      s: { tap: "s", swipe_up: "/", long_press: { display: "bubble", values: ["s", "S"] } }
+      a: { tap: "a", swipe_up: "~", long_press: { display: "bubble", values: ["a", "A", "à", "á", "â", "ã", "ä", "å", "æ"] } }
+      s: { tap: "s", swipe_up: "/", long_press: { display: "bubble", values: ["s", "S", "ß"] } }
       d: { tap: "d", swipe_up: ":", long_press: { display: "bubble", values: ["d", "D"] } }
       f: { tap: "f", swipe_up: ";", long_press: { display: "bubble", values: ["f", "F"] } }
       g: { tap: "g", swipe_up: "\"", long_press: { display: "bubble", values: ["g", "G"] } }
@@ -235,10 +236,10 @@ keyboard:
       # ── 第三行 ──
       z: { tap: "z", swipe_up: "*", long_press: { display: "bubble", values: ["z", "Z"] } }
       x: { tap: "x", swipe_up: "@", long_press: { display: "bubble", values: ["x", "X"] } }
-      c: { tap: "c", swipe_up: "、", long_press: { display: "bubble", values: ["c", "C"] } }
+      c: { tap: "c", swipe_up: "、", long_press: { display: "bubble", values: ["c", "C", "ç"] } }
       v: { tap: "v", swipe_up: "?", long_press: { display: "bubble", values: ["v", "V"] } }
       b: { tap: "b", swipe_up: "!", long_press: { display: "bubble", values: ["b", "B"] } }
-      n: { tap: "n", swipe_up: "%", long_press: { display: "bubble", values: ["n", "N"] } }
+      n: { tap: "n", swipe_up: "%", long_press: { display: "bubble", values: ["n", "N", "ñ"] } }
       m: { tap: "m", swipe_up: "#", long_press: { display: "bubble", values: ["m", "M"] } }
       #  逗号键，label 为中文显示，value 为英文显示+提交值
       "'": { tap: { label: ",", value: "," }, swipe_up: { label: ".", value: "." } }

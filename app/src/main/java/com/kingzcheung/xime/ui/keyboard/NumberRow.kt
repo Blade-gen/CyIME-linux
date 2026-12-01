@@ -44,12 +44,17 @@ private val NUMBER_SHIFT_SYMBOLS = "1234567890".zip("!@#$%^&*()").associate { (d
  */
 internal fun numberRowShiftSymbol(key: String): String? = NUMBER_SHIFT_SYMBOLS[key]
 
-/** 数字键长按弹出的分数（用户 11-15：数字行不画角标，长按直接弹菜单 ½ 到 ⅛）。 */
-internal val NUMBER_ROW_FRACTIONS = listOf("½", "⅓", "¼", "⅕", "⅙", "⅐", "⅛")
+/**
+ * 数字键长按出的分数：每个键出自己的「几分之一」，2 → ½，3 → ⅓，……，8 → ⅛（用户 11-15「长按直接弹出菜单 1/2 1/3 1/4 …… 1/8」）；
+ * 9、0 照同一条规则出 ⅑、⅒，1 没有一分之一，不弹。
+ * 11-16 起曾把 ½…⅛ 整串挂在每个数字键上，长按 7 默认出 ½（用户 12-01「为什么长按 7 能出来 2 分之 1、3 分之 1」）。
+ */
+internal val NUMBER_ROW_FRACTIONS = mapOf(
+    "2" to "½", "3" to "⅓", "4" to "¼", "5" to "⅕", "6" to "⅙", "7" to "⅐", "8" to "⅛", "9" to "⅑", "0" to "⅒",
+)
 
-/** 数字行这个键长按弹出的菜单：数字键都是 [NUMBER_ROW_FRACTIONS]，自己加的符号、短语没有。 */
-internal fun numberRowLongPressItems(key: String): List<String>? =
-    NUMBER_ROW_FRACTIONS.takeIf { numberRowShiftSymbol(key) != null }
+/** 数字行这个键长按弹出的菜单：只有这个数字自己的分数（[NUMBER_ROW_FRACTIONS]）；1、自己加的符号、短语没有。 */
+internal fun numberRowLongPressItems(key: String): List<String>? = NUMBER_ROW_FRACTIONS[key]?.let { listOf(it) }
 
 /**
  * 数字行的一排键：点按把键上写的原样上屏（[onInput]，和字母键上角标的数字同一条路，不按序号选候选）；
