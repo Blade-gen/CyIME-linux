@@ -297,4 +297,4 @@ private fun Paragraph(turn: Turn, showName: Boolean, fontSp: Int, picked: Boolea
     }
 }
 
-private val clockFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+private val clockFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())

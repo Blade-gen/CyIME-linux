@@ -120,3 +120,13 @@ internal fun Modifier.fadeTopEdge(height: Dp = 24.dp): Modifier = graphicsLayer 
         drawRect(Brush.verticalGradient(0f to Color.Transparent, edge / size.height.coerceAtLeast(1f) to Color.Black),
             blendMode = BlendMode.DstIn)
     }
+
+/**
+ * 「手机」 or 「平板」 for words that name the device: the page runs on both, and the tablet showed
+ * 「请在手机设置里允许」 (PC tablet check 2026-12-01).
+ */
+internal fun deviceWord(context: android.content.Context): String =
+    if (context.resources.configuration.smallestScreenWidthDp >= 600) "平板" else "手机"
+
+/** The ready-made replies and labels written for a phone, said for the device in hand. */
+internal fun forDevice(text: String, context: android.content.Context): String = text.replace("手机", deviceWord(context))

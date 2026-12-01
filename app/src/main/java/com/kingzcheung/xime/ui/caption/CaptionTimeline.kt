@@ -333,4 +333,4 @@ private fun TimelineBlock(turn: Turn, left: Dp, width: Dp, height: Dp, accent: C
     }
 }
 
-private val clock = SimpleDateFormat("HH:mm", Locale.getDefault())
+private val clock = SimpleDateFormat("HH:mm:ss", Locale.getDefault())

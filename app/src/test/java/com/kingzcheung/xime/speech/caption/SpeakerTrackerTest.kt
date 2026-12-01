@@ -238,6 +238,31 @@ class SpeakerTrackerTest {
         assertNotEquals(spans[1000L], spans[7000L])
     }
 
+    @Test fun `the count the reader gives joins a voice split by loudness`() {
+        // The same kind of pair the test above must keep apart: told only two people talk, the third
+        // "person" (one of them nearer the phone) joins one of them, and no fourth is opened.
+        val v = Voices(7)
+        val a = v.voice(); val b = v.voice()
+        val near = v.mix(a, v.voice(), .6f)
+        val t = SpeakerTracker()
+        t.maxPeople = 2
+        var at = 0L
+        repeat(4) { talk(t, v, at, 6, a); at += 6000; talk(t, v, at, 6, b); at += 6000; talk(t, v, at, 6, near); at += 6000 }
+        t.addSegment(1, 1000, 5000); t.addSegment(2, 7000, 11_000); t.settle()
+        t.recluster()
+        assertTrue(t.speakerIds.size <= 2)
+        val spans = t.spans().associate { it.first to it.third }
+        assertNotEquals(spans[1000L], spans[7000L])
+    }
+
+    @Test fun `left to find out, no more than six people`() {
+        val v = Voices(3)
+        val t = SpeakerTracker()
+        var at = 0L
+        repeat(9) { talk(t, v, at, 6, v.voice()); at += 6000; t.recluster() }
+        assertTrue(t.speakerIds.size <= SpeakerTracker.AUTO_MAX_PEOPLE)
+    }
+
     @Test fun `one voice with ordinary variation stays one person when grouped again`() {
         for (seed in 1L..5L) {
             val v = Voices(seed)

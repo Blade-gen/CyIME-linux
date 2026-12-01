@@ -134,7 +134,7 @@ private fun CallLines(controller: CaptionController, floating: Boolean, onSpeake
         items(lines.size, key = { lines[it].id }) { index ->
             val line = lines[index]
             val speaker = controller.speakers.firstOrNull { it.id == line.speakerId }
-            CallLine(line, speaker?.let { speakerColor(it.colorIndex) }, lineHeight,
+            CallLine(line, speaker?.let { speakerColorOnDark(it.colorIndex) }, lineHeight,
                 Modifier.animateItem(fadeInSpec = tween(320), placementSpec = tween(360, easing = FastOutSlowInEasing)),
                 onMarkTap = { speaker?.let(onSpeakerTap) })
         }

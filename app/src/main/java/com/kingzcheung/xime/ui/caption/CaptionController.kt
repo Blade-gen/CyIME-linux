@@ -21,6 +21,7 @@ import com.kingzcheung.xime.speech.caption.CaptionRecorder
 import com.kingzcheung.xime.speech.caption.CaptionSpectrum
 import com.kingzcheung.xime.speech.caption.KnownVoices
 import com.kingzcheung.xime.speech.caption.CaptionTranscript
+import com.kingzcheung.xime.speech.caption.StableText
 import com.kingzcheung.xime.util.FileLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,8 +47,8 @@ class SpeakerUi(val id: Int, ordinal: Int) {
     var ignored by mutableStateOf(false)
     val colorIndex: Int get() = when (id) {
         CaptionController.REPLY_SPEAKER, CaptionController.SELF_SPEAKER -> 7
-        CaptionController.SINGLE_SPEAKER -> 1
-        else -> (ordinal - 1).mod(7)
+        CaptionController.SINGLE_SPEAKER -> 0
+        else -> (ordinal - 1).mod(SpeakerColors.COUNT)
     }
 
     private companion object {
@@ -137,7 +138,7 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
     fun releaseCapture() { if (source == CaptionSource.Playback) CaptionCapture.stop(app) }
     private val captureLost: () -> Unit = {
         if (source == CaptionSource.Playback && (status == Status.Listening || status == Status.Starting))
-            fail("系统停掉了抓手机声音（比如锁屏或点了系统的停止），点「重新开始」再开")
+            fail("系统停掉了抓${deviceWord(app)}声音（比如锁屏或点了系统的停止），点「重新开始」再开")
     }
     init { CaptionCapture.addLostListener(captureLost) }
     fun turnReplyCard(flipped: Boolean) { replyFlipped = flipped; flipMemory.write(flipped) }
@@ -197,7 +198,13 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
     }
     val speakers = mutableStateListOf<SpeakerUi>()
     val segments = mutableStateListOf<SegmentUi>()
-    var fontLevel by mutableStateOf(prefs.getInt("font", 1)); private set
+    /**
+     * Index into [FONT_SP]. 小 and 中 were added in front (user 2026-12-01: 「只有大 特大 没有小 中」), so
+     * the size stored before ("font": 0 大, 1 特大, 2 巨大) moves up by two and nobody's size changes.
+     */
+    var fontLevel by mutableStateOf(
+        if (prefs.contains(KEY_FONT)) prefs.getInt(KEY_FONT, DEFAULT_FONT).coerceIn(0, FONT_SP.size - 1)
+        else (prefs.getInt("font", 1) + 2).coerceIn(0, FONT_SP.size - 1)); private set
     var darkTheme by mutableStateOf(prefs.getBoolean("dark", false)); private set
     /**
      * How the words are laid out, chosen by the reader (user 2026-11-30: not by turning the screen; the
@@ -205,6 +212,16 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
      * not read: everyone starts on 连续字幕.
      */
     var display by mutableStateOf(CaptionDisplay.fromKey(prefs.getString(KEY_DISPLAY, null))); private set
+    /**
+     * 「几个人在说话」 (user 2026-12-01: 「区分说话人太碎了 远超实际说话人数」): 0 = find out (at most six),
+     * else the speakers are grouped into exactly that many. Not remembered: the next conversation may
+     * have other people, and a stale count would quietly put two of them together.
+     */
+    var people by mutableStateOf(0); private set
+    fun choosePeople(count: Int) {
+        people = count.coerceIn(0, PEOPLE_MAX)
+        io.execute { client.setPeopleCount(people) }
+    }
     fun chooseDisplay(next: CaptionDisplay) { display = next; prefs.edit().putString(KEY_DISPLAY, next.key).apply() }
     var speakerModelReady by mutableStateOf(speakerModelFile() != null); private set
     var downloadState by mutableStateOf<ModelDownloadState>(ModelDownloadState.Idle); private set
@@ -225,6 +242,8 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
         return n
     }
     private val firstPartialAt = HashMap<Long, Long>()
+    /** Unfinished sentences: what of each is on screen (see [StableText]). */
+    private val stable = HashMap<Long, StableText>()
     private val muteCheck = object : Runnable {
         override fun run() {
             // The phone's own sound is silent whenever nothing plays; that is not a muted microphone.
@@ -277,11 +296,12 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
                 check(client.bind()) { "无法连接语音服务" }
                 check(client.start(mode, speakerPath, sessionListener(epoch), chosen.id)) {
                     if (client.isHeld()) HELD_FOR_DICTATION else "语音模型启动失败" }
+                client.setPeopleCount(people)
                 // Closed or paused while the model loaded: the page already stopped the recorder, so
                 // a microphone opened now would stay on with nobody to close it.
-                val grant = if (source == CaptionSource.Playback) checkNotNull(CaptionCapture.projection) { "系统停掉了抓手机声音，点「重新开始」再开" } else null
+                val grant = if (source == CaptionSource.Playback) checkNotNull(CaptionCapture.projection) { "系统停掉了抓${deviceWord(app)}声音，点「重新开始」再开" } else null
                 check(startUnlessStale({ epoch == sessionEpoch }, { recorder.start(grant) }, recorder::stop)) {
-                    if (grant != null) "抓手机声音启动失败" else "麦克风启动失败" }
+                    if (grant != null) "抓${deviceWord(app)}声音启动失败" else "麦克风启动失败" }
             }
             main.post {
                 if (epoch != sessionEpoch) return@post
@@ -389,7 +409,11 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
             // reads aloud is kept (someone may answer over it, e.g. 「对，三号窗口」); only if its final words
             // are the read-aloud words themselves is it dropped as the phone's own voice.
             if (transcript[id] == null && (ttsSpeaking || SystemClock.elapsedRealtime() - ttsEndedAt < TTS_ECHO_MS)) heardWhileSpeaking += id
-            val line = transcript.update(id, text, startMs, endMs, boundary, confirmed, event) ?: return@post
+            if (transcript[id]?.confirmed == true) return@post
+            // While the sentence is being said only words two readings agree on are shown, and only added
+            // at the end; the final replaces it once (user 12-01: 「一句话被反复修改了11次」).
+            val shown = if (confirmed) { stable.remove(id); text } else stable.getOrPut(id) { StableText() }.partial(text)
+            val line = transcript.update(id, shown, startMs, endMs, boundary, confirmed, event) ?: return@post
             if (confirmed && heardWhileSpeaking.remove(id) && com.kingzcheung.xime.speech.caption.isReadAloudEcho(text, spokenText)) {
                 transcript.remove(id); deleted += id
                 segments.firstOrNull { it.id == id }?.let { segments.remove(it) }
@@ -403,7 +427,7 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
                 segments.add(insertionIndex(segments, it.wallMs), it)
             }
             if (text.isNotEmpty()) lastTextAt = now
-            if (text.isNotEmpty() && firstPartialAt.put(id, now) == null) FileLogger.i(TAG, "seg=$id firstTextMs=${now - startAtElapsed()}")
+            if (shown.isNotEmpty() && firstPartialAt.put(id, now) == null) FileLogger.i(TAG, "seg=$id firstTextMs=${now - startAtElapsed()}")
             ui.text = displayText(line)
             ui.event = event
             ui.confirmed = confirmed
@@ -485,7 +509,7 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
 
     private fun trimHistory() {
         while (segments.size > MAX_LINES) {
-            val old = segments.removeAt(0); transcript.remove(old.id)
+            val old = segments.removeAt(0); transcript.remove(old.id); stable.remove(old.id); firstPartialAt.remove(old.id)
             lineOf(old)?.let { archived.append(it).append('\n') }
         }
     }
@@ -883,7 +907,7 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
             main.post {
                 ttsReady = status == android.speech.tts.TextToSpeech.SUCCESS
                 if (!ttsReady) {
-                    notice = "这部手机没有可用的朗读（文字转语音），可以在系统设置里装一个"
+                    notice = "这部${deviceWord(app)}没有可用的朗读（文字转语音），可以在系统设置里装一个"
                     ttsPending = null; tts?.shutdown(); tts = null
                     return@post
                 }
@@ -932,7 +956,7 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
     }
 
     fun cycleFont() = chooseFont((fontLevel + 1) % FONT_SP.size)
-    fun chooseFont(level: Int) { fontLevel = level.coerceIn(0, FONT_SP.size - 1); prefs.edit().putInt("font", fontLevel).apply() }
+    fun chooseFont(level: Int) { fontLevel = level.coerceIn(0, FONT_SP.size - 1); prefs.edit().putInt(KEY_FONT, fontLevel).apply() }
     fun toggleTheme() { darkTheme = !darkTheme; prefs.edit().putBoolean("dark", darkTheme).apply() }
 
     /**
@@ -998,7 +1022,15 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
 
     /** Whether the call-caption accessibility service is on; refreshed whenever the page comes back. */
     var callCaptionEnabled by mutableStateOf(true)
-    fun refreshCallCaption() { callCaptionEnabled = CallCaptionService.isEnabled(app) }
+    fun refreshCallCaption() { callCaptionEnabled = CallCaptionService.isEnabled(app); floatOn = CaptionFloat.isOn(app) }
+    /**
+     * 「离开字幕页后继续显示」 (user 2026-12-01: 「也不支持后台字幕，明明都支持通话字幕了」): the 「后台浮窗」
+     * setting, which was only in the plugin settings page, now also on the caption page itself.
+     */
+    var floatOn by mutableStateOf(CaptionFloat.isOn(app)); private set
+    fun chooseFloat(on: Boolean) { CaptionFloat.setOn(app, on); floatOn = on }
+    /** Leaving paused the captions and the page said once where to keep them going. */
+    var toldAboutFloat = false
     /**
      * The "去开启通话字幕" card was closed with "不用了": it stays closed. Call captions need an
      * accessibility service, which some bank apps refuse to run beside; the page itself never needs it.
@@ -1090,10 +1122,14 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
         /** After 「朗读」 ends, the room echo and the last words still in the recognizer belong to the phone. */
         private const val TTS_ECHO_MS = 800L
         const val SAVE_FOLDER = "CyIME字幕"
-        val FONT_SP = intArrayOf(24, 32, 44)
-        val FONT_LABEL = arrayOf("大", "特大", "巨大")
+        /** Choices of 「几个人在说话」 besides 「自动」. */
+        const val PEOPLE_MAX = 6
+        val FONT_SP = intArrayOf(16, 20, 24, 32, 44)
+        val FONT_LABEL = arrayOf("小", "中", "大", "特大", "巨大")
+        /** 特大, the size every page opened with before. */
+        const val DEFAULT_FONT = 3
+        private const val KEY_FONT = "font_size"
         /** Okabe-Ito colour-blind safe palette: orange, sky blue, bluish green, blue, vermillion, reddish purple, yellow, grey. */
-        val COLORS = longArrayOf(0xFFE69F00, 0xFF56B4E9, 0xFF009E73, 0xFF0072B2, 0xFFD55E00, 0xFFCC79A7, 0xFFF0E442, 0xFF999999)
         val PRESET_NAMES = listOf("这是我", "儿子", "女儿", "老伴", "孙子", "孙女", "医生", "邻居")
         /** Ready-made replies for a hard-of-hearing reader, by situation; one tap shows them to the other person. */
         val PHRASE_GROUPS: List<Pair<String, List<String>>> = listOf(

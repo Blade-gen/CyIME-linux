@@ -273,12 +273,12 @@ private fun ActionSheet(actions: CaptionActions, ids: List<Long>, onDismiss: () 
     val lines = controller.linesOf(ids)
     if (lines.isEmpty()) { LaunchedEffect(Unit) { onDismiss() }; return }
     val speaker = controller.speakers.firstOrNull { it.id == lines.first().speakerId }
-    val time = remember(ids) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(lines.first().wallMs)) }
+    val time = remember(ids) { SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(lines.first().wallMs)) }
     fun close() { onDismiss(); if (!actions.selection.multi && actions.editing == null && actions.who == null) actions.selection.clear() }
     Dialog(onDismissRequest = ::close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = ::close),
             contentAlignment = Alignment.BottomCenter) {
-            Surface(Modifier.fillMaxWidth().widthIn(max = 760.dp).windowInsetsPadding(WindowInsets.navigationBars)
+            Surface(Modifier.widthIn(max = 760.dp).fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), color = captionDialogColor(),
                 contentColor = MaterialTheme.colorScheme.onSurface) {

@@ -35,4 +35,6 @@ interface ICaptionService {
     void forgetSpeaker(int knownId);
     /** start 返回 false 是因为键盘语音在用：字幕在等，键盘语音说完会收到 onHold(false) */
     boolean isHeld(IBinder session);
+    /** 几个人在说话：0 自动（最多 6 人），1–6 按这个人数分 */
+    void setPeopleCount(int count);
 }

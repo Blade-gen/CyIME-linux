@@ -33,7 +33,7 @@ class CaptionActivity : ComponentActivity() {
     private var exitRequested = false
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         if (allowed) controller.start()
-        else com.kingzcheung.xime.ui.i18n.UiToast.makeText(this, "没有麦克风权限就听不到，请在手机设置里允许", Toast.LENGTH_LONG).show()
+        else com.kingzcheung.xime.ui.i18n.UiToast.makeText(this, "没有麦克风权限就听不到，请在系统设置里允许", Toast.LENGTH_LONG).show()
     }
 
     /**
@@ -97,6 +97,11 @@ class CaptionActivity : ComponentActivity() {
         // 「后台浮窗」 on, or listening to the phone's sound: the captions go on in a bar over other apps.
         if (active && !exitRequested && CaptionFloat.takeOver(this, controller)) { super.onStop(); return }
         // Background: release the microphone; resume on return.
+        if (active && !exitRequested && !controller.toldAboutFloat && !isChangingConfigurations) {
+            controller.toldAboutFloat = true
+            com.kingzcheung.xime.ui.i18n.UiToast.makeText(this, if (controller.floatOn) "字幕暂停了：要先在系统无障碍里打开“CyIME 通话字幕”才能在后台继续"
+                else "字幕暂停了。想离开后继续看：字幕页「更多」→「离开字幕页后继续显示」", Toast.LENGTH_LONG).show()
+        }
         if (active) {
             controller.resumeOnForeground = true
             controller.pause()

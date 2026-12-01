@@ -26,18 +26,20 @@ import kotlinx.coroutines.flow.first
 
 /**
  * Elder pacing (user test on a WeChat call, 2026-10-18): ASRInput's 140 ms / 14–40 characters per
- * second was far faster than an elderly reader. Each character now fades in over 320 ms at an even
- * reading pace of about 7 per second, speeding up gently only as text piles up so the captions
- * never fall far behind a fast talker.
+ * second was far faster than an elderly reader. Then (user 2026-12-01): 「渐变时间太久了，一句话等3秒才
+ * 出来，能不能动态调节速度」 — a fixed 7–16 per second with a 320 ms fade left a whole sentence
+ * trickling out long after it was said. The pace now follows the talker: whatever is waiting is
+ * written out within about half a second, so slow speech still appears gently a few characters at
+ * a time, and a burst (a long sentence finished at once) is out almost immediately.
  */
-private const val FADE_MS = 320L
+private const val FADE_MS = 180L
 /** A character rewritten by the second pass fades from half strength with a faint accent tint, instead of flashing. */
 private const val CORRECTION_MS = 1000L
 private const val MIN_RATE = 7f // characters per second
-private const val MAX_RATE = 16f
-/** More than this many characters waiting (about ten seconds of speech): catch up faster. */
-private const val CATCH_UP_BACKLOG = 60
-private const val CATCH_UP_RATE = 30f
+/** About one character a frame; only a backlog over 30 characters takes longer than [CATCH_UP_S]. */
+private const val MAX_RATE = 60f
+/** Everything waiting is out within this long. */
+private const val CATCH_UP_S = .5f
 /** Text older than this is shown whole: a reader coming back to the page is not made to wait. */
 private const val STALE_MS = 15_000L
 
@@ -115,11 +117,15 @@ class Reveal {
 
 /**
  * Writes the captions out like the desktop ASRInput captions: one character after another in the
- * order they were said, at a reading pace (14 per second) that speeds up only when it falls behind.
+ * order they were said, at the pace they arrive (see [CATCH_UP_S]).
  */
 @Composable
 internal fun RevealTicker(controller: CaptionController) {
     LaunchedEffect(controller) {
+        // New text sets when everything waiting must be out; the steps share the time left, so the pace
+        // stays even instead of slowing down as the backlog shrinks.
+        var deadline = 0L
+        var waiting = 0
         while (true) {
             snapshotFlow { controller.segments.any { it.reveal.backlog > 0 } }.first { it }
             val now = System.currentTimeMillis()
@@ -133,9 +139,11 @@ internal fun RevealTicker(controller: CaptionController) {
                 backlog += line.reveal.backlog
             }
             val line = next ?: continue
-            val rate = if (backlog > CATCH_UP_BACKLOG) CATCH_UP_RATE else (6f + backlog * .5f).coerceIn(MIN_RATE, MAX_RATE)
-            delay((1000f / rate).toLong())
+            if (backlog > waiting) deadline = now + (CATCH_UP_S * 1000).toLong()
+            val step = ((deadline - now).toFloat() / backlog).coerceIn(1000f / MAX_RATE, 1000f / MIN_RATE)
+            delay(step.toLong())
             line.reveal.step(System.currentTimeMillis())
+            waiting = backlog - 1
         }
     }
 }

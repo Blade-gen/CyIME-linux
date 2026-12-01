@@ -116,6 +116,7 @@ class CaptionInferenceClient(context: Context) {
     fun setSpeakerIgnored(speakerId: Int, ignored: Boolean) { try { requireService().setSpeakerIgnored(speakerId, ignored) } catch (_: Exception) { } }
     fun setSpeakerNamed(speakerId: Int, named: Boolean) { try { requireService().setSpeakerNamed(speakerId, named) } catch (_: Exception) { } }
     fun setStrictness(level: Int) { try { requireService().setStrictness(level) } catch (_: Exception) { } }
+    fun setPeopleCount(count: Int) { try { requireService().setPeopleCount(count) } catch (_: Exception) { } }
     fun resetSpeakers() { try { requireService().resetSpeakers() } catch (_: Exception) { } }
     fun markSelf(speakerId: Int) { try { requireService().markSelf(speakerId) } catch (_: Exception) { } }
     fun forgetSelf() { try { requireService().forgetSelf() } catch (_: Exception) { } }
