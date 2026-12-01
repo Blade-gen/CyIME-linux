@@ -156,6 +156,10 @@ internal fun DictionaryEmptyLine(text: String) {
     }
 }
 
+/** 导入短语那里的说明：文件每行几列、认哪些别的格式。 */
+private const val PHRASE_FILE_FORMAT = "每行：短语 Tab 编码 Tab 排序 Tab 固定在第几位，后两列可不填" +
+    "（只填固定位置时排序留空）。也认 Gboard 导出的个人词库、搜狗和 QQ 拼音的短语（编码,位置=短语）"
+
 @Composable
 private fun CustomPhraseTabContent(
     viewModel: CustomPhraseViewModel,
@@ -164,7 +168,7 @@ private fun CustomPhraseTabContent(
     val listState = rememberLazyListState()
     // 固定的词的筛选（全部 / 当前方案 / 某一组），只在这一页记着。
     val pinFilterState = remember { mutableStateOf(PinGroups.FILTER_ALL) }
-    // 从文件导入短语（#298）：Gboard 导出的个人词库，或每行「短语 Tab 编码」的文本。
+    // 从文件导入短语（#298）：每行「短语 Tab 编码 Tab 排序 Tab 固定在第几位」的文本，Gboard 个人词库，搜狗/QQ 短语。
     val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri -> uri?.let(viewModel::importPhrases) }
     LazyColumn(state = listState, modifier = Modifier.settingsGutterScroll(listState).fillMaxSize(),
@@ -177,7 +181,7 @@ private fun CustomPhraseTabContent(
             Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                 TextButton(onClick = { importLauncher.launch(arrayOf("text/*")) },
                     modifier = Modifier.testTag("phrase-import")) { Text("从文件导入短语") }
-                Text(uiState.importMessage ?: "Gboard 导出的个人词库，或每行「短语 Tab 编码」的文本",
+                Text(uiState.importMessage ?: PHRASE_FILE_FORMAT,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

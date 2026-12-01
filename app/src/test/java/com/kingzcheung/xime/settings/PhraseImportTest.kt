@@ -22,13 +22,58 @@ class PhraseImportTest {
     @Test fun codesAreLowercasedAndExistingPhrasesNotAddedTwice() {
         val parsed = PhraseImport.parse("AI智能体\tAIZNT\nAI智能体\taiznt\n123云盘\tyunpan\n").entries
         assertEquals(listOf(DictEntry("AI智能体", "aiznt"), DictEntry("AI智能体", "aiznt"), DictEntry("123云盘", "yunpan")), parsed)
-        val added = PhraseImport.merge(listOf(DictEntry("123云盘", "yunpan")), parsed)
-        assertEquals(listOf(DictEntry("AI智能体", "aiznt")), added)
+        val plan = PhraseImport.plan(listOf(DictEntry("123云盘", "yunpan")), parsed.map { PhraseImport.Line(it) })
+        assertEquals(listOf(DictEntry("AI智能体", "aiznt")), plan.added)
+        assertEquals(1, plan.existing)
+        assertEquals(emptyMap<Int, DictEntry>(), plan.updated)
+        assertEquals(emptyList<Pair<DictEntry, Int>>(), plan.pins)
+    }
+
+    /** 12-01：第四列「固定在第几位」以前读不进来，只认到排序。 */
+    @Test fun fourthColumnIsThePlace() {
+        val result = PhraseImport.parse("地址\tdz\t\t3\n电话\tdh\t10\t1\n邮箱\tyx\t5\n手机\tsj\t\t28\n备注\tbz\t\tx\n")
+        assertEquals(listOf(
+            PhraseImport.Line(DictEntry("地址", "dz"), 3),
+            PhraseImport.Line(DictEntry("电话", "dh", 10), 1),
+            PhraseImport.Line(DictEntry("邮箱", "yx", 5)),
+            PhraseImport.Line(DictEntry("手机", "sj")),
+            PhraseImport.Line(DictEntry("备注", "bz")),
+        ), result.lines)
+        assertEquals(2, result.badPlaces)
+        // 逗号隔开也一样。
+        assertEquals(listOf(PhraseImport.Line(DictEntry("C罗", "cluo"), 2)), PhraseImport.parse("C罗,cluo,,2").lines)
+    }
+
+    @Test fun sogouPhraseFilePositionIsThePlace() {
+        val text = "; 搜狗拼音输入法 自定义短语\r\ndh,1=电话：12345\nyx,2=a@b.c,d=e\nC,3=维生素C\nzz,0=零\n"
+        assertEquals(listOf(
+            PhraseImport.Line(DictEntry("电话：12345", "dh"), 1),
+            PhraseImport.Line(DictEntry("a@b.c,d=e", "yx"), 2),
+            PhraseImport.Line(DictEntry("维生素C", "c"), 3),
+            PhraseImport.Line(DictEntry("零", "zz")),
+        ), PhraseImport.parse(text).lines)
+        // 搜狗导出是带 BOM 的 UTF-16LE。
+        val bytes = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + text.toByteArray(Charsets.UTF_16LE)
+        assertEquals(text, PhraseImport.decode(bytes))
+        assertEquals(text, PhraseImport.decode(("\uFEFF" + text).toByteArray()).removePrefix("\uFEFF"))
+    }
+
+    /** 已经导过的短语再导一次带位置、带新排序的文件：补上固定、换成新排序，不重复加。 */
+    @Test fun reimportPinsAndReordersExistingPhrases() {
+        val current = listOf(DictEntry("地址", "dz", 1), DictEntry("电话", "dh"), DictEntry("邮箱", "yx"))
+        val lines = PhraseImport.parse("地址\tdz\t9\t2\n电话\tdh\t\t1\n邮箱\tyx\n新的\txd\t\t4\n新的\txd\t7\n").lines
+        val plan = PhraseImport.plan(current, lines)
+        assertEquals(listOf(DictEntry("新的", "xd", 7)), plan.added)
+        assertEquals(mapOf(0 to DictEntry("地址", "dz", 9)), plan.updated)
+        assertEquals(listOf(DictEntry("地址", "dz", 9) to 2, DictEntry("电话", "dh") to 1, DictEntry("新的", "xd") to 4), plan.pins)
+        assertEquals(1, plan.existing)
     }
 
     @Test fun messageListsTheFirstSkippedLines() {
         assertEquals("已导入 2 条短语", PhraseImport.message(2, 0, emptyList()))
         assertEquals("已导入 0 条短语，1 条已经有了，跳过 6 行（没有编码，或编码不是字母）：a、b、c、d、e…",
             PhraseImport.message(0, 1, listOf("a", "b", "c", "d", "e", "f")))
+        assertEquals("已导入 1 条短语，2 条改了排序，固定了 3 条，4 条已经有了，1 条的固定位置不在 1–27，没有固定",
+            PhraseImport.message(1, 4, emptyList(), updated = 2, pinned = 3, badPlaces = 1))
     }
 }
