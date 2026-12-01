@@ -39,6 +39,19 @@ local function trim(s)
   return (s:gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
+-- 补默认值：只在没填过（或填的是空）时写。读到 nil 却存着这个键 = 这会儿读不出（系统钥匙一时取不到），
+-- 不是没填：以前见 nil 就写默认值，把用户填的接口地址和模型盖掉了（12-01「每次更新都要重填地址和模型」）。
+local function fillDefault(key, value)
+  local v = host.config.get(key)
+  if v ~= nil and trim(v) ~= "" then return end
+  if v == nil then
+    for _, k in ipairs(host.config.keys() or {}) do
+      if k == key then return end
+    end
+  end
+  host.config.set(key, value)
+end
+
 local SPARK = "https://spark-api-open.xf-yun.com/x2"
 local function usesSpark() return host.config.get("provider") == SPARK end
 
@@ -118,8 +131,8 @@ end
 
 function plugin.getSettingsSchema()
   -- 默认地址也写进配置：设置页点「保存」时宿主才会给配置里的域名联网授权
-  if trim(host.config.get(KEY_BASE_URL) or "") == "" then host.config.set(KEY_BASE_URL, DEFAULTS.baseUrl) end
-  if trim(host.config.get(KEY_MODEL) or "") == "" then host.config.set(KEY_MODEL, DEFAULTS.model) end
+  fillDefault(KEY_BASE_URL, DEFAULTS.baseUrl)
+  fillDefault(KEY_MODEL, DEFAULTS.model)
   local fields = {
     { type = "section", label = "接口" },
     { key = "provider", label = "服务商", type = "select", options = { "自定义兼容接口", SPARK },

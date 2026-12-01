@@ -81,6 +81,19 @@ local function trim(s)
   return (s:gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
+-- 补默认值：只在没填过（或填的是空）时写。读到 nil 却存着这个键 = 这会儿读不出（系统钥匙一时取不到），
+-- 不是没填：以前见 nil 就写默认值，把用户填的接口地址和模型盖掉了（12-01「每次更新都要重填地址和模型」）。
+local function fillDefault(key, value)
+  local v = host.config.get(key)
+  if v ~= nil and trim(v) ~= "" then return end
+  if v == nil then
+    for _, k in ipairs(host.config.keys() or {}) do
+      if k == key then return end
+    end
+  end
+  host.config.set(key, value)
+end
+
 local SPARK = "https://spark-api-open.xf-yun.com/x2"
 local function usesSpark() return host.config.get("provider") == SPARK end
 
@@ -428,8 +441,8 @@ end
 
 function plugin.getSettingsSchema()
   -- 默认地址也写进配置：设置页点「保存」时宿主才会给配置里的域名联网授权
-  if trim(host.config.get(KEY_BASE_URL) or "") == "" then host.config.set(KEY_BASE_URL, DEFAULT_BASE_URL) end
-  if trim(host.config.get(KEY_MODEL) or "") == "" then host.config.set(KEY_MODEL, DEFAULT_MODEL) end
+  fillDefault(KEY_BASE_URL, DEFAULT_BASE_URL)
+  fillDefault(KEY_MODEL, DEFAULT_MODEL)
   local schema = {
     { key = "provider", label = "服务商", type = "select", options = { "自定义兼容接口", SPARK },
       helpText = "讯飞星火 X2 对应 spark-api-open.xf-yun.com。",
@@ -437,7 +450,9 @@ function plugin.getSettingsSchema()
     { key = "testConnection", label = "测试接口", type = "button", section = "接口" },
   }
   -- 提示词单独一组：一张可以增删、改名、拖动排序的列表（宿主 1.15.101 起认 type = "entries"）
-  if trim(host.config.get(KEY_PROMPTS) or "") == "" then host.config.set(KEY_PROMPTS, encodeEntries(migratedEntries())) end
+  -- 提示词列表也一样：读不出时别拿默认列表盖掉用户改过的
+  local prompts = host.config.get(KEY_PROMPTS)
+  if prompts == nil or trim(prompts) == "" then fillDefault(KEY_PROMPTS, encodeEntries(migratedEntries())) end
   schema[#schema + 1] = { key = KEY_PROMPTS, label = "改写动作", type = "entries", section = "提示词",
     defaultValue = encodeEntries(defaultEntries()), placeholder = "比如：把下面这段话翻译成英文。",
     helpText = "改写面板上的按钮按这个顺序显示。点一条改名字和提示词，长按拖动排序。" }

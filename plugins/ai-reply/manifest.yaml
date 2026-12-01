@@ -11,7 +11,7 @@ icon: "应"
 description: 复制对方的消息，再点键盘菜单里的「AI 回复」，给出几条回复，点一条发到输入框。可选讯飞星火 X2 或自己的 OpenAI 兼容接口，密钥只存在手机里。
 
 # 插件版本
-version: 0.9.0
+version: 0.9.1
 
 # 插件分类：tool 工具类（多开）
 type: tool
