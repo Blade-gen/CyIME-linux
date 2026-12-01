@@ -29,7 +29,9 @@ class RareCharacterDictionaryTest {
         // schemes generated from a key table copy both lines from the built-in 14-key flypy.
         for (name in listOf("pinyin_14jian", "double_pinyin_flypy_14jian")) {
             val k14 = File("src/main/assets/rime_chinese/$name.schema.yaml").readText()
-            assertTrue(name, k14.contains("    - script_translator\n    # 生僻字（设置「生僻字」，默认关；关着时只看一下开关就返回），见 lua/cyime_rare_chars.lua。\n    - lua_translator@*cyime_rare_chars\n"))
+            // 12-02 起 script_translator 和生僻字之间多了中英混输（cyime_mixed_input）。
+            assertTrue(name, k14.contains("    - script_translator\n"))
+            assertTrue(name, k14.contains("    # 生僻字（设置「生僻字」，默认关；关着时只看一下开关就返回），见 lua/cyime_rare_chars.lua。\n    - lua_translator@*cyime_rare_chars\n"))
             assertTrue(name, k14.contains("\ncyime_rare_merged_keys: true\n"))
         }
         val generated = DoublePinyinScheme.FLYPY.copy(id = DoublePinyinScheme.ZIRANMA_ID)
