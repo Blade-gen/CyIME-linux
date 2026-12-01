@@ -41,6 +41,39 @@ class AppUpdateCatalogTest {
     }
 
     @Test
+    fun otherEditionIsOfferedForTheSameAbi() {
+        // 1.15.109 的真实资产：轻量 arm64、32 位、完整 arm64。
+        val list = "[" + release("1.15.109", asset("CyIME-1.15.109-arm64-v8a.apk", 78303167),
+            asset("CyIME-1.15.109-armeabi-v7a.apk", 75404995), asset("CyIME-1.15.109-full-arm64-v8a.apk", 520304978)) + "]"
+        val full = AppUpdateCatalog.latest(list, full = true, abis = listOf("arm64-v8a", "armeabi-v7a", "armeabi"))!!
+        assertEquals("CyIME-1.15.109-full-arm64-v8a.apk", full.asset!!.name)
+        assertEquals("CyIME-1.15.109-arm64-v8a.apk", full.otherEdition!!.name)
+        assertTrue(AppUpdateCatalog.isFullEdition(full.asset!!))
+        assertFalse(AppUpdateCatalog.isFullEdition(full.otherEdition!!))
+        val switched = full.switchEdition()
+        assertEquals("CyIME-1.15.109-arm64-v8a.apk", switched.asset!!.name)
+        assertEquals(78303167L, switched.asset!!.sizeBytes)
+        assertEquals(full, switched.switchEdition())
+
+        val lite = AppUpdateCatalog.latest(list, full = false, abis = listOf("arm64-v8a", "armeabi-v7a", "armeabi"))!!
+        assertEquals("CyIME-1.15.109-arm64-v8a.apk", lite.asset!!.name)
+        assertEquals("CyIME-1.15.109-full-arm64-v8a.apk", lite.otherEdition!!.name)
+
+        // 32 位设备：只有轻量 32 位包，没有另一种可换。
+        val armv7 = AppUpdateCatalog.latest(list, full = false, abis = listOf("armeabi-v7a", "armeabi"))!!
+        assertEquals("CyIME-1.15.109-armeabi-v7a.apk", armv7.asset!!.name)
+        assertNull(armv7.otherEdition)
+    }
+
+    @Test
+    fun otherEditionGetsTheMirrorToo() {
+        val list = "[" + release("1.15.109", asset("CyIME-1.15.109-arm64-v8a.apk"), asset("CyIME-1.15.109-full-arm64-v8a.apk")) + "]"
+        val release = AppUpdateCatalog.withMirror(AppUpdateCatalog.latest(list, true, listOf("arm64-v8a"))!!, false)
+        assertEquals(listOf(AppUpdateCatalog.modelscopeAssetUrl("1.15.109", "CyIME-1.15.109-arm64-v8a.apk")),
+            release.otherEdition!!.mirrors)
+    }
+
+    @Test
     fun noMatchingAbiLeavesOnlyThePage() {
         val latest = AppUpdateCatalog.latest(releases, full = false, abis = listOf("x86_64"))!!
         assertEquals("1.14.156", latest.version)

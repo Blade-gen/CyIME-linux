@@ -4278,6 +4278,9 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 {0} 小时 {1} 分	{0} h {1} min
 {0} 天 {1} 小时	{0} d {1} h
 {0} {1} {2}，点一下看更新内容	{0} {1} {2}. Tap to see what's new
+改下{0}	Download the {0} build instead
+{0} {1} {2}，带内置模型，不联网也能用，点一下下载	{0} {1} {2}, with built-in models that work offline. Tap to download
+{0} {1} {2}，不带内置模型，要用的模型用到时再下载，点一下下载	{0} {1} {2}, without built-in models; each model downloads when first needed. Tap to download
 现在是 {0}，中间还有 {1} 个版本，新的在前，点版本号展开	You have {0}. {1} more versions came out in between; newest first, tap a version to expand it
 现在是 {0}，下面是这一版改了什么	You have {0}. Here is what changed in this version
 现在是 {0}，最新版是 {1}	You have {0}; the latest is {1}

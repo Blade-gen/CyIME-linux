@@ -38,12 +38,15 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.unit.dp
 import com.kingzcheung.xime.BuildConfig
 import com.kingzcheung.xime.update.AppRelease
+import com.kingzcheung.xime.update.AppReleaseAsset
+import com.kingzcheung.xime.update.AppUpdateCatalog
 import com.kingzcheung.xime.update.AppUpdateState
 import com.kingzcheung.xime.update.AppUpdater
 import com.kingzcheung.xime.update.ReleaseNoteMarkdown
 import com.kingzcheung.xime.update.ReleaseNotes
 
-private val editionName: String get() = if (BuildConfig.BUNDLED_MODELS) "完整版" else "轻量版"
+/** 按要下的安装包说是哪种版本：用户可能改下了和现在装的不一样的那种。 */
+private fun editionName(asset: AppReleaseAsset): String = if (AppUpdateCatalog.isFullEdition(asset)) "完整版" else "轻量版"
 
 /** 设置首页要提示的新版本：查到了、正在下或已下好但还没装。 */
 internal fun pendingUpdate(state: AppUpdateState): AppRelease? = when (state) {
@@ -63,14 +66,14 @@ private fun updateSubtitle(state: AppUpdateState): String {
             else -> "已是最新：现在是 $current，最新正式版是 ${state.latest}"
         }
         is AppUpdateState.Available -> state.release.asset?.let { asset ->
-            "${state.release.version} $editionName ${formatModelMegabytes(asset.sizeBytes)}，点一下看更新内容"
+            "${state.release.version} ${editionName(asset)} ${formatModelMegabytes(asset.sizeBytes)}，点一下看更新内容"
         } ?: if (AppUpdater.privateBuild) "${state.release.version} 已发布，点一下打开发布页"
         else "${state.release.version} 没有适合这台设备的安装包，点一下打开发布页"
         is AppUpdateState.Downloading -> {
             val total = if (state.total > 0) " / ${formatModelMegabytes(state.total)}" else ""
-            "正在下载 ${state.release.version}：${formatModelMegabytes(state.downloaded)}$total，点一下暂停"
+            "正在下载 ${state.release.version}${state.release.asset?.let { " " + editionName(it) }.orEmpty()}：${formatModelMegabytes(state.downloaded)}$total，点一下暂停"
         }
-        is AppUpdateState.ReadyToInstall -> "${state.release.version} 已下载，点一下安装"
+        is AppUpdateState.ReadyToInstall -> "${state.release.version}${state.release.asset?.let { " " + editionName(it) }.orEmpty()} 已下载，点一下安装"
         is AppUpdateState.Failed -> "${state.message}，点一下重试"
     }
 }
@@ -130,6 +133,23 @@ internal fun AppUpdateSection() {
                 }
             },
         )
+        // 有新版时也可以改下另一种版本（完整版换轻量版省空间，或反过来）。两种包包名、签名相同，覆盖安装不丢数据。
+        (state as? AppUpdateState.Available)?.release?.takeIf { it.asset != null && it.otherEdition != null }?.let { release ->
+            val other = release.otherEdition!!
+            val toFull = AppUpdateCatalog.isFullEdition(other)
+            HorizontalDivider(
+                modifier = Modifier.padding(start = 56.dp),
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+            )
+            SettingsItem(
+                icon = Icons.TwoTone.SystemUpdate,
+                title = "改下${editionName(other)}",
+                subtitle = "${release.version} ${editionName(other)} ${formatModelMegabytes(other.sizeBytes)}，" +
+                    (if (toFull) "带内置模型，不联网也能用" else "不带内置模型，要用的模型用到时再下载") + "，点一下下载",
+                onClick = { prompt.startDownload(context, uriHandler, release.switchEdition()) },
+            )
+        }
         HorizontalDivider(
             modifier = Modifier.padding(start = 56.dp),
             thickness = 0.5.dp,
@@ -206,7 +226,7 @@ internal fun AppUpdatePromptDialogs(prompt: AppUpdatePrompt) {
         AlertDialog(
             onDismissRequest = { prompt.meteredFor = null },
             title = { Text("用移动数据下载？") },
-            text = { Text("现在用的是移动数据，${release.version} $editionName 安装包约 ${formatModelMegabytes(release.asset?.sizeBytes ?: 0L)}。") },
+            text = { Text("现在用的是移动数据，${release.version} ${release.asset?.let(::editionName).orEmpty()} 安装包约 ${formatModelMegabytes(release.asset?.sizeBytes ?: 0L)}。") },
             confirmButton = {
                 TextButton(onClick = {
                     prompt.meteredFor = null
