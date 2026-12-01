@@ -363,7 +363,12 @@ bool T9CylmGate(CylmModel* model, const string& gate, const string& vocab) {
   return loaded;
 }
 
-bool T9CylmEnabled() { return !CylmSwitchedOff(); }
+namespace {
+// Set while 中英混输 converts its pinyin pieces (librime_jni/mixed_input.cc); only the engine thread changes it.
+bool suspended = false;
+}  // namespace
+bool T9CylmEnabled() { return !suspended && !CylmSwitchedOff(); }
+void T9CylmSuspend(bool on) { suspended = on; }
 
 void T9CylmWarm(CylmModel* model) {
   // The first decodes read model pages from storage (about 0.6 s, then slower keys for the first sentences on the

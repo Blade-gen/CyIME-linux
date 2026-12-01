@@ -188,7 +188,7 @@ data class KeyboardInputPreferences(
     val doublePinyinAuxCode: Boolean = false,
     /** 统一辅助码总开关（语言与方案 › 辅助码，默认关）：打拼音时「辅」补声调、笔画；选了形码表时也算开着。 */
     val auxCodeEnabled: Boolean = false,
-    /** 中文全拼 26 键中英混输（nihaohello → 你好hello），默认关；见 app/data/cyime_mixed_input.lua。 */
+    /** 中英混输（zhegefeaturemingtianreviewyixia → 这个feature明天review一下），全拼、双拼、14 键，默认关；见 librime_jni/mixed_input.cc。 */
     val mixedInput: Boolean = false,
     /** 中文全拼 26 键、双拼和九键补出中文生僻字（瀺 chan），默认关；见 app/data/cyime_rare_chars.lua。 */
     val rareCharacters: Boolean = false,

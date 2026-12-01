@@ -39,13 +39,13 @@ import com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences
 
 internal enum class LayoutInputCategory(val route: String, val title: String, val description: String) {
     Qwerty("layout_input_qwerty", "26 键", "中英混输、字母错位、标点键、分词键"),
-    Nine("layout_input_nine", "九键与 14 键", "拂动选字母、双字母键、假名提示"),
+    Nine("layout_input_nine", "九键与 14 键", "中英混输、拂动选字母、双字母键、假名提示"),
     /** 英文、中文 26 键和九键滑行原来分在 26 键、九键两页三个开关（用户 11-09「三个入口太乱」），合到这一页；存的值不变。 */
     Glide("layout_input_glide", "滑行输入", "英文、中文、九键滑行"),
     ;
 
     /** 没开日语时不提假名提示（那一项不显示，用户 11-22）。 */
-    fun description(japanese: Boolean): String = if (this == Nine && !japanese) "拂动选字母、双字母键" else description
+    fun description(japanese: Boolean): String = if (this == Nine && !japanese) "中英混输、拂动选字母、双字母键" else description
 }
 
 /** 日语 26 键的长音 ー 放在哪：三张带图例的卡片，默认 L 键（见 JapaneseLongVowelKey）。 */
@@ -94,9 +94,10 @@ internal fun LayoutInputSettingsContent(category: LayoutInputCategory, onBack: (
                             settings = settings.copy(englishSentenceCaps = it); settings.save(context)
                         })
                 })
+                // 中英混输 12-01 起全拼、双拼、14 键都有（引擎 mixed_input.cc），九键与 14 键页放同一个开关。
                 SettingsSection(title = "混输", content = {
                     SettingsToggleItem(Icons.TwoTone.Abc, "中英混输",
-                        "全拼 26 键里夹着英文单词时，照样认出来",
+                        "全拼、双拼里夹着英文单词，整句一起出来",
                         checked = settings.mixedInput, onCheckedChange = {
                             settings = settings.copy(mixedInput = it); settings.save(context)
                         }, costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.MIXED_INPUT)
@@ -165,6 +166,14 @@ internal fun LayoutInputSettingsContent(category: LayoutInputCategory, onBack: (
                 })
                 }
                 LayoutInputCategory.Nine -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    // 和 26 键页是同一个开关（九键还没有中英混输）。
+                    SettingsSection(title = "14 键混输", content = {
+                        SettingsToggleItem(Icons.TwoTone.Abc, "中英混输",
+                            "14 键里夹着英文单词，整句一起出来；九键暂不支持",
+                            checked = settings.mixedInput, onCheckedChange = {
+                                settings = settings.copy(mixedInput = it); settings.save(context)
+                            }, costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.MIXED_INPUT)
+                    })
                     SettingsSection(title = "九键按键", content = {
                         // 用户 11-15：很多人要去掉 0 键换大回车。默认关，原来的排法不变；说明照开关和角标设置写实际能做什么。
                         SettingsToggleItem(Icons.AutoMirrored.TwoTone.KeyboardReturn, "去掉 0 键，回车加高",

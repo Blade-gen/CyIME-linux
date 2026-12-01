@@ -1,6 +1,7 @@
 #include "candidate_policy.h"
 #include "candidate_pins.h"
 #include "basic_particle_choices.h"
+#include "mixed_input.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -1269,6 +1270,7 @@ void InitializeCandidatePolicy(const std::string& user_dir) {
   std::ifstream preferences(hidden_path);
   while (std::getline(preferences, line)) if (!line.empty()) hidden.insert(line);
   Registry::instance().Register("cyime_candidate_policy", new Component<CandidatePolicy>());
+  cyime::RegisterMixedInput();
   pins::Initialize(user_dir);
 }
 

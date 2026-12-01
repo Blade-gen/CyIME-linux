@@ -30,7 +30,7 @@ class JapaneseSettingsVisibilityTest {
     }
 
     @Test fun nineKeyPageSummaryDropsKanaHintsWithoutJapanese() {
-        assertEquals("拂动选字母、双字母键", LayoutInputCategory.Nine.description(japanese = false))
+        assertEquals("中英混输、拂动选字母、双字母键", LayoutInputCategory.Nine.description(japanese = false))
         assertEquals(LayoutInputCategory.Nine.description, LayoutInputCategory.Nine.description(japanese = true))
         assertEquals(LayoutInputCategory.Qwerty.description, LayoutInputCategory.Qwerty.description(japanese = false))
     }

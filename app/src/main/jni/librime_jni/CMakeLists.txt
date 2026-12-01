@@ -6,6 +6,7 @@ add_library(rime_jni SHARED
     candidate_policy.cc
     candidate_pins.cc
     basic_particle_choices.cc
+    mixed_input.cc
 )
 
 # 日志开关：Debug 构建保留 verbose 日志（支持运行时切换），

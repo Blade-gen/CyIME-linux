@@ -44,11 +44,15 @@ engine:
   translators:
     - punct_translator
     - script_translator
+    # 中英混输（设置「中英混输」，默认关；关着时只看一下开关就返回）：一句里夹英文单词，整句一起出，和 26 键同一套
+    # （引擎 librime_jni/mixed_input.cc，英文按 14 键的合并键查词，下面 cyime_mixed_order 用词模型决定排第几）。
+    - cyime_mixed_input
     # 生僻字（设置「生僻字」，默认关；关着时只看一下开关就返回），见 lua/cyime_rare_chars.lua。
     - lua_translator@*cyime_rare_chars
   # 与 26 键、九键同一套候选规则：长按删掉的候选不再出现（cyime_candidate_policy）。
   filters:
     - cyime_candidate_policy
+    - cyime_mixed_order
     # 时间、日期、星期后面接当前时间和日期（设置 › 语言与方案 › 中文输出，默认关）。
     - cyime_datetime
     - simplifier@emoji

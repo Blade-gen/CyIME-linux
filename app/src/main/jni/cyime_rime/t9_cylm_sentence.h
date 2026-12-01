@@ -29,6 +29,10 @@ void T9CylmSetGuardUnknownWords(bool on);
 bool T9CylmGate(CylmModel* model, const string& gate, const string& vocab);
 // False after `adb shell setprop debug.cyime.cylm 0` (developer switch); CyLM is then not even opened.
 bool T9CylmEnabled();
+// 中英混输 converts pieces of the input with a second script translator (librime_jni/mixed_input.cc): while
+// suspended, translations leave CyLM out, so CyLM's one session keeps working on the menu's own input and no piece
+// waits for a decode.
+void T9CylmSuspend(bool on);
 // Loads a newly opened model's pages on the CyLM thread, off the key path.
 void T9CylmWarm(CylmModel* model);
 // What the user commits teaches CyLM (cylm_learn on the CyLM thread); the layer is saved to the LearnInto file
