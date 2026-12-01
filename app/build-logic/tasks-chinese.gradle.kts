@@ -803,12 +803,11 @@ val prepareChineseDictionaries by tasks.registering {
                     "    - lua_translator@*cyime_rare_chars") else sequenceOf(it) }
             .joinToString("\n")
             .replace("  filters:\n", "  filters:\n    - cyime_candidate_policy\n")
-            // ü typed as u (nusheng 女生, luxing 旅行, meinu 美女): nü and lü also read nu and lu as a fuzzy spelling
-            // at half weight, so 路 努 keep lu and nu where they make the word (lushang 路上, nuli 努力). nu alone now
-            // shows 女 first (was 怒). 2026-11-01 host bench: ü-as-u 1/12 -> 11/12, nothing else changed.
-            .replace(vuRule, vuRule + "    - fuzz/^([nl])v\$/\$1u/\n" +
-                // A mixed word's syllable (B站 = Bzhan, cyime_mixed above) is typed in lowercase.
-                "    - abbrev/^(.*[A-Z].*)\$/\\L\$1/\n")
+            // ü after n and l is typed v, as pinyin writes it (nv 女, lv 绿, nve 虐); nu and lu read only nu and lu.
+            // From 11-03 to 12-01 nü and lü also read nu and lu as a fuzzy spelling, and since the fuzzy reading
+            // counted as typed, nu showed 女 before 怒 努 and nuer 女儿 before 努尔 (26-key only).
+            // A mixed word's syllable (B站 = Bzhan, cyime_mixed above) is typed in lowercase.
+            .replace(vuRule, vuRule + "    - abbrev/^(.*[A-Z].*)\$/\\L\$1/\n")
             .also { check(it.split(vuRule).size == 2) { "Upstream v/u spelling rules changed" } }
             .let { withUserPhraseForms(withGreekLetters(withSymbolNames(withDatetimeHints(it)))) } +
             "\ncyime:\n  candidate_policy: true\n" +
