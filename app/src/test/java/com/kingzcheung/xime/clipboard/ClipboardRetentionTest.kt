@@ -34,7 +34,7 @@ class ClipboardRetentionTest {
     @Test fun countLimitDropsTheOldestHistoryOnly() = runBlocking {
         dao.addPinned("固定的", "", 1)
         dao.upsert("分组的", 2)
-        dao.syncGrouped(listOf(dao.findSameText("分组的")!!.id))
+        dao.markGrouped(listOf(dao.findSameText("分组的")!!.id))
         (10L..15L).forEach { dao.upsert("历史 $it", it) }
         assertEquals(3, dao.trimHistory(maxCount = 3, cutoff = Long.MIN_VALUE))
         assertEquals(listOf("历史 15", "历史 14", "历史 13", "分组的", "固定的"), texts())
@@ -52,7 +52,7 @@ class ClipboardRetentionTest {
         val now = 100 * day
         dao.addPinned("很早固定的", "", 1)
         dao.upsert("很早分组的", 2)
-        dao.syncGrouped(listOf(dao.findSameText("很早分组的")!!.id))
+        dao.markGrouped(listOf(dao.findSameText("很早分组的")!!.id))
         dao.upsert("8 天前", now - 8 * day)
         dao.upsert("6 天前", now - 6 * day)
         dao.upsert("密码", now - 9 * day, sensitive = true)

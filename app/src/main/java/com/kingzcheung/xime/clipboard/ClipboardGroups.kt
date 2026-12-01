@@ -44,6 +44,13 @@ data class ClipboardGroupState(
         val (added, sorted) = cards.partition { it.key !in order }
         return added + sorted.sortedBy { order.getValue(it.key) }
     }
+    /** Records that got a new id (put back from the saved 收藏): their membership and dragged order follow them. */
+    fun remapped(keys: Map<String, String>): ClipboardGroupState {
+        if (keys.isEmpty()) return this
+        fun key(old: String) = keys[old] ?: old
+        return copy(members = members.mapKeys { key(it.key) },
+            recordOrder = recordOrder.mapValues { (_, order) -> order.map(::key).distinct() })
+    }
     fun withHidden(filter: ClipboardFilter, hide: Boolean) = copy(hidden =
         if (filter == ClipboardFilter.ALL) hidden else if (hide) hidden + filter else hidden - filter)
 

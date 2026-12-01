@@ -14,13 +14,16 @@ import java.io.File
 
 @Database(
     entities = [ClipboardEntry::class],
-    version = 8,
+    version = ClipboardDatabase.VERSION,
     exportSchema = false
 )
 abstract class ClipboardDatabase : RoomDatabase() {
     abstract fun clipboardDao(): ClipboardDao
 
     companion object {
+        /** Raise together with a new MIGRATION_n_m. */
+        const val VERSION = 8
+
         private const val DATABASE_NAME = "clipboard_history.db"
 
         /** 1.15.47 及以前的文件名，见 [moveLegacyDatabase]。 */
@@ -114,19 +117,61 @@ abstract class ClipboardDatabase : RoomDatabase() {
             return legacy.name
         }
 
+        /**
+         * 装回旧版时（更新的版本把库升到了更高的版本号）：以前 Room 把整个库清空重建，固定和分组的记录一起没了
+         * （用户 12-01：收藏被清空）。现在把那个库连日志文件原样挪到一边（文件名带版本号和时间），这一版建新库，
+         * 收藏由 [com.kingzcheung.xime.clipboard.ClipboardKeptJournal] 放回来；挪开的文件不删，装回新版时还能找回历史。
+         * 读不出版本号时（文件坏了、被占用）先整份复制一份放在旁边再交给 Room，什么情况下都不留一个会被清掉的唯一副本。
+         * 返回挪开或复制出的主文件，没动时返回 null。
+         */
+        internal fun setAsideNewerDatabase(file: File, supported: Int, now: Long = System.currentTimeMillis(),
+            readVersion: (File) -> Int? = ::storedVersion): File? {
+            if (!file.isFile) return null
+            val version = readVersion(file)
+            if (version != null && version <= supported) return null
+            // An unreadable file is copied once, not again at every start while it stays the same.
+            if (version == null && file.parentFile?.listFiles().orEmpty().any {
+                    it.name.startsWith("${file.name}.unread-") && it.name.endsWith(".kept") && it.length() == file.length() }) return null
+            val tag = "${file.name}.${version?.let { "v$it" } ?: "unread"}-$now.kept"
+            val aside = File(file.parentFile, tag)
+            val parts = listOf("" to file) + SIDE_FILES.map { it to File(file.path + it) }.filter { it.second.exists() }
+            for ((suffix, part) in parts) {
+                val target = File(aside.path + suffix)
+                if (version != null) {
+                    if (!part.renameTo(target)) part.copyTo(target, overwrite = true).also { part.delete() }
+                } else {
+                    part.copyTo(target, overwrite = true)
+                }
+            }
+            return aside
+        }
+
+        /** The database's own version (PRAGMA user_version); null when it cannot be read. */
+        private fun storedVersion(file: File): Int? = runCatching {
+            android.database.sqlite.SQLiteDatabase.openDatabase(file.path, null,
+                android.database.sqlite.SQLiteDatabase.OPEN_READONLY).use { it.version }
+        }.getOrNull() ?: runCatching {
+            // Header field "user version": 4 bytes, big-endian, at offset 60 (may lag behind an unmerged log).
+            java.io.RandomAccessFile(file, "r").use { raf ->
+                if (raf.length() < 100) return@use null
+                raf.seek(60)
+                raf.readInt()
+            }
+        }.getOrNull()
+
         @Volatile
         private var instance: ClipboardDatabase? = null
 
         fun getInstance(context: Context): ClipboardDatabase {
             return instance ?: synchronized(this) {
                 val app = context.applicationContext
-                instance ?: Room.databaseBuilder<ClipboardDatabase>(
-                    app,
-                    moveLegacyDatabase(app.getDatabasePath(LEGACY_DATABASE_NAME), app.getDatabasePath(DATABASE_NAME))
-                )
+                val name = moveLegacyDatabase(app.getDatabasePath(LEGACY_DATABASE_NAME), app.getDatabasePath(DATABASE_NAME))
+                runCatching { setAsideNewerDatabase(app.getDatabasePath(name), VERSION) }
+                    .onFailure { android.util.Log.e("ClipboardDatabase", "Could not set aside a newer clipboard database", it) }
+                instance ?: Room.databaseBuilder<ClipboardDatabase>(app, name)
                     .setDriver(AndroidSQLiteDriver())
                     .setQueryCoroutineContext(Dispatchers.IO)
-                    // 以后再装回这一版时，更新的版本留下的高版本库清空重建，不崩。
+                    // 只在上面没能挪开时才会走到：不崩。挪开（或复制）过的库就不会走到这里清空。
                     .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                     .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     .build()

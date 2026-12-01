@@ -17,6 +17,7 @@
     <exclude domain="database" path="clipboard_history.db" />
     <exclude domain="database" path="clipboard_history.db-wal" />
     <exclude domain="database" path="clipboard_history.db-shm" />
+    <exclude domain="file" path="clipboard_kept" />
     <exclude domain="sharedpref" path="clipboard_prefs.xml" />
     <exclude domain="sharedpref" path="clipboard_board.xml" />
     <exclude domain="sharedpref" path="clipboard_images.xml" />

@@ -1,4 +1,4 @@
-@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class, kotlinx.coroutines.FlowPreview::class)
 
 package com.kingzcheung.xime.clipboard
 
@@ -26,6 +26,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -45,6 +48,8 @@ data class ClipboardItem(
     val consumed: Boolean = false,
     /** A password kept by 「记录密码等敏感内容」: shown as dots, pasted privately (#95). */
     val sensitive: Boolean = false,
+    /** In one of the user's groups: kept like a fixed record, and pasted privately like one. */
+    val grouped: Boolean = false,
 )
 
 class ClipboardManager private constructor(private val context: Context) {
@@ -53,13 +58,13 @@ class ClipboardManager private constructor(private val context: Context) {
         private const val TAG = "ClipboardManager"
         /** The board reads unfixed history in pages of this many records. */
         internal const val HISTORY_PAGE = 300
+        /** Saving the copy of 收藏 waits this long after the last change (a multi-select fixes many at once). */
+        private const val KEPT_SAVE_DELAY_MS = 500L
 
         private const val PREFS_NAME = "clipboard_prefs"
         private const val KEY_CLIPBOARD_ITEMS = "clipboard_items"
         private const val KEY_QUICK_SEND_ITEMS = "quick_send_items"
         private const val KEY_HISTORY_DEDUPED = "history_deduped_v1"
-        /** Records put into a group before 11-02 were fixed with it; set once they have been unfixed. */
-        private const val KEY_GROUPS_UNPINNED = "groups_unpinned_v1"
         private const val INTERNAL_IMAGE_CLIP_LABEL = "cyime_image"
         /** Label of text written by clipboard sync, so history files it as received from another device. */
         internal const val RECEIVED_CLIP_LABEL = "cyime_received"
@@ -335,6 +340,15 @@ class ClipboardManager private constructor(private val context: Context) {
     private val clipboardPinWriter = ClipboardPinWriter(scope, clipboardPinsReady, dao::setClipboardPinned,
         onFailure = { Log.e(TAG, "Could not save clipboard pin state", it) })
 
+    /** The saved copy of every fixed and grouped record (收藏); see [ClipboardKeptJournal]. */
+    private val keptJournal = ClipboardKeptJournal(File(context.filesDir, ClipboardKeptJournal.DIRECTORY))
+    private val keptMutex = Mutex()
+    /**
+     * Completed once the saved copy has been put back into the database. Until then nothing writes the
+     * copy (a wiped database must not wipe it too) and nothing the user deletes can be put back by it.
+     */
+    private val keptReady = CompletableDeferred<Boolean>()
+
     private val _clipboardItems = MutableStateFlow<List<ClipboardItem>>(emptyList())
     val clipboardItems: StateFlow<List<ClipboardItem>> = _clipboardItems.asStateFlow()
     private val _verificationCode = MutableStateFlow<ClipboardItem?>(null)
@@ -575,12 +589,23 @@ class ClipboardManager private constructor(private val context: Context) {
             } finally {
                 clipboardPinsReady.complete(Unit)
             }
-            // Before anything clears or expires history: records in a group are marked as kept.
+            // Before anything clears or expires history: 收藏 lost from the database are put back, then
+            // records in a group are marked as kept.
             val groups = ClipboardGroupStore.getInstance(context)
-            syncGroupedRecords(groups.state.value, boardPrefs)
+            restoreKeptRecords(groups)
+            syncGroupedRecords(groups.state.value)
             scope.launch {
                 // Sorting or hiding tabs leaves membership intact, so the history needs no database write.
-                groups.state.distinctUntilChangedBy { it.members }.collect { syncGroupedRecords(it, boardPrefs) }
+                groups.state.distinctUntilChangedBy { it.members }.collect {
+                    syncGroupedRecords(it)
+                    // Taken out of a group (or the group deleted): ordinary history again unless fixed.
+                    val (left, ids) = takeLeftGroupMembers(groups)
+                    if (saveKept(released = ids)) groups.forgetLeft(left)
+                }
+            }
+            scope.launch {
+                // Fixed, added to a group, edited, given a code: the saved copy follows.
+                dao.observeKept().debounce(KEPT_SAVE_DELAY_MS).collect { saveKept() }
             }
             // Duplicates saved before copies were merged (user 10-30): removed once; new copies merge as they come.
             if (!prefs.getBoolean(KEY_HISTORY_DEDUPED, false)) {
@@ -625,24 +650,90 @@ class ClipboardManager private constructor(private val context: Context) {
     private fun groupedRecordIds(state: ClipboardGroupState): List<Long> =
         state.members.keys.mapNotNull { key -> key.removePrefix("text:").takeIf { it != key }?.toLongOrNull() }
 
-    private suspend fun syncGroupedRecords(state: ClipboardGroupState, boardPrefs: android.content.SharedPreferences) {
+    /**
+     * Records in a group are marked in the database (the groups themselves are board preferences) so
+     * clearing history, the received-copies room and the password expiry leave them alone and the board
+     * always loads them, without fixing them. Marks are only added from what the preferences say; a mark
+     * goes only for a record the user took out of its group ([takeLeftGroupMembers]): an empty or
+     * unreadable preference file never unmarks anything. A member whose record is gone leaves its group.
+     */
+    private suspend fun syncGroupedRecords(state: ClipboardGroupState) {
         val ids = groupedRecordIds(state)
         try {
-            dao.syncGrouped(ids)
-            if (!prefs.getBoolean(KEY_GROUPS_UNPINNED, false)) {
-                dao.unpinGrouped()
-                val images = state.members.keys.filterTo(mutableSetOf()) { it.startsWith("image:") }
-                if (images.isNotEmpty()) synchronized(boardPrefs) {
-                    val pins = boardPrefs.getStringSet("pins", emptySet()).orEmpty()
-                    check(boardPrefs.edit().putStringSet("pins", pins - images).commit())
-                }
-                prefs.edit().putBoolean(KEY_GROUPS_UNPINNED, true).apply()
-            }
+            ids.chunked(500).forEach { dao.markGrouped(it) }
             val present = ids.chunked(500).flatMap { dao.existingIds(it) }.toSet()
             val gone = ids.filterNot { it in present }
             if (gone.isNotEmpty()) ClipboardGroupStore.getInstance(context).assign(gone.map { "text:$it" }, null)
         } catch (error: Exception) {
             Log.e(TAG, "Could not mark grouped clipboard records", error)
+        }
+    }
+
+    /**
+     * Records the user took out of a group, or whose group was deleted (also from the settings page while
+     * the clipboard was not running), and that are not back in one: their group mark goes. Returns the
+     * handled keys and those records' ids; call [ClipboardGroupStore.forgetLeft] once the saved copy has them.
+     */
+    private suspend fun takeLeftGroupMembers(groups: ClipboardGroupStore): Pair<Set<String>, List<Long>> {
+        val left = groups.leftKeys()
+        if (left.isEmpty()) return left to emptyList()
+        val members = groups.state.value.members
+        val ids = left.filter { it !in members }.mapNotNull { key -> key.removePrefix("text:").takeIf { it != key }?.toLongOrNull() }
+        ids.chunked(500).forEach { dao.unmarkGrouped(it) }
+        return left to ids
+    }
+
+    /**
+     * 收藏 lost from the database (wiped, rebuilt after a downgrade, damaged, or unmarked by a bug) are put
+     * back from the saved copy before anything trims history; their groups follow. Runs once per process.
+     */
+    private suspend fun restoreKeptRecords(groups: ClipboardGroupStore) {
+        val restored = try {
+            keptMutex.withLock {
+                // Taken out of a group while the clipboard was not running: not put back into it.
+                val (left, leftIds) = takeLeftGroupMembers(groups)
+                val saved = keptJournal.read()?.mapNotNull { kept ->
+                    when {
+                        kept.id !in leftIds -> kept
+                        kept.pinned -> kept.copy(groupId = null, groupName = null)
+                        else -> null
+                    }
+                }
+                if (!saved.isNullOrEmpty()) {
+                    val result = restoreKept(dao, saved)
+                    groups.restoreKept(result.moved, result.records.filter { it.groupId != null }
+                        .associate { "text:${it.id}" to (it.groupId!! to it.groupName) })
+                    if (result.repaired > 0) Log.w(TAG, "Put back ${result.repaired} kept clipboard records")
+                    keptJournal.write(result.records)
+                } else if (saved != null) keptJournal.write(saved)
+                groups.forgetLeft(left)
+            }
+            true
+        } catch (error: Exception) {
+            // The saved copy stays as it is; this run neither writes it nor lets a delete reach it.
+            Log.e(TAG, "Could not restore kept clipboard records", error)
+            false
+        }
+        keptReady.complete(restored)
+        if (restored) saveKept()
+    }
+
+    /**
+     * Brings the saved copy up to date: every fixed or grouped record now in the database is added or
+     * updated; records leave it only when [released] (the user deleted, unfixed or ungrouped them) and
+     * no longer kept. Waits for the restore; does nothing when the restore failed.
+     */
+    private suspend fun saveKept(released: Collection<Long> = emptyList()): Boolean {
+        if (!keptReady.await()) return false
+        return keptMutex.withLock {
+            runCatching {
+                val groups = ClipboardGroupStore.getInstance(context).state.value
+                val old = keptJournal.read().orEmpty()
+                val savedById = old.associateBy { it.id }
+                val current = dao.keptEntries().map { KeptRecords.of(it, groups, savedById[it.id]) }
+                val next = KeptRecords.merge(old, current, released.toSet())
+                if (next != old) keptJournal.write(next)
+            }.onFailure { Log.e(TAG, "Could not save kept clipboard records", it) }.isSuccess
         }
     }
 
@@ -750,6 +841,7 @@ class ClipboardManager private constructor(private val context: Context) {
             isQuickSend = isQuickSend,
             consumed = consumed,
             sensitive = sensitive,
+            grouped = grouped,
         )
     }
 
@@ -818,7 +910,10 @@ class ClipboardManager private constructor(private val context: Context) {
 
     fun removeItem(id: Long) {
         scope.launch {
+            // After the restore, or the restore would put back what the user just deleted.
+            keptReady.await()
             dao.deleteClipboardById(id)
+            saveKept(released = listOf(id))
         }
     }
 
@@ -826,7 +921,9 @@ class ClipboardManager private constructor(private val context: Context) {
     fun removeItems(ids: List<Long>) {
         if (ids.isEmpty()) return
         scope.launch {
+            keptReady.await()
             dao.deleteClipboardByIds(ids)
+            saveKept(released = ids)
         }
     }
 
@@ -841,7 +938,9 @@ class ClipboardManager private constructor(private val context: Context) {
     fun splitItem(id: Long) {
         scope.launch {
             val item = _clipboardItems.value.find { it.id == id } ?: return@launch
+            keptReady.await()
             dao.deleteClipboardById(id)
+            saveKept(released = listOf(id))
             val now = System.currentTimeMillis()
             item.text.forEachIndexed { index, char ->
                 dao.insert(
@@ -873,7 +972,10 @@ class ClipboardManager private constructor(private val context: Context) {
         setClipboardPinned(id, true)
     }
 
-    fun setClipboardPinned(id: Long, pinned: Boolean): Job = clipboardPinWriter.set(id, pinned)
+    fun setClipboardPinned(id: Long, pinned: Boolean): Job = clipboardPinWriter.set(id, pinned).also { job ->
+        // Unfixed by the user: leaves the saved copy unless it is still in a group.
+        if (!pinned) scope.launch { job.join(); if (!job.isCancelled) saveKept(released = listOf(id)) }
+    }
 
     fun updateQuickSendItem(id: Long, newText: String, newCode: String = ""): Boolean {
         return updateClipboardItem(id, newText, newCode)

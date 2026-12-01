@@ -34,13 +34,19 @@ class ClipboardGroupStore private constructor(context: Context) {
             ClipboardGroupCodec.decodeRecordOrder(prefs.getString(KEY_RECORD_ORDER, null), groups))
     }
 
-    @Synchronized private fun update(change: (ClipboardGroupState) -> ClipboardGroupState) {
+    /** [logLeft]: false when keys only follow records to new ids (nothing left a group). */
+    @Synchronized private fun update(logLeft: Boolean = true, change: (ClipboardGroupState) -> ClipboardGroupState) {
         val previous = _state.value
         val next = change(previous)
         if (next == previous) return
         val editor = prefs.edit()
         if (next.groups != previous.groups) editor.putString(KEY_GROUPS, ClipboardGroupCodec.encodeGroups(next.groups))
-        if (next.members != previous.members) editor.putStringSet(KEY_MEMBERS, ClipboardGroupCodec.encodeMembers(next.members))
+        if (next.members != previous.members) {
+            editor.putStringSet(KEY_MEMBERS, ClipboardGroupCodec.encodeMembers(next.members))
+            // Written with the membership, so the clipboard learns of it even when it was not running (settings page).
+            val left = previous.members.keys - next.members.keys
+            if (logLeft && left.isNotEmpty()) editor.putStringSet(KEY_LEFT, leftKeys() + left)
+        }
         if (next.hidden != previous.hidden) editor.putStringSet(KEY_HIDDEN, next.hidden.mapTo(mutableSetOf()) { it.name })
         if (next.tabOrder != previous.tabOrder) editor.putString(KEY_TAB_ORDER, next.tabOrder.joinToString("\n"))
         if (next.recordOrder != previous.recordOrder) editor.putString(KEY_RECORD_ORDER, ClipboardGroupCodec.encodeRecordOrder(next.recordOrder))
@@ -83,6 +89,35 @@ class ClipboardGroupStore private constructor(context: Context) {
     /** Null [groupId] takes the records out of their group. */
     fun assign(keys: Collection<String>, groupId: String?) {
         if (keys.isNotEmpty()) update { it.assigned(keys, groupId) }
+    }
+
+    /**
+     * After 收藏 were put back from the saved copy ([ClipboardKeptJournal]): group keys follow records that
+     * got a new id, and a record that lost its membership goes back into its group, or into a group of the
+     * same name when the group itself is gone (these preferences were lost). [wanted]: record key → (group id, name).
+     */
+    @Synchronized fun restoreKept(moved: Map<String, String>, wanted: Map<String, Pair<String, String?>>) {
+        update(logLeft = false) { it.remapped(moved) }
+        for ((key, target) in wanted) {
+            val state = _state.value
+            if (state.members[key] != null) continue
+            val (groupId, name) = target
+            val id = groupId.takeIf { id -> state.groups.any { it.id == id } } ?: name?.let { idForName(it) } ?: continue
+            update { it.assigned(listOf(key), id) }
+        }
+    }
+
+    /**
+     * Record keys the user took out of a group, or whose group was deleted, not yet handled by the
+     * clipboard (it takes their group mark off and lets the saved 收藏 copy drop them, see [forgetLeft]).
+     */
+    fun leftKeys(): Set<String> = prefs.getStringSet(KEY_LEFT, null).orEmpty().toSet()
+
+    /** [keys] were handled; ones that left again since stay. */
+    @Synchronized fun forgetLeft(keys: Set<String>) {
+        if (keys.isEmpty()) return
+        val rest = leftKeys() - keys
+        prefs.edit().apply { if (rest.isEmpty()) remove(KEY_LEFT) else putStringSet(KEY_LEFT, rest) }.commit()
     }
 
     fun setHidden(filter: ClipboardFilter, hide: Boolean) = update { it.withHidden(filter, hide) }
@@ -142,6 +177,8 @@ class ClipboardGroupStore private constructor(context: Context) {
         private const val KEY_HIDDEN = "hidden_categories"
         private const val KEY_TAB_ORDER = "tab_order"
         private const val KEY_RECORD_ORDER = "group_record_order"
+        /** Record keys that left a group and are not handled yet; see [leftKeys]. */
+        private const val KEY_LEFT = "group_left"
         private const val FORM_LIFETIME_MS = 10 * 60_000L
         /** Settings opens at once; an entry the page never took (it failed to open) must not stick. */
         private const val KEYBOARD_ENTRY_MS = 60_000L

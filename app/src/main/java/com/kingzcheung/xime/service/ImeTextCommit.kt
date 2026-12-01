@@ -150,9 +150,10 @@ internal class ImeTextCommit(private val service: XimeInputMethodService) {
         service.clipboardManager.markConsumed(source)
         if (com.kingzcheung.xime.ui.menubar.clipboardMovesPastedToTop(service)) service.clipboardManager.moveToTop(source)
         if (com.kingzcheung.xime.clipboard.clipboardPasteMode(source, service.clipboardManager.quickSendItems.value +
-                service.clipboardManager.clipboardItems.value.filter { it.sensitive }) ==
+                service.clipboardManager.clipboardItems.value.filter { it.sensitive || it.grouped }) ==
             com.kingzcheung.xime.clipboard.ClipboardPasteMode.PRIVATE) {
-            // 固定内容多是账号、密码等个人信息，记下的密码更是：照常上屏，但不发给插件提交事件，也不进联想上下文。
+            // 固定内容多是账号、密码等个人信息，记下的密码更是；分组里的和固定的一样是收藏（用户 12-01：不让别的东西读到）：
+            // 照常上屏，但不发给插件提交事件，也不进联想上下文和学习。
             service.dismissPredictionsForPaste()
             service.commitTextSilently(text, isPaste = true, isSensitive = true)
             return

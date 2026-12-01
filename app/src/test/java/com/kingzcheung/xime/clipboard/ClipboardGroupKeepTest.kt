@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
 
 /**
  * 放进自定义分组的记录（用户 11-02「他们说不想固定，因为固定就会排到最前面」）：不固定，但和固定的一样
- * 不会被清空、挤掉或过期删除，面板总能读到。以前因为放进分组才固定的，升级后取消固定一次，带编码的不动。
+ * 不会被清空、挤掉或过期删除，面板总能读到。分组标记只增不减，只有用户移出分组才去掉（12-01）。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], application = android.app.Application::class)
@@ -38,7 +38,7 @@ class ClipboardGroupKeepTest {
     @Test fun groupedRecordsSurviveClearingAndAreNotCountedAsHistory() = runBlocking {
         dao.upsert("常用的", 100)
         dao.upsert("随手复制", 200)
-        dao.syncGrouped(listOf(byText("常用的").id))
+        dao.markGrouped(listOf(byText("常用的").id))
         assertEquals(1, dao.countUnpinned())
         dao.clearUnpinned()
         assertEquals(listOf("常用的"), all().map { it.text })
@@ -51,7 +51,7 @@ class ClipboardGroupKeepTest {
         dao.upsert("刚放进分组的", 100)
         dao.upsert("早就在分组里的", 150)
         dao.upsert("随手复制", 200)
-        dao.syncGrouped(listOf(byText("早就在分组里的").id))
+        dao.markGrouped(listOf(byText("早就在分组里的").id))
         // The group preference already holds the new member; its database mark has not been written.
         dao.clearHistoryKeeping(listOf(byText("刚放进分组的").id, byText("早就在分组里的").id))
         assertEquals(setOf("刚放进分组的", "早就在分组里的"), all().mapTo(mutableSetOf()) { it.text })
@@ -61,17 +61,22 @@ class ClipboardGroupKeepTest {
     @Test fun groupedRecordsAreAlwaysLoadedBeyondTheHistoryPage() = runBlocking {
         dao.upsert("很早放进分组的", 1)
         (2L..10L).forEach { dao.upsert("历史 $it", it) }
-        dao.syncGrouped(listOf(byText("很早放进分组的").id))
+        dao.markGrouped(listOf(byText("很早放进分组的").id))
         val window = dao.observeWindow(3).first().map { it.text }
         assertEquals(listOf("历史 10", "历史 9", "历史 8", "很早放进分组的"), window)
     }
 
-    @Test fun syncFollowsTheGroupsExactly() = runBlocking {
+    /** Marks are only added; one goes only when the user takes the record out (12-01: 收藏 must never be lost). */
+    @Test fun marksAreOnlyAddedAndTakenOffOneByOne() = runBlocking {
         dao.upsert("甲", 100); dao.upsert("乙", 200)
         val a = byText("甲").id; val b = byText("乙").id
-        dao.syncGrouped(listOf(a, b))
+        dao.markGrouped(listOf(a, b))
         assertTrue(all().all { it.grouped })
-        dao.syncGrouped(listOf(b))
+        // An empty or partial member list (lost group preferences) takes no mark off.
+        dao.markGrouped(listOf(b))
+        dao.markGrouped(emptyList())
+        assertTrue(byText("甲").grouped)
+        dao.unmarkGrouped(listOf(a))
         assertFalse(byText("甲").grouped)
         assertTrue(byText("乙").grouped)
         assertEquals(listOf(b), dao.existingIds(listOf(b, 999)))
@@ -80,7 +85,7 @@ class ClipboardGroupKeepTest {
     @Test fun groupedPasswordsAndReceivedCopiesAreKept() = runBlocking {
         dao.upsert("密码", 100, sensitive = true)
         dao.addReceived("别的设备的", 100, "", maxCount = 100, maxBytes = 1_000_000)
-        dao.syncGrouped(all().map { it.id })
+        dao.markGrouped(all().map { it.id })
         assertEquals(0, dao.deleteSensitiveBefore(Long.MAX_VALUE))
         assertEquals(0, dao.countReceived())
         dao.addReceived("新的", 200, "", maxCount = 0, maxBytes = 1_000_000)
@@ -99,21 +104,19 @@ class ClipboardGroupKeepTest {
         assertEquals(2, all().size)
     }
 
-    @Test fun recordsFixedOnlyByTheirGroupAreUnfixedOnce() = runBlocking {
-        dao.insert(ClipboardEntry(text = "放进分组时固定的", timestamp = 100, isPinned = true))
-        dao.insert(ClipboardEntry(text = "带编码的", code = "dz", timestamp = 100, isPinned = true))
-        dao.insert(ClipboardEntry(text = "自己固定的", timestamp = 100, isPinned = true))
-        dao.syncGrouped(listOf(byText("放进分组时固定的").id, byText("带编码的").id))
-        assertEquals(1, dao.unpinGrouped())
-        assertFalse(byText("放进分组时固定的").isPinned)
-        assertTrue(byText("带编码的").isPinned)
-        assertTrue(byText("自己固定的").isPinned)
+    /** A fixed record put into a group stays fixed (the one-time 11-02 unfixing could unfix 收藏 again if its flag was lost). */
+    @Test fun fixedRecordsInAGroupStayFixed() = runBlocking {
+        dao.insert(ClipboardEntry(text = "固定又分组的", timestamp = 100, isPinned = true))
+        dao.markGrouped(listOf(byText("固定又分组的").id))
+        dao.clearHistoryKeeping(emptyList())
+        assertTrue(byText("固定又分组的").isPinned)
+        assertTrue(byText("固定又分组的").grouped)
     }
 
     @Test fun duplicateCleanupKeepsGroupedRecords() = runBlocking {
         dao.insert(ClipboardEntry(text = "地址", timestamp = 100))
         dao.insert(ClipboardEntry(text = "地址 ", timestamp = 200))
-        dao.syncGrouped(listOf(all().minBy { it.timestamp }.id))
+        dao.markGrouped(listOf(all().minBy { it.timestamp }.id))
         dao.deleteDuplicateHistory()
         val left = all().single()
         assertEquals(100L, left.timestamp)

@@ -59,4 +59,38 @@ class ClipboardDatabaseFileTest {
         assertEquals("main", File(dir, "clipboard_history.db").readText())
         assertEquals("wal", File(dir, "clipboard_history.db-wal").readText())
     }
+
+    /** 装回旧版（库是更新的版本建的）：以前整个库清空重建，收藏一起没了（12-01）；现在原样挪到一边。 */
+    @Test
+    fun `a newer database is set aside with its log, never emptied`() {
+        val dir = dir()
+        val db = File(dir, "clipboard_history.db").apply { writeText("v9 records") }
+        File(dir, "clipboard_history.db-wal").writeText("wal")
+        val aside = ClipboardDatabase.setAsideNewerDatabase(db, supported = 8, now = 5, readVersion = { 9 })
+        assertEquals("clipboard_history.db.v9-5.kept", aside!!.name)
+        assertFalse(db.exists())
+        assertFalse(File(dir, "clipboard_history.db-wal").exists())
+        assertEquals("v9 records", aside.readText())
+        assertEquals("wal", File(aside.path + "-wal").readText())
+    }
+
+    @Test
+    fun `the database of 1_15_108 and 1_15_109 is opened as it is`() {
+        val dir = dir()
+        val db = File(dir, "clipboard_history.db").apply { writeText("v8 records") }
+        assertEquals(null, ClipboardDatabase.setAsideNewerDatabase(db, supported = 8, readVersion = { 8 }))
+        assertEquals("v8 records", db.readText())
+        assertEquals(listOf("clipboard_history.db"), dir.list()!!.toList())
+    }
+
+    @Test
+    fun `an unreadable database is copied once before Room sees it`() {
+        val dir = dir()
+        val db = File(dir, "clipboard_history.db").apply { writeText("damaged") }
+        val copy = ClipboardDatabase.setAsideNewerDatabase(db, supported = 8, now = 1, readVersion = { null })
+        assertEquals("damaged", db.readText())
+        assertEquals("damaged", copy!!.readText())
+        assertEquals(null, ClipboardDatabase.setAsideNewerDatabase(db, supported = 8, now = 2, readVersion = { null }))
+        assertEquals(2, dir.list()!!.size)
+    }
 }
