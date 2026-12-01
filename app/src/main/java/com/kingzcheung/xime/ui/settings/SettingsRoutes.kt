@@ -7,6 +7,7 @@ object SettingsRoutes {
     /** 「已安装的方案」并直接开始选文件导入（语言与方案页的「导入方案」）。 */
     const val SchemaImport = "schema_import"
     const val DoublePinyin = "double_pinyin"
+    const val AuxCode = "aux_code"
     const val ChineseInput = "chinese_input"
     const val EnglishInput = "english_input"
     const val Market = "market"

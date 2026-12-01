@@ -146,10 +146,8 @@ fun DoublePinyinSettingsContent(onBack: () -> Unit) {
                         DoublePinyinRawPreeditToggle()
                     }
                 }
-                // 辅助码（用户 11-15）：所有双拼 26 键方案共用，默认关。
-                Column(Modifier.settingsSearchAnchor("辅助码")) {
-                    SettingsSection(title = "辅助码") { DoublePinyinAuxCodeSetting(keyboardPrefs) }
-                }
+                // 辅助码 12-01 搬到「语言与方案 › 辅助码」（声调、笔画、形码一页，全拼也能用）；这里只指路。
+                SettingsNote("辅助码（形码、笔画、声调）在「语言与方案 › 辅助码」", jumps = listOf("语言与方案 › 辅助码"))
                 Button(onClick = { edit(copyOf(DoublePinyinScheme.FLYPY)) }, enabled = !busy,
                     modifier = Modifier.testTag("double-pinyin-new")) { Text("新建双拼方案") }
                 schemes.forEach { scheme ->

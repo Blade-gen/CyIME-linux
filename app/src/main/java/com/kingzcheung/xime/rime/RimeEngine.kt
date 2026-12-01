@@ -573,8 +573,26 @@ class RimeEngine {
 
     internal fun conversionPreview(): String = locked { nativeConversionPreview() }
     internal fun highlightCandidate(index: Int): Boolean = locked { nativeHighlightCandidate(index) }
+
+    /**
+     * 辅助码（AuxCodeSession）：同一把锁里读当前输入交给 [edit]，它改完返回交给引擎的条件
+     * （每行“输入位置\t对得上的字”，“^”= 候选首字；空串 = 没有辅助码）。条件变了才重算候选，返回重算后的状态；
+     * 没变返回 null。没开辅助码时从不调用，引擎什么都不多做。
+     */
+    internal fun editAuxCode(edit: (input: String) -> String?): RimeProcessResult? = editPinyinAndReadState {
+        val spec = edit(nativeGetInput().orEmpty()) ?: return@editPinyinAndReadState false
+        nativeSetAuxCode(spec.toByteArray(Charsets.UTF_8)).also { if (it) candidateRevision.incrementAndGet() }
+    }
+
+    /** 引擎里还成立的条件（测试、核对用）。 */
+    internal fun currentAuxCode(): String = locked { nativeGetAuxCode()?.toString(Charsets.UTF_8).orEmpty() }
+
+    /** 不读状态，只清掉条件（上屏、清空、换方案时）。 */
+    internal fun clearAuxCode() { locked { if (nativeSetAuxCode(ByteArray(0))) candidateRevision.incrementAndGet() } }
     private external fun nativeConversionPreview(): String
     private external fun nativeHighlightCandidate(index: Int): Boolean
+    private external fun nativeSetAuxCode(spec: ByteArray): Boolean
+    private external fun nativeGetAuxCode(): ByteArray?
 
     private var phraseReadings: Map<Pair<String, String>, String>? = null
     private var mergedEditReading: Pair<String, String>? = null

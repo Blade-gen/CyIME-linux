@@ -32,7 +32,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * 双拼辅助码（用户 11-15）：关 / 自然码辅助码 / 小鹤形码，三选一，默认关。所有双拼 26 键方案共用；
+ * 形码表（用户 11-15 双拼辅助码；12-01 搬到「语言与方案 › 辅助码」，全拼也能用，键名不变）：关 / 自然码辅助码 / 小鹤形码，
+ * 三选一，默认关。形码不再写进方案（AuxCodeController 交给引擎筛），这里改完照旧跑一遍 [SpellingPatches.apply]，把以前写进去的清掉；
  * 改完在后台写方案补丁再重新部署（[SpellingPatches.apply]），和「双拼简拼」同一条路。
  * 打字时左下角的 Shift 键变成「辅」，和「Shift 键分词」互锁（[InputGestureLocks]）。
  */
@@ -53,8 +54,8 @@ internal fun DoublePinyinAuxCodeSetting(keyboardPrefs: KeyboardInputPreferences)
     val lock = InputGestureLocks.lockFor(keyboardPrefs, InputGestureLock.Option.DOUBLE_PINYIN_AUX_CODE, true)
         ?.takeIf { selected == null }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag("double-pinyin-aux-code")) {
-        Text("辅助码", style = MaterialTheme.typography.bodyLarge)
-        Text("打完拼音后点「辅」再打字形编码，筛选候选",
+        Text("形码表", style = MaterialTheme.typography.bodyLarge)
+        Text("选了以后 26 键按「辅」再打两个形码字母（全拼、双拼都能用），实体键盘 ` 后也是形码",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (lock != null) SettingsLockNote(lock.message)
         Column(Modifier.selectableGroup()) {

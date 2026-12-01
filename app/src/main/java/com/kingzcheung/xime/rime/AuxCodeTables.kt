@@ -1,0 +1,96 @@
+package com.kingzcheung.xime.rime
+
+import android.content.Context
+
+/**
+ * 辅助码用的字表（同一份给声调、笔画、形码）：码 → 对得上的字。第一次用到辅助码时才读，没用过不占内存、不花时间。
+ *
+ * - 声调：handwriting/hanzi_pinyin.tsv（字 → 带调读音，多音字几个读音都算）。
+ * - 笔画：rime_chinese/stroke.dict.yaml（横竖撇点折 h s p n z，多种写法都算），和展开页笔画筛选同一份。
+ * - 形码：rime_chinese/cyime_aux_zrm.dict.yaml、cyime_aux_flypy.dict.yaml（两码，双拼方案 › 辅助码选的那张）。
+ *
+ * 只收有读音的字（handwriting/hanzi_pinyin.tsv 里有的）：拼音打不出没读音的字，集合也小一半。
+ */
+internal class AuxCodeTables(
+    /** 字 → 声调位（1 声 = bit 1 … 轻声 = bit 5）。 */
+    private val tones: Map<String, Int>,
+    /** 字 → 笔画（大写 HSPNZ）。 */
+    private val strokes: Map<String, List<String>>,
+    /** 字 → 形码（小写两码）；没选形码表时为空。 */
+    private val shapes: Map<String, List<String>>,
+) {
+    val hasShapes: Boolean get() = shapes.isNotEmpty()
+
+    /** [codes] 对得上的字，连成一串；一个都没有返回 null（这条不写，免得整句出不来）。 */
+    fun allowed(codes: String): String? {
+        val tone = codes.lastOrNull { it in '1'..'5' }?.let { 1 shl (it - '0') } ?: 0
+        val stroke = codes.filter { it in "HSPNZ" }
+        val shape = codes.filter { it in 'a'..'z' }
+        if (tone == 0 && stroke.isEmpty() && shape.isEmpty()) return null
+        if (shape.isNotEmpty() && shapes.isEmpty()) return null
+        val out = StringBuilder()
+        for ((char, toneBits) in tones) {
+            if (tone != 0 && toneBits and tone == 0) continue
+            if (stroke.isNotEmpty() && strokes[char]?.any { it.startsWith(stroke) } != true) continue
+            if (shape.isNotEmpty() && shapes[char]?.any { it.startsWith(shape) } != true) continue
+            out.append(char)
+        }
+        return out.takeIf { it.isNotEmpty() }?.toString()
+    }
+
+    companion object {
+        private const val TONE_TABLE = "handwriting/hanzi_pinyin.tsv"
+        private const val STROKE_TABLE = "rime_chinese/stroke.dict.yaml"
+
+        fun load(context: Context, shapeSchema: String?): AuxCodeTables = load({ context.assets.open(it) }, shapeSchema)
+
+        /** [open] 按 assets 里的路径打开一张表（测试里直接读源码树的 assets）。 */
+        fun load(open: (String) -> java.io.InputStream, shapeSchema: String?): AuxCodeTables {
+            val tones = LinkedHashMap<String, Int>(32768)
+            open(TONE_TABLE).bufferedReader().useLines { lines ->
+                lines.forEach { line -> parseToneLine(line)?.let { (char, bits) -> tones[char] = (tones[char] ?: 0) or bits } }
+            }
+            val strokes = HashMap<String, MutableList<String>>(65536)
+            open(STROKE_TABLE).bufferedReader().useLines { lines ->
+                lines.forEach { line ->
+                    val f = line.split('\t', limit = 3)
+                    if (f.size >= 2 && f[0].isNotEmpty() && f[1].isNotEmpty() && f[1].all { it in "hspnz" } && f[0] in tones)
+                        strokes.getOrPut(f[0]) { ArrayList(1) }.add(f[1].uppercase())
+                }
+            }
+            val shapes = HashMap<String, MutableList<String>>(32768)
+            if (shapeSchema != null) open("rime_chinese/$shapeSchema.dict.yaml").bufferedReader().useLines { lines ->
+                lines.forEach { line ->
+                    val f = line.split('\t', limit = 3)
+                    if (f.size >= 2 && f[0].isNotEmpty() && f[0] in tones && f[1].isNotEmpty() && f[1].all { it in 'a'..'z' })
+                        shapes.getOrPut(f[0]) { ArrayList(1) }.add(f[1])
+                }
+            }
+            return AuxCodeTables(tones, strokes, shapes)
+        }
+
+        /** “字\tlíng/yuán” → (字, 声调位)。没有调号的读音算轻声。 */
+        internal fun parseToneLine(line: String): Pair<String, Int>? {
+            val tab = line.indexOf('\t')
+            if (tab <= 0 || line.startsWith("#")) return null
+            val char = line.substring(0, tab)
+            if (char.codePointCount(0, char.length) != 1) return null
+            var bits = 0
+            for (reading in line.substring(tab + 1).split('/', ' ', ',')) {
+                if (reading.isBlank()) continue
+                bits = bits or (1 shl toneOf(reading))
+            }
+            return if (bits == 0) null else char to bits
+        }
+
+        internal fun toneOf(reading: String): Int {
+            for (c in reading) when (c) {
+                'ā', 'ē', 'ī', 'ō', 'ū', 'ǖ' -> return 1
+                'á', 'é', 'í', 'ó', 'ú', 'ǘ', 'ḿ', 'ń' -> return 2
+                'ǎ', 'ě', 'ǐ', 'ǒ', 'ǔ', 'ǚ', 'ň' -> return 3
+                'à', 'è', 'ì', 'ò', 'ù', 'ǜ', 'ǹ' -> return 4
+            }
+            return 5
+        }
+    }
+}

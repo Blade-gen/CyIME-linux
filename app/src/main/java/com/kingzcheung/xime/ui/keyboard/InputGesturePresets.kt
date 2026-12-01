@@ -157,8 +157,9 @@ object InputGestureLocks {
         } else if (voiceCancel && !settings.t9SpaceSwipeUpZero) {
             add(InputGestureLock(InputGestureLock.Option.T9_SPACE_UP_ZERO, true, VOICE_SWIPE_CANCEL_LOCK))
         }
-        if (settings.doublePinyinAuxCode) {
-            add(InputGestureLock(InputGestureLock.Option.SHIFT_SYLLABLE_SPLIT, true, "双拼辅助码"))
+        // 辅助码开着时打字中的 Shift 是「辅」（全拼、双拼 26 键和 14 键），和「Shift 键分词」只能开一个。
+        if (settings.auxCodeEnabled) {
+            add(InputGestureLock(InputGestureLock.Option.SHIFT_SYLLABLE_SPLIT, true, "辅助码"))
         } else if (settings.shiftSyllableSplit) {
             add(InputGestureLock(InputGestureLock.Option.DOUBLE_PINYIN_AUX_CODE, true, "Shift 键分词"))
         }

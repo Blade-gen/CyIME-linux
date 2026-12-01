@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import com.kingzcheung.xime.settings.KeysConfigHelper
@@ -21,7 +22,7 @@ internal fun awaitsDoublePinyinFinal(input: String): Boolean =
  * 也不是在等韵母（那一下留给 ing，只有微软双拼开了「ing 放在 Shift 键上」才会有）。
  */
 internal fun auxCodeKeyShown(input: String, ingShown: Boolean): Boolean =
-    input.isNotEmpty() && com.kingzcheung.xime.settings.SpellingPatches.AUX_CODE_TRIGGER !in input && !ingShown
+    input.isNotEmpty() && !ingShown
 
 /**
  * 左下角那一格：[ingActive] 为真时是 ing 键（点按送分号，微软双拼的 ing）；[auxActive] 为真时是「辅」
@@ -32,6 +33,8 @@ internal fun auxCodeKeyShown(input: String, ingShown: Boolean): Boolean =
 internal fun SemicolonShiftKey(
     ingActive: State<Boolean>?,
     auxActive: State<Boolean>? = null,
+    /** 「辅」开着（正在补码）：键用强调色，再点收起。 */
+    auxOpen: State<Boolean>? = null,
     onKeyPress: (String) -> Unit,
     onKeyPressDown: ((String) -> Unit)?,
     backgroundColor: Color,
@@ -56,14 +59,15 @@ internal fun SemicolonShiftKey(
             shadowShapeRadius = shadowShapeRadius,
         )
     } else if (auxActive?.value == true) {
-        val trigger = com.kingzcheung.xime.settings.SpellingPatches.AUX_CODE_TRIGGER
+        val trigger = com.kingzcheung.xime.service.AuxCodeController.KEY
+        val opened = auxOpen?.value == true
         SwipeableKeyButton(
-            text = "辅",
+            text = if (opened) "辅✓" else "辅",
             onClick = { onKeyPress(trigger) },
             onPress = { onKeyPressDown?.invoke(trigger) },
-            backgroundColor = backgroundColor,
+            backgroundColor = if (opened) textColor.copy(alpha = 0.22f).compositeOver(backgroundColor) else backgroundColor,
             textColor = textColor,
-            modifier = modifier.fillMaxHeight().testTag("shift-key-aux"),
+            modifier = modifier.fillMaxHeight().testTag(if (opened) "shift-key-aux-open" else "shift-key-aux"),
             shadowEnabled = shadowEnabled,
             shadowElevation = shadowElevation,
             shadowShapeRadius = shadowShapeRadius,

@@ -3946,6 +3946,13 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                     return true
                 }
             }
+            // 辅助码：` 后的 1–5、开了「数字键直接打声调」时打字中的 1–5 是声调，不选第几个候选（AuxCodeController）。
+            if (keyRouter.auxCode.takesHardwareDigit(keyCode, e)) {
+                keyCodeToKey(keyCode, false)?.let { key ->
+                    keyRouter.handleKeyPress(key, false, hardwareEvent = KeyEvent(e))
+                    return true
+                }
+            }
             // Resolve cursor/candidate actions after earlier letters in the same FIFO.
             if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
                 keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||

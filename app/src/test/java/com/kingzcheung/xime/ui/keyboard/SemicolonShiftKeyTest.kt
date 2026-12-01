@@ -19,13 +19,15 @@ class SemicolonShiftKeyTest {
         assertFalse(awaitsDoublePinyinFinal("b;'gr"))
     }
 
-    /** 11-15 双拼辅助码：打着拼音时 Shift 是「辅」；没打字、已经点过「辅」、或正等韵母（ing 在 Shift 上）时不是。 */
+    /**
+     * 12-01 统一辅助码：打着拼音时 Shift 是「辅」，句子里任何一个字后面都能再按（辅助码不进编码，编码里没有 `）；
+     * 没打字、或正等韵母（ing 在 Shift 上）时不是。
+     */
     @Test
-    fun shiftBecomesAuxOnlyWhileComposingBeforeTheTrigger() {
+    fun shiftBecomesAuxWhileComposing() {
         assertFalse(auxCodeKeyShown("", ingShown = false))
         assertTrue(auxCodeKeyShown("hc", ingShown = false))
-        assertFalse(auxCodeKeyShown("hc`", ingShown = false))
-        assertFalse(auxCodeKeyShown("hc`nz", ingShown = false))
+        assertTrue(auxCodeKeyShown("hcnihk", ingShown = false))
         assertFalse(auxCodeKeyShown("h", ingShown = true))
     }
 }

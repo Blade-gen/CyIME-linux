@@ -52,6 +52,12 @@ data class CandidateState(
      * 计算器引擎不是界面状态，界面按它判断会停在旧值：长算式被当成打字候选，展开页是空的（GitHub #289）。
      */
     val calculatorCandidates: List<String> = emptyList(),
+    /** 辅助码（AuxCodeController.label）：候选栏拼音后面显示，如“辅 ky·ˋ”；没有时为空。不进编码，不随回车上屏。 */
+    val auxCodeLabel: String = "",
+    /** 「辅」开着、用笔画 + 声调小键盘（九键、14 键、没选形码表的 26 键）。 */
+    val auxCodePad: Boolean = false,
+    /** 「辅」开着（「辅」键高亮，再按收起）。 */
+    val auxCodeOpen: Boolean = false,
 ) {
     /** 候选栏现在放的是不是计算器结果。 */
     val showsCalculator: Boolean get() = calculatorCandidates.isNotEmpty() && calculatorCandidates == candidates

@@ -7,6 +7,8 @@ public final class RimeEngine {
     public native boolean nativeIsMaintaining();
     public native boolean nativeCreateSession();
     public native boolean nativeSwitchSchema(String schema);
+    public native boolean nativeSetAuxCode(byte[] spec);
+    public native byte[] nativeGetAuxCode();
     public native boolean nativeEnsureT9SchemaPatches(String schema);
     public native String nativeGetCurrentSchema();
     public native String nativeGetSchemaString(String schema, String key);

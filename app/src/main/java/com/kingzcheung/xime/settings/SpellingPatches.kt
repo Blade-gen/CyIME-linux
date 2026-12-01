@@ -262,7 +262,6 @@ object SpellingPatches {
         val rawPreedit = doublePinyinRawPreedit(context)
         val strokeGlyphs = strokeGlyphPreedit(context)
         val typos = enabledTypos(context)
-        val auxCode = auxCode(context)
         val lead = TypoStrength.lead(context)
         val digit = TypoStrength.digit(context)
         var changed = false
@@ -285,7 +284,9 @@ object SpellingPatches {
                 listOf(doublePinyinPart(schema, doublePinyinFuzzy, abbreviation, id) ?: return@write null,
                     Part(CORRECTION, if (correction) listOf("\"$CORRECTION\": true") else emptyList()),
                     Part(PREEDIT_FORMAT, if (rawPreedit) rawPreeditLines(preeditFormatOf(schema()).orEmpty()) else emptyList())) +
-                    auxCodeParts(if (auxCode == null) null else schema(), auxCode)
+                    // 12-01 统一辅助码：形码不再靠方案里的 search.lua 筛（只能筛第一个字、整句被丢掉），改由输入法交给引擎
+                    // （AuxCodeController）；这里只把以前写进去的那几项清掉，方案恢复原样。
+                    auxCodeParts(null, null)
             } || changed
         }
         for (id in doublePinyinK14Schemas(context) + doublePinyinLayoutVariants(rimeDir)) {

@@ -1512,7 +1512,7 @@ fun KeyboardView(
                 cs.candidateFocus, cs.engineRevision, cs.candidateActions, state.inputProfile,
                 hardwareCandidateHighlight, glossRevision, glossChinese, glossSwap,
                 liveGlide, englishGlide, sentenceEdit, sentenceCode, sentenceWord, sentenceWords, sentenceConfirmed,
-                strokeActive, strokeCode, visibleAssociations, sentenceWordIndices,
+                strokeActive, strokeCode, visibleAssociations, sentenceWordIndices, cs.auxCodeLabel,
             ) {
                 if (sentenceEdit != null) {
                     val owner = sentenceEdit!!
@@ -1564,7 +1564,10 @@ fun KeyboardView(
                         candidates = shownTexts,
                         candidateComments = shownComments,
                         inputText = cs.inputText,
-                        preeditText = cs.shownPreedit(state.inputProfile),
+                        // 辅助码只显示在拼音后面（“辅 ky·ˋ”），不进编码、不随回车上屏。
+                        preeditText = cs.shownPreedit(state.inputProfile).let { shown ->
+                            if (cs.auxCodeLabel.isEmpty() || shown.isEmpty()) shown else shown + " " + cs.auxCodeLabel
+                        },
                         isComposing = cs.isComposing,
                         associationCandidates = if (cs.showsTypedEnglishWord) {
                             listOf(cs.pendingEnglishText) + cs.associationCandidates
@@ -2304,6 +2307,11 @@ fun KeyboardView(
                             // 符号页收起时主键盘从「返回」那个位置扩开（键缝动效的切换扩散，用户 11-22）。
                             LocalKeyboardCoveredBySymbols provides symbolPageShown,
                         ) {
+                            // 辅助码的笔画 + 声调小键盘盖在键区上（AuxCodeController 开了「辅」且用小键盘时）。
+                            val auxPad by remember(candidateState) {
+                                androidx.compose.runtime.derivedStateOf { candidateState.value.auxCodePad }
+                            }
+                            androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
                             KeyboardLayoutScreen(
                                 keyboardState = keyboardState,
                                 uiState = stableUnderlayState,
@@ -2312,9 +2320,18 @@ fun KeyboardView(
                                 callbacks = if (previewLetterLayout) remember { KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {}) }
                                     else callbacks,
                                 onKeyPress = currentOnKeyPress,
-                                modifier = Modifier.weight(1f).then(cursorMod),
+                                modifier = Modifier.fillMaxSize().then(cursorMod),
                                 t9Controller = t9Controller,
                             )
+                            if (auxPad && !previewLetterLayout) AuxCodePad(
+                                onKeyPress = { key -> callbacks.onKeyPress(key, false) },
+                                onKeyPressDown = callbacks.onKeyPressDown,
+                                keyBackgroundColor = keyBgColor, keyTextColor = keyTextColor,
+                                specialKeyBackgroundColor = specialKeyBgColor, specialKeyTextColor = specialKeyTextColor,
+                                panelColor = keyboardBgColor,
+                                modifier = Modifier.matchParentSize(),
+                            )
+                            }
                             BottomLiftSpacer(renderedBottomPaddingDp, bottomLiftCursorOn, callbacks.onCursorMove)
                         }
                     }

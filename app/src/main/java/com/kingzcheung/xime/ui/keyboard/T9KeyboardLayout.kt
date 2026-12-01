@@ -616,7 +616,27 @@ private fun T9KeyboardContent(
                 }
             }
 
-            KeyboardModeKey(
+            // 统一辅助码（语言与方案 › 辅助码，默认关）：打拼音时左下这格换成「辅」，点了键区换成笔画 + 声调小键盘（AuxCodePad）。
+            val auxT9 = LocalKeyboardInputPreferences.current.auxCodeEnabled && !uiState.isAsciiMode &&
+                com.kingzcheung.xime.service.AuxCodeController.layoutSupports(uiState.inputProfile.scheme, uiState.inputProfile.layout.kind)
+            val auxShown by remember(candidateState) {
+                androidx.compose.runtime.derivedStateOf {
+                    candidateState.value.let { it.auxCodeOpen || it.isComposing && it.inputText.isNotEmpty() }
+                }
+            }
+            if (auxT9 && auxShown) {
+                val opened = candidateState.value.auxCodeOpen
+                KeyButton(
+                    text = if (opened) "辅✓" else "辅",
+                    fontSize = 16.sp,
+                    onClick = { onKeyPress(com.kingzcheung.xime.service.AuxCodeController.KEY) },
+                    onPress = { onKeyPressDown?.invoke(com.kingzcheung.xime.service.AuxCodeController.KEY) },
+                    backgroundColor = specialKeyBackgroundColor, textColor = specialKeyTextColor,
+                    isHighlighted = opened,
+                    modifier = Modifier.fillMaxWidth().weight(1f).testTag("t9-aux-key"),
+                    shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
+                )
+            } else KeyboardModeKey(
                 slot = 1, onKeyPress = onKeyPress,
                 backgroundColor = specialKeyBackgroundColor, textColor = specialKeyTextColor,
                 modifier = Modifier.fillMaxWidth().weight(1f), onKeyPressDown = onKeyPressDown,
