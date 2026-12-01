@@ -85,6 +85,12 @@ class LuaHostApiImpl(
     override fun configGet(key: String): String? = configStore.get(key)
 
     override fun configSet(key: String, value: String) {
+        // 存着值、只是这会儿读不出（系统钥匙一时取不到）：插件读到 nil 以为没填，会拿默认值盖掉用户填的
+        // （12-01 更新后翻译的接口地址和模型被清空，密钥没人改所以留着）。这时不让插件改，值留着下次读。
+        if (configStore.isUnreadable(key)) {
+            android.util.Log.w("LuaPlugin", "[$pluginId] 配置 $key 这会儿读不出，不覆盖")
+            return
+        }
         configStore.set(key, value)
     }
 
