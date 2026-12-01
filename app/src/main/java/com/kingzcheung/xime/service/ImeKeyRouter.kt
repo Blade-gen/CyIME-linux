@@ -454,10 +454,31 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         return (DigitPhrases.matching(code, phrases) + learned).distinct().take(DigitPhrases.LIMIT)
     }
 
-    /** 光标前读一段给打数字出短语用；有选区、密码框、键盘里的面板输入框、实体键盘、终端、打着字或在算式里时返回 null。主线程调用。 */
-    private fun digitPhraseContext(): String? {
+    /**
+     * 光标前打的那串和给它的一组：光标前是带横杠的号码（090-1234）、对得上记下的号码时按整串给（点了换掉整串），
+     * 不然和以前一样按最后那串数字给。对不上时返回 null。
+     */
+    private fun digitWordsFor(before: String?, phrases: List<com.kingzcheung.xime.settings.DictEntry>,
+                              numbers: NumberMemory?): Pair<String, List<String>>? {
+        NumberRunTracker.hyphenRun(before)?.let { run ->
+            val learned = numbers?.suggestions(NumberRunTracker.code(run)).orEmpty()
+            if (learned.isNotEmpty()) return run to learned.take(DigitPhrases.LIMIT)
+        }
+        val typed = DigitPhrases.typedDigits(before) ?: return null
+        return digitWords(typed, phrases, numbers).takeIf { it.isNotEmpty() }?.let { typed to it }
+    }
+
+    /** 光标前那串还是给候选时那一串（整串，不只是结尾对得上：11 不能换掉 1 的短语；带横杠的连横杠）。 */
+    private fun digitRunStillTyped(before: String?, typed: String): Boolean =
+        DigitPhrases.typedDigits(before) == typed || NumberRunTracker.hyphenRun(before) == typed
+
+    /**
+     * 光标前读一段给打数字出短语用；有选区、密码框、键盘里的面板输入框、实体键盘、终端、打着字或在算式里时返回 null。
+     * [inCalculation] 为 true 时算式里也读（只用来跟带横杠的号码，不给短语）。主线程调用。
+     */
+    private fun digitPhraseContext(inCalculation: Boolean = false): String? {
         if (service.uiState.value.inputTarget.isInternal || service.isSecretEditor() || service.hasHardwareKeyboard) return null
-        if (!service.supportsEnglishCandidateReplace() || service.calculatorEngine.isActive()) return null
+        if (!service.supportsEnglishCandidateReplace() || (!inCalculation && service.calculatorEngine.isActive())) return null
         val state = service.candidateState.value
         if (state.isComposing || state.inputText.isNotEmpty() || state.pendingEnglishText.isNotEmpty() ||
             service.t9PartialSegments.isNotEmpty()) return null
@@ -470,22 +491,25 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
 
     /** 返回上一串已经打完、该记下的常用数字（没开「联想常用数字」或没有时为 null）。 */
     private fun showDigitPhrases(phrases: List<com.kingzcheung.xime.settings.DictEntry>, numbers: NumberMemory?): String? {
-        val before = digitPhraseContext()
-        // 算式里的数字、无痕时打的数字不记；这一串也丢掉，不接着算。
+        // 数字键盘打到横杠后计算器会把 090-1 当成减法：这时候选栏给计算结果，但带横杠的号码照样跟着，打完按号码记。
+        val calculating = service.calculatorEngine.isActive()
+        val before = digitPhraseContext(inCalculation = numbers != null)
+        // 算式里的数字（不是带横杠的号码）、无痕时打的数字不记；这一串也丢掉，不接着算。
         val finished = when {
             numbers == null -> null
-            service.calculatorEngine.isActive() || com.kingzcheung.xime.settings.IncognitoState.active -> { numberRun.reset(); null }
+            com.kingzcheung.xime.settings.IncognitoState.active ||
+                calculating && NumberRunTracker.hyphenRun(before) == null -> { numberRun.reset(); null }
             else -> numberRun.onDigit(before)
         }
-        val typed = before?.let(DigitPhrases::typedDigits)
-        val words = typed?.let { digitWords(it, phrases, numbers) }.orEmpty()
-        if (before == null || typed == null || words.isEmpty()) {
+        val shown = if (calculating) null else digitWordsFor(before, phrases, numbers)
+        if (before == null || shown == null) {
             // 接着打的数字对不上了：收起上一位给的那一组，别留着换错数字。
             if (service.candidateState.value.isDigitPhraseList) service.candidateState.value = service.candidateState.value.copy(
                 associationCandidates = emptyList(), digitPhrases = emptyList(), digitPhraseText = "")
             return finished
         }
         service.predictionManager.invalidatePendingPredictions()
+        val (typed, words) = shown
         // 联想上下文对上光标前的文字：光标更新时才不会当成上下文变了，把短语清掉。
         service.predictionManager.replaceCommittedText(before)
         service.candidateState.value = service.candidateState.value.copy(associationCandidates = words,
@@ -495,13 +519,13 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
 
     /** 退格删掉一位后按剩下的数字重新给短语（[remaining] 是删后光标前的文字）；对不上就收起这一组。主线程调用。 */
     private fun refreshDigitPhrasesAfterDelete(remaining: String) {
-        val typed = DigitPhrases.typedDigits(remaining)
         val numbers = if (NumberHistory.isEnabled(service)) NumberHistory.loaded() else null
         val phrases = if (DigitPhrases.isEnabled(service)) DigitPhrases.cachedPhrases() else emptyList()
-        val words = typed?.let { digitWords(it, phrases, numbers) }.orEmpty()
+        val shown = digitWordsFor(remaining, phrases, numbers)
+        val words = shown?.second.orEmpty()
         service.predictionManager.replaceCommittedText(remaining)
         service.candidateState.value = service.candidateState.value.copy(associationCandidates = words,
-            digitPhrases = words, digitPhraseText = if (words.isEmpty()) "" else typed.orEmpty())
+            digitPhrases = words, digitPhraseText = shown?.first.orEmpty())
     }
 
     /** 点候选栏上打数字给的短语：把光标前那串数字换成它；光标前已经不是那串数字就什么都不做（不追加整条短语）。主线程调用。 */
@@ -513,7 +537,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         val before = runCatching {
             service.currentInputConnection?.getTextBeforeCursor(DigitPhrases.CONTEXT_LENGTH, 0)?.toString()
         }.getOrNull()
-        val replaced = DigitPhrases.typedDigits(before) == state.digitPhraseText &&
+        val replaced = digitRunStillTyped(before, state.digitPhraseText) &&
             service.replaceBeforeCursor(state.digitPhraseText, com.kingzcheung.xime.settings.PhraseLineBreaks.typed(word))
         service.candidateState.value = service.candidateState.value.copy(associationCandidates = emptyList(),
             digitPhrases = emptyList(), digitPhraseText = "")

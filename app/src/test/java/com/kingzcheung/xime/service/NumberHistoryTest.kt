@@ -106,7 +106,8 @@ class NumberHistoryTest {
         assertNull(NumberRunTracker.learnableRun("a@1234"))
         assertNull(NumberRunTracker.learnableRun("12:30"))
         assertEquals("1234", NumberRunTracker.learnableRun("编号１２３４"))
-        assertEquals("12345678", NumberRunTracker.learnableRun("010-12345678"))
+        // 带横杠的号码连横杠一起取（12-01）。
+        assertEquals("010-12345678", NumberRunTracker.learnableRun("010-12345678"))
         val t = NumberRunTracker()
         t.onDigit("user1234")
         assertNull(t.onDigit("user1234 5"))
@@ -178,5 +179,71 @@ class NumberHistoryTest {
             t.onDelete(text)?.let { m.record(it, 1) }
         }
         assertEquals(listOf("13812345678"), m.suggestions("13"))
+    }
+
+    @Test
+    fun hyphenNumbersAreLearnedButSumsAreNot() {
+        // 12-01：他在日本，090-1234-5678 这类要记。
+        assertTrue(NumberMemory.learnable("090-1234-5678"))
+        assertTrue(NumberMemory.learnable("03-1234-5678"))
+        assertTrue(NumberMemory.learnable("010-12345678"))
+        assertTrue(NumberMemory.learnable("123-4567"))      // 邮编
+        assertTrue(NumberMemory.learnable("2026-12-01"))    // 日期
+        // 两段、不像号码的是算式。
+        assertFalse(NumberMemory.learnable("12-3456"))
+        assertFalse(NumberMemory.learnable("100-25"))
+        assertFalse(NumberMemory.learnable("1-2-3"))        // 不到 4 位
+        assertFalse(NumberMemory.learnable("090--1234"))
+        assertFalse(NumberMemory.learnable("-0901234"))
+        assertFalse(NumberMemory.learnable("1-2-3-4-5-6"))
+    }
+
+    @Test
+    fun hyphenRunTakesTheWholeNumber() {
+        assertEquals("090-1234", NumberRunTracker.hyphenRun("电话090-1234"))
+        assertEquals("０９０－１２", NumberRunTracker.hyphenRun("０９０－１２"))
+        assertEquals("090-1234-5678", NumberRunTracker.learnableRun("090-1234-5678"))
+        assertEquals("090-12", NumberRunTracker.learnableRun("０９０－１２"))
+        assertNull(NumberRunTracker.hyphenRun("0901234"))
+        assertNull(NumberRunTracker.hyphenRun("090-"))
+        assertNull(NumberRunTracker.hyphenRun("5*3-2"))
+        assertNull(NumberRunTracker.hyphenRun("-090-1"))
+        assertNull(NumberRunTracker.hyphenRun("1-2-3-4-5"))
+    }
+
+    @Test
+    fun hyphenNumberSuggestedFromFirstDigitsWithOrWithoutHyphen() {
+        val m = NumberMemory()
+        repeat(2) { m.record("090-1234-5678", 1) }
+        assertEquals(listOf("090-1234-5678"), m.suggestions("09"))
+        assertEquals(listOf("090-1234-5678"), m.suggestions("0901"))
+        assertEquals(listOf("090-1234-5678"), m.suggestions("090-12"))
+        assertEquals(emptyList<String>(), m.suggestions("090-2"))
+        assertEquals(emptyList<String>(), m.suggestions("09012345678"))
+    }
+
+    @Test
+    fun trackerFollowsHyphenNumberAndDropsSums() {
+        val m = NumberMemory()
+        val t = NumberRunTracker()
+        fun type(prefix: String, keys: String): String {
+            var text = prefix
+            for (c in keys) {
+                text += c
+                if (c in '0'..'9') t.onDigit(text)?.let { m.record(it, 1) }
+            }
+            return text
+        }
+        repeat(2) {
+            val text = type("", "090-1234-5678") + "です"
+            t.onDelete(text)?.let { m.record(it, 1) }
+        }
+        assertEquals(listOf("090-1234-5678"), m.suggestions("09"))
+        // 算式 12-3 打完接着打别的：不记。
+        val text = type("", "12-3") + "="
+        assertNull(t.onDelete(text))
+        // 号码打到横杠后删字是在改它：不记。
+        type("", "090-1234-")
+        assertNull(t.onDelete("090-1234-"))
     }
 }

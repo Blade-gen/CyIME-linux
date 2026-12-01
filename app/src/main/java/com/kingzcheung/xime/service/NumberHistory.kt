@@ -7,6 +7,8 @@ import java.util.concurrent.Executors
 /**
  * 联想常用数字（用户 11-04 要求，默认开）：屏幕键盘打过两次以上的 4~15 位数字（电话、QQ 号、单号）记在本机，
  * 再打开头两位时和「数字出短语」放在同一组候选里，点一下把光标前这串数字换成整串。数字照常先上屏，不点和以前一样。
+ * 带横杠的号码（12-01：他在日本，090-1234-5678、03-1234-5678、010-12345678、邮编 123-4567、日期 2026-12-01）
+ * 按打的样子整串记；打开头两位（不带横杠也行）给出整串。12-3 这种算式不记（见 [NumberMemory.hyphenNumber]）。
  *
  * 隐私：只存本机 noBackupFilesDir（不进系统云备份），不联网；密码框、无痕（手动或输入框声明不学习）、
  * 键盘里的面板输入框、实体键盘、终端不记；16 位以上（银行卡、身份证）不记；字母、点、@ 后面接着的数字
@@ -75,8 +77,24 @@ internal class NumberMemory(entries: Map<String, Entry> = emptyMap()) {
         /** 只用过一次的，这么久没再用就忘掉。 */
         const val FORGET_SINGLE_MS = 30L * 24 * 60 * 60 * 1000
 
-        fun learnable(number: String): Boolean =
-            number.length in MIN_LENGTH..MAX_LENGTH && number.all { it in '0'..'9' }
+        /** 4~15 位数字；带横杠的要像号码（[hyphenNumber]），横杠不算位数。 */
+        fun learnable(number: String): Boolean {
+            val digits = number.count { it in '0'..'9' }
+            if (digits !in MIN_LENGTH..MAX_LENGTH) return false
+            return if ('-' in number) hyphenNumber(number) else number.all { it in '0'..'9' }
+        }
+
+        /**
+         * 带横杠、像号码的：2~4 段数字，横杠只在两段中间；而且三段以上（090-1234-5678、2026-12-01），
+         * 或第一段是 0 开头的区号（03-1234-5678、010-12345678），或 3 位-4 位（日本邮编 123-4567）。
+         * 12-3、100-25 这种两段的当算式，不记。
+         */
+        fun hyphenNumber(number: String): Boolean {
+            val groups = number.split('-')
+            if (groups.size !in 2..4 || groups.any { g -> g.isEmpty() || !g.all { it in '0'..'9' } }) return false
+            return groups.size >= 3 || (groups[0].length >= 2 && groups[0][0] == '0') ||
+                (groups[0].length == 3 && groups[1].length == 4)
+        }
 
         fun parse(text: String, now: Long = System.currentTimeMillis()): NumberMemory {
             val entries = LinkedHashMap<String, Entry>()
@@ -119,11 +137,18 @@ internal class NumberMemory(entries: Map<String, Entry> = emptyMap()) {
         return true
     }
 
-    /** 以 [typed]（半角）开头、比它长、用过两次以上的号码：次数多的在前，同样多的最近用的在前。 */
+    /**
+     * 以 [typed]（半角）开头、比它长、用过两次以上的号码：次数多的在前，同样多的最近用的在前。
+     * [typed] 没有横杠时不看记下的号码里的横杠（打 0901 也给 090-1234-5678）；有横杠时要连横杠一起对上。
+     */
     @Synchronized
     fun suggestions(typed: String): List<String> {
         if (typed.length < MIN_TYPED) return emptyList()
-        return map.entries.filter { (n, e) -> e.count >= MIN_USES && n.length > typed.length && n.startsWith(typed) }
+        val withHyphen = '-' in typed
+        return map.entries.filter { (n, e) ->
+            val key = if (withHyphen) n else n.replace("-", "")
+            e.count >= MIN_USES && key.length > typed.length && key.startsWith(typed)
+        }
             .sortedWith(compareBy({ -it.value.count }, { -it.value.lastUsed }))
             .take(LIMIT).map { it.key }
     }
@@ -181,18 +206,50 @@ internal class NumberRunTracker {
         val previous = run ?: return null
         run = null
         if (before == null) return null
-        val atCursor = DigitPhrases.typedDigits(before)?.let(DigitPhrases::code)
+        // 光标前停在横杠后面（090-1234- 时删字）也是在改这串。
+        val atCursor = runAt(before.trimEnd('-', '－'))
         if (atCursor != null && previous.startsWith(atCursor)) return null
         return previous.takeIf(NumberMemory::learnable)
     }
 
     companion object {
-        /** 光标前最后那串数字（换成半角）；前面紧挨着字母、点、@、下划线、斜杠、冒号的不算（用户名、小数、网址、时间）。 */
+        /**
+         * 光标前最后那串数字（换成半角）；带横杠的号码（090-1234）连横杠一起取。
+         * 前面紧挨着字母、点、@、下划线、斜杠、冒号的不算（用户名、小数、网址、时间）。
+         */
         fun learnableRun(before: String): String? {
-            val digits = DigitPhrases.typedDigits(before) ?: return null
-            val prev = before.getOrNull(before.length - digits.length - 1)
+            val run = hyphenRun(before) ?: DigitPhrases.typedDigits(before) ?: return null
+            val prev = before.getOrNull(before.length - run.length - 1)
             if (prev != null && (prev in 'a'..'z' || prev in 'A'..'Z' || prev in ".@_/:．＠")) return null
-            return DigitPhrases.code(digits)
+            return code(run)
+        }
+
+        /** 光标前最后那串（带横杠的连横杠，换成半角），只用来比是不是还在同一串上。 */
+        private fun runAt(before: String): String? = (hyphenRun(before) ?: DigitPhrases.typedDigits(before))?.let(::code)
+
+        /** 全角数字、全角横杠换成半角。 */
+        fun code(run: String): String = DigitPhrases.code(run).replace('－', '-')
+
+        /**
+         * 光标前最后那串用横杠连起来的数字，原样（全角不换）：090-1234、2026-12-0。横杠只在两串数字中间，2~4 段；
+         * 没有横杠、前面还接着横杠或运算符（-090-1、5*3-2）时返回 null。像不像号码打完才看（[NumberMemory.hyphenNumber]）。
+         */
+        fun hyphenRun(before: String?): String? {
+            if (before.isNullOrEmpty()) return null
+            var start = before.length
+            var groups = 0
+            while (groups < 5) {
+                val digits = DigitPhrases.typedDigits(before.substring(0, start)) ?: break
+                start -= digits.length
+                groups++
+                val dash = before.getOrNull(start - 1)
+                if ((dash == '-' || dash == '－') && start >= 2 && DigitPhrases.typedDigits(before.substring(0, start - 1)) != null)
+                    start-- else break
+            }
+            if (groups !in 2..4) return null
+            val prev = before.getOrNull(start - 1)
+            if (prev != null && prev in "-－+＋*＊/／×÷=＝") return null
+            return before.substring(start)
         }
     }
 }
