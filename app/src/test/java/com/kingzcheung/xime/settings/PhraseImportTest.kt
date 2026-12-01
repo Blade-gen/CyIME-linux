@@ -69,6 +69,20 @@ class PhraseImportTest {
         assertEquals(1, plan.existing)
     }
 
+    /** 导出再导入原样还原：短语、编码、排序、固定位置、多行短语都在。 */
+    @Test fun exportThenImportRestoresEverything() {
+        val entries = listOf(DictEntry("地址", "dz", 9), DictEntry("电话", "dh"), DictEntry("邮箱", "yx", 3),
+            DictEntry("第一行\u2028第二行", "dhh"), DictEntry("你好", "ni hao"))
+        val places = mapOf("dh" to 1, "yx" to 27, "dhh" to 4)
+        val text = PhraseImport.export(entries) { places[it.code] }
+        assertEquals("# 短语\t编码\t排序\t固定在第几位\n地址\tdz\t9\n电话\tdh\t\t1\n邮箱\tyx\t3\t27\n" +
+            "第一行\u2028第二行\tdhh\t\t4\n你好\tni hao\n", text)
+        val result = PhraseImport.parse(text)
+        assertEquals(entries, result.entries)
+        assertEquals(entries.map { places[it.code] }, result.lines.map { it.place })
+        assertEquals(emptyList<String>(), result.skipped)
+    }
+
     @Test fun messageListsTheFirstSkippedLines() {
         assertEquals("已导入 2 条短语", PhraseImport.message(2, 0, emptyList()))
         assertEquals("已导入 0 条短语，1 条已经有了，跳过 6 行（没有编码，或编码不是字母）：a、b、c、d、e…",

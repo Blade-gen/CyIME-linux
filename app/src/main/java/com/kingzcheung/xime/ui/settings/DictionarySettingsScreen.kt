@@ -171,6 +171,9 @@ private fun CustomPhraseTabContent(
     // 从文件导入短语（#298）：每行「短语 Tab 编码 Tab 排序 Tab 固定在第几位」的文本，Gboard 个人词库，搜狗/QQ 短语。
     val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri -> uri?.let(viewModel::importPhrases) }
+    // 导出我的短语：和导入同一种格式，再导入原样还原（排序、固定位置都在）。
+    val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/plain")) { uri -> uri?.let(viewModel::exportPhrases) }
     LazyColumn(state = listState, modifier = Modifier.settingsGutterScroll(listState).fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp)) {
         item {
@@ -179,8 +182,13 @@ private fun CustomPhraseTabContent(
         }
         item(key = "phrase_import") {
             Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                TextButton(onClick = { importLauncher.launch(arrayOf("text/*")) },
-                    modifier = Modifier.testTag("phrase-import")) { Text("从文件导入短语") }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { importLauncher.launch(arrayOf("text/*")) },
+                        modifier = Modifier.testTag("phrase-import")) { Text("从文件导入短语") }
+                    if (uiState.entries.isNotEmpty())
+                        TextButton(onClick = { exportLauncher.launch("我的短语.txt") },
+                            modifier = Modifier.testTag("phrase-export")) { Text("导出短语") }
+                }
                 Text(uiState.importMessage ?: PHRASE_FILE_FORMAT,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

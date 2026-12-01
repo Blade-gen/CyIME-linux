@@ -41,7 +41,7 @@ data class CustomPhraseUiState(
     val pinRows: List<PinGroups.Row> = emptyList(),
     /** 当前方案的组名，给「当前方案」筛选用。 */
     val currentPinGroup: String = "",
-    /** 从文件导入短语以后的结果（#298）；没导入过是 null。 */
+    /** 从文件导入、导出短语以后的结果（#298）；没导入导出过是 null。 */
     val importMessage: String? = null,
 )
 
@@ -208,6 +208,25 @@ class CustomPhraseViewModel(application: Application) : AndroidViewModel(applica
             _uiState.update {
                 it.copy(importMessage = com.kingzcheung.xime.settings.PhraseImport.message(
                     plan.added.size, plan.existing, result.skipped, plan.updated.size, pinned, result.badPlaces))
+            }
+        }
+    }
+
+    /** 导出我的短语到文件：每行「短语 Tab 编码 Tab 排序 Tab 固定在第几位」，再导入原样还原。 */
+    fun exportPhrases(uri: android.net.Uri) {
+        viewModelScope.launch {
+            loadPins()
+            val entries = _uiState.value.entries
+            val pinned = entries.count { placeOf(it) != null }
+            val ok = withContext(Dispatchers.IO) {
+                val text = com.kingzcheung.xime.settings.PhraseImport.export(entries, ::placeOf)
+                runCatching {
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) } != null
+                }.getOrDefault(false)
+            }
+            _uiState.update {
+                it.copy(importMessage = if (!ok) "无法写入文件"
+                    else "已导出 ${entries.size} 条短语" + if (pinned > 0) "，其中 $pinned 条固定了位置" else "")
             }
         }
     }

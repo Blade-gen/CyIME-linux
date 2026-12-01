@@ -2,7 +2,7 @@ package com.kingzcheung.xime.settings
 
 /**
  * 「我的短语」从文件批量导入（#298：Gboard 个人词库里「小米SU7」「Bootloader模式」这类中英混合词，
- * 词库导入收不了，只能一条条手加短语）。
+ * 词库导入收不了，只能一条条手加短语）和导出。
  *
  * 认三种文件：
  * - Gboard 导出的个人词库（第一行 `# Gboard Dictionary`）：每行「快捷码 Tab 词 Tab 语言」，快捷码当编码；
@@ -11,6 +11,7 @@ package com.kingzcheung.xime.settings
  *   不用 Tab 时用逗号隔开。只填固定位置时排序那一列留空：`短语 Tab 编码 Tab Tab 3`。
  * 编码只收字母（可带空格、隔音符 '），转成小写；没有编码或编码里有别的字符的行跳过，并列出来。
  * 固定位置只认 1–[MAX_PLACE]，其它数字这条照样导入，只是不固定。
+ * [export] 写出的就是第三种，再导入原样还原（排序、固定位置都在）。
  */
 object PhraseImport {
     /** 「固定在第几位」最多到这里，和引擎（candidate_pins.h kMaxPlace）一致。 */
@@ -113,6 +114,23 @@ object PhraseImport {
         val existing = touched.count { it !in updated && (current[it].word to current[it].code) !in pinnedKeys }
         return Plan(added, updated, pins.values.toList(), existing)
     }
+
+    /**
+     * 导出：每行「短语 Tab 编码 Tab 排序 Tab 固定在第几位」，没有的留空，和 [parse] 的第三种一样，再导入原样还原。
+     * [placeOf] 给出一条短语现在固定在第几位（没固定 null）。
+     */
+    fun export(entries: List<DictEntry>, placeOf: (DictEntry) -> Int?): String = buildString {
+        append(EXPORT_HEADER).append('\n')
+        for (entry in entries) {
+            val place = placeOf(entry)
+            append(entry.word).append('\t').append(entry.code)
+            if (entry.weight != null || place != null) append('\t').append(entry.weight?.toString().orEmpty())
+            if (place != null) append('\t').append(place)
+            append('\n')
+        }
+    }
+
+    const val EXPORT_HEADER = "# 短语\t编码\t排序\t固定在第几位"
 
     /** 导入以后显示的一句话；跳过的行列出前 [SHOWN_SKIPPED] 行。 */
     fun message(added: Int, existing: Int, skipped: List<String>, updated: Int = 0, pinned: Int = 0, badPlaces: Int = 0): String = buildString {
