@@ -341,7 +341,8 @@ internal fun rememberImeKeyboardCallbacks(
             onUpdateQuickActions = { layout ->
                 SettingsPreferences.setQuickActions(service, layout)
                 service.uiState.value = service.uiState.value.copy(
-                    toolbarButtons = layout.toolbar, menuButtons = layout.menu)
+                    toolbarButtons = layout.toolbar, menuButtons = layout.menu,
+                    bottomButtons = if (SettingsPreferences.isBottomRowEnabled(service)) layout.bottom else emptyList())
             },
             onKeyboardModeChange = { chineseMode ->
                 if (service.isChineseMode != chineseMode) {

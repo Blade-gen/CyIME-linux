@@ -50,6 +50,9 @@ import com.kingzcheung.xime.ui.keyboard.ToolbarButtonIcon
 fun ToolbarCustomizeView(
     toolbarButtons: List<String>,
     menuButtons: List<String> = emptyList(),
+    /** 键盘下方那排按钮；[bottomRowEnabled] 为 false 时没有这一区。 */
+    bottomButtons: List<String> = emptyList(),
+    bottomRowEnabled: Boolean = false,
     pluginButtons: List<ToolbarButtonItem.Plugin> = emptyList(),
     keyTextColor: Color,
     backgroundColor: Color,
@@ -65,24 +68,27 @@ fun ToolbarCustomizeView(
     val allButtons = ToolbarButton.CUSTOMIZABLE.map { ToolbarButtonItem.Builtin(it) } +
         ToolbarBlanks.ALL_IDS.map { ToolbarButtonItem.Blank(it) } + pluginButtons
     val itemById = allButtons.associateBy { it.id }
-    val saved = QuickActionLayout.normalize(toolbarButtons.filter { it in itemById }, menuButtons.filter { it in itemById })
+    val saved = QuickActionLayout.normalize(toolbarButtons.filter { it in itemById }, menuButtons.filter { it in itemById },
+        if (bottomRowEnabled) bottomButtons.filter { it in itemById } else emptyList())
     val hidden = allButtons.map { it.id }.filterNot { it == QuickActionLayout.PINNED || isShown(it) }.toSet()
-    val layout = QuickActionLayout(saved.toolbar - hidden, saved.menu - hidden)
+    val layout = QuickActionLayout(saved.toolbar - hidden, saved.menu - hidden, saved.bottom - hidden)
     // 空位：已经放出去的照列，「不使用」里只列一个；拖出去保存后下一个顶上来（rememberDragOrder 跟着新列表换）。
-    val pool = ToolbarBlanks.keepOneFree(allButtons.map { it.id }.filterNot { it in hidden }, saved.toolbar + saved.menu)
-    val dragOrder = rememberDragOrder(layout.editorOrder(pool)) { order ->
+    val pool = ToolbarBlanks.keepOneFree(allButtons.map { it.id }.filterNot { it in hidden },
+        saved.toolbar + saved.menu + saved.bottom)
+    val dragOrder = rememberDragOrder(layout.editorOrder(pool, withBottom = bottomRowEnabled)) { order ->
         onUpdateQuickActions?.invoke(QuickActionLayout.restoreHidden(QuickActionLayout.fromEditorOrder(order), saved, hidden))
     }
     val order = dragOrder.order
-    val menuCount = (order.indexOf(QuickActionLayout.UNUSED_DIVIDER) - order.indexOf(QuickActionLayout.MENU_DIVIDER) - 1)
-        .coerceAtLeast(0)
+    val menuEnd = order.indexOf(QuickActionLayout.BOTTOM_DIVIDER).takeIf { it >= 0 } ?: order.indexOf(QuickActionLayout.UNUSED_DIVIDER)
+    val menuCount = (menuEnd - order.indexOf(QuickActionLayout.MENU_DIVIDER) - 1).coerceAtLeast(0)
     val rowColor = lerp(keyBgColor, keyTextColor, .04f)
 
     Column(modifier.fillMaxWidth().keyboardPanelBackground(backgroundColor).padding(bottom = bottomPaddingDp.dp)) {
         // 和剪贴板一样：按住标题栏往上拉把面板拉高，多露出几行；列表在最上面时往下拉收回。
         Row(Modifier.fillMaxWidth().clipboardPanelExpandGesture().height(50.dp).padding(horizontal = 12.dp)
             .testTag("quick-actions-header"), verticalAlignment = Alignment.CenterVertically) {
-            Text("排列工具栏与菜单", color = keyTextColor, fontSize = 16.sp, modifier = Modifier.weight(1f))
+            Text(if (bottomRowEnabled) "排列工具栏、菜单和下方那排" else "排列工具栏与菜单", color = keyTextColor, fontSize = 16.sp,
+                modifier = Modifier.weight(1f))
             Box(Modifier.size(32.dp).clip(CircleShape).background(lerp(keyBgColor, accentColor, .25f))
                 .clickable(onClick = onDismiss).testTag("quick-actions-done"), contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.Check, contentDescription = "完成", tint = keyTextColor, modifier = Modifier.size(22.dp))
@@ -102,8 +108,13 @@ fun ToolbarCustomizeView(
                         SectionHeader("菜单", if (menuCount > 8) "共 $menuCount 项，超过 8 项会分页" else "点开工具栏右侧菜单时显示",
                             keyTextColor)
                     }
+                    QuickActionLayout.BOTTOM_DIVIDER -> Box(dragOrderItem(dragOrder, id, enabled = false)) {
+                        SectionHeader("键盘下方那排", "竖屏、屏幕够高时显示在按键下面；横屏、悬浮时这几个放进菜单。可以用「空位」占格",
+                            keyTextColor)
+                    }
                     QuickActionLayout.UNUSED_DIVIDER -> Box(dragOrderItem(dragOrder, id, enabled = false)) {
-                        SectionHeader("不使用", "“设置”必须保留在工具栏或菜单中", keyTextColor)
+                        SectionHeader("不使用", if (bottomRowEnabled) "“设置”必须保留在工具栏、菜单或下方那排中"
+                            else "“设置”必须保留在工具栏或菜单中", keyTextColor)
                     }
                     else -> {
                         val item = itemById[id] ?: return@items

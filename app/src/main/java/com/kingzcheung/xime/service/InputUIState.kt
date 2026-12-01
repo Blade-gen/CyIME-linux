@@ -63,6 +63,8 @@ data class InputUIState(
     val t9SelectedCandidatePinyin: String = "",
     val toolbarButtons: List<String> = ToolbarButton.DEFAULT_VISIBLE.map { it.id },
     val menuButtons: List<String> = ToolbarButton.DEFAULT_MENU.map { it.id },
+    /** 键盘下方那排按钮（开关关着时为空，见 SettingsPreferences.getBottomButtons）。 */
+    val bottomButtons: List<String> = emptyList(),
     /** 已启用插件声明的工具栏按钮（候选池）。渲染时与内置按钮合并，插件禁用/卸载后自动不显示。 */
     val toolbarPluginButtons: List<ToolbarButtonItem.Plugin> = emptyList(),
     val isCompact: Boolean = false,

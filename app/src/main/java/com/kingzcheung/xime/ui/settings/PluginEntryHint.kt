@@ -25,11 +25,12 @@ internal fun pluginEntryHint(context: Context, info: PluginInfo?, enabled: Boole
     return pluginEntryHintText(button.label.ifBlank { info.name }, place)
 }
 
-/** [place]：toolbar / menu / unused；null = 插件没启用。 */
+/** [place]：toolbar / menu / bottom / unused；null = 插件没启用。 */
 internal fun pluginEntryHintText(label: String, place: String?): String = when (place) {
     null -> "入口：打开开关后，键盘菜单 › $label"
     "toolbar" -> "入口：键盘工具栏 › $label"
     "menu" -> "入口：键盘菜单 › $label"
+    "bottom" -> "入口：键盘下方那排按钮 › $label"
     else -> "入口：键盘菜单 › 排列，把「$label」拖进工具栏或菜单"
 }
 

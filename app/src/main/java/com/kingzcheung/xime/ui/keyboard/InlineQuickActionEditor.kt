@@ -91,7 +91,8 @@ internal class InlineQuickActionEditor(private val motionScope: CoroutineScope? 
         original = saved
         toolbar = visibleToolbar
         menu = visibleMenu
-        unused = available.distinct().filter { it !in saved.toolbar && it !in saved.menu }
+        // 底部按钮栏里的不在这里编辑（菜单里直接编辑只管工具栏和菜单），也不列进「不使用」，保存时原样留着。
+        unused = available.distinct().filter { it !in saved.toolbar && it !in saved.menu && it !in saved.bottom }
         hidden = (saved.toolbar + saved.menu).toSet() - (toolbar + menu).toSet()
         bounds.clear()
         coordinates.clear()
@@ -117,7 +118,7 @@ internal class InlineQuickActionEditor(private val motionScope: CoroutineScope? 
     }
 
     fun finish(): QuickActionLayout {
-        val result = QuickActionLayout.restoreHidden(QuickActionLayout(toolbar, menu), original, hidden)
+        val result = QuickActionLayout.restoreHidden(QuickActionLayout(toolbar, menu, original.bottom), original, hidden)
         cancel()
         return result
     }

@@ -4364,3 +4364,8 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 电脑：在电脑上选“使用二维码连接”再扫。手机、平板：在它的「让其他手机或平板连接本机」里点「显示连接二维码」再扫。	Computer: choose “Connect with QR code” on it, then scan. Phone or tablet: on it, open “Let other phones or tablets connect to this one”, tap “Show connection QR code”, then scan.
 连电脑、手机或平板，用上面的「扫码连接」。	To connect a computer, phone or tablet, use “Scan to connect” above.
 加入别的设备的同步：在那台设备点「显示同步码」，用上面的「扫码连接」扫，或粘贴到这里。不填就新建。	To join another device's sync, tap “Show sync code” there, then scan it with “Scan to connect” above or paste it here. Leave empty to start a new one.
+点「编辑排列」后拖动按钮，点勾号保存。按钮少又想靠边时，拖几个「空位」占住其他格。	Tap “Edit order”, drag buttons, then tap ✓ to save. To push a few buttons to one side, fill the other slots with “Blank”.
+空位	Blank
+键盘下方加一排按钮	Extra button row below the keys
+竖屏、屏幕够高时在按键下面多一排按钮，键盘加高这一排；放什么在「编辑排列」里拖。横屏、悬浮时这几个放进菜单	In portrait, when the screen is tall enough, adds a row of buttons below the keys and makes the keyboard that much taller; choose the buttons in “Edit order”. In landscape or floating mode they move into the menu
+入口：键盘下方那排按钮 › {0}	Entry: button row below the keys › {0}

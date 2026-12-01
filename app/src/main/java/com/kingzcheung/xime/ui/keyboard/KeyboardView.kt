@@ -1213,16 +1213,22 @@ fun KeyboardView(
         }
         // 无痕只在它自己的位置（工具栏或菜单）显示开启状态，不额外插入图标。
         val toolbarQuickActions = (if (inlineEditor.active) inlineEditor.toolbar else state.toolbarButtons).mapNotNull(::quickAction)
-        val menuQuickActions = (if (inlineEditor.active) inlineEditor.menu else state.menuButtons).mapNotNull(::quickAction)
+        // 底部按钮栏开着却显示不出来（横屏、悬浮、高度不够）时，那几个按钮放进菜单「排列」前面；直接编辑时不放（底部那排原样保留）。
+        val bottomShown = state.bottomRowDp > 0
+        val menuQuickActions = (if (inlineEditor.active) inlineEditor.menu
+            else if (bottomShown) state.menuButtons
+            else QuickActionLayout.menuWithBottom(state.menuButtons, state.bottomButtons)).mapNotNull(::quickAction)
+        val bottomQuickActions = if (bottomShown) state.bottomButtons.mapNotNull(::quickAction) else emptyList()
         val unusedQuickActions = if (inlineEditor.active) inlineEditor.unused.mapNotNull(::quickAction) else emptyList()
         val startInlineEditing: (() -> Unit)? = callbacks.onUpdateQuickActions?.takeIf { inlineEditingEnabled }?.let { {
             toolbarFeedback()
-            inlineEditor.start(QuickActionLayout(state.toolbarButtons, state.menuButtons),
-                toolbarQuickActions.map { it.item.id }, menuQuickActions.map { it.item.id },
+            inlineEditor.start(QuickActionLayout(state.toolbarButtons, state.menuButtons, state.bottomButtons),
+                toolbarQuickActions.map { it.item.id }, state.menuButtons.mapNotNull(::quickAction).map { it.item.id },
                 (ToolbarButton.CUSTOMIZABLE.map { it.id } + state.toolbarPluginButtons.map { it.id })
                     .distinct().filter { quickAction(it) != null } +
                     // 「不使用」里放一个空位，可以加进菜单当占位。
-                    listOfNotNull(com.kingzcheung.xime.keyboard.ToolbarBlanks.nextFree(state.toolbarButtons + state.menuButtons)))
+                    listOfNotNull(com.kingzcheung.xime.keyboard.ToolbarBlanks.nextFree(
+                        state.toolbarButtons + state.menuButtons + state.bottomButtons)))
         } }
         // 面板高度包含工具栏/候选栏；按键区只分配剩余高度。
         // Service 以整张卡片顶部上报避让区域，不能只上报按键区。
@@ -2563,6 +2569,47 @@ fun KeyboardView(
             // 按住空格说话时键区右上角浮出的锁按钮（SpaceVoiceLock）：最上面一层，不接触摸、不占布局。
             SpaceVoiceLockLayer(spaceVoiceLock, accentColor, keyBgColor, Modifier.matchParentSize().zIndex(30f))
             }
+            // 键盘下方那排按钮（用户 12-01，默认关）：键盘已按 bottomRowDp 加高，按键区高度不变。
+            // 这一排贴着卡片底边（导航条那一条上面）；底部留白照旧在按键区里，也就是按键和这一排之间。
+            if (state.bottomRowDp > 0) {
+                val editingInline = inlineEditor.active
+                val bottomLayout = QuickActionLayout(state.toolbarButtons, state.menuButtons, state.bottomButtons)
+                // 菜单里直接编辑只管工具栏和菜单：这一排变淡、不接触摸，也不当拖放目标（不把编辑器传进去）。
+                CompositionLocalProvider(LocalInlineQuickActionEditor provides null) {
+                    KeyboardBottomButtonRow(
+                        actions = bottomQuickActions,
+                        visuals = CandidateBarVisuals(
+                            backgroundColor = Color.Transparent,
+                            textColor = candidateTextColor,
+                            dividerColor = dividerColor,
+                            accentColor = accentColor,
+                            selectedTextColor = candidateSelectedTextColor,
+                            isDarkTheme = state.isDarkTheme,
+                            preeditBackgroundColor = keyBgColor,
+                        ),
+                        voiceAmplitude = voiceAmplitudeState.value,
+                        voiceState = state.voiceRecognitionState,
+                        // 长按两秒拖动换位后保存；这个键盘上没显示的（别的键盘专用、语音关着时的麦克风）按原位置放回。
+                        onReorder = if (editingInline) null else callbacks.onUpdateQuickActions?.let { save ->
+                            { ids: List<String> ->
+                                save(QuickActionLayout.restoreHidden(
+                                    QuickActionLayout(bottomLayout.toolbar, bottomLayout.menu, ids), bottomLayout,
+                                    bottomLayout.bottom.toSet() - ids.toSet()))
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(state.bottomRowDp.dp)
+                            .graphicsLayer { alpha = if (editingInline) .38f else 1f }
+                            .then(if (editingInline) Modifier.clearAndSetSemantics {}.pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                            .changes.forEach { it.consume() }
+                                    }
+                                }
+                            } else Modifier),
+                    )
+                }
+            }
 
             val configuration = LocalConfiguration.current
             val isLandscapeBottom = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -2815,6 +2862,9 @@ fun KeyboardView(
                     is OverlayRoute.ToolbarCustomize -> ToolbarCustomizeView(
                         toolbarButtons = state.toolbarButtons,
                         menuButtons = state.menuButtons,
+                        // 开着底部按钮栏时多一个「底部按钮栏」区（横屏等显示不出来时也照样能排，竖屏用）。
+                        bottomButtons = state.bottomButtons,
+                        bottomRowEnabled = com.kingzcheung.xime.settings.SettingsPreferences.isBottomRowEnabled(LocalContext.current),
                         // 排列页只列当前键盘工具栏／菜单里真会出现的入口，与菜单一致。
                         isShown = { quickAction(it) != null },
                         pluginButtons = state.toolbarPluginButtons,
