@@ -147,11 +147,13 @@ fun KeyboardLayout(
     val doublePinyin = uiState.inputProfile.scheme == com.kingzcheung.xime.settings.InputScheme.DOUBLE_PINYIN
     val neighborCorrection = !isAsciiMode && LocalKeyboardInputPreferences.current.neighborCorrection
     val doublePinyinCorrection = LocalKeyboardInputPreferences.current.doublePinyinCorrection
-    val geometry = remember(cfgVer, keyRows, neighborCorrection, doublePinyin, doublePinyinCorrection, uiState.currentSchemaId, splitKeyboard) {
-        LetterGeometry { encoded ->
+    // 注音键帽是注音符号：按大千键码量键位（ZhuyinKeys.neighborGeometry），同样跟「邻键纠错」。
+    val zhuyinNeighbors = !isAsciiMode && uiState.inputProfile.layout.kind == com.kingzcheung.xime.settings.LayoutKind.ZHUYIN
+    val geometry = remember(cfgVer, keyRows, neighborCorrection, doublePinyin, doublePinyinCorrection, uiState.currentSchemaId, splitKeyboard, zhuyinNeighbors) {
+        LetterGeometry({ encoded ->
             callbacks.onLetterNeighbors?.invoke(uiState.currentSchemaId,
                 com.kingzcheung.xime.keyboard.letterNeighborsForEngine(encoded, neighborCorrection, doublePinyin, doublePinyinCorrection))
-        }
+        }, if (zhuyinNeighbors) com.kingzcheung.xime.service.ZhuyinKeys.neighborGeometry else null)
     }
     DisposableEffect(geometry) {
         callbacks.onLetterNeighbors?.invoke(uiState.currentSchemaId, "")

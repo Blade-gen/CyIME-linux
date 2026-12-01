@@ -40,4 +40,17 @@ internal object ZhuyinKeys {
 
     /** 声调只跟在音节后面：没打字、刚打过声调或分隔符时不收。 */
     fun takesTone(input: String): Boolean = input.isNotEmpty() && input.last() !in TONES && input.last() != '\''
+
+    /** 参与邻键纠错的 37 个注音符号键的大千键码（声调键不纠，也不拿来替换）。 */
+    private val CORRECTED_CODES: Set<Char> = CODES.filterNot { it in TONES }.toSet()
+
+    /**
+     * 注音邻键纠错（yuzlyn 12-01：ㄋㄢˊㄙㄥ 打错一个键出不了「難用」，Gboard 出）：屏幕注音键盘量出来的键位，
+     * 按大千键码编成引擎的邻键表，和 26 键全拼一样由 librime 的 NearSearchCorrector 按位置纠一个键。
+     * 键码里有 ;（ㄤ），条目用换行分隔。没开「邻键纠错」、实体键盘时不交（KeyboardLayout、ImeKeyRouter）。
+     */
+    val neighborGeometry = com.kingzcheung.xime.keyboard.SpellingKeyGeometry(
+        code = { key -> code(key)?.takeIf { it in CORRECTED_CODES } },
+        encode = { keys -> com.kingzcheung.xime.keyboard.encodeKeyNeighbors(keys, CORRECTED_CODES, "\n") },
+    )
 }

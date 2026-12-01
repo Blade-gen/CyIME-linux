@@ -5,11 +5,24 @@ import kotlin.math.hypot
 /** Measured keycaps, not a QWERTY table: reordered layouts and split gaps matter. */
 data class LetterKeyRect(val x: Float, val y: Float, val width: Float, val height: Float)
 
-fun encodeLetterNeighbors(keys: Map<Char, LetterKeyRect>): String {
-    if (keys.keys != ('a'..'z').toSet() || keys.values.any {
+/**
+ * 键帽不是字母、方案按别的键码拼写的键盘（注音）：[code] 把键帽换成方案键码（不参与纠错的键给 null），
+ * [encode] 把量好的键码位置编成交给引擎的邻键表。这些键不进 LetterGeometry.snapshot（滑行只认 26 个字母）。
+ */
+class SpellingKeyGeometry(val code: (String) -> Char?, val encode: (Map<Char, LetterKeyRect>) -> String)
+
+fun encodeLetterNeighbors(keys: Map<Char, LetterKeyRect>): String =
+    encodeKeyNeighbors(keys, ('a'..'z').toSet(), ";")
+
+/**
+ * [keys] 正好是 [expected] 这些键时，每个键按量出来的位置列出最近的几个（最多 6 个），条目用 [separator] 隔开；
+ * 缺键或量出怪值时给空串（引擎不纠）。键码里有 ; 的键盘（注音大千 ㄤ）用换行分隔，见 librime 的 RefreshNeighbors。
+ */
+fun encodeKeyNeighbors(keys: Map<Char, LetterKeyRect>, expected: Set<Char>, separator: String): String {
+    if (keys.keys != expected || keys.values.any {
         !it.x.isFinite() || !it.y.isFinite() || !it.width.isFinite() || !it.height.isFinite() || it.width <= 0f || it.height <= 0f
     }) return ""
-    return keys.toSortedMap().entries.joinToString(";") { (letter, a) ->
+    return keys.toSortedMap().entries.joinToString(separator) { (letter, a) ->
         val near = keys.entries.asSequence().filter { it.key != letter }.map { (other, b) ->
             val dx = ((b.x + b.width / 2) - (a.x + a.width / 2)) / ((a.width + b.width) / 2)
             val dy = ((b.y + b.height / 2) - (a.y + a.height / 2)) / ((a.height + b.height) / 2)

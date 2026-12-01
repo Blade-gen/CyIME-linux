@@ -158,4 +158,40 @@ class ZhuyinKeysTest {
         assertFalse(zhuyinKeyIsCode("˙", false, InputProfiles.describe("rime_ice")))
         assertFalse(zhuyinKeyIsCode("，", false, zhuyin))
     }
+
+    /**
+     * 注音邻键纠错（yuzlyn 12-01：ㄋㄢˊㄙㄥ 出不了「難用」）：按屏幕注音键盘的排法（第一排 11 键，二三排缩进半键，
+     * 第四排 10 键加一键半删除键）量出的键位编成引擎的邻键表。键是大千键码，换行分隔（ㄤ 的键码是 ;），声调键不进表。
+     */
+    @Test fun `zhuyin neighbour map is built from the on-screen key positions, tones left out`() {
+        val rows = KeysConfigHelper.parseKeyboardLayoutYamlText(repoFile("src/main/assets/xime.yaml").readText(), "zhuyin")!!
+        val geometry = ZhuyinKeys.neighborGeometry
+        val keys = mutableMapOf<Char, com.kingzcheung.xime.keyboard.LetterKeyRect>()
+        var encoded = ""
+        rows.forEachIndexed { row, caps ->
+            val width = if (row == 3) 110f / 11.5f else 10f
+            val start = if (row == 1 || row == 2) 5f else 0f
+            caps.forEachIndexed { col, cap ->
+                val code = geometry.code(cap) ?: return@forEachIndexed
+                keys[code] = com.kingzcheung.xime.keyboard.LetterKeyRect(start + col * width, row * 14f, width, 14f)
+                encoded = geometry.encode(keys)
+            }
+        }
+        assertEquals("声调 ˊˇˋ˙ 不纠", 37, keys.size)
+        for (tone in listOf("ˊ", "ˇ", "ˋ", "˙")) assertNull(geometry.code(tone))
+        val near = encoded.split('\n').associate { it[0] to it.substring(2) }
+        assertEquals(37, near.size)
+        // ㄙ(n) 和 ㄩ(m) 在第四排挨着：按偏了要能互纠。
+        assertTrue(near.getValue(ZhuyinKeys.code("ㄙ")!!).contains(ZhuyinKeys.code("ㄩ")!!))
+        assertTrue(near.getValue(ZhuyinKeys.code("ㄩ")!!).contains(ZhuyinKeys.code("ㄙ")!!))
+        assertTrue(near.getValue(';').isNotEmpty())
+        assertFalse(near.values.any { list -> list.any { ZhuyinKeys.isTone(it) } })
+        // 量得不全（键盘还没排完）时不交。
+        assertEquals("", geometry.encode(keys.filterKeys { it != 'n' }))
+        // 方案要开纠错，librime 才会用这张表。
+        assertTrue(schema.contains("\n  enable_correction: true\n"))
+        assertTrue(schema.contains("\n  cyime_neighbor_correction: true\n"))
+        // 按偏的键不当「只打声母」读（ㄔㄘ 这类两个键原来要 0.2–0.7 秒）。
+        assertTrue(schema.contains("\n  cyime_correct_into_initials: false\n"))
+    }
 }

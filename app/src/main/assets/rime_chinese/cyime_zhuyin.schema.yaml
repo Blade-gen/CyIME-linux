@@ -118,6 +118,14 @@ translator:
   packs:
     - cyime_tw
     - user_simp
+  # 邻键纠错（yuzlyn 12-01：ㄋㄢˊㄩㄥ 按偏成 ㄋㄢˊㄙㄥ 出不了「難用」，Gboard 出）：屏幕注音键盘按量出来的键位交邻键表
+  # （ZhuyinKeys.neighborGeometry，大千键码，声调键不纠），一个音节纠一个键，纠出的词排在照打的后面。
+  # 「邻键纠错」关着、实体键盘时 App 不交键位表，不纠。多键、漏键、顺序纠错没开。
+  # 按偏的键不当「只打声母」读：ㄓㄔㄕㄖㄗㄘㄙ 单打既是整个音节又是所有 zh/ch/sh… 音节的声母，纠到它们上
+  # 会把这些读音全拉进来，ㄔㄘ、ㄔㄕ 这样两个键在电脑上一键要 0.2–0.7 秒（云端实测）。
+  enable_correction: true
+  cyime_neighbor_correction: true
+  cyime_correct_into_initials: false
   # 整句规则同 26 键（tasks-chinese.gradle.kts 检查这一行与 app/data 的语气词、量词表一致）。
   sentence_char_homophones: 4
   sentence_position_penalty: -2.0
