@@ -1050,6 +1050,10 @@ internal fun ToolbarActionButton(
     modifier: Modifier = Modifier,
 ) {
     val inlineEditor = LocalInlineQuickActionEditor.current
+    if (action.item is com.kingzcheung.xime.keyboard.ToolbarButtonItem.Blank) {
+        ToolbarBlankSlot(action.item.id, tint, modifier)
+        return
+    }
     val voiceActive = action.active && action.item.id == "voice"
     // 外圈（胶囊底色）固定，内圈只跟随实时音量；峰值按分贝映射，正常说话也能明显撑开。
     val voiceLevel by animateFloatAsState(
@@ -1115,6 +1119,23 @@ internal fun ToolbarActionButton(
         }
         ToolbarButtonIcon(action.item, tint = iconTint, modifier = Modifier.size(22.dp * LocalCandidateSizeFactor.current), active = action.active)
     }
+    }
+}
+
+/**
+ * 工具栏上的空位：和按钮占一样宽的一格，平时什么都不画、不能点、读屏跳过；
+ * 在菜单里直接编辑时画出虚线框，才拖得动（拖动、排位和按钮走同一套）。
+ */
+@Composable
+private fun ToolbarBlankSlot(id: String, tint: Color, modifier: Modifier) {
+    val inlineEditor = LocalInlineQuickActionEditor.current
+    Box(modifier.widthIn(min = 36.dp).height(40.dp).inlineQuickActionTarget(id)
+        .graphicsLayer { alpha = if (inlineEditor?.dragging == id) 0f else 1f }
+        .clearAndSetSemantics { }.testTag("toolbar-blank:$id"),
+        contentAlignment = Alignment.Center) {
+        if (inlineEditor?.active == true) {
+            BlankSlotIcon(tint.copy(alpha = .7f), Modifier.inlineQuickActionMotion(id).size(28.dp))
+        }
     }
 }
 
@@ -2778,7 +2799,7 @@ private fun ToolbarHalf(
             persist(if (rightSide) left.map { it.item.id } + ids else ids + right.map { it.item.id })
         }
     }
-    ReorderableToolbar(mine, visuals.accentColor, save, modifier = Modifier.fillMaxSize(), followAlignment = false) { action ->
+    ReorderableToolbar(mine, visuals.accentColor, save, modifier = Modifier.fillMaxSize()) { action ->
         ToolbarActionButton(action, visuals, tint, amplitude, voiceState, modifier = Modifier.fillMaxWidth())
     }
 }

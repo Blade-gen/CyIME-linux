@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kingzcheung.xime.keyboard.QuickActionLayout
+import com.kingzcheung.xime.keyboard.ToolbarBlanks
 import com.kingzcheung.xime.keyboard.ToolbarButton
 import com.kingzcheung.xime.keyboard.ToolbarButtonItem
 import com.kingzcheung.xime.ui.keyboard.ToolbarButtonIcon
@@ -61,12 +62,15 @@ fun ToolbarCustomizeView(
     /** 当前键盘工具栏／菜单里会出现的入口；其他键盘专用的不列出，保存时保留原位（见 [QuickActionLayout.restoreHidden]）。 */
     isShown: (String) -> Boolean = { true },
 ) {
-    val allButtons = ToolbarButton.CUSTOMIZABLE.map { ToolbarButtonItem.Builtin(it) } + pluginButtons
+    val allButtons = ToolbarButton.CUSTOMIZABLE.map { ToolbarButtonItem.Builtin(it) } +
+        ToolbarBlanks.ALL_IDS.map { ToolbarButtonItem.Blank(it) } + pluginButtons
     val itemById = allButtons.associateBy { it.id }
     val saved = QuickActionLayout.normalize(toolbarButtons.filter { it in itemById }, menuButtons.filter { it in itemById })
     val hidden = allButtons.map { it.id }.filterNot { it == QuickActionLayout.PINNED || isShown(it) }.toSet()
     val layout = QuickActionLayout(saved.toolbar - hidden, saved.menu - hidden)
-    val dragOrder = rememberDragOrder(layout.editorOrder(allButtons.map { it.id }.filterNot { it in hidden })) { order ->
+    // 空位：已经放出去的照列，「不使用」里只列一个；拖出去保存后下一个顶上来（rememberDragOrder 跟着新列表换）。
+    val pool = ToolbarBlanks.keepOneFree(allButtons.map { it.id }.filterNot { it in hidden }, saved.toolbar + saved.menu)
+    val dragOrder = rememberDragOrder(layout.editorOrder(pool)) { order ->
         onUpdateQuickActions?.invoke(QuickActionLayout.restoreHidden(QuickActionLayout.fromEditorOrder(order), saved, hidden))
     }
     val order = dragOrder.order
@@ -90,7 +94,7 @@ fun ToolbarCustomizeView(
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item(key = "#toolbar") {
-                SectionHeader("工具栏", "长按拖动排序；拖过分隔线即移到菜单或不使用", keyTextColor)
+                SectionHeader("工具栏", "长按拖动排序；拖过分隔线即移到菜单或不使用。想让按钮靠边，拖几个「空位」占住其他格", keyTextColor)
             }
             items(order, key = { it }) { id ->
                 when (id) {

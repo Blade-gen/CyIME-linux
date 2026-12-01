@@ -1678,13 +1678,6 @@ object SettingsPreferences {
         getPrefs(context).edit().putBoolean(KEY_INLINE_QUICK_ACTION_EDITING, enabled).apply()
     }
 
-    /** 工具栏按钮不满一行时怎么放（1.16 用户要的）：spread 均分（默认，和以前一样）/ start 靠左 / center 居中 / end 靠右。 */
-    internal const val KEY_TOOLBAR_ALIGNMENT = "toolbar_alignment"
-    fun toolbarAlignment(context: Context): String = getPrefs(context).getString(KEY_TOOLBAR_ALIGNMENT, null) ?: "spread"
-    fun setToolbarAlignment(context: Context, value: String) {
-        getPrefs(context).edit().putString(KEY_TOOLBAR_ALIGNMENT, value).apply()
-    }
-
     internal const val KEY_FLOATING_GEOMETRY_LOCKED = "floating_geometry_locked"
     fun floatingGeometryLocked(context: Context): Boolean = getPrefs(context).getBoolean(KEY_FLOATING_GEOMETRY_LOCKED, false)
     fun setFloatingGeometryLocked(context: Context, locked: Boolean) {

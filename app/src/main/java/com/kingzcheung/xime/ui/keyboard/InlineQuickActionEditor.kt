@@ -312,7 +312,8 @@ internal fun BoxScope.InlineQuickActionOverlay(
     }.size(width, height).zIndex(21f)
         .shadow(6.dp, RoundedCornerShape(12.dp))
         .clearAndSetSemantics { testTag = "quick-action-drag-preview" }, contentAlignment = Alignment.Center) {
-        if (editor.dragFromToolbar) {
+        // 空位在菜单里平时是空格子（MenuItemButton 不画），拿起来时照工具栏那样画虚线框。
+        if (editor.dragFromToolbar || action.item is ToolbarButtonItem.Blank) {
             // 和「排列」面板一样：拿起来的是按钮本身，圆角卡片加阴影，不画椭圆、圆圈描边（他 11-14 要求）。
             Box(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(keyColor),
                 contentAlignment = Alignment.Center) {

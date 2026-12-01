@@ -25,6 +25,34 @@ sealed class ToolbarButtonItem {
         val pluginId: String,
         val action: String,
     ) : ToolbarButtonItem()
+
+    /**
+     * 占位空位（用户 12-01）：只占一格、什么都不画、点了没反应。工具栏只想放一个按钮又想靠边时，
+     * 用几个空位把它挤到边上，不再做「靠左、居中、靠右」这类对齐选项。可以放好几个，id 见 [ToolbarBlanks]。
+     */
+    data class Blank(override val id: String) : ToolbarButtonItem() {
+        override val label: String get() = ToolbarBlanks.LABEL
+    }
+}
+
+/** 空位的 id：blank1…blank[MAX]。每个 id 只能放一处，所以要几个空位就用几个 id。 */
+object ToolbarBlanks {
+    const val LABEL = "空位"
+    private const val PREFIX = "blank"
+    /** 工具栏一屏放不下 12 格以上，够用了。 */
+    const val MAX = 12
+    val ALL_IDS: List<String> = (1..MAX).map { "$PREFIX$it" }
+
+    fun isBlank(id: String): Boolean = id.startsWith(PREFIX) && id.removePrefix(PREFIX).toIntOrNull()?.let { it in 1..MAX } == true
+
+    /** 排列页「不使用」里只列一个还没放出去的空位；放出去以后下一个顶上来，不会一下列出十几个一样的。 */
+    fun nextFree(placed: Collection<String>): String? = ALL_IDS.firstOrNull { it !in placed }
+
+    /** [ids] 里没放出去的空位只留 [placed] 之外的第一个。 */
+    fun keepOneFree(ids: List<String>, placed: Collection<String>): List<String> {
+        val free = nextFree(placed)
+        return ids.filter { !isBlank(it) || it in placed || it == free }
+    }
 }
 
 /**
@@ -36,4 +64,5 @@ fun resolveToolbarButtonItem(
     pluginItems: List<ToolbarButtonItem.Plugin>,
 ): ToolbarButtonItem? =
     ToolbarButton.fromId(id)?.let { ToolbarButtonItem.Builtin(it) }
+        ?: id.takeIf(ToolbarBlanks::isBlank)?.let { ToolbarButtonItem.Blank(it) }
         ?: pluginItems.find { it.id == id }

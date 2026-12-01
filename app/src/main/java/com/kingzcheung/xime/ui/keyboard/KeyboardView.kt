@@ -1168,6 +1168,8 @@ fun KeyboardView(
                         else callbacks.onOpenToolPanel?.invoke(item.pluginId)
                     }
                 })
+                // 空位只占一格：工具栏、菜单里都不画按钮也不能点（见 ToolbarActionButton、MenuItemButton）。
+                is ToolbarButtonItem.Blank -> ({})
             }
             val settingsEntry = com.kingzcheung.xime.ui.settings.menuSettingsEntry(item)
             val openSettings: (() -> Unit)? = settingsEntry?.let { entry -> {
@@ -1218,7 +1220,9 @@ fun KeyboardView(
             inlineEditor.start(QuickActionLayout(state.toolbarButtons, state.menuButtons),
                 toolbarQuickActions.map { it.item.id }, menuQuickActions.map { it.item.id },
                 (ToolbarButton.CUSTOMIZABLE.map { it.id } + state.toolbarPluginButtons.map { it.id })
-                    .distinct().filter { quickAction(it) != null })
+                    .distinct().filter { quickAction(it) != null } +
+                    // 「不使用」里放一个空位，可以加进菜单当占位。
+                    listOfNotNull(com.kingzcheung.xime.keyboard.ToolbarBlanks.nextFree(state.toolbarButtons + state.menuButtons)))
         } }
         // 面板高度包含工具栏/候选栏；按键区只分配剩余高度。
         // Service 以整张卡片顶部上报避让区域，不能只上报按键区。

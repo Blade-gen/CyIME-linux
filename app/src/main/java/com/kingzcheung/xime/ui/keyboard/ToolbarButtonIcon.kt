@@ -19,7 +19,17 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.kingzcheung.xime.keyboard.ToolbarBlanks
 import com.kingzcheung.xime.keyboard.ToolbarButtonItem
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 
 /**
  * 工具栏按钮图标统一渲染：内置按钮用 ImageVector 图标（简繁是画成矢量图标的「简」「繁」字）；
@@ -38,6 +48,8 @@ fun ToolbarButtonIcon(
 ) {
     val ownPluginIcon = (item as? ToolbarButtonItem.Plugin)?.let { ownPluginButtonIcon(it.id) }
     when {
+        // 空位：虚线方框，只在排列页、编辑中的工具栏和菜单里画出来，好让人看见、拖得动；平时工具栏上那一格什么都不画。
+        item is ToolbarButtonItem.Blank -> BlankSlotIcon(tint, modifier)
         // 简繁：图标是当前输出的字「简」或「繁」（用户 2026-11-11），画成矢量图标，和旁边图标一样高（11-17）。
         item is ToolbarButtonItem.Builtin && item.button == com.kingzcheung.xime.keyboard.ToolbarButton.TRADITIONAL -> Icon(
             imageVector = if (active) com.kingzcheung.xime.keyboard.TraditionalGlyphIcon
@@ -84,6 +96,22 @@ fun ToolbarButtonIcon(
                 }
             }
         }
+    }
+}
+
+/** 空位的图标：比普通图标小一圈的虚线圆角方框。 */
+@Composable
+internal fun BlankSlotIcon(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.semantics { contentDescription = ToolbarBlanks.LABEL }) {
+        val inset = size.minDimension * .18f
+        val stroke = 1.5.dp.toPx()
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(inset, inset),
+            size = Size(size.width - inset * 2, size.height - inset * 2),
+            cornerRadius = CornerRadius(3.dp.toPx()),
+            style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.5.dp.toPx()))),
+        )
     }
 }
 

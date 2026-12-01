@@ -37,4 +37,5 @@ internal fun menuSettingsEntry(item: ToolbarButtonItem): SettingsSearchEntry? = 
     is ToolbarButtonItem.Builtin ->
         MenuSettingsTitles[item.button]?.let { label -> SettingsSearchIndex.firstOrNull { it.title == label } }
     is ToolbarButtonItem.Plugin -> SettingsSearchEntry(item.label, "", pluginPageRoute(item.pluginId), anchor = null)
+    is ToolbarButtonItem.Blank -> null
 }

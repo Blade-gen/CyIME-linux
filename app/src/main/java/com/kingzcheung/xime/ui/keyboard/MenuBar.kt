@@ -48,6 +48,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.contentDescription
@@ -151,6 +152,12 @@ fun MenuItemButton(
     isLandscape: Boolean = false
 ) {
     val inlineEditor = LocalInlineQuickActionEditor.current
+    // 空位：平时是一个空格子（不画底、不能点、读屏跳过）；直接编辑时照普通格子画（虚线框 + 「空位」），才拖得动。
+    if (item.toolbarItem is ToolbarButtonItem.Blank && inlineEditor?.active != true) {
+        Box(modifier.onGloballyPositioned { inlineEditor?.registerMenuSize(it.boundsInRoot()) }
+            .clearAndSetSemantics { })
+        return
+    }
     val on = item.selected == true
     // 开了玻璃，格子和按键是同一种玻璃键帽（同一个透明度，透出后面）；原来一直是不透明的键色，
     // 玻璃键盘上一整块实心格子（用户 11-09）。
