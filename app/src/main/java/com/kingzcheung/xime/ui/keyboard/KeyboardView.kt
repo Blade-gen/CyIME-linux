@@ -3040,6 +3040,7 @@ private class PinCardAction(val label: String, val tag: String, val icon: PinCar
 @Composable
 private fun CandidatePinCard(word: String, note: String?, actions: List<PinCardAction>, modifier: Modifier,
     onCancel: () -> Unit, parts: List<String>?, onPart: (Int) -> Unit) {
+    SplitGapTouchCover()
     val cardColors = keyboardCardColors()
     val tag = "forget-learning-confirm"
     Box(
@@ -3134,6 +3135,7 @@ internal fun KeyboardConfirmCard(title: String, message: String, confirmLabel: S
     extra2Label: String? = null, onExtra2: () -> Unit = {},
     /** 长按首选整句时拆出的词；点一个只重选它。 */
     parts: List<String>? = null, onPart: (Int) -> Unit = {}) {
+    SplitGapTouchCover()
     val cardColors = keyboardCardColors()
     Box(
         modifier = modifier
@@ -3515,6 +3517,7 @@ private fun androidx.compose.foundation.layout.BoxScope.KeyboardVoiceNoticeLayer
 private fun androidx.compose.foundation.layout.BoxScope.KeyboardSchemePreparingLayer(
     name: String, keyTextColor: Color, keyboardBgColor: Color, onCancel: (() -> Unit)?,
 ) {
+    SplitGapTouchCover()
     Box(Modifier.matchParentSize().zIndex(21f).background(keyboardBgColor.copy(alpha = 0.97f))
         .testTag("scheme-preparing").clickable {}, contentAlignment = Alignment.Center) {
         Column(Modifier.padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -3552,6 +3555,7 @@ private fun KeyboardDeployOverlay(
         }
     }
     if (!isDeploying) return
+    SplitGapTouchCover()
     val isError = deploymentMessage.contains("超时") || deploymentMessage.contains("失败")
     Box(
         modifier = Modifier

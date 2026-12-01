@@ -214,4 +214,28 @@ class SplitKeyboardGeometryTest {
         assertEquals(false, gap.cutsKeyboard)
         assertEquals(null, gap.hole(300f))
     }
+
+    /** 长按候选的卡等要点的层开着：中缝照样画（hole 不变），但触摸不让给应用；层关掉恢复（12-01 平板横屏点不动）。 */
+    @Test fun coveringLayerTakesBackGapTouchesOnly() {
+        val gap = SplitKeyboardGap()
+        var changes = 0
+        gap.onChanged = { changes++ }
+        gap.reportRow(0, androidx.compose.ui.geometry.Rect(400f, 100f, 600f, 160f))
+        val hole = gap.hole(300f)
+        assertEquals(hole, gap.touchHole(300f))
+        changes = 0
+        gap.coverTouches()
+        gap.coverTouches()
+        assertEquals(null, gap.touchHole(300f))
+        assertEquals(hole, gap.hole(300f))
+        assertEquals(true, gap.cutsKeyboard)
+        assertEquals(400f to 600f, gap.gapX())
+        gap.releaseTouches()
+        assertEquals(null, gap.touchHole(300f))
+        gap.releaseTouches()
+        assertEquals(hole, gap.touchHole(300f))
+        gap.releaseTouches()
+        assertEquals(hole, gap.touchHole(300f))
+        assertEquals(4, changes)
+    }
 }

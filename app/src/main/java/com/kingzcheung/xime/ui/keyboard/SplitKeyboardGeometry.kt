@@ -229,6 +229,27 @@ internal class SplitKeyboardGap {
         onChanged?.invoke()
     }
 
+    /**
+     * 键盘里盖在整块键盘上、要点的层（长按候选的卡、无痕确认、加载词库、文字没上屏的提示）开着的个数。
+     * 开着时中缝照样画、照样看得见后面的应用，但触摸不再让给应用：卡片居中，横屏分体时正好落在中缝里，
+     * 点上去全给了后面的应用，删不掉也关不掉（12-01 群友平板横屏截图）。只在主线程改、读。
+     */
+    private var touchCovers = 0
+
+    fun coverTouches() {
+        touchCovers++
+        onChanged?.invoke()
+    }
+
+    fun releaseTouches() {
+        if (touchCovers == 0) return
+        touchCovers--
+        onChanged?.invoke()
+    }
+
+    /** 触摸要让给应用的中缝；有要点的层盖着时为 null（画法和玻璃仍按 [hole]）。 */
+    fun touchHole(bottom: Float): Rect? = if (touchCovers > 0) null else hole(bottom)
+
     fun updateExposed(value: Boolean) {
         if (exposed == value) return
         exposed = value
@@ -298,6 +319,16 @@ internal class SplitKeyboardGap {
 }
 
 internal val LocalSplitKeyboardGap = staticCompositionLocalOf<SplitKeyboardGap?> { null }
+
+/** 放在要点的覆盖层里：它在的时候中缝不让出触摸（见 [SplitKeyboardGap.touchHole]）。 */
+@Composable
+internal fun SplitGapTouchCover() {
+    val gap = LocalSplitKeyboardGap.current ?: return
+    DisposableEffect(gap) {
+        gap.coverTouches()
+        onDispose { gap.releaseTouches() }
+    }
+}
 
 /** 调节会话中的缝宽预览；null 表示沿用已保存值。 */
 internal val LocalSplitGapPreview = staticCompositionLocalOf<MutableState<Float?>?> { null }

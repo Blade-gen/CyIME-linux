@@ -6269,7 +6269,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                     )
                 }
                 floatingCardBounds?.takeUnless { com.kingzcheung.xime.ui.keyboard.isFloatingRotated(state.floatingRotation) }
-                    ?.let { card -> splitKeyboardGap.hole(card.bottom.toFloat()) }?.let {
+                    ?.let { card -> splitKeyboardGap.touchHole(card.bottom.toFloat()) }?.let {
                     touchableRegion.op(it.left.roundToInt(), it.top.roundToInt(),
                         it.right.roundToInt(), it.bottom.roundToInt(), android.graphics.Region.Op.DIFFERENCE)
                 }
@@ -6308,7 +6308,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 outInsets.contentTopInsets = reportedTop
                 outInsets.visibleTopInsets = reportedTop
                 // Transparent side gutters must not swallow touches to the host app.
-                val splitHole = card?.let { splitKeyboardGap.hole(it.bottom.toFloat()) }
+                val splitHole = card?.let { splitKeyboardGap.touchHole(it.bottom.toFloat()) }
                 if (card != null && (card.width() < keyboardContainer.width || splitHole != null)) {
                     // 透明和触摸范围不改变固定键盘的避让高度。宿主底部操作栏也必须
                     // 避让整张卡片（包含工具栏/候选栏），不能仅依赖编辑框的自动平移。
