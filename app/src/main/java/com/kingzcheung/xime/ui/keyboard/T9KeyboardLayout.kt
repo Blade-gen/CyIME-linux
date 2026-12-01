@@ -413,6 +413,53 @@ private fun T9KeyboardSwipeOverlay(
 // ─── 九键键盘三列主体（竖屏整宽 / 横屏右栏复用） ──────────────────────
 
 @SuppressLint("SuspiciousIndentation")
+/**
+ * 九键左下第一格：平常是模式键（slot 1）；统一辅助码（语言与方案 › 辅助码，默认关）开着、正在打拼音时换成「辅」，
+ * 点了键区换成笔画 + 声调小键盘（AuxCodePad），补码时显示「辅✓」并高亮。
+ */
+@Composable
+private fun T9ModeOrAuxKey(
+    onKeyPress: (String) -> Unit,
+    onKeyPressDown: ((String) -> Unit)?,
+    uiState: KeyboardUiState,
+    candidateState: State<CandidateState>,
+    backgroundColor: Color,
+    textColor: Color,
+    modifier: Modifier,
+    shadowEnabled: Boolean,
+    shadowElevation: Dp,
+    shadowShapeRadius: Dp,
+    ctrlTargets: ShiftSlideTargets,
+    onCtrlShortcut: ((Char) -> Unit)?,
+) {
+    val auxT9 = LocalKeyboardInputPreferences.current.auxCodeEnabled && !uiState.isAsciiMode &&
+        com.kingzcheung.xime.service.AuxCodeController.layoutSupports(uiState.inputProfile.scheme, uiState.inputProfile.layout.kind)
+    val auxShown by remember(candidateState) {
+        androidx.compose.runtime.derivedStateOf {
+            candidateState.value.let { it.auxCodeOpen || it.isComposing && it.inputText.isNotEmpty() }
+        }
+    }
+    if (auxT9 && auxShown) {
+        val opened = candidateState.value.auxCodeOpen
+        KeyButton(
+            text = if (opened) "辅✓" else "辅",
+            fontSize = 16.sp,
+            onClick = { onKeyPress(com.kingzcheung.xime.service.AuxCodeController.KEY) },
+            onPress = { onKeyPressDown?.invoke(com.kingzcheung.xime.service.AuxCodeController.KEY) },
+            backgroundColor = backgroundColor, textColor = textColor,
+            isHighlighted = opened,
+            modifier = modifier.testTag("t9-aux-key"),
+            shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
+        )
+    } else KeyboardModeKey(
+        slot = 1, onKeyPress = onKeyPress,
+        backgroundColor = backgroundColor, textColor = textColor,
+        modifier = modifier, onKeyPressDown = onKeyPressDown,
+        shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
+        ctrlTargets = ctrlTargets, onCtrlShortcut = onCtrlShortcut,
+    )
+}
+
 @Composable
 private fun T9KeyboardContent(
     onKeyPress: (String) -> Unit,
@@ -616,30 +663,11 @@ private fun T9KeyboardContent(
                 }
             }
 
-            // 统一辅助码（语言与方案 › 辅助码，默认关）：打拼音时左下这格换成「辅」，点了键区换成笔画 + 声调小键盘（AuxCodePad）。
-            val auxT9 = LocalKeyboardInputPreferences.current.auxCodeEnabled && !uiState.isAsciiMode &&
-                com.kingzcheung.xime.service.AuxCodeController.layoutSupports(uiState.inputProfile.scheme, uiState.inputProfile.layout.kind)
-            val auxShown by remember(candidateState) {
-                androidx.compose.runtime.derivedStateOf {
-                    candidateState.value.let { it.auxCodeOpen || it.isComposing && it.inputText.isNotEmpty() }
-                }
-            }
-            if (auxT9 && auxShown) {
-                val opened = candidateState.value.auxCodeOpen
-                KeyButton(
-                    text = if (opened) "辅✓" else "辅",
-                    fontSize = 16.sp,
-                    onClick = { onKeyPress(com.kingzcheung.xime.service.AuxCodeController.KEY) },
-                    onPress = { onKeyPressDown?.invoke(com.kingzcheung.xime.service.AuxCodeController.KEY) },
-                    backgroundColor = specialKeyBackgroundColor, textColor = specialKeyTextColor,
-                    isHighlighted = opened,
-                    modifier = Modifier.fillMaxWidth().weight(1f).testTag("t9-aux-key"),
-                    shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
-                )
-            } else KeyboardModeKey(
-                slot = 1, onKeyPress = onKeyPress,
+            // 左下这格：模式键，辅助码开着、正在打拼音时换成「辅」。放在单独的函数里：T9KeyboardContent 的寄存器已到 R8 上限附近。
+            T9ModeOrAuxKey(
+                onKeyPress = onKeyPress, onKeyPressDown = onKeyPressDown, uiState = uiState, candidateState = candidateState,
                 backgroundColor = specialKeyBackgroundColor, textColor = specialKeyTextColor,
-                modifier = Modifier.fillMaxWidth().weight(1f), onKeyPressDown = onKeyPressDown,
+                modifier = Modifier.fillMaxWidth().weight(1f),
                 shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
                 ctrlTargets = ctrlTargets, onCtrlShortcut = onCtrlShortcut,
             )
