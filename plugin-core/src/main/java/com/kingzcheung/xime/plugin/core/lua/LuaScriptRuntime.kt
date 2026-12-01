@@ -68,6 +68,9 @@ class LuaScriptRuntime(
         /** 网络回调（SSE/WS 事件）超时：回调应短促，恶意死循环回调会占住执行线程。 */
         private const val CALLBACK_TIMEOUT_MS = 5_000L
 
+        /** host.translate.runWait 默认最多等多久（离线一句通常远小于这个）。 */
+        private const val OFFLINE_WAIT_MS = 20_000L
+
         /** 候选词变换（hotPath 能力）超时：调用发生在按键路径，超时即回退原始候选
          *  （不中毒——由调用方按连续失败次数熔断；15ms 足够纯内存计算的插件完成）。 */
         const val TRANSFORM_TIMEOUT_MS = 15L
@@ -744,9 +747,30 @@ class LuaScriptRuntime(
      *   download(from, to) -> nil | 原因
      *   run(text, from, to, { onDone = fn(text), onError = fn(message) }) -> id（失败 -1，原因走 onError）
      *   cancel(id)
+     *   runWait(text, from, to[, timeoutMs]) -> 译文 | nil, 原因   （1.16 起）同步等结果，给同步写法的插件用
+     *     （AI 改写的「翻译」：剪贴板长按翻译先用本地模型，12-01）。结果由翻译线程直接交回，不经 Lua 回调，
+     *     所以在 onPanelAction 里等不会和自己抢 luaLock。
      */
     private fun buildTranslateTable(api: OfflineTranslateHostApi): LuaTable {
         val translate = LuaTable()
+        translate.set("runWait", luaFunction { args ->
+            val done = java.util.concurrent.CountDownLatch(1)
+            val output = java.util.concurrent.atomic.AtomicReference<String?>(null)
+            val failure = java.util.concurrent.atomic.AtomicReference<String?>(null)
+            val id = api.translate(args.arg1().tojstring(), args.arg(2).tojstring(), args.arg(3).tojstring(),
+                object : OfflineTranslateListener {
+                    override fun onDone(text: String) { output.set(text); done.countDown() }
+                    override fun onError(message: String) { failure.set(message); done.countDown() }
+                })
+            val waitMs = args.arg(4).optlong(OFFLINE_WAIT_MS).coerceIn(1_000L, OFFLINE_WAIT_MS * 3)
+            if (!done.await(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                // 排队时被别的一句顶掉（翻译栏只要最后一句）也走这里
+                if (id >= 0) api.cancel(id)
+                return@luaFunction LuaValue.varargsOf(LuaValue.NIL, LuaValue.valueOf("离线翻译超时"))
+            }
+            output.get()?.let { LuaValue.valueOf(it) }
+                ?: LuaValue.varargsOf(LuaValue.NIL, LuaValue.valueOf(failure.get() ?: "离线翻译出错"))
+        })
         translate.set("status", luaFunction { args ->
             val status = api.status(args.arg1().tojstring(), args.arg(2).tojstring())
             LuaValue.varargsOf(arrayOf(LuaValue.valueOf(status.state),

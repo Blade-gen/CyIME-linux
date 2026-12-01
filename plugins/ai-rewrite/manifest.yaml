@@ -6,9 +6,9 @@ id: com.kingzcheung.xime.plugin.ai_rewrite
 
 name: AI 改写
 icon: "改"
-description: 选中一段字（不选就是整个输入框），点键盘菜单里的「AI 改写」，选润色、改错字、更正式、更口语、缩短或翻译，点结果替换原文。这些动作和提示词可以在设置里增删、改名、排序。可选讯飞星火 X2 或自己的 OpenAI 兼容接口，密钥只存在手机里。
+description: 选中一段字（不选就是整个输入框），点键盘菜单里的「AI 改写」，选润色、改错字、更正式、更口语、缩短或翻译，点结果替换原文。这些动作和提示词可以在设置里增删、改名、排序。「翻译」先用手机上的本地模型（中英互译，不联网，不用填 API）；其他改写可选讯飞星火 X2 或自己的 OpenAI 兼容接口，密钥只存在手机里。
 
-version: 0.6.1
+version: 0.6.2
 
 type: tool
 activation: multi
@@ -27,6 +27,8 @@ network:
   allowCustomHosts: true
 
 capabilities:
+  # 「翻译」先用本地离线模型（宿主注入 host.translate；1.16 起有 runWait，旧宿主照旧只走接口）
+  offline_translate: true
   tool:
     # passive：面板里显示原文、动作按钮和结果，点结果才替换
     display: passive

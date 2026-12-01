@@ -37,11 +37,15 @@ plugins:
       sha256: 97a52cd88cefe1faaa1f7f713bc0ad95205e0bb181131676b37d82ee2759abbe
 - id: com.kingzcheung.xime.plugin.ai_rewrite
   name: AI 改写
-  description: 选中一段字（不选就是整个输入框），点键盘菜单里的「AI 改写」，选润色、改错字、更正式、更口语、缩短或翻译，点结果替换原文。这些动作和提示词可以在设置里增删、改名、排序。可选讯飞星火 X2 或自己的 OpenAI 兼容接口，密钥只存在手机里。
+  description: 选中一段字（不选就是整个输入框），点键盘菜单里的「AI 改写」，选润色、改错字、更正式、更口语、缩短或翻译，点结果替换原文。这些动作和提示词可以在设置里增删、改名、排序。「翻译」先用手机上的本地模型（中英互译，不联网，不用填 API）；其他改写可选讯飞星火 X2 或自己的 OpenAI 兼容接口，密钥只存在手机里。
   pluginType: tool
   appVersion: '>=1.15.101'
-  currentVersion: 0.6.1
+  currentVersion: 0.6.2
   versions:
+  - version: 0.6.2
+    downloadUrl:
+    - url: https://raw.githubusercontent.com/Cyletix/CyIME/main/store/plugins/packages/ai-rewrite-0.6.2.xipk
+      sha256: 44e55c3a2f505953994d1ed5dc1635471d07111db41599540f074a29317e4520
   - version: 0.6.1
     downloadUrl:
     - url: https://raw.githubusercontent.com/Cyletix/CyIME/main/store/plugins/packages/ai-rewrite-0.6.1.xipk
