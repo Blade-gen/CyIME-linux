@@ -29,6 +29,13 @@ internal fun candidateBarScale(panelWidthDp: Float, panelHeightDp: Float): Float
     return 1f + (keyGrowth - 1f) / 2f
 }
 
+/**
+ * 拿来算 [candidateBarScale] 的面板高度：卡片高度去掉底部留白，再去掉撑在候选栏上面的翻译栏、工具面板
+ * （[toolPanelAboveDp]，和窗口加高同一个数 [toolPanelExtraHeight]）。它们打开时按键大小不变，候选栏也不该变。
+ */
+internal fun candidateBarScalePanelHeightDp(cardHeightDp: Float, bottomPaddingDp: Int, toolPanelAboveDp: Int): Float =
+    cardHeightDp - bottomPaddingDp - toolPanelAboveDp
+
 /** 候选栏实际高度（dp）。 */
 internal fun candidateBarHeightDp(scale: Float): Float = CANDIDATE_BAR_BASE_HEIGHT_DP * scale
 

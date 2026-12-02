@@ -1880,8 +1880,10 @@ private fun PreeditPreview(text: String, visuals: CandidateBarVisuals, onEdit: (
     // 窗口宽摆位置：平板横屏长句时气泡比屏幕宽，又从键盘左边开始，第一行右边被屏幕切掉（11-30 平板 r9 截图）。
     val root = LocalView.current.rootView
     val rootWidthPx = { root.width.takeIf { it > 0 } }
+    // 开着翻译栏、工具面板时摆到它们上面，不压在上面（见 [LocalPreeditPopupLiftPx]）。
+    val lift = LocalPreeditPopupLiftPx.current
     // 气泡默认贴着键盘左边（用户 10-20 要求恢复）：不跟光标，所有应用位置一样；11-21 起可选居中、靠右。
-    val positionProvider = remember(margin, gap, align) {
+    val positionProvider = remember(margin, gap, align, lift) {
         object : PopupPositionProvider {
             override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
                 layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
@@ -1895,7 +1897,7 @@ private fun PreeditPreview(text: String, visuals: CandidateBarVisuals, onEdit: (
                 return IntOffset(
                     x.coerceIn(margin,
                         (width - popupContentSize.width - margin).coerceAtLeast(margin)),
-                    (anchorBounds.top - popupContentSize.height - gap).coerceIn(0,
+                    (anchorBounds.top - lift - popupContentSize.height - gap).coerceIn(0,
                         (windowSize.height - popupContentSize.height).coerceAtLeast(0)),
                 ).also { offset ->
                     val bounds = IntRect(offset, popupContentSize)
@@ -1964,7 +1966,9 @@ private fun PreeditTab(text: androidx.compose.ui.text.AnnotatedString, textColor
     val cardCornerPx = with(density) { cardCorner.toPx() }
     val stripWidthPx = with(density) { (if (cardWidth > 0.dp) cardWidth else screenWidth).toPx() }
     val notch = if (fillLeft || fillRight) cardCornerPx.roundToInt() else 0
-    val positionProvider = remember(strip, align, shift, notch) {
+    // 开着翻译栏、工具面板时贴在它们顶上（键盘最上沿），不压住它们（见 [LocalPreeditPopupLiftPx]）。
+    val lift = LocalPreeditPopupLiftPx.current
+    val positionProvider = remember(strip, align, shift, notch, lift) {
         object : PopupPositionProvider {
             override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
                 layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
@@ -1975,7 +1979,7 @@ private fun PreeditTab(text: androidx.compose.ui.text.AnnotatedString, textColor
                     else -> anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2
                 }
                 return IntOffset(x.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)),
-                    (anchorBounds.top - tabHeight).coerceIn(0,
+                    (anchorBounds.top - lift - tabHeight).coerceIn(0,
                         (windowSize.height - popupContentSize.height).coerceAtLeast(0)))
                     .also { offset ->
                         val bounds = IntRect(offset, IntSize(popupContentSize.width, tabHeight))

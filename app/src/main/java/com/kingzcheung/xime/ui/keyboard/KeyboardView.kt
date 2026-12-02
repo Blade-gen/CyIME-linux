@@ -663,6 +663,9 @@ fun KeyboardView(
     ) {
         // 候选栏随键盘半速放大：按卡片实际尺寸算，调节尺寸时跟着预览走；剪贴板上拉和搜索时卡片临时变高，不跟。
         val barScaleFrozen = LocalClipboardPanelExpansion.current != null || state.clipboardSearchVisible
+        // 翻译栏、工具面板是撑在键盘上面多出来的一截，卡片变高了按键没变大：候选栏不能跟着放大。以前开翻译栏时
+        // 候选栏被放大一点、按键行被压矮往下挪（12-02 平板九键实测第一行下移 7 px，工具栏图标变大）。
+        val toolPanelAboveDp = toolPanelExtraHeight(state.toolPanelVisible, state.toolPanelDisplay, state.toolPanelCompact)
         val candidateBarScaleState = remember {
             mutableFloatStateOf(candidateBarScale(
                 (if (state.isFloatingMode) cardWidthDp else state.keyboardWidthDp.takeIf { it > 0 }
@@ -694,7 +697,7 @@ fun KeyboardView(
             }.onSizeChanged { size ->
             if (!barScaleFrozen && size.width > 0 && size.height > 0) {
                 candidateBarScaleState.floatValue = candidateBarScale(size.width / resizeControlDensity.density,
-                    size.height / resizeControlDensity.density - renderedBottomPaddingDp)
+                    candidateBarScalePanelHeightDp(size.height / resizeControlDensity.density, renderedBottomPaddingDp, toolPanelAboveDp))
             }
         }) {
         if (backgroundMotion != null && backgroundImageSlot != null) {
@@ -1454,8 +1457,13 @@ fun KeyboardView(
                     preedit = candidateState.value.preeditText,
                     openFrom = preeditOrigin.value)
             })
+            // 候选栏上面撑着的翻译栏、工具面板、搜索栏：拼音气泡、小签、编辑条摆到它们上面。
+            val preeditLiftPx = with(LocalDensity.current) {
+                preeditPopupLiftDp(state.toolPanelVisible, state.toolPanelDisplay, state.toolPanelCompact,
+                    state.clipboardSearchVisible, state.clipboardSearchResultsHeight, state.clipboardSearchInline).dp.roundToPx()
+            }
             // 气泡和「紧贴候选上方」的小签点开后，都是同一个原来的编辑条，浮在键盘上方（11-21 他要求小签点开也恢复原样，不缩小）。
-            drawPreeditEditor?.invoke()
+            CompositionLocalProvider(LocalPreeditPopupLiftPx provides preeditLiftPx) { drawPreeditEditor?.invoke() }
 
             // 候选栏与展开页共用：展开页从同一版本中实际显示的候选之后接着排。
             var visibleBarAssociations by remember(singleCharFilter, strokeCode) { mutableStateOf(emptyList<String>()) }
@@ -1642,6 +1650,7 @@ fun KeyboardView(
                     state.inputProfile.scheme == com.kingzcheung.xime.settings.InputScheme.STROKE),
                 LocalSentenceSelection provides sentenceDragOwnerState,
                 LocalPreeditOrigin provides preeditOrigin,
+                LocalPreeditPopupLiftPx provides preeditLiftPx,
                 LocalSentenceCandidateHighlight provides sentenceEdit?.let { owner ->
                     val replacement = sentenceReplacement(owner)
                     SentenceCandidateHighlight(owner.sentence(replacement), owner.start, owner.start + replacement.length)

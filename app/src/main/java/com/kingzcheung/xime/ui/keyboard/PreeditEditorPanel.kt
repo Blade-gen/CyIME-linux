@@ -52,6 +52,19 @@ internal data class PreeditOrigin(val bounds: IntRect, val color: Color, val fon
 internal val LocalPreeditOrigin = compositionLocalOf<MutableState<PreeditOrigin?>?> { null }
 
 /**
+ * 候选栏上面还撑着的那一截（翻译栏、AI 工具面板、剪贴板/表情搜索）的像素高度。拼音气泡、贴边小签、拼音编辑条
+ * 原来都从候选栏顶边往上摆，这一截开着时正好压在它上面（12-02 平板：开着翻译栏打 nihao，气泡盖住「下载」「自」两个钮）；
+ * 往上再让出这一截，摆到键盘最顶上，和没开时一样浮在应用上。
+ */
+internal val LocalPreeditPopupLiftPx = compositionLocalOf { 0 }
+
+/** 候选栏上面撑着的那一截有多高（dp），和窗口加高同一口径（[toolPanelExtraHeight]、[clipboardSearchExtraHeight]）。 */
+internal fun preeditPopupLiftDp(toolPanelVisible: Boolean, toolPanelDisplay: String?, toolPanelCompact: Boolean,
+    clipboardSearchVisible: Boolean, clipboardSearchResultsHeight: Int, clipboardSearchInline: Boolean): Int =
+    toolPanelExtraHeight(toolPanelVisible, toolPanelDisplay, toolPanelCompact) +
+        clipboardSearchExtraHeight(clipboardSearchVisible, clipboardSearchResultsHeight, clipboardSearchInline)
+
+/**
  * 点拼音时手指落点对到哪个光标位置（11-23 用户反馈：音节之间的空隙太窄，手指容易点错）：离某个音节分界（隔音符两边、
  * 开头、末尾）不到 [slopPx] 就落在那个分界上，否则照字落点。看得到的间距不变，只是分界两边的可点范围放宽。
  * [isSeparator] 是这段字里的分隔符（编辑条里是隔音符，屏上拼音还有空格、零宽空格）。
@@ -167,13 +180,16 @@ internal fun PreeditEditorBar(
     val iconColor = floatingColor?.let { codeColor } ?: textColor
     val halo = remember(codeColor, floatingColor) { floatingPreeditHalo(codeColor, floatingColor) }
     val editorBounds = remember { mutableStateOf<IntRect?>(null) }
-    val position = remember(gap, origin) { object : PopupPositionProvider {
+    // 浮着时摆在翻译栏、工具面板上面（见 [LocalPreeditPopupLiftPx]）；放在候选栏里（inline）不挪。
+    val lift = if (inline) 0 else LocalPreeditPopupLiftPx.current
+    val position = remember(gap, origin, lift) { object : PopupPositionProvider {
         override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
             layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
             // 长大途中：左边、底边从原来那块的位置挪到原样的位置（大小每帧在变，弹窗每帧都会重新算位置）。
             val t = grow.value
             val left = origin?.let { lerpPx(it.bounds.left, anchorBounds.left, t) } ?: anchorBounds.left
-            val bottom = origin?.let { lerpPx(it.bounds.bottom, anchorBounds.top - gap, t) } ?: (anchorBounds.top - gap)
+            val top = anchorBounds.top - lift
+            val bottom = origin?.let { lerpPx(it.bounds.bottom, top - gap, t) } ?: (top - gap)
             return IntOffset(
             left.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)),
             (bottom - popupContentSize.height).coerceIn(0, (windowSize.height - popupContentSize.height).coerceAtLeast(0)))
