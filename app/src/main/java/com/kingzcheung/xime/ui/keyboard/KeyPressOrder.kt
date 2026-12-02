@@ -53,6 +53,9 @@ internal object KeyPressOrder {
         all.forEach { it.settle() }
     }
 
+    /** 没有别的手指按着（出没出过字都算）。按下回调在这一下 [begin] 之前，问的是这一下以外的。 */
+    val idle: Boolean get() = held == 0
+
     /** 还在排队的按下有几个（测试用）。 */
     internal val pendingCount: Int get() = pending.size
 }

@@ -1429,6 +1429,55 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         return service.rimeEngine.spellerAlphabetHas(state.currentSchemaId, upper) || schemeLeadKey(upper)
     }
 
+    /**
+     * 屏幕字母键按下（主线程，[ImeKeyboardCallbacks] 的按下回调）：按下就开始算、抬手才显示（用户 12-02 定，1.16）。
+     * 正常打拼音、双拼、14 键时把这个字母先排进按键队列送进引擎（[com.kingzcheung.xime.rime.RimeEngine.speculateKey]），
+     * 抬手确认是点按后 [routeKeyPress] 照常走完，到送引擎那一步直接取先算好的结果。显示时机不变（还是抬手）。
+     * 这里只挑「多半会成点按、撤得干净」的情况；挑错了只是白算一次：抬手不是这个键、中间有人碰了引擎，都会先撤掉再照常算。
+     * 关掉（量延迟对比用）：adb shell setprop log.tag.CyIMENoSpec DEBUG。
+     */
+    internal fun speculateKeyDown(key: String) {
+        if (android.util.Log.isLoggable("CyIMENoSpec", android.util.Log.DEBUG)) return
+        // 别的手指还按着没抬（交叠连打）：抬手先后按按下顺序结算，先算的那一键多半被前一键冲掉，不算。
+        if (!com.kingzcheung.xime.ui.keyboard.KeyPressOrder.idle) return
+        val state = service.uiState.value
+        val profile = state.inputProfile
+        if (state.isAsciiMode || state.toolPanelInputFocused || state.showQuickSendForm || usesDirectFieldInput ||
+            hasPendingCandidateCommit || submittingGlide || service.lastClearedComposition != null ||
+            englishAutoSpace.isArmed || service.t9PartialSegments.isNotEmpty()) return
+        if (profile.scheme != com.kingzcheung.xime.settings.InputScheme.PINYIN &&
+            profile.scheme != com.kingzcheung.xime.settings.InputScheme.DOUBLE_PINYIN) return
+        val merged = profile.layout.kind == com.kingzcheung.xime.settings.LayoutKind.MERGED
+        if (!merged && profile.layout.kind != com.kingzcheung.xime.settings.LayoutKind.ALPHABETIC) return
+        // 14 键的合并键（qw、er……）照抬手时一样按组的第一个字母取码；单字母键（l、m）和 26 键一样。
+        val group = merged && com.kingzcheung.xime.rime.MergedLetterInput.isGroup(key, true)
+        val letter = when {
+            group -> key[0]
+            key.length == 1 && key[0] in 'a'..'z' -> key[0]
+            else -> return
+        }
+        if (service.keyboardViewModel.shiftMode.value.isShifted) return
+        if (service.keyboardViewModel.keyboardState.value !is KeyboardLayoutState.Chinese) return
+        if (service.keyboardCallbacks?.onPreeditKeyInput != null) return
+        val candidates = service.candidateState.value
+        // 候选翻过页、九键式候选焦点、英文待上屏、Unicode 码、光标在拼音中间：撤回去对不上当时的样子，不先算。
+        if (candidates.pendingEnglishText.isNotEmpty() || candidates.hasPrevPage || candidates.candidateFocus != null ||
+            candidates.inputText.firstOrNull() == 'U' || service.hasInlinePinyinCaretInside()) return
+        val admission = service.inputReadiness.ticket() ?: return
+        val schemaId = state.currentSchemaId
+        val geometry = letterNeighbors
+        val neighbors = if (geometry.first == schemaId) geometry.second else ""
+        commandOwner(admission).runInline {
+            service.inputCommands.submit(InputCommandOwner.requireOwner().context(), kind = "key_spec") spec@{
+                InputCommandOwner.requireOwner().requireCurrent(service.inputReadiness, service.uiState.value.inputSessionId)
+                if (!service.inputReadiness.accepts(admission) || hasPendingCandidateCommit ||
+                    service.uiState.value.currentSchemaId != schemaId) return@spec
+                val code = if (group) service.rimeEngine.mergedLetterKeyCode(letter) else letter.code
+                service.rimeEngine.speculateKey(code, schemaId, neighbors)
+            }
+        }
+    }
+
     internal fun handleKeyPress(key: String, isShifted: Boolean, hardwarePageDirection: Int = 0,
         languageSwitchMode: com.kingzcheung.xime.settings.LanguageSwitchMode? = null,
         hardwareEvent: KeyEvent? = null, mergedKey: Boolean = false) {
