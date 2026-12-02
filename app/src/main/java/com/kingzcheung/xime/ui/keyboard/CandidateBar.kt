@@ -1858,7 +1858,7 @@ private fun Modifier.glassStripBoost(alpha: Float): Modifier {
 /** 非聚焦窗口提供真实触控区域，点击编码不会抢走宿主编辑框焦点。 */
 @Composable
 private fun PreeditPreview(text: String, visuals: CandidateBarVisuals, onEdit: ((Int?) -> Unit)?, bubbleColor: Color,
-    /** 编码刚清空、窗口还没拆：气泡画成全透明，不能点，模糊也同时调成全透明（见 [PreeditBubbleHost]）。 */
+    /** 编码清空、窗口留着等下一个词：气泡画成全透明，不能点、不接触摸，模糊也同时调成全透明（见 [PreeditBubbleHost]）。 */
     hidden: Boolean = false,
     /** 靠左（默认，和原来一样）、居中、靠右（用户 11-21：四种样式都能选左中右）。 */
     align: String = SettingsPreferences.PREEDIT_ALIGN_LEFT) {
@@ -1870,7 +1870,7 @@ private fun PreeditPreview(text: String, visuals: CandidateBarVisuals, onEdit: (
     val rotation = LocalFloatingKeyboardRotation.current
     if (isFloatingRotated(rotation)) {
         RotatedPreeditPreview(text, visuals, onEdit.takeUnless { hidden }, rotation, gap, screenWidth, bubbleColor,
-            if (hidden) HiddenPreeditBubble else Modifier)
+            if (hidden) HiddenPreeditBubble else Modifier, hidden)
         return
     }
     // 气泡在键盘外面（上方），键盘的玻璃模糊盖不到它：开玻璃时给气泡单独垫一块同样的实时模糊（用户反馈 10-31
@@ -1923,9 +1923,7 @@ private fun PreeditPreview(text: String, visuals: CandidateBarVisuals, onEdit: (
         }
         open(letters)
     } }
-    Popup(popupPositionProvider = positionProvider,
-        properties = PopupProperties(focusable = false, dismissOnBackPress = false,
-            dismissOnClickOutside = false, clippingEnabled = true)) {
+    Popup(popupPositionProvider = positionProvider, properties = preeditPopupProperties(hidden)) {
         // 弹窗里的 dp 按弹窗自己的 density：像素宽在这里换，不用外面候选栏（可能放大过）的 dp。
         val popupDensity = LocalDensity.current
         val maxWidth = rootWidthPx()?.let { px -> with(popupDensity) { (px - 2 * margin).coerceAtLeast(0).toDp() } }
@@ -2006,9 +2004,7 @@ private fun PreeditTab(text: androidx.compose.ui.text.AnnotatedString, textColor
         // 点在哪个字母后面，打开后光标就在哪（纠错读音对不上打的字母，光标照旧）。
         open(if (corrected) null else tap.lettersBefore(slop))
     } }
-    Popup(popupPositionProvider = positionProvider,
-        properties = PopupProperties(focusable = false, dismissOnBackPress = false,
-            dismissOnClickOutside = false, clippingEnabled = true)) {
+    Popup(popupPositionProvider = positionProvider, properties = preeditPopupProperties(hidden)) {
         val placed = tabBounds.value
         val popupDensity = LocalDensity.current
         val stripWidth = with(popupDensity) { stripWidthPx.toDp() }
@@ -2030,8 +2026,9 @@ private fun PreeditTab(text: androidx.compose.ui.text.AnnotatedString, textColor
         Box(Modifier.then(if (strip) Modifier.width(stripWidth) else Modifier.widthIn(max = popupScreenWidth))
             .heightIn(min = height).clip(shape).background(color)
             .then(if (edit != null && !hidden) tap.record().clickable(role = Role.Button, onClickLabel = "编辑拼音", onClick = edit) else Modifier)
-            .padding(horizontal = if (strip) 12.dp else 8.dp).testTag("preedit-tab")
-            .then(if (placed != null) Modifier.semantics { this[PreeditPopupBoundsKey] = placed } else Modifier),
+            // 藏起来（窗口留着等下一个词）时不挂标签：清空语义只管合并树，不合并的树里子节点照样在，测试和无障碍要当小签已经没了。
+            .padding(horizontal = if (strip) 12.dp else 8.dp).then(if (hidden) Modifier else Modifier.testTag("preedit-tab"))
+            .then(if (placed != null && !hidden) Modifier.semantics { this[PreeditPopupBoundsKey] = placed } else Modifier),
             contentAlignment = when {
                 !strip || left -> Alignment.CenterStart
                 right -> Alignment.CenterEnd
@@ -2041,7 +2038,8 @@ private fun PreeditTab(text: androidx.compose.ui.text.AnnotatedString, textColor
             Text(text.withDrawnStrokes(LocalStrokeGlyphDrawing.current), color = textColor, fontSize = size, maxLines = 1, softWrap = false,
                 // 长句只露出正在打的结尾。
                 overflow = TextOverflow.StartEllipsis, inlineContent = strokeInlineContent(textColor), onTextLayout = tap::layout,
-                modifier = tap.textModifier().testTag(if (corrected) "preedit-tab-correction" else "preedit-tab-text"))
+                modifier = tap.textModifier().then(if (hidden) Modifier
+                    else Modifier.testTag(if (corrected) "preedit-tab-correction" else "preedit-tab-text")))
         }
         if (notchDp > 0.dp) {
             if (strip) Row(Modifier.width(stripWidth)) {
@@ -2126,24 +2124,43 @@ internal fun preeditTabColor(fallbackSurface: Color): Color {
 
 /**
  * 拼音气泡是单独的 Popup 小窗口。窗口一拆，系统会拿它最后一帧放退出动画：先往下沉一小段，约半秒才没
- * （用户 11-06 转来的反馈）。编码清空时先把气泡画成全透明，等这几帧画面真正送上屏再拆窗口，
- * 退出动画播的就是空白，看上去当场消失。重新打字时窗口还在就直接接着用。位置、底色、不透明度都不变。
+ * （用户 11-06 转来的反馈）；开窗口又要等系统加窗口、建画面。所以编码清空时只把气泡画成全透明、不接触摸，
+ * 窗口留着，下一个词直接接着用；拆窗口时它已经是透明的，退出动画播的是空白。位置、底色、不透明度都不变。
  */
 @Composable
 private fun PreeditBubbleHost(visible: Boolean, bubble: @Composable (hidden: Boolean) -> Unit) {
+    // 打第一个字母时开窗口，之后一直留着（键盘收起、换页、换样式时随这块组合一起拆）：编码清空时只画成全透明、
+    // 不接触摸（[preeditPopupProperties]），下一个词的第一个字母直接画在已有窗口里。以前每个词开一次、清空 3 帧后拆一次，
+    // 第一个字母要等系统加窗口、建画面、把新窗口第一帧送上屏，拼音比候选栏晚出来（12-02 群友「出字比 Gboard 慢」）。
     var windowOpen by remember { mutableStateOf(false) }
     SideEffect { if (visible) windowOpen = true }
-    LaunchedEffect(visible) {
-        if (!visible && windowOpen) {
-            repeat(PREEDIT_BUBBLE_CLEAR_FRAMES) { androidx.compose.runtime.withFrameNanos { } }
-            windowOpen = false
-        }
-    }
     if (visible || windowOpen) bubble(!visible)
 }
 
-/** 气泡清空后再画几帧透明的才拆窗口：一帧排版绘制，其余留给合成器把这张空白画面换上屏。 */
-private const val PREEDIT_BUBBLE_CLEAR_FRAMES = 3
+/**
+ * 拼音气泡、小签的浮窗属性：不抢焦点；藏起来（透明、留着窗口等下一个词）时也不接触摸，点到那块的手指照常落到应用上。
+ * 改 flags 不换窗口，Compose 只更新窗口参数。
+ */
+private val PreeditPopupShown = PopupProperties(
+    flags = android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_IGNORE_CHEEK_PRESSES,
+    dismissOnBackPress = false, dismissOnClickOutside = false)
+private val PreeditPopupHidden = PopupProperties(
+    flags = android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_IGNORE_CHEEK_PRESSES or
+        android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+    dismissOnBackPress = false, dismissOnClickOutside = false)
+private val PreeditPopupShownUnclipped = PopupProperties(
+    flags = android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_IGNORE_CHEEK_PRESSES or
+        android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+    dismissOnBackPress = false, dismissOnClickOutside = false)
+private val PreeditPopupHiddenUnclipped = PopupProperties(
+    flags = android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_IGNORE_CHEEK_PRESSES or
+        android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+    dismissOnBackPress = false, dismissOnClickOutside = false)
+
+internal fun preeditPopupProperties(hidden: Boolean, clipped: Boolean = true): PopupProperties = when {
+    clipped -> if (hidden) PreeditPopupHidden else PreeditPopupShown
+    else -> if (hidden) PreeditPopupHiddenUnclipped else PreeditPopupShownUnclipped
+}
 
 /** 透明且没有语义节点：测试和无障碍都当气泡已经没了。 */
 private val HiddenPreeditBubble = Modifier.alpha(0f).clearAndSetSemantics {}
@@ -2219,7 +2236,7 @@ internal fun PreeditBubbleBlur(region: IntRect?, blurRadiusDp: Float, cornerRadi
 @Composable
 private fun RotatedPreeditPreview(text: String, visuals: CandidateBarVisuals, onEdit: ((Int?) -> Unit)?,
     rotation: Float, gap: Int, screenWidth: androidx.compose.ui.unit.Dp, bubbleColor: Color,
-    labelModifier: Modifier = Modifier) {
+    labelModifier: Modifier = Modifier, hidden: Boolean = false) {
     val labelSize = remember { IntArray(2) }
     val positionProvider = remember(rotation, gap) {
         object : PopupPositionProvider {
@@ -2231,9 +2248,7 @@ private fun RotatedPreeditPreview(text: String, visuals: CandidateBarVisuals, on
             }
         }
     }
-    Popup(popupPositionProvider = positionProvider,
-        properties = PopupProperties(focusable = false, dismissOnBackPress = false,
-            dismissOnClickOutside = false, clippingEnabled = false)) {
+    Popup(popupPositionProvider = positionProvider, properties = preeditPopupProperties(hidden, clipped = false)) {
         Box(Modifier.layout { measurable, _ ->
             val placeable = measurable.measure(androidx.compose.ui.unit.Constraints())
             labelSize[0] = placeable.width
