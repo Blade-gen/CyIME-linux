@@ -4299,7 +4299,7 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 打字时后退键删一个字母，前进键等于空格	While typing, Back deletes a letter and Forward works like Space
 滚轮滚动候选和分类栏；右键等于长按。	The wheel scrolls candidates and category bars; right-click works like a long press.
 # 整句模型改名（11-27）
-整句模型(完整，203 MB)	Sentence model (full, 203 MB)
+整句模型(完整，181 MB)	Sentence model (full, 181 MB)
 九键、14 键、26 键、双拼都用：按常用说法给整句排序，长句更准。推荐。	Used by 9-key, 14-key, QWERTY and Shuangpin: ranks whole sentences by common phrasing for better long input. Recommended.
 整句模型(精简，105 MB)	Sentence model (compact, 105 MB)
 已停用，请改装整句模型。来源：RIME-LMDG，CC-BY-4.0。	Retired; please install the sentence model instead. Source: RIME-LMDG, CC-BY-4.0.
