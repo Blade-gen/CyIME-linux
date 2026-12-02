@@ -24,7 +24,6 @@ apply(from = "build-logic/tasks-stroke.gradle.kts")
 apply(from = "build-logic/tasks-cangjie.gradle.kts")
 apply(from = "build-logic/tasks-char-coverage.gradle.kts")
 apply(from = "build-logic/tasks-t9-grammar.gradle.kts")
-apply(from = "build-logic/tasks-sentence-model.gradle.kts")
 apply(from = "build-logic/tasks-rime-manifest.gradle.kts")
 
 val preparePluginMarket by tasks.registering(Sync::class) {
@@ -80,8 +79,6 @@ android {
     // libcytranslate.so (arm64-v8a, x86_64; tasks-offline-translate.gradle.kts): offline translation engine.
     sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("generated/translate-jniLibs").get().asFile)
     sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/chinese-assets").get().asFile)
-    // 整句模型小档 rime_models/t9_ngram.lm（tasks-sentence-model.gradle.kts），安装包没带完整整句模型时才有。
-    sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/sentence-model-assets").get().asFile)
     // association/dict-words-v1.gz (tasks-word-association.gradle.kts): what follows a whole word, for the association bar.
     sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/word-association-assets").get().asFile)
     sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/stroke-assets").get().asFile)

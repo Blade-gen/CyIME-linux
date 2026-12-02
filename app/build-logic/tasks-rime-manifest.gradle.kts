@@ -8,14 +8,11 @@ val roots = listOf(
     "rime_chinese" to layout.buildDirectory.dir("generated/cangjie-assets/rime_chinese").get().asFile,
     "rime_japanese" to file("src/main/assets/rime_japanese"),
     "rime_letters" to file("src/main/assets/rime_letters"),
-    // 整句模型小档（tasks-sentence-model.gradle.kts）：rime_models/t9_ngram.lm → rime/t9_ngram.lm；打包器放了完整模型时这里是空的。
-    "rime_models" to layout.buildDirectory.dir("generated/sentence-model-assets/rime_models").get().asFile,
 )
 // The elder package leaves the Japanese and the letter-language (Spanish, German…) assets out of the APK, so out of the manifest too.
 val elder = providers.gradleProperty("elderEdition").orNull == "true"
 val prepareRimeManifest by tasks.registering {
-    dependsOn("prepareChineseDictionaries", "prepareStrokeDictionary", "prepareCangjieDictionary", "prepareJapaneseDictionaries",
-        "prepareSmallSentenceModel")
+    dependsOn("prepareChineseDictionaries", "prepareStrokeDictionary", "prepareCangjieDictionary", "prepareJapaneseDictionaries")
     inputs.property("elder", elder)
     inputs.files(roots.map { it.second })
     outputs.dir(manifestOutput)
