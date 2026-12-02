@@ -47,6 +47,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kingzcheung.xime.ui.theme.CyMotion
 import com.kingzcheung.xime.model.BuiltinModelCatalog
+import com.kingzcheung.xime.model.CandidateModelCatalog
 import com.kingzcheung.xime.model.FuzzyHabit
 import com.kingzcheung.xime.model.InputPlan
 import com.kingzcheung.xime.model.KeyboardWay
@@ -507,9 +508,20 @@ private fun AnswerSection(facts: SetupFacts, answers: SetupAnswers, onAnswers: (
     // 选了九键就不再问一遍。全拼、双拼不管用不用九键都要词组模型（26 键整句也用它，11-15），这题只定新下哪一档。
     if (keyboard != KeyboardWay.T9) GuideQuestion("也用九键打字吗？", listOf(
         Triple(true, "用九键", "九键按整句常用说法组词，长句更容易一次打对；需要整句模型"),
-        Triple(false, "不用九键", if (SetupGuidePlanner.usesPinyin(facts, answers)) "只用 26 键、14 键或手写；拼音照样用整句模型，新下的用精简档"
+        Triple(false, "不用九键", if (SetupGuidePlanner.usesPinyin(facts, answers)) "只用 26 键、14 键或手写；拼音照样用整句模型"
             else "只用 26 键、14 键或手写，不留整句模型"),
     ), answers.t9, "setup-t9") { onAnswers(answers.copy(t9 = it)) }
+    // 12-02 他：整句模型让人在小模型和完整模型里选，强烈推荐小模型。手机上、安装包里已经有一档就不问。
+    if (SetupGuidePlanner.asksSentenceModel(facts, answers)) {
+        fun size(id: String) = facts.sizes[id]?.takeIf { it > 0 }?.let { " " + SetupGuidePlanner.mbText(it) }.orEmpty()
+        GuideQuestion("整句模型下哪一档？", listOf(
+            Triple(CandidateModelCatalog.NGRAM_LITE, "小模型${size(CandidateModelCatalog.NGRAM_LITE)}（强烈推荐）",
+                "下得快，打字一样快，比不装准得多"),
+            Triple(CandidateModelCatalog.NGRAM, "完整模型${size(CandidateModelCatalog.NGRAM)}",
+                "再准一些，九键和 14 键最明显；建议连着 Wi-Fi 下"),
+        ), answers.sentenceModel ?: CandidateModelCatalog.NGRAM_LITE, "setup-sentence-model",
+            note = "整句模型让九键、14 键、26 键和双拼打长句更准。") { onAnswers(answers.copy(sentenceModel = it)) }
+    }
     GuideQuestion("语音输入打算怎么用？", listOf(
         Triple(VoiceUse.OFTEN, "经常用，想边说边看到字", "说话时字就跟着出来，停下后再自动改错、加标点"),
         Triple(VoiceUse.SOMETIMES, "偶尔用，说完出字就行", "说完一句再出字，错字少、带标点，占的空间少一半"),
@@ -531,7 +543,7 @@ private fun AnswerSection(facts: SetupFacts, answers: SetupAnswers, onAnswers: (
     }
     // 用户 11-04：有人被几百兆吓退、内存不够。选了就只留必需的；默认照上次的回答，没答过是“没有”。
     GuideQuestion("有内存焦虑吗？", listOf(
-        Triple(true, "有，能省就省", "只留必需的模型，九键用精简版，语音空闲后尽快卸载"),
+        Triple(true, "有，能省就省", "只留必需的模型，整句用小模型，语音空闲后尽快卸载"),
         Triple(false, "没有", "按这台${facts.device}的情况推荐"),
     ), answers.memorySaver, "setup-memory-saver") { onAnswers(answers.copy(memorySaver = it)) }
     // 用户 11-12：选项太少。答“有”时再列现在开着、关掉能省内存的功能，多选，默认一个不选，点了才关。

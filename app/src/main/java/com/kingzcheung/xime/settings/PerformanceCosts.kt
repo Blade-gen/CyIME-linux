@@ -840,7 +840,7 @@ object PerformanceCosts {
     /** 九键词组模型装着且没被停用（rime/ 里有 t9_ngram.lm）。 */
     fun t9ModelActive(context: Context): Boolean = runCatching {
         java.io.File(context.filesDir, "rime/t9_ngram.lm").isFile &&
-            listOf(com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM, com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM_SMALL)
+            com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM_TIERS
                 .none { SettingsPreferences.getPrefsPublic(context).getBoolean("candidate_model_disabled_$it", false) }
     }.getOrDefault(false)
 

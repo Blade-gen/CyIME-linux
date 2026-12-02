@@ -114,6 +114,7 @@ fun SettingsMainContent(
     val skippedUpdate by com.kingzcheung.xime.update.AppUpdater.skipped.collectAsState()
     val updatePrompt = rememberAppUpdatePrompt()
     AppUpdatePromptDialogs(updatePrompt)
+    SentenceModelPromptDialog()
     var showReleaseNotesNotice by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         showReleaseNotesNotice = withContext(Dispatchers.IO) { com.kingzcheung.xime.update.ReleaseNotes.shouldPromptNow(context) }

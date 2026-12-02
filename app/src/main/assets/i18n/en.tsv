@@ -4372,3 +4372,22 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 键盘下方加一排按钮	Extra button row below the keys
 竖屏、屏幕够高时在按键下面多一排按钮，键盘加高这一排；放什么在「编辑排列」里拖。横屏、悬浮时这几个放进菜单	In portrait, when the screen is tall enough, adds a row of buttons below the keys and makes the keyboard that much taller; choose the buttons in “Edit order”. In landscape or floating mode they move into the menu
 入口：键盘下方那排按钮 › {0}	Entry: button row below the keys › {0}
+# 整句模型小档和首次提示（12-02）
+整句模型(小，17 MB)	Sentence model (small, 17 MB)
+强烈推荐：只有 17 MB，打字一样快，比不装准得多；精简版、完整版再准一些。几档选一。CyIME 自行训练。	Strongly recommended: only 17 MB, just as fast, far more accurate than none; the compact and full versions are a little more accurate. Pick one. Trained by CyIME.
+完整版的一半大小，几乎一样准。几档选一。CyIME 自行训练。	Half the size of the full version and almost as accurate. Pick one. Trained by CyIME.
+整句模型(小)	Sentence model (small)
+九键、14 键、26 键、双拼都用；比完整版小一半，几乎一样准。	Used by 9-key, 14-key, QWERTY and double pinyin; half the size of the full version and almost as accurate.
+九键、14 键、26 键、双拼都用；只有 17 MB，打字一样快，强烈推荐。	Used by 9-key, 14-key, QWERTY and double pinyin; only 17 MB and just as fast. Strongly recommended.
+能省就省：改用小模型，只有 17 MB。	Save as much as possible: use the small model, only 17 MB.
+只用一档，几档选一。	Only one version is used; pick one.
+只用 26 键、14 键或手写；拼音照样用整句模型	Only QWERTY, 14-key or handwriting; pinyin still uses the sentence model
+只留必需的模型，整句用小模型，语音空闲后尽快卸载	Keep only essential models, use the small sentence model, unload speech soon after use
+整句模型下哪一档？	Which sentence model to download?
+下得快，打字一样快，比不装准得多	Quick to download, just as fast, far more accurate than none
+再准一些，九键和 14 键最明显；建议连着 Wi-Fi 下	A little more accurate, most noticeable on 9-key and 14-key; best downloaded on Wi-Fi
+整句模型让九键、14 键、26 键和双拼打长句更准。	The sentence model makes long sentences more accurate on 9-key, 14-key, QWERTY and double pinyin.
+下载整句模型	Download a sentence model
+整句模型让九键、14 键、26 键和双拼打长句更准。轻量版没有自带，建议现在下载；以后也可以在「模型管理」里下。	The sentence model makes long sentences more accurate on 9-key, 14-key, QWERTY and double pinyin. The lite edition does not include one; download it now, or later in Model management.
+下得快，打字一样快，比不装准得多。	Quick to download, just as fast, far more accurate than none.
+再准一些，九键和 14 键最明显；建议连着 Wi-Fi 下。	A little more accurate, most noticeable on 9-key and 14-key; best downloaded on Wi-Fi.

@@ -96,7 +96,7 @@ internal object CandidateModelAssets {
             owner != null || isBundledCopy(context, name, file) || isEarlierBundledCopy(name, file) || replaceUnknown
         }
         setDisabled(context, model.id, false)
-        if (model.id == CandidateModelCatalog.NGRAM || model.id == CandidateModelCatalog.NGRAM_SMALL) {
+        if (model.id in CandidateModelCatalog.NGRAM_TIERS) {
             dropSupersededGrammar(context)
             dropUnusedNgramVariant(context)
         }
@@ -118,7 +118,7 @@ internal object CandidateModelAssets {
      */
     fun dropUnusedNgramVariant(context: Context) {
         val variants = catalog()
-            .filter { it.id == CandidateModelCatalog.NGRAM || it.id == CandidateModelCatalog.NGRAM_SMALL }
+            .filter { it.id in CandidateModelCatalog.NGRAM_TIERS }
         val runtime = File(context.filesDir, "rime")
         val active = activeVariant(runtime, variants.map { it to ModelStorage.getModelDir(context, it.id) })
             ?.takeUnless { SettingsPreferences.getPrefsPublic(context).getBoolean(disabledKey(it.id), false) } ?: return
@@ -153,7 +153,7 @@ internal object CandidateModelAssets {
     fun dropSupersededGrammar(context: Context) {
         val runtime = File(context.filesDir, "rime")
         val ngramInstalled = catalog()
-            .filter { it.id == CandidateModelCatalog.NGRAM || it.id == CandidateModelCatalog.NGRAM_SMALL }
+            .filter { it.id in CandidateModelCatalog.NGRAM_TIERS }
             .any { model -> model.versions.any { hasDownloadedModelFiles(runtime, it) } }
         if (!ngramInstalled) return
         val grammar = catalog().firstOrNull { it.id == CandidateModelCatalog.GRAMMAR } ?: return

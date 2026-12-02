@@ -92,7 +92,7 @@ object SetupGuide {
         }
         val doublePinyins = DoublePinyinScheme.BUILTINS + runCatching { DoublePinyinSchemes.load(context) }.getOrDefault(emptyList())
         // 自己下载过九键词组模型（不是安装包带的那份）也算在用九键。
-        val t9Download = listOf(CandidateModelCatalog.NGRAM, CandidateModelCatalog.NGRAM_SMALL).any { id ->
+        val t9Download = CandidateModelCatalog.NGRAM_TIERS.any { id ->
             ModelManager.getModel(id)?.versions?.any { hasDownloadedModelFiles(ModelStorage.getModelDir(context, id), it) } == true
         }
         val keys = KeyboardInputPreferences.read(context)

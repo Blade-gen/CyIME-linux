@@ -239,8 +239,7 @@ class ModelManagementViewModel(application: Application) : AndroidViewModel(appl
                             model.versions.firstOrNull { it.version == actualVersion })
                     }
                     // 词组模型键盘马上换上（RimeEngine.reloadT9ModelIfChanged），其他候选模型仍要重启输入法。
-                    val ngram = modelId == com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM ||
-                        modelId == com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM_SMALL
+                    val ngram = modelId in com.kingzcheung.xime.model.CandidateModelCatalog.NGRAM_TIERS
                     val message = when {
                         ngram -> "已安装，已生效"
                         ModelManager.getModel(modelId)?.category == com.kingzcheung.xime.model.ModelCategory.CANDIDATE ->
