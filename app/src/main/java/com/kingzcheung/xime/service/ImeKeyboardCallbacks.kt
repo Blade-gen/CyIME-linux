@@ -509,6 +509,7 @@ internal fun rememberImeKeyboardCallbacks(
             ),
             clipboard = ClipboardCallbacks(
                 onClipboard = {},
+                onDismissInlineSuggestions = { service.dismissInlineSuggestions() },
                 onDismissClipboardPreview = {
                     service.candidateState.value.clipboardImage?.let { service.clipboardManager.images.dismissPreview(it.uri) }
                     if (service.candidateState.value.isShowingRecentClipboard) {

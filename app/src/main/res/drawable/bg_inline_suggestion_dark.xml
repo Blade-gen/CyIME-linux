@@ -1,17 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自动填充建议胶囊：和剪贴板胶囊一样两头圆、细边、淡底（12-02）。整张会被染成键盘的强调色，这里只定深浅。 -->
 <ripple xmlns:android="http://schemas.android.com/apk/res/android"
     android:color="#FFFFFFFF">
     <item
         android:bottom="4dp"
-        android:left="4dp"
-        android:right="4dp"
-        android:shape="rectangle"
         android:top="4dp">
-        <shape>
-            <corners android:radius="6dp" />
-            <solid android:color="#1AFFFFFF" />
+        <shape android:shape="rectangle">
+            <corners android:radius="999dp" />
+            <solid android:color="#1FFFFFFF" />
             <stroke
                 android:width="1dp"
-                android:color="#4DFFFFFF" />
+                android:color="#73FFFFFF" />
         </shape>
     </item>
 </ripple>

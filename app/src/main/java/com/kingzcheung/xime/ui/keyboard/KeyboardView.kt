@@ -1723,6 +1723,10 @@ fun KeyboardView(
                         toolbarFeedback()
                         callbacks.onDismissClipboardPreview?.invoke()
                     },
+                    onDismissInlineSuggestions = {
+                        toolbarFeedback()
+                        callbacks.onDismissInlineSuggestions?.invoke()
+                    },
                     onOpenClipboard = {
                         toolbarFeedback()
                         callbacks.onDismissClipboardPreview?.invoke()

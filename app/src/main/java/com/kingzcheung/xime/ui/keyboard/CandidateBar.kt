@@ -111,6 +111,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.compositeOver
@@ -199,6 +201,8 @@ data class CandidateBarCallbacks(
     val onInputTextClick: (() -> Unit)? = null,
     val onAssociationSelect: ((Int) -> Unit)? = null,
     val onDismissClipboardPreview: (() -> Unit)? = null,
+    /** 自动填充建议栏的「<」，见 [AutofillSuggestionBar]。 */
+    val onDismissInlineSuggestions: (() -> Unit)? = null,
     val onOpenClipboard: (() -> Unit)? = null,
     val onClipboardImageSelect: ((com.kingzcheung.xime.clipboard.ClipboardImage) -> Unit)? = null,
     val onExpandClipboardImages: (() -> Unit)? = null,
@@ -266,6 +270,8 @@ fun CandidateBar(
     isGlidePreview: Boolean = false,
     directEnglishInput: Boolean = false,
 ) {
+    // 自动填充建议（密码框、账号框里密码管理器给的账号）只在没打字时显示，打字时系统那边也会撤掉。
+    val autofillChips = if (state is CandidateBarState.Idle) inlineSuggestions else emptyList<Any>()
     val glass = LocalKeyboardInputPreferences.current.frostedGlass
     val glassEnabled = glass.enabled
     val themeSurface = com.kingzcheung.xime.ui.theme.LocalMaterialPalette.current?.surface
@@ -370,7 +376,7 @@ fun CandidateBar(
     val cancelAtLeft = showCompositionCancel && !rightCloses
     // 「<」右边那 4dp：开了「候选滑到头回弹展开」、后面是候选行时算拉动区的一部分（11-21 平板上按在空白处拉不动）；
     // 开关关着时和 1.15.101 一样画在拉动区外面。
-    val pullLeadingGap = if (swipeExpand && cancelAtLeft && inlineSuggestions.isEmpty()) 4.dp else 0.dp
+    val pullLeadingGap = if (swipeExpand && cancelAtLeft && autofillChips.isEmpty()) 4.dp else 0.dp
     // 手写候选的注释是读音，单字也放得下：「自动」在手写里照样显示，只有「隐藏」才不显示
     // （用户 10-31：手机竖屏「自动」把手写读音藏掉了，忘了读音的字正要靠它）。
     val commentsAllowed = rememberCandidateCommentsAllowed().let {
@@ -507,7 +513,7 @@ fun CandidateBar(
     // 编码预览浮在栏上方，不受中缝裁剪影响。
     val splitGap = LocalSplitKeyboardGap.current
     val splitGapX = splitGap?.gapX()?.takeIf {
-        state !is CandidateBarState.ClipboardDisplay && inlineSuggestions.isEmpty()
+        state !is CandidateBarState.ClipboardDisplay && autofillChips.isEmpty()
     }
     var barOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     var barTopInWindow by remember { mutableStateOf<Float?>(null) }
@@ -606,7 +612,7 @@ fun CandidateBar(
         val effectiveRowWidth = if (toolbarRowWidth > 0.dp) toolbarRowWidth
             else with(rowDensity) { (barWidthPx - 2 * horizontalPadding.roundToPx()).coerceAtLeast(0).toDp() }
         // 联想态不放收起键盘按钮，最右只有展开按钮（用户 11-02）。
-        val idleToolbarCell = if (inlineSuggestions.isEmpty() && effectiveRowWidth > 0.dp) {
+        val idleToolbarCell = if (autofillChips.isEmpty() && effectiveRowWidth > 0.dp) {
             val gap = splitGapX?.let { (l, r) -> with(rowDensity) { (r - l).toDp() } } ?: 0.dp
             // 空闲时左侧菜单／返回总在，固定格＝它加收起按钮。
             val fixed = (if (callbacks.onHideKeyboard != null) 1 else 0) + 1
@@ -625,10 +631,26 @@ fun CandidateBar(
         }
         // 同心：胶囊圆角 = 键盘卡片圆角 - 胶囊离栏边的距离（上下各 6dp），和卡片四角同心。
         val edgeCorner = if (edgeStyle == EdgeButtonStyle.CONCENTRIC) FloatingKeyboardCardCorner - 6.dp else null
+        // 报给自动填充：下次要建议时，胶囊按键盘现在的字色、强调色画，最宽到「<」和收起键之间那块（见 [AutofillSuggestionBar]）。
+        val autofillTextArgb = protectedVisuals.textColor.takeIf { it.isSpecified }?.toArgb() ?: 0
+        val autofillAccentArgb = protectedVisuals.accentColor.takeIf { it.isSpecified }?.toArgb() ?: 0
+        val autofillRoomPx = with(rowDensity) {
+            (effectiveRowWidth - (edgeSlot ?: 40.dp) * 2 - AUTOFILL_ROW_PADDING * 2).roundToPx()
+        }
+        SideEffect {
+            com.kingzcheung.xime.service.InlineSuggestionViews.textColorArgb = autofillTextArgb
+            com.kingzcheung.xime.service.InlineSuggestionViews.accentColorArgb = autofillAccentArgb
+            if (autofillRoomPx > 0) com.kingzcheung.xime.service.InlineSuggestionViews.chipMaxWidthPx = autofillRoomPx
+        }
 
         if (state is CandidateBarState.ClipboardDisplay) {
             ClipboardPreviewBar(state.candidates, protectedVisuals, callbacks, iconButtonContainer, state.image,
                 extractedCount = state.extractedCount, edgeSlot = edgeSlot, edgeCorner = edgeCorner)
+            return@Column
+        }
+        if (autofillChips.isNotEmpty()) {
+            AutofillSuggestionBar(autofillChips, protectedVisuals, callbacks, iconButtonContainer,
+                edgeSlot = edgeSlot, edgeCorner = edgeCorner)
             return@Column
         }
         // 窄键盘两端锚定在候选箭头的中心，中间工具均分余宽。宽键盘的所有工具仍各占完整一格。
@@ -708,33 +730,6 @@ fun CandidateBar(
                         }
                     }
                     else -> {}
-                }
-            }
-
-            if (inlineSuggestions.isNotEmpty()) {
-                LazyRow(
-                    // 占满配额：内容少时建议靠左、右侧留白到收起按钮（收起按钮
-                    // 因此固定最右）；内容超出配额时占满并可横向滑动查看后续建议；
-                    // clipToBounds：滑动时滑出边界的建议裁剪掉，避免与左侧 logo 重叠
-                    modifier = Modifier
-                        .weight(1f)
-                        .clipToBounds(),
-                    overscrollEffect = null,
-                ) {
-                    itemsIndexed(inlineSuggestions, key = { index, _ -> index }) { _, suggestion ->
-                        Box(modifier = Modifier.fillMaxHeight()) {
-                            InlineSuggestionView(
-                                suggestion = suggestion,
-                                modifier = Modifier.fillMaxHeight(),
-                            )
-                            // 每条尾部 1dp 分隔线：条目之间为间隔，最后一条的尾线
-                            // 同时充当与候选词区的分界（与旧平铺布局视觉一致）
-                            InlineSuggestionDivider(
-                                modifier = Modifier.align(Alignment.CenterEnd),
-                                color = protectedVisuals.dividerColor,
-                            )
-                        }
-                    }
                 }
             }
 
@@ -886,9 +881,8 @@ fun CandidateBar(
 
             when {
                 state is CandidateBarState.Idle -> {
-                    // 显示内联建议时隐藏工具栏按钮区，把宽度让给建议；logo 与
-                    // 收起按钮保留，退格回到 idle 时的状态感知不变
-                    if (inlineSuggestions.isEmpty() && splitGapX != null) {
+                    // 有自动填充建议时上面已经换成 [AutofillSuggestionBar]，这里只有工具栏。
+                    if (splitGapX != null) {
                         // 分体：图标按两侧宽度比例分到中缝左右，各自整格可点。
                         val editor = LocalInlineQuickActionEditor.current
                         SplitGapRow(splitGapX, Modifier.weight(1f).fillMaxHeight().onGloballyPositioned {
@@ -900,7 +894,7 @@ fun CandidateBar(
                             ToolbarHalf(toolbarActions, protectedVisuals, iconButtonTint, voiceAmplitude, voiceRecognitionState,
                                 callbacks.onReorderToolbar, leftWidth, rightWidth, rightSide = true)
                         })
-                    } else if (inlineSuggestions.isEmpty()) {
+                    } else {
                         val editor = LocalInlineQuickActionEditor.current
                         ReorderableToolbar(toolbarActions, protectedVisuals.accentColor, callbacks.onReorderToolbar,
                             modifier = Modifier.weight(1f).onGloballyPositioned {
@@ -1283,6 +1277,80 @@ private fun ClipboardPreviewBar(
 }
 
 private val CLIPBOARD_CAPSULE_GAP = 8.dp
+
+/** 自动填充建议那块左右各留的空，和剪贴板胶囊离两端按钮一样远。 */
+private val AUTOFILL_ROW_PADDING = 12.dp
+
+/**
+ * 密码框、账号框顶上的自动填充建议（系统里的密码管理器给的已存账号）：照剪贴板预览的样子排（他 12-02「剪贴板怎么做 密码就怎么做」）——
+ * 左边「<」收起这次的建议、回到工具栏，中间是建议胶囊，右边收起键盘。原来左边是菜单键、没有关掉建议的键。
+ *
+ * 建议胶囊是密码管理器画好、贴在单独图层上的，Compose 的裁剪管不到它：原来一条最宽到整屏，
+ * 长账号伸出去盖住右边的收起键，字和按钮叠在一起（12-02 截图）。现在每条最宽到中间这块的宽度，
+ * 横着滑时没整条露出来的那条先藏起来，只留一个空胶囊框，滑进来再显示，怎么滑都不会越过两端的按钮。
+ *
+ * 胶囊里的字是密码管理器自己画的，键盘读不到内容，也不记、不存；剪贴板里的东西不会出现在这里。
+ */
+@Composable
+private fun AutofillSuggestionBar(
+    suggestions: List<*>,
+    visuals: CandidateBarVisuals,
+    callbacks: CandidateBarCallbacks,
+    iconButtonContainer: Color,
+    edgeSlot: androidx.compose.ui.unit.Dp? = null,
+    edgeCorner: androidx.compose.ui.unit.Dp? = null,
+) {
+    Row(Modifier.fillMaxWidth().testTag("autofill-bar"), verticalAlignment = Alignment.CenterVertically) {
+        KeyboardBackButton({ callbacks.onDismissInlineSuggestions?.invoke() },
+            iconButtonContainer, visuals.textColor, modifier = Modifier.testTag("autofill-dismiss"),
+            label = "收起账号建议", slotWidth = edgeSlot, cornerRadius = edgeCorner, continuousPill = true)
+        BoxWithConstraints(Modifier.weight(1f).height(44.dp).padding(horizontal = AUTOFILL_ROW_PADDING)) {
+            val roomPx = constraints.maxWidth
+            val listState = rememberLazyListState()
+            val placeholderColor = visuals.accentColor.copy(alpha = 0.25f)
+            LazyRow(
+                Modifier.fillMaxSize().clipToBounds().testTag("autofill-scroll"),
+                state = listState,
+                horizontalArrangement = Arrangement.spacedBy(CLIPBOARD_CAPSULE_GAP),
+                verticalAlignment = Alignment.CenterVertically,
+                overscrollEffect = null,
+            ) {
+                itemsIndexed(suggestions, key = { index, _ -> index }) { index, suggestion ->
+                    // 整条都在这块里面才显示；露一截的先藏起来（藏的是密码管理器那层图，不是 Compose 画的）。
+                    val wholeInside by remember(index) {
+                        androidx.compose.runtime.derivedStateOf {
+                            val info = listState.layoutInfo
+                            val item = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return@derivedStateOf false
+                            item.offset >= info.viewportStartOffset - 1 &&
+                                item.offset + item.size <= info.viewportEndOffset + 1
+                        }
+                    }
+                    Box(Modifier.fillMaxHeight().testTag("autofill-chip:$index"), contentAlignment = Alignment.Center) {
+                        if (!wholeInside) {
+                            Box(Modifier.matchParentSize().padding(vertical = 4.dp)
+                                .border(1.dp, placeholderColor, CircleShape))
+                        }
+                        InlineSuggestionView(
+                            suggestion = suggestion,
+                            modifier = Modifier.fillMaxHeight(),
+                            maxWidthPx = roomPx,
+                            shown = wholeInside,
+                        )
+                    }
+                }
+            }
+        }
+        if (callbacks.onHideKeyboard != null) {
+            KeyboardToolbarButton(callbacks.onHideKeyboard, iconButtonContainer,
+                modifier = Modifier.testTag("toolbar-hide"), slotWidth = edgeSlot, cornerRadius = edgeCorner, continuousPill = true) {
+                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "收起键盘",
+                    tint = visuals.textColor, modifier = Modifier.size(24.dp * LocalCandidateSizeFactor.current))
+            }
+        } else {
+            Spacer(Modifier.size(edgeSlot ?: 40.dp))
+        }
+    }
+}
 
 /**
  * 剪贴板两个胶囊各占多宽（像素）：放得下就各按内容宽；放不下时提取胶囊最多拿 40%（原文短就多给它一些），

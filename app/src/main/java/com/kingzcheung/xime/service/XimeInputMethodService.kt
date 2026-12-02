@@ -6139,16 +6139,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         }
         val t = com.kingzcheung.xime.ui.theme.KeyboardThemes
         inlineSuggestionManager?.apply {
-            val c = t.getCandidateTextColor(state.themeId, isDark)
-            candidateTextColorArgb = (c.alpha * 255).toInt() shl 24 or
-                (c.red * 255).toInt() shl 16 or
-                (c.green * 255).toInt() shl 8 or
-                (c.blue * 255).toInt()
-            val label = c.copy(alpha = 0.6f)
-            labelTextColorArgb = (label.alpha * 255).toInt() shl 24 or
-                (label.red * 255).toInt() shl 16 or
-                (label.green * 255).toInt() shl 8 or
-                (label.blue * 255).toInt()
+            // 原来手拼 ARGB：Kotlin 里 shl 和 or 一样优先、从左往右算，拼出来的是错色（白字变青色，12-02 截图里的青边青字）。
+            candidateTextColorArgb = t.getCandidateTextColor(state.themeId, isDark).toArgb()
             isDarkTheme = isDark
         }
     }

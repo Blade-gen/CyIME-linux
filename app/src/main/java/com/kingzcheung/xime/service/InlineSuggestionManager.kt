@@ -41,6 +41,16 @@ import com.kingzcheung.xime.platform.AndroidPlatform
 internal object InlineSuggestionViews {
     val views = mutableStateMapOf<InlineSuggestion, InlineContentView?>()
 
+    /**
+     * 候选栏现在的样子，由键盘报上来（[CandidateBar] 每次重组时更新）；下次向系统要建议时按它画胶囊。
+     * 字色、强调色用键盘真正在用的颜色（背景图、玻璃下的字色和主题表里的不一定一样）；
+     * [chipMaxWidthPx] 是「<」和收起键之间那块的宽度：一条建议最宽到这里，不会伸出去压住收起键（12-02）。
+     * 0 表示还没报过，用主题表的颜色和按屏宽估的宽度。
+     */
+    @Volatile var textColorArgb: Int = 0
+    @Volatile var accentColorArgb: Int = 0
+    @Volatile var chipMaxWidthPx: Int = 0
+
     private val inflateExecutor: Executor =
         Executor { command -> Handler(Looper.getMainLooper()).post(command) }
 
@@ -80,21 +90,23 @@ class InlineSuggestionManager(private val context: Context) {
         private set
 
     var candidateTextColorArgb: Int = Color.BLACK
-    var labelTextColorArgb: Int = Color.GRAY
     var isDarkTheme: Boolean = false
 
     @RequiresApi(Build.VERSION_CODES.R)
     fun onCreateInlineSuggestionsRequest(uiExtras: Bundle): InlineSuggestionsRequest? {
         return try {
-            val textColor = candidateTextColorArgb
-            val altTextColor = labelTextColorArgb
+            val textColor = InlineSuggestionViews.textColorArgb.takeIf { it != 0 } ?: candidateTextColorArgb
+            val altTextColor = (textColor and 0x00FFFFFF) or (0x99 shl 24)
+            // 和剪贴板胶囊同一个样子（他 12-02「剪贴板怎么做 密码就怎么做」）：两头圆、强调色细边、淡淡的强调色底。
+            // 只能整张染一个色，所以描边和底的深浅写在图里（见 bg_inline_suggestion_*）。
+            val accent = InlineSuggestionViews.accentColorArgb.takeIf { it != 0 } ?: textColor
             val chipDrawable = if (isDarkTheme) {
                 R.drawable.bg_inline_suggestion_dark
             } else {
                 R.drawable.bg_inline_suggestion_light
             }
             val chipBg = Icon.createWithResource(context, chipDrawable).apply {
-                setTint(textColor)
+                setTint(accent)
             }
             val density = context.resources.displayMetrics.density
             val style = InlineSuggestionUi.newStyleBuilder()
@@ -107,7 +119,7 @@ class InlineSuggestionManager(private val context: Context) {
                 .setChipStyle(
                     ViewStyle.Builder()
                         .setBackground(chipBg)
-                        .setPadding((10 * density).toInt(), 0, (10 * density).toInt(), 0)
+                        .setPadding((12 * density).toInt(), 0, (12 * density).toInt(), 0)
                         .build()
                 )
                 .setTitleStyle(
@@ -136,9 +148,13 @@ class InlineSuggestionManager(private val context: Context) {
             val styleBundle = UiVersions.newStylesBuilder()
                 .addStyle(style)
                 .build()
-            // 最宽到屏幕宽：按内容排宽时，长账号、长邮箱也能整条显示（GitHub #117）。
+            // 按内容排宽，长账号、长邮箱也尽量整条显示（GitHub #117）；但最宽只到「<」和收起键之间那块，
+            // 原来最宽到屏幕宽，长的一条伸出去盖住右边的收起键，字和按钮叠在一起（12-02 他的截图）。
+            val screenWidth = context.resources.displayMetrics.widthPixels
+            val maxChipWidth = InlineSuggestionViews.chipMaxWidthPx.takeIf { it > 0 }
+                ?: (screenWidth - (2 * 64 + 24) * density).toInt()
             val spec = InlinePresentationSpec.Builder(
-                Size(0, 0), Size(maxOf(800, context.resources.displayMetrics.widthPixels), 400)
+                Size(0, 0), Size(maxChipWidth.coerceIn((120 * density).toInt(), screenWidth), 400)
             ).setStyle(styleBundle).build()
             InlineSuggestionsRequest.Builder(listOf(spec))
                 .setMaxSuggestionCount(InlineSuggestionsRequest.SUGGESTION_COUNT_UNLIMITED)

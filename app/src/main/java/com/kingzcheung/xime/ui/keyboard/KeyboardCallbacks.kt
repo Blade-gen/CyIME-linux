@@ -174,6 +174,7 @@ data class KeyboardCallbacks(
     // ClipboardCallbacks
     val onClipboard: (() -> Unit)? get() = clipboard.onClipboard
     val onDismissClipboardPreview: (() -> Unit)? get() = clipboard.onDismissClipboardPreview
+    val onDismissInlineSuggestions: (() -> Unit)? get() = clipboard.onDismissInlineSuggestions
     val onClipboardSelect: ((String) -> Unit)? get() = clipboard.onClipboardSelect
     val onClipboardPartSelect: ((String, String) -> Unit)? get() = clipboard.onClipboardPartSelect
     val onClipboardRecordCommitted: (() -> Unit)? get() = clipboard.onClipboardRecordCommitted
@@ -359,6 +360,8 @@ data class CandidateMenuCallbacks(
 data class ClipboardCallbacks(
     val onClipboard: (() -> Unit)? = null,
     val onDismissClipboardPreview: (() -> Unit)? = null,
+    /** 密码框、账号框顶上自动填充建议栏的「<」：收起这次的建议，回到工具栏。 */
+    val onDismissInlineSuggestions: (() -> Unit)? = null,
     val onClipboardSelect: ((String) -> Unit)? = null,
     /** 剪贴板分词面板里选好的几段上屏（text, 原来那条剪贴板）：按粘贴上屏，不算打字。 */
     val onClipboardPartSelect: ((String, String) -> Unit)? = null,
