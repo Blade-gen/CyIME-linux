@@ -72,8 +72,8 @@ class NgramFusionEngine(private val context: Context, private val userNgramCache
         return java.util.zip.GZIPInputStream(context.assets.open(name)).reader(Charsets.UTF_8)
     }
 
-    fun recordUserInput(text: String) {
-        userNgramCache.recordInput(text)
+    fun recordUserInput(text: String, preceding: String = "", previousCommit: String = "") {
+        userNgramCache.recordInput(text, preceding, previousCommit)
     }
     
     /** [afterWholeWord]: see [BaseAssociationModel.predict]; only the corpus table depends on it. */
@@ -98,10 +98,23 @@ class NgramFusionEngine(private val context: Context, private val userNgramCache
         userNgramCache.profileCandidates(context).forEach { candidate ->
             allCandidates[candidate.text] = (allCandidates[candidate.text] ?: 0f) + USER_WEIGHT * candidate.score / 0.4f
         }
+        // 打字学到的词组接续（上文最后一个词后面接过的整词）：和学到的字同一个份额、同样按次数慢慢加权。
+        val phrases = userNgramCache.phraseCandidates(context)
+        val phraseConfidence = minOf(1f, phrases.observations / USER_CONFIDENCE_EVENTS)
+        // 打完「明天」接「开会」，字的接续里也记了一次「天→开」：同一次打字，整词已经算了，这一份不再给单个「开」，
+        // 否则单字「开」总排在「开会」前面。字自己多出来的（单独打过「开」）照常算。
+        val explainedByWords = HashMap<String, Float>()
+        phrases.words.forEach { (word, share) ->
+            val score = USER_WEIGHT * phraseConfidence * share
+            allCandidates[word] = (allCandidates[word] ?: 0f) + score
+            val first = word.substring(0, word.offsetByCodePoints(0, 1))
+            explainedByWords[first] = (explainedByWords[first] ?: 0f) + score
+        }
         val userCandidates = userNgramCache.getUserCandidates(context, 10)
         val confidence = minOf(1f, userNgramCache.observationCount(context) / USER_CONFIDENCE_EVENTS)
         userCandidates.forEach { (word, userScore) ->
-            allCandidates[word] = (allCandidates[word] ?: 0f) + USER_WEIGHT * confidence * userScore
+            val score = USER_WEIGHT * confidence * userScore - (explainedByWords[word] ?: 0f)
+            if (score > 0f) allCandidates[word] = (allCandidates[word] ?: 0f) + score
         }
 
         return allCandidates.map { (word, score) ->

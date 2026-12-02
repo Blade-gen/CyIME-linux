@@ -2,7 +2,6 @@ package com.kingzcheung.xime.service
 
 import android.util.Log
 import android.view.KeyEvent
-import com.kingzcheung.xime.association.AssociationManager
 import com.kingzcheung.xime.keyboard.OverlayRoute
 import com.kingzcheung.xime.rime.RimeCandidate
 import com.kingzcheung.xime.rime.resolveRimeCandidateIndex
@@ -3432,15 +3431,9 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         pending.deliver(
             submit = { text -> withEditor {
                 if (pending.isPrivate) return@withEditor service.submitPrivateText(text, pending.caret)
-                val previousText = service.predictionManager.lastCommittedText
-                val outcome = service.submitText(text, pending.caret)
-                if (outcome.accepted) {
-                    if (pending.learnSelection && previousText.isNotEmpty() && service.isChineseMode &&
-                        SettingsPreferences.isSmartPredictionEnabled(service) && AssociationManager.isInitialized()) {
-                        service.predictionManager.recordInputPair(previousText.last().toString(), text)
-                    }
-                }
-                outcome
+                // 选中的联想词和前文怎么接，submitText 学这次上屏时已经连着上文一起记了（PredictionManager.recordInput），
+                // 不再另记一遍「上文最后一个字＋联想词」（以前这样记，同一次上屏里的字被算两次）。
+                service.submitText(text, pending.caret)
             } },
             rejected = { withEditor {
                 pendingCandidateCommit = it

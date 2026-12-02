@@ -59,6 +59,30 @@ class UserNgramCacheSaveTest {
             .bigrams.single { it.tokens == listOf("世", "界") }.count)
     }
 
+    @Test fun wordsCommittedOneByOneLearnHowTheyJoin() {
+        val cache = UserNgramCache(app)
+        runBlocking { cache.initialize() }
+        cache.saveDelayMs = 60_000L
+        cache.recordInput("我们")
+        cache.recordInput("明天", preceding = "我们", previousCommit = "我们")
+        cache.recordInput("开会", preceding = "我们明天", previousCommit = "明天")
+        val data = cache.snapshot()
+        // 词和词之间的字接续记上了，上文自己的组合（我们）只在它上屏时记过一次。
+        assertEquals(1, data.bigrams.single { it.tokens == listOf("天", "开") }.count)
+        assertEquals(1, data.trigrams.single { it.tokens == listOf("明", "天", "开") }.count)
+        assertEquals(1, data.bigrams.single { it.tokens == listOf("我", "们") }.count)
+        // 整词接续：打完「明天」联想出「开会」。
+        assertEquals(listOf("开会"), cache.phraseCandidates("后天我们明天").words.map { it.first })
+        assertEquals(setOf(PersonalContinuation("我们", "明天", 1), PersonalContinuation("明天", "开会", 1)), data.phrases.toSet())
+        cache.flush()
+        assertTrue(waitFor(3_000) { file.exists() })
+        val saved = PersonalLearningData.decode(file.readText(), storedLocally = true)
+        assertEquals(data.phrases.toSet(), saved.phrases.toSet())
+        val reloaded = UserNgramCache(app)
+        runBlocking { reloaded.initialize() }
+        assertEquals(listOf("开会"), reloaded.phraseCandidates("明天").words.map { it.first })
+    }
+
     @Test fun nothingLearnedMeansNothingWrittenOnHide() {
         val cache = UserNgramCache(app)
         runBlocking { cache.initialize() }

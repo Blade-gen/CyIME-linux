@@ -83,8 +83,9 @@ object AssociationManager {
         else -> false
     }
 
-    fun recordInput(text: String) {
-        fusionEngine?.recordUserInput(text)
+    /** [preceding]、[previousCommit] 见 [UserNgramCache.recordInput]。 */
+    fun recordInput(text: String, preceding: String = "", previousCommit: String = "") {
+        fusionEngine?.recordUserInput(text, preceding, previousCommit)
     }
     
     /** Keyboard hidden: save typed observations now (typing saves at most every 30 s). */

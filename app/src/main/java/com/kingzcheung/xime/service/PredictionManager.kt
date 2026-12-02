@@ -195,26 +195,31 @@ class PredictionManager(
         latest.submit(contextText)
     }
     
+    /** 上一次学的上屏，下一次上屏紧挨着它时两段当一组词组接续学（见 [recordInput]）。只在主线程读写。 */
+    private var previousLearnedCommit = ""
+
+    /**
+     * 学这次上屏的 [text]。调用方先把它接进联想上下文（[appendCommittedText]/[replaceCommittedText]）再调这里，
+     * 上下文里它前面的字就是输入框里紧挨着它的上文：和它连起来学，一个词一个词上屏打的句子，词和词的接续也记得住。
+     * 上一次上屏的词正好就在它前面（中间没挪光标、没删、没换输入框，[clearCommittedText] 后也接不上）时，
+     * 两个词再记成一组词组接续，联想时整词给出。选联想词上屏也走这里，不再另记一遍。
+     */
     fun recordInput(text: String) {
-        // 无痕只停止学习，联想仍按已有数据给出。
-        if (com.kingzcheung.xime.settings.IncognitoState.active) return
-        if (SettingsPreferences.isSmartPredictionEnabled(context) && AssociationManager.isInitialized()) {
-            learn(text)
-        }
-    }
-    
-    fun recordInputPair(lastChar: String, candidate: String) {
-        if (com.kingzcheung.xime.settings.IncognitoState.active) return
-        if (SettingsPreferences.isSmartPredictionEnabled(context) && AssociationManager.isInitialized()) {
-            learn(lastChar + candidate)
-        }
+        // 无痕只停止学习，联想仍按已有数据给出；也不拿无痕时打的字去接下一次上屏。
+        if (com.kingzcheung.xime.settings.IncognitoState.active) { previousLearnedCommit = ""; return }
+        if (!SettingsPreferences.isSmartPredictionEnabled(context) || !AssociationManager.isInitialized()) return
+        val (preceding, previous) = learningNeighbours(_lastCommittedText, text, previousLearnedCommit)
+        previousLearnedCommit = text
+        learn(text, preceding, previous)
     }
 
     /** 学习记录一律存简体，切回简体后繁体时打的也能联想出来。 */
-    private fun learn(text: String) {
+    private fun learn(text: String, preceding: String, previous: String) {
         val bridge = traditionalBridge()
-        if (bridge == null) AssociationManager.recordInput(text)
-        else serviceScope.launch(learningLane) { AssociationManager.recordInput(bridge.toSimplified(text)) }
+        if (bridge == null) AssociationManager.recordInput(text, preceding, previous)
+        else serviceScope.launch(learningLane) {
+            AssociationManager.recordInput(bridge.toSimplified(text), bridge.toSimplified(preceding), bridge.toSimplified(previous))
+        }
     }
     
     suspend fun getEnglishAssociations(text: String, limit: Int = MAX_ASSOCIATION_COUNT): List<String> {
@@ -259,6 +264,17 @@ class PredictionManager(
             emptyList()
         }
     }
+}
+
+/**
+ * 这次上屏的 [text] 紧挨着的上文和能接上的上一个词：[context] 是已经接上这次上屏的联想上下文（输入框里光标前的字），
+ * 上文就是它去掉末尾这次上屏的部分；上下文末尾不是这次上屏（宿主没回、超出上下文长度）时没有上文。
+ * [previousCommit] 只有正好在上文末尾时才算接得上（中间挪过光标、删过字、换过输入框都接不上）。
+ */
+internal fun learningNeighbours(context: String, text: String, previousCommit: String): Pair<String, String> {
+    val preceding = if (text.isNotEmpty() && context.endsWith(text)) context.dropLast(text.length) else ""
+    val previous = previousCommit.takeIf { it.isNotEmpty() && preceding.endsWith(it) }.orEmpty()
+    return preceding to previous
 }
 
 /**

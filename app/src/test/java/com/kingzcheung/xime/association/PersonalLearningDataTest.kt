@@ -156,4 +156,26 @@ class PersonalLearningDataTest {
         assertNull(PersonalLearningData.textOf(byteArrayOf(0x40, 0x15, 0x00, 0x00, 0x12, 0x34)))  // 搜狗 scel 这类二进制
         assertNull(PersonalLearningData.textOf(ByteArray(200) { (1 + it % 30).toByte() }))
     }
+    @Test fun typedPhrasesRoundTripMergeAndStaySeparateFromTheImportedProfile() {
+        val data = PersonalLearningData(phrases = listOf(PersonalContinuation("明天", "开会", 3), PersonalContinuation("我们", "一起", 1)))
+        assertEquals(data, PersonalLearningData.decode(data.encode()))
+        assertEquals(data, PersonalLearningData.decode(data.encodeForEditing()))
+        assertEquals(0, data.continuations.size)
+        // 旧版本的学习文件没有 phrases。
+        assertTrue(PersonalLearningData.decode("""{"bigrams":[],"trigrams":[]}""").phrases.isEmpty())
+        val merged = data.mergedWith(PersonalLearningData(phrases = listOf(PersonalContinuation("明天", "开会", 1),
+            PersonalContinuation("明天", "见面", 2))))
+        assertEquals(setOf(PersonalContinuation("明天", "开会", 3), PersonalContinuation("我们", "一起", 1),
+            PersonalContinuation("明天", "见面", 2)), merged.phrases.toSet())
+        assertEquals(merged, merged.mergedWith(merged))
+    }
+    @Test fun badTypedPhrasesAreRejectedAndTooManyAreTrimmedLocally() {
+        assertThrows(IllegalArgumentException::class.java) {
+            PersonalLearningData.decode("""{"bigrams":[],"trigrams":[],"phrases":[{"context":"明天","text":"去","count":1}]}""")
+        }
+        val many = List(PersonalLearningData.PHRASES_HIGH_WATER + 1) { PersonalContinuation("词" + it, "开会", it + 1) }
+        val bounded = PersonalLearningData(phrases = many).boundedForStorage()
+        assertEquals(PersonalLearningData.PHRASES_KEPT, bounded.phrases.size)
+        assertEquals(PersonalLearningData.PHRASES_HIGH_WATER + 1, bounded.phrases.maxOf { it.count })
+    }
 }
