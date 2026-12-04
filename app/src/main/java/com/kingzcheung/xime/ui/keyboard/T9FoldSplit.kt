@@ -14,6 +14,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +31,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.kingzcheung.xime.rime.T9InputController
 import com.kingzcheung.xime.settings.SettingsPreferences
+
+/**
+ * 折叠屏九键拆开时画的那两半：数字那半去掉「返回」、九键那半去掉「123」（12-04 他问这两个键点了怎样：拆开后都没用），
+ * 旁边的 0、空格补上宽度。其他地方都是 false，键盘不变。
+ */
+internal val LocalT9FoldSplitHalf = staticCompositionLocalOf { false }
 
 /** 中缝对调按钮的直径（dp）。 */
 private const val T9_FOLD_SWAP_BUTTON_DP = 40f
@@ -91,8 +99,10 @@ internal fun T9FoldSplit(
         }
         val numbersX = if (numbersRight) rightX else leftX
         val lettersX = if (numbersRight) leftX else rightX
-        numbers(Modifier.offset(x = numbersX.dp).width(half.dp).fillMaxHeight(), numberKeyPress)
-        t9(Modifier.offset(x = lettersX.dp).width(half.dp).fillMaxHeight())
+        CompositionLocalProvider(LocalT9FoldSplitHalf provides true) {
+            numbers(Modifier.offset(x = numbersX.dp).width(half.dp).fillMaxHeight(), numberKeyPress)
+            t9(Modifier.offset(x = lettersX.dp).width(half.dp).fillMaxHeight())
+        }
         Box(
             Modifier
                 .align(Alignment.CenterStart)

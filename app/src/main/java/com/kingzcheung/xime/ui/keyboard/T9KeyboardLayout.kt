@@ -459,7 +459,9 @@ private fun T9ModeOrAuxKey(
             shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
         )
     } else KeyboardModeKey(
-        slot = com.kingzcheung.xime.keyboard.modeSlotOrder(LocalKeyboardInputPreferences.current.swapModeKeys)[0],
+        // 折叠屏拆开时只留「符」：「123」没用（数字就在旁边那半），底排那格去掉（[LocalT9FoldSplitHalf]）。
+        slot = if (LocalT9FoldSplitHalf.current) 1
+            else com.kingzcheung.xime.keyboard.modeSlotOrder(LocalKeyboardInputPreferences.current.swapModeKeys)[0],
         onKeyPress = onKeyPress,
         backgroundColor = backgroundColor, textColor = textColor,
         modifier = modifier, onKeyPressDown = onKeyPressDown,
@@ -815,7 +817,9 @@ private fun T9KeyboardContent(
                 )
             }
             Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                KeyboardModeKey(
+                // 折叠屏拆开时这格（「123」或换位后的「符」）去掉，空格补上它的宽；「符」在左栏下面。
+                val foldHalf = LocalT9FoldSplitHalf.current
+                if (!foldHalf) KeyboardModeKey(
                     slot = com.kingzcheung.xime.keyboard.modeSlotOrder(LocalKeyboardInputPreferences.current.swapModeKeys)[1],
                     onKeyPress = onKeyPress,
                     backgroundColor = specialKeyBackgroundColor, textColor = specialKeyTextColor,
@@ -842,7 +846,7 @@ private fun T9KeyboardContent(
                     onKeyPress = onKeyPress, onKeyPressDown = onKeyPressDown,
                     onVoiceModeChange = callbacks.onVoiceModeChange,
                     backgroundColor = keyBackgroundColor, textColor = keyTextColor,
-                    modifier = Modifier.weight(NineGridFrame.BOTTOM_SPACE),
+                    modifier = Modifier.weight(NineGridFrame.BOTTOM_SPACE + if (foldHalf) NineGridFrame.BOTTOM_MODE else 0f),
                     shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
                 )
                 LanguageKeyButton(
