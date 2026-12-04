@@ -113,7 +113,7 @@ object ModelAutoUpdater {
         val installed = model.versions.firstOrNull { it.version == installedVersion } ?: return null
         if (!isNewer(model, latest, installed)) return null
         return when {
-            pinnedVersion(context, model.id) == installed.version -> "已固定在这个版本，不自动更新"
+            pinnedVersion(context, model.id) == installed.version -> "已锁定当前版本，不再自动更新"
             !isEnabled(context) -> "有新版 ${latest.version}，可在扩展里更新"
             !allowedForBuild(model) -> "有新版 ${latest.version}，自用版不自动更新"
             else -> "有新版 ${latest.version}，连上 Wi-Fi 后自动更新"

@@ -245,7 +245,7 @@ object BackupManager {
     /** 从别处（WebDAV）下载的备份包：太大或不是 CyIME 备份时拒绝，和 [readBackup] 同一条规矩。 */
     fun checkDownloadedBackup(bytes: ByteArray): ByteArray {
         require(bytes.size <= MAX_ARCHIVE_BYTES) { "备份文件过大" }
-        require(isCyimeBackup(bytes)) { "这个文件不是 CyIME 备份" }
+        require(isCyimeBackup(bytes)) { "此文件不是有效的 CyIME 备份" }
         return bytes
     }
 

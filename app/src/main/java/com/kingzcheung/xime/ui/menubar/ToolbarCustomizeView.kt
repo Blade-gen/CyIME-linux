@@ -87,7 +87,7 @@ fun ToolbarCustomizeView(
         // 和剪贴板一样：按住标题栏往上拉把面板拉高，多露出几行；列表在最上面时往下拉收回。
         Row(Modifier.fillMaxWidth().clipboardPanelExpandGesture().height(50.dp).padding(horizontal = 12.dp)
             .testTag("quick-actions-header"), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (bottomRowEnabled) "排列工具栏、菜单和下方那排" else "排列工具栏与菜单", color = keyTextColor, fontSize = 16.sp,
+            Text(if (bottomRowEnabled) "工具栏、菜单与底部按钮排序" else "工具栏与菜单排序", color = keyTextColor, fontSize = 16.sp,
                 modifier = Modifier.weight(1f))
             Box(Modifier.size(32.dp).clip(CircleShape).background(lerp(keyBgColor, accentColor, .25f))
                 .clickable(onClick = onDismiss).testTag("quick-actions-done"), contentAlignment = Alignment.Center) {
@@ -100,21 +100,21 @@ fun ToolbarCustomizeView(
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item(key = "#toolbar") {
-                SectionHeader("工具栏", "长按拖动排序；拖过分隔线即移到菜单或不使用。想让按钮靠边，拖几个「空位」占住其他格", keyTextColor)
+                SectionHeader("工具栏", "长按并拖动按钮可调整顺序，拖过分隔线可更改显示区域。添加“空位”可调整按钮间距。", keyTextColor)
             }
             items(order, key = { it }) { id ->
                 when (id) {
                     QuickActionLayout.MENU_DIVIDER -> Box(dragOrderItem(dragOrder, id, enabled = false)) {
-                        SectionHeader("菜单", if (menuCount > 8) "共 $menuCount 项，超过 8 项会分页" else "点开工具栏右侧菜单时显示",
+                        SectionHeader("菜单", if (menuCount > 8) "共 $menuCount 项，超过 8 项会分页" else "打开工具栏右侧的菜单后显示",
                             keyTextColor)
                     }
                     QuickActionLayout.BOTTOM_DIVIDER -> Box(dragOrderItem(dragOrder, id, enabled = false)) {
-                        SectionHeader("键盘下方那排", "竖屏、屏幕够高时显示在按键下面；横屏、悬浮时这几个放进菜单。可以用「空位」占格",
+                        SectionHeader("键盘底部按钮", "竖屏且高度足够时显示在按键下方。横屏或使用悬浮键盘时，按钮移至菜单。可添加“空位”调整间距。",
                             keyTextColor)
                     }
                     QuickActionLayout.UNUSED_DIVIDER -> Box(dragOrderItem(dragOrder, id, enabled = false)) {
-                        SectionHeader("不使用", if (bottomRowEnabled) "“设置”必须保留在工具栏、菜单或下方那排中"
-                            else "“设置”必须保留在工具栏或菜单中", keyTextColor)
+                        SectionHeader("不使用", if (bottomRowEnabled) "请在工具栏、菜单或键盘底部按钮中保留“设置”"
+                            else "请在工具栏或菜单中保留“设置”", keyTextColor)
                     }
                     else -> {
                         val item = itemById[id] ?: return@items

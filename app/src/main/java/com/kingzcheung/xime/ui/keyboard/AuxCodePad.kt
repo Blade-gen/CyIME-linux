@@ -65,7 +65,7 @@ internal fun AuxCodePad(
             Key("丶", "${AuxCodeController.PAD_PREFIX}n", description = "点")
             Key("乛", "${AuxCodeController.PAD_PREFIX}z", description = "折")
             Key("轻", "${AuxCodeController.PAD_PREFIX}5", description = "轻声")
-            Key("取消", AuxCodeController.CANCEL, special = true, description = "去掉这个字的辅助码")
+            Key("取消", AuxCodeController.CANCEL, special = true, description = "清除此字的辅助码")
         }
         Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(gap)) {
             Key("ˉ 1声", "${AuxCodeController.PAD_PREFIX}1", description = "第一声")

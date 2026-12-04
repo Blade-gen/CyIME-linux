@@ -458,7 +458,7 @@ class HandwritingTrainingViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             val removed = withContext(Dispatchers.IO) { store.removeSamples(prompt.id) }
             _state.update { it.copy(counts = it.counts - prompt.id) }
-            _events.emit(TrainingEvent.Message(if (removed == 0) "这个字还没有样本" else "已删除「${prompt.label}」的 $removed 个样本"))
+            _events.emit(TrainingEvent.Message(if (removed == 0) "此字暂无样本" else "已删除「${prompt.label}」的 $removed 个样本"))
         }
     }
 
@@ -955,7 +955,7 @@ private fun HandwritingTrainingBody(
                             CompactMenuRow(
                                 label = bank.title,
                                 selected = !contribute && bank == state.bank,
-                                supportingText = if (viewModel.bankMissing(bank)) "题库没装" else null,
+                                supportingText = if (viewModel.bankMissing(bank)) "未安装题库" else null,
                                 onClick = {
                                     bankMenuOpen = false
                                     if (contribute) onSwitch(bank) else viewModel.selectBank(bank)
@@ -1009,7 +1009,7 @@ private fun HandwritingTrainingBody(
                                 onClick = { moreMenu = false; textDraft = ""; viewModel.clearText() },
                             )
                             if ((state.current?.let { state.counts[it.id] } ?: 0) > 0) CompactMenuRow(
-                                label = "删除这个字的样本", icon = Icons.Filled.Delete,
+                                label = "删除此字的样本", icon = Icons.Filled.Delete,
                                 tint = MaterialTheme.colorScheme.error,
                                 onClick = { moreMenu = false; viewModel.removeCurrentSamples() },
                             )
@@ -1086,9 +1086,9 @@ private fun HandwritingTrainingBody(
                         }) { Text("导入 CSV(file_name,LaTeX)") }
                     }
                     prompt == null && state.bank.isExternal() -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("这个题库没装", fontSize = 16.sp)
+                        Text("未安装此题库", fontSize = 16.sp)
                         Text(
-                            "题库太大不放进安装包。电脑上生成题库文件(.tsv)传到手机后，点下面选它；不需要的话换别的题库就行",
+                            "此题库需单独导入。请在电脑上生成 .tsv 文件并传至手机，然后选择该文件，或切换至其他题库。",
                             fontSize = 12.sp,
                             textAlign = TextAlign.Center,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1097,7 +1097,7 @@ private fun HandwritingTrainingBody(
                         OutlinedButton(onClick = { bankLauncher.launch(arrayOf("*/*")) }) { Text("选择题库文件") }
                     }
                     prompt == null && state.bank == TrainingBank.Missed -> Text(
-                        "还没有认错的字。写汉字时会自动识别，认错又跳过的字会放到这里",
+                        "暂无识别错误记录。手写识别有误且已跳过的汉字将自动添加至此处。",
                         fontSize = 14.sp,
                         textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1137,7 +1137,7 @@ private fun HandwritingTrainingBody(
                         Spacer(Modifier.width(8.dp))
                         Button(onClick = { viewModel.setText(textDraft) }, enabled = textDraft.isNotBlank()) { Text("开始") }
                     }
-                    prompt == null -> Text("这个分类没有题目", fontSize = 16.sp)
+                    prompt == null -> Text("此分类暂无题目", fontSize = 16.sp)
                     prompt.latex != null && prompt.type != TrainingPromptType.Symbol -> Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -1596,7 +1596,7 @@ private fun ContributeStatusRow(
     ) {
         Text(
             text = when {
-                total == 0 -> "照着上面的字写在框里，点「下一题」保存。写几题就能上传"
+                total == 0 -> "请在框内书写上方显示的字，点击「下一题」保存。完成部分题目后即可上传。"
                 pending == 0 -> "已写 $total 条，都已上传"
                 else -> "已写 $total 条，$pending 条还没上传"
             },

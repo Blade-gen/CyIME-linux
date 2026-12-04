@@ -3172,7 +3172,7 @@ internal fun ForgetLearningConfirm(word: String, message: String?, modifier: Mod
     if (pinned == null) {
         KeyboardConfirmCard(
             title = "忘掉学习",
-            message = message ?: "忘掉「$word」的学习记录？词库里本来有的词会回到原来的位置，自己打出来的新词会消失。",
+            message = message ?: "删除「$word」的学习记录？内置词将恢复原有排序，自学词将从用户词库中移除。",
             confirmLabel = "忘掉",
             destructive = true,
             tag = "forget-learning-confirm",
@@ -3696,7 +3696,7 @@ private fun androidx.compose.foundation.layout.BoxScope.KeyboardSchemePreparingL
             androidx.compose.material3.LinearProgressIndicator(Modifier.width(180.dp),
                 color = keyTextColor, trackColor = keyTextColor.copy(alpha = 0.18f))
             Spacer(Modifier.height(10.dp))
-            Text("好了自动换上", color = keyTextColor.copy(alpha = 0.85f),
+            Text("准备完成后自动切换", color = keyTextColor.copy(alpha = 0.85f),
                 style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
             if (onCancel != null) TextButton(onClick = { onCancel() }) {
                 Text("先不换", color = keyTextColor)

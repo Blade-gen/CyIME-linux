@@ -639,7 +639,7 @@ internal fun KeyFaceHintsLegend(up: Boolean, down: Boolean, doublePinyin: Boolea
                     cornerOpacity = opacity, initial = initial.takeIf { doublePinyin }, finals = finals.takeIf { doublePinyin })
             }
         }
-        if (!doublePinyin && !up && !down) Text("键上只有字母，滑动照样能输入符号",
+        if (!doublePinyin && !up && !down) Text("按键仅显示字母，仍可滑动输入符号",
             fontSize = 12.sp, color = onSurface.copy(alpha = 0.7f), maxLines = 2)
     }
 }

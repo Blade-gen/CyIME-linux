@@ -28,7 +28,7 @@ internal val MenuSettingsTitles: Map<ToolbarButton, String> = mapOf(
     ToolbarButton.FOURTEEN_SWIPE to "左右滑动选字母",
     ToolbarButton.KANA_HINTS to "假名方向提示",
     ToolbarButton.FLICK_DISC to "拂动时显示方向圆盘",
-    ToolbarButton.TYPO_REPORT to "打错的句子",
+    ToolbarButton.TYPO_REPORT to "输入纠错记录",
     ToolbarButton.FEEDBACK_LOG to "问题反馈",
 )
 

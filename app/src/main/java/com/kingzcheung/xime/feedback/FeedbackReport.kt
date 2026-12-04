@@ -26,7 +26,7 @@ data class Recording(
 ) {
     enum class Mode(val id: String, val label: String) {
         MANUAL("manual", "手动录"),
-        ALWAYS("always", "一直记着"),
+        ALWAYS("always", "持续记录"),
         CRASH("crash", "出错时自动存");
 
         companion object {

@@ -602,7 +602,7 @@ internal fun FloatingKeyboardContainer(
                         .absoluteOffset { IntOffset(box.left.roundToInt(), box.top.roundToInt()) }
                         .size(with(density) { box.width.toDp() }, with(density) { box.height.toDp() })
                         .testTag("floating-corner-handle-${handle.name.lowercase()}")
-                        .semantics { contentDescription = "拖动调整键盘大小，点一下打开调节界面" }
+                        .semantics { contentDescription = "拖动调整键盘大小，点击打开尺寸设置" }
                         .pointerInput(handle, hostWidthPx, hostHeightPx, bottomInsetPx) {
                             awaitEachGesture {
                                 val down = awaitFirstDown()

@@ -117,7 +117,7 @@ private fun PluginMarketDialog(
                     Text("装好后日语出现在键盘的语言切换里。" +
                         if (bytes > 0) "要下载日语词库和转换引擎（约 ${formatModelMegabytes(bytes)}）。" else "不用下载。")
                 }
-                else if (!item.installed && plugin.pluginType == "tool") Text("装好后在键盘菜单里；接口和密钥在这个插件的设置里。")
+                else if (!item.installed && plugin.pluginType == "tool") Text("安装后可从键盘菜单打开。请在插件设置中配置接口和密钥。")
                 else if (!item.installed) Text("装好后到「已安装」点它，启用和设置都在那一页。")
             }
         },

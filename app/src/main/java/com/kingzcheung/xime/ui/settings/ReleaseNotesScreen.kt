@@ -98,7 +98,7 @@ fun ReleaseNotesContent(onBack: () -> Unit) {
             }
             if (list.none { it.version == current }) {
                 SettingsSection(title = "CyIME $current") {
-                    SettingsListRow("这一版的说明没有带在安装包里", "点这里打开发布页查看",
+                    SettingsListRow("这一版的说明没有带在安装包里", "前往发布页查看",
                         Modifier.clickable { uriHandler.openUri(releasesPage) }) { OpenIcon() }
                 }
             }

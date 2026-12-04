@@ -310,7 +310,7 @@ fun PluginConfigFormScreen(
                     if (trusted || hosts.isNotEmpty()) item {
                         SettingsSection(title = "联网") {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (trusted) Text("只连你在上面填的接口地址",
+                                if (trusted) Text("仅连接指定的接口地址",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 if (hosts.isNotEmpty()) NetworkAccessSection(

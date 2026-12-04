@@ -352,7 +352,7 @@ internal fun SpeechNumberSettings() {
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("数字转阿拉伯数字", style = MaterialTheme.typography.bodyLarge)
-            Text("说的数字写成 325、3.5、50% 这样",
+            Text("将口述数字转换为阿拉伯数字，例如 325、3.5、50%",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = arabic, onCheckedChange = null, colors = settingsSwitchColors())

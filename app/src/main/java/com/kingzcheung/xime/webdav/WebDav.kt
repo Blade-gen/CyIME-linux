@@ -104,9 +104,9 @@ internal class DavException(message: String, val status: Int = 0) : Exception(me
 /** 用户能看懂的失败原因（坚果云限流、密码错这些最常见）。 */
 internal fun davStatusMessage(status: Int): String = when (status) {
     401 -> "账号或密码不对（坚果云要用「第三方应用管理」里生成的应用密码，不是登录密码）"
-    403 -> "服务器不让访问这个文件夹（HTTP 403）"
-    404 -> "服务器上找不到这个地址，检查一下服务器地址（HTTP 404）"
-    405 -> "服务器不支持这个操作，地址可能不是 WebDAV 地址（HTTP 405）"
+    403 -> "无权访问此文件夹（HTTP 403）"
+    404 -> "找不到指定地址，请检查服务器地址（HTTP 404）"
+    405 -> "服务器不支持此操作，请确认所填地址为 WebDAV 地址（HTTP 405）"
     409 -> "服务器上的文件夹建不了（HTTP 409）"
     413 -> "文件太大，服务器不收（HTTP 413）"
     507 -> "网盘空间满了（HTTP 507）"

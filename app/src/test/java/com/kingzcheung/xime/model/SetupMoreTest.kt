@@ -17,7 +17,7 @@ class SetupMoreTest {
 
     @Test fun onlyTappedItemsAreListed() {
         val changes = SetupMore.changes(now, now.copy(spaceHold = SpaceHoldAction.VOICE_TOGGLE, glass = true))
-        assertEquals(listOf("长按空格改成「语音开关」。", "打开了「玻璃效果」。"), changes)
+        assertEquals(listOf("长按空格键的操作已设为「语音开关」。", "已开启「玻璃效果」。"), changes)
     }
 
     @Test fun defaultsMatchStandardSize() {
@@ -55,7 +55,7 @@ class SetupMoreTest {
     @Test fun glideMakesCornersLongPress() {
         val glide = now.copy(glide = GlideChoice.BOTH)
         assertEquals(CornerInputChoice.LONG_PRESS, SetupMore.effectiveCorner(glide))
-        assertEquals(listOf("滑行输入改成「中文、英文都滑行」。", "按键角标改成「长按输入」(开着滑行，字母键的滑动用来滑词)。"),
+        assertEquals(listOf("滑行输入已设为「中英文滑行」。", "已启用滑行输入，改为长按输入角标。"),
             SetupMore.changes(now, glide))
         // 关掉滑行回到存着的方式，不另写角标。
         val stored = now.copy(corner = CornerInputChoice.SWIPE_BUBBLE)
@@ -63,8 +63,8 @@ class SetupMoreTest {
     }
 
     @Test fun reverseAndCancelButtonAreListed() {
-        assertEquals(listOf("打开了「反转上下滑方向」：上滑出上角标、下滑出下角标，删除键也反过来。",
-            "关掉了「显示 ‹ 取消键」：候选词从最左边开始。"),
+        assertEquals(listOf("已开启「反转上下滑方向」。上滑输入上角标，下滑输入下角标，删除键的滑动方向同步反转。",
+            "已隐藏取消键，候选词从左侧开始排列。"),
             SetupMore.changes(now, now.copy(reverseSwipe = true, cancelButton = false)))
     }
 

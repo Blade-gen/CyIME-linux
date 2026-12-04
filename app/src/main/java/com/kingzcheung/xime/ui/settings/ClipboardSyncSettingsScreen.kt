@@ -188,7 +188,7 @@ fun ClipboardSyncSettingsContent(
                 SettingsItem(
                     icon = Icons.TwoTone.Sync,
                     title = "WebDAV 同步与备份",
-                    subtitle = "网盘账号填这里，跨网络同步和云端备份共用",
+                    subtitle = "网盘账户用于跨网络同步和云端备份",
                     onClick = onOpenWebDav,
                     showArrow = true,
                     status = if (com.kingzcheung.xime.webdav.WebDav.isConfigured(context)) "已填" else null,
@@ -227,7 +227,7 @@ internal fun ClipboardPullIntervalSetting() {
     SettingsSection(title = "自动拉取", content = {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text("拉取间隔", style = MaterialTheme.typography.titleSmall)
-            Text("打开键盘时，离上次拉取满这个时间才再拉", style = MaterialTheme.typography.bodySmall,
+            Text("打开键盘时，若距上次同步已达到设定间隔，则重新获取数据", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             com.kingzcheung.xime.clipboard.sync.PULL_INTERVAL_CHOICES_S.forEach { option ->
                 Row(Modifier.fillMaxWidth().testTag("clipboard-sync-pull-interval:$option")

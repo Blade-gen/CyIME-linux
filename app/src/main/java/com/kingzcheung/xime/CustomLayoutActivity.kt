@@ -298,7 +298,7 @@ internal fun CustomLayoutManager(themeId: String, dark: Boolean, createNew: Bool
         confirmButton = { TextButton(onClick = { discard = false; id = null }) { Text("放弃") } },
         dismissButton = { TextButton(onClick = { discard = false }) { Text("继续编辑") } })
     deleteId?.let { target -> AlertDialog(onDismissRequest = { deleteId = null }, title = { Text("删除自定义布局？") },
-        text = { Text("只删除这个布局，不删除词库和学习记录。当前正在使用它时会切回中文26键。") },
+        text = { Text("仅删除此布局，保留词库和学习记录。若正在使用此布局，将切换至中文 26 键。") },
         confirmButton = { TextButton(onClick = {
             deleteId = null; busy = true
             scope.launch {

@@ -30,7 +30,7 @@ internal fun pluginEntryHintText(label: String, place: String?): String = when (
     null -> "入口：打开开关后，键盘菜单 › $label"
     "toolbar" -> "入口：键盘工具栏 › $label"
     "menu" -> "入口：键盘菜单 › $label"
-    "bottom" -> "入口：键盘下方那排按钮 › $label"
+    "bottom" -> "入口：键盘底部按钮 › $label"
     else -> "入口：键盘菜单 › 排列，把「$label」拖进工具栏或菜单"
 }
 

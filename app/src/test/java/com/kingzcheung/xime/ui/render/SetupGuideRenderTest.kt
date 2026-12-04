@@ -219,7 +219,7 @@ class SetupGuideRenderTest {
         }
         rule.waitForIdle()
         rule.onNodeWithTag("candidate-right-key:expand").performScrollTo().assertIsSelected()
-        rule.onNodeWithText("返回不好按", substring = true).assertExists()
+        rule.onNodeWithText("方便收起键盘", substring = true).assertExists()
         val top = listOf("expand", "close", "hide").map { rule.onNodeWithTag("candidate-right-key:$it").getBoundsInRoot().top }
         assertTrue("顺序应是默认、经典、右侧收起：$top", top == top.sortedBy { it.value })
         rule.onNodeWithTag("candidate-right-key:close").performScrollTo().performClick()
@@ -290,7 +290,7 @@ class SetupGuideRenderTest {
         rule.onNodeWithTag("setup-more-text:STANDARD").assertIsSelected()
         rule.onNodeWithTag("setup-more-text:CUSTOM").assertDoesNotExist()
         rule.onNodeWithTag("setup-more-feedback:SOUND_ONLY").assertDoesNotExist()
-        rule.onNodeWithTag("setup-more-apply").performScrollTo().assertTextEquals("不改了")
+        rule.onNodeWithTag("setup-more-apply").performScrollTo().assertTextEquals("跳过")
         for (tag in listOf("setup-more-space:REPEAT", "setup-more-feedback:NONE", "setup-more-glass:true")) {
             val bounds = rule.onNodeWithTag(tag).getBoundsInRoot()
             assertTrue("$tag 只有 ${bounds.bottom - bounds.top} 高", bounds.bottom - bounds.top >= 76.dp)
@@ -299,7 +299,7 @@ class SetupGuideRenderTest {
         rule.waitForIdle()
         rule.onNodeWithTag("setup-more-space:VOICE_TOGGLE").assertIsSelected()
         rule.onNodeWithTag("setup-more-space:CURSOR").assertIsNotSelected()
-        rule.onNodeWithTag("setup-more-apply").performScrollTo().assertTextEquals("好了")
+        rule.onNodeWithTag("setup-more-apply").performScrollTo().assertTextEquals("完成")
         rule.onNodeWithTag("setup-more-open:clipboard_sync").assertExists()
         val out = System.getenv("CYIME_RENDER_OUT")
         if (!out.isNullOrEmpty()) { File(out).mkdirs(); shot(out, "more") }

@@ -39,9 +39,9 @@ internal fun keyTipGroups(settings: KeyboardInputPreferences): List<KeyTipGroup>
     return listOf(
         KeyTipGroup("Shift", listOf(
             // 「点一下 Shift 锁定大写」开着时点一下就是锁定（用户 11-23）。
-            *(if (settings.shiftTapLocks) arrayOf(KeyTip("点一下 Shift", "大写锁定，再点一下解除。"))
-            else arrayOf(KeyTip("点一下 Shift", "下一个字母大写，打完自动回到小写。"),
-                KeyTip("连点两下 Shift", "大写锁定，再点一下解除。"))),
+            *(if (settings.shiftTapLocks) arrayOf(KeyTip("单击 Shift", "锁定大写，再次点击解除锁定。"))
+            else arrayOf(KeyTip("单击 Shift", "下一个字母大写，打完自动回到小写。"),
+                KeyTip("连点两下 Shift", "锁定大写，再次点击解除锁定。"))),
             KeyTip("按住 Shift 再点字母", "按住期间一直是大写。"),
             KeyTip("从 Shift 拖到字母上松手", "只把这一个字母打成大写。"),
             KeyTip("按住 Shift 看候选", "有英文的候选换成英文。"),
@@ -49,12 +49,12 @@ internal fun keyTipGroups(settings: KeyboardInputPreferences): List<KeyTipGroup>
             KeyTip("长按空格移光标时按住 Shift", "选中文字。"),
         )),
         KeyTipGroup("Ctrl(左下角 !@# 键)", buildList {
-            add(KeyTip("按住 !@#", "按满 $hold 秒，这个键变成 Ctrl，字母键上显示快捷键。"))
-            add(KeyTip("按住 !@# 拖到字母上松手", "发送 Ctrl 加这个字母，如 Ctrl+C 复制。"))
+            add(KeyTip("按住 !@#", "长按 $hold 秒后切换为 Ctrl，字母键显示对应快捷键。"))
+            add(KeyTip("按住 !@# 拖到字母上松手", "发送 Ctrl 与字母的组合键，例如 Ctrl+C 复制。"))
             add(KeyTip("按住 !@# 点回车", "发送消息，同 Ctrl+回车。"))
             add(KeyTip("按住 !@# 点删除", "删掉前一个词，同 Ctrl+删除。"))
             add(KeyTip("按住 !@# 长按空格拖动", "选中文字，同按住 Shift。"))
-            add(KeyTip("点一下 !@#", "$hold 秒内松手打开符号面板；时长在「按键与手势 › 符号键变 Ctrl 的时长」里调。",
+            add(KeyTip("点击 !@#", "$hold 秒内松手打开符号面板；时长在「按键与手势 › 符号键变 Ctrl 的时长」里调。",
                 listOf("按键与手势 › 符号键变 Ctrl 的时长")))
         }),
         KeyTipGroup("九键", buildList {
@@ -79,7 +79,7 @@ internal fun keyTipGroups(settings: KeyboardInputPreferences): List<KeyTipGroup>
             KeyTip("长按空格左右拖", "移动光标。"),
             KeyTip("删除键${clearSwipe}", "清空输入框，${restoreSwipe}可撤回。"),
             KeyTip("长按语言键", "弹出语言列表。"),
-            KeyTip("长按候选", "确认后删掉这个词的学习记录。"),
+            KeyTip("长按候选", "确认后将删除该词的学习记录。"),
         )),
     )
 }

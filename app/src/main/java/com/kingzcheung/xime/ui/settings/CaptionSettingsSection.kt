@@ -52,7 +52,7 @@ internal fun CaptionSettingsSection() {
                 )
             }
             Text(
-                text = "在桌面放一个图标，点一下打开字幕",
+                text = "在桌面添加字幕快捷方式",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

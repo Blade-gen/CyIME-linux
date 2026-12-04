@@ -33,8 +33,8 @@ internal fun SchemaLanguageDialog(schema: SchemaMeta, onChosen: (InputLanguage?)
         title = { Text("「${schema.name}」的语言") },
         text = {
             Column {
-                Text((if (!schema.languageChosen && current != null) "这个方案没写语言，现在按方案名当作${current.displayName}。" else "这个方案没写语言。") +
-                    "布局、语音和手写会按这个语言。",
+                Text((if (!schema.languageChosen && current != null) "方案未指定语言，已根据名称识别为${current.displayName}。" else "方案未指定语言。") +
+                    "键盘布局、语音和手写识别将使用所选语言。",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 8.dp))
                 (SchemaLanguageChoice.choices + listOf<InputLanguage?>(null)).forEach { language ->

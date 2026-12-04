@@ -539,7 +539,7 @@ private fun statusOf(controller: CaptionController): Pair<Color, String> = statu
 
 @Composable
 private fun statusOf(controller: CaptionController, device: String): Pair<Color, String> = when {
-    controller.micTaken -> MaterialTheme.colorScheme.error to "麦克风被别的应用占着（比如带声音的录屏），这会儿听不到"
+    controller.micTaken -> MaterialTheme.colorScheme.error to "麦克风正被其他应用占用，暂时无法识别语音"
     controller.micMuted -> MaterialTheme.colorScheme.error to "${device}的麦克风被关了，请家人看一下"
     controller.quiet && controller.status == CaptionController.Status.Listening -> MaterialTheme.colorScheme.outline to "${device}这会儿没在放声音"
     controller.status == CaptionController.Status.Listening -> MaterialTheme.colorScheme.primary to "正在听"
@@ -773,7 +773,7 @@ private fun BackgroundRow(controller: CaptionController) {
         }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("离开字幕页后继续显示", fontSize = 20.sp, fontWeight = FontWeight.Medium)
-            Text(if (controller.callCaptionEnabled) "去别的应用时，字幕在屏幕底部接着出；打电话、微信视频时也会显示"
+            Text(if (controller.callCaptionEnabled) "切换到其他应用后，字幕仍在屏幕底部显示，支持通话和微信视频。"
                 else "需要在系统无障碍里打开“CyIME 通话字幕”，打开后通话时也会显示字幕",
                 fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -787,7 +787,7 @@ private fun BackgroundRow(controller: CaptionController) {
 @Composable
 private fun PausedOverlay(onResume: () -> Unit) {
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface.copy(alpha = .78f)), contentAlignment = Alignment.Center) {
-        CaptionButton("已暂停，点这里继续", Modifier.fillMaxWidth(.8f), icon = Icons.Rounded.PlayArrow,
+        CaptionButton("已暂停，点击继续", Modifier.fillMaxWidth(.8f), icon = Icons.Rounded.PlayArrow,
             emphasis = CaptionEmphasis.Primary, height = 110.dp, fontSize = 28.sp, maxLines = 2, onClick = onResume)
     }
 }

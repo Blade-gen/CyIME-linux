@@ -232,7 +232,7 @@ internal fun InstalledPluginsList(
                             )
                             // 不留一句空话：直接给去装的路（11-05「你不能光在那空着吧」）。
                             Text(
-                                text = "还没装插件",
+                                text = "暂未安装插件",
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

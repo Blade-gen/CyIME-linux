@@ -65,12 +65,12 @@ enum class ToolbarButton(
     FOURTEEN_SWIPE("fourteen_swipe", "14键滑选", Icons.TwoTone.SwipeRight),
     KANA_HINTS("kana_hints", "假名提示", Icons.TwoTone.Translate),
     FLICK_DISC("flick_disc", "拂动圆盘", Icons.TwoTone.Explore),
-    // 「打错的句子」：正在打时点它记下这串键和候选，再打开那一页（report/TypoReports）。
-    // 不在默认菜单里；打开「自动记下打错的句子」时放进菜单一次（TypoReports.setRecording）。
-    TYPO_REPORT("typo_report", "打错了", Icons.TwoTone.ReportProblem),
+    // 「输入纠错记录」：正在打时点它记下这串键和候选，再打开那一页（report/TypoReports）。
+    // 不在默认菜单里；打开「自动记录输入错误」时放进菜单一次（TypoReports.setRecording）。
+    TYPO_REPORT("typo_report", "反馈错词", Icons.TwoTone.ReportProblem),
     // 「问题反馈」：点一下开始录日志，再点结束并打开填问题的页面（feedback/Feedbacks）。
     // 不在默认菜单里；第一次在「问题反馈」页开始记录时放进菜单一次。
-    FEEDBACK_LOG("feedback_log", "录日志", Icons.TwoTone.BugReport),
+    FEEDBACK_LOG("feedback_log", "记录日志", Icons.TwoTone.BugReport),
     // 常用语（11-29 群友：要像讯飞那样工具栏一点就是自己收藏的内容）：打开剪贴板，直接在排在最前的分组上。
     // 不另存一套：常用语就是剪贴板分组里的记录，清空剪贴板时分组的不删。不在默认工具栏，「排列」里可加。
     PHRASES("phrases", "常用语", Icons.TwoTone.Bookmarks),

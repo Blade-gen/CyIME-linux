@@ -290,7 +290,7 @@ internal object VolcengineSpeechApi {
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                finish(null, "服务器断开了连接" + reason.takeIf { it.isNotBlank() }?.let { "：${shorten(it)}" }.orEmpty())
+                finish(null, "服务器已断开连接" + reason.takeIf { it.isNotBlank() }?.let { "：${shorten(it)}" }.orEmpty())
                 webSocket.close(1000, null)
             }
 
@@ -439,7 +439,7 @@ internal object VolcengineSpeechApi {
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                end(null, "服务器断开了连接" + reason.takeIf { it.isNotBlank() }?.let { "：${shorten(it)}" }.orEmpty())
+                end(null, "服务器已断开连接" + reason.takeIf { it.isNotBlank() }?.let { "：${shorten(it)}" }.orEmpty())
                 webSocket.close(1000, null)
             }
 

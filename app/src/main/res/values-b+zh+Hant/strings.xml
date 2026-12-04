@@ -3,7 +3,7 @@
     <string name="settings_title">CyIME 設定</string>
     <string name="section_model_download">模型下載</string>
     <string name="item_wait_wifi_title">等連上 Wi-Fi 再下載模型</string>
-    <string name="item_wait_wifi_summary">語音、聯想、手寫等模型共約 %1$s；現在用的是行動數據，點這裡用行動數據下載</string>
+    <string name="item_wait_wifi_summary">語音、聯想、手寫等模型共約 %1$s。目前使用行動數據，點選繼續下載</string>
     <string name="status_wait_wifi">等 Wi-Fi</string>
     <string name="section_setup">配置選擇</string>
     <string name="item_enable_ime_title">啟用輸入法</string>
@@ -24,7 +24,7 @@
     <string name="item_gestures_title">按鍵與手勢</string>
     <string name="item_gestures_summary">角標、刪除鍵、長按空白鍵、移動游標</string>
     <string name="item_hardware_title">實體鍵盤</string>
-    <string name="item_hardware_summary">語言切換快速鍵、候選跟隨與浮動條</string>
+    <string name="item_hardware_summary">語言切換快速鍵、候選視窗與工具列</string>
     <string name="status_connected">已連線</string>
     <string name="status_not_connected">未連線</string>
     <string name="section_look">外觀</string>
@@ -60,7 +60,7 @@
     <string name="item_about_summary">版本資訊、開發者、聯絡方式</string>
     <string name="settings_app_language">介面語言 · Language</string>
     <string name="settings_app_language_summary">設定頁的顯示語言</string>
-    <string name="settings_app_language_summary_old_android">跟隨系統語言，點這裡去系統設定</string>
+    <string name="settings_app_language_summary_old_android">跟隨系統語言，點選前往系統設定</string>
     <string name="settings_app_language_system">跟隨系統</string>
     <string name="settings_app_language_note">English 已翻譯設定各頁；繁體中文、日本語目前只翻了設定首頁，其餘頁面先顯示簡體中文。只改介面文字，不影響輸入語言和繁體輸出。</string>
     <string name="action_close">關閉</string>

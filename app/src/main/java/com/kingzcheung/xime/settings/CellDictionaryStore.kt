@@ -323,7 +323,7 @@ class CellDictionaryStore(val directory: File) {
     fun remove(id: String) = synchronized(lock) {
         val old = read()
         require(!id.startsWith("builtin_")) { "内置词库不能删除，可以关闭" }
-        require(id !in old.applied) { "请先关闭这个词库并应用更改，再删除" }
+        require(id !in old.applied) { "请先停用此词库并应用更改，然后再删除" }
         dictionaryFile(id).delete()
         englishFile(id).delete()
         strokeWordsFile(id).delete()

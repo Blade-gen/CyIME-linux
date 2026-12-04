@@ -311,7 +311,7 @@ internal fun HardwareKeyboardToolbar(
         }.width(toolbarWidth).height(maxOf(expectedHeight, with(density) { measuredSize.height.toDp() }).coerceAtMost(viewportHeight))
             .testTag("hardware-toolbar-drag")
             .semantics {
-                contentDescription = "移动输入工具条"
+                contentDescription = "移动输入工具栏"
                 if (!positionLocked) customActions = listOf(
                     CustomAccessibilityAction("靠左") { currentPositionCallback(currentPosition.copy(xFraction = 0f, yFraction = 0.5f)); true },
                     CustomAccessibilityAction("居中") { currentPositionCallback(currentPosition.copy(xFraction = 0.5f)); true },

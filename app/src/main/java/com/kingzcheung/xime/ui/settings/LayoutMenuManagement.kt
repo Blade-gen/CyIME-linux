@@ -107,7 +107,7 @@ internal fun LayoutMenuManagement(initialLanguage: InputLanguage?, layoutStatus:
             item {
                 SettingsNote(failure ?: when {
                     entries == null -> "正在读取布局…"
-                    rows.isEmpty() -> "启用这个语言的方案后，布局会显示在这里。"
+                    rows.isEmpty() -> "启用该语言的输入方案后，将显示可用布局。"
                     else -> "开着的布局显示在切换栏，长按拖动排序。"
                 })
                 TextButton(onClick = { context.startActivity(settingsActivityIntent(context, SettingsRoutes.Schema)) }) {

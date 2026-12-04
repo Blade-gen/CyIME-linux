@@ -185,7 +185,7 @@ fun LanguageSettingsContent(onOpenSchemaResources: () -> Unit = {}, onOpenDouble
                                         }
                                     }
                                     message = "已打开：${language.displayName} · ${entry.selectionLabel}，" +
-                                        if (active) "几秒后键盘自动换上" else "下次切换到该语言时使用"
+                                        if (active) "预计几秒后生效" else "下次切换到该语言时使用"
                                 } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                                 catch (error: Exception) { message = error.message ?: "打开方案失败，请稍后再试" }
                                 finally { saving = false }
@@ -232,7 +232,7 @@ fun LanguageSettingsContent(onOpenSchemaResources: () -> Unit = {}, onOpenDouble
                         profilesModel.setSchemaLanguage(target.schemaId, language) {
                             languages = LanguagePreferences.enabled(context)
                             orderedLanguages = InputModes.languageOrder(context)
-                            message = if (language == null) "已改回未标注语言" else "已设为${language.displayName}，切到这个方案时生效"
+                            message = if (language == null) "已改回未标注语言" else "已设置为${language.displayName}，下次切换到此方案时生效"
                         }
                     }, onDismiss = { picking = null })
                 }

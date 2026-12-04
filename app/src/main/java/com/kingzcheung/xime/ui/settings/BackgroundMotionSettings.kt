@@ -176,7 +176,7 @@ internal fun BackgroundImageStrip(
                         DropdownMenu(expanded = slideMenu, onDismissRequest = { slideMenu = false }) {
                             DropdownMenuItem(text = { Text("调整位置") }, onClick = { slideMenu = false; onAdjustSlide(src) },
                                 modifier = Modifier.testTag("background-slide-adjust:$src"))
-                            if (slides.size > 1) DropdownMenuItem(text = { Text("其余几张也这样摆") },
+                            if (slides.size > 1) DropdownMenuItem(text = { Text("将此布局应用到其余图片") },
                                 onClick = { slideMenu = false; onApplySlideToOthers(src) },
                                 modifier = Modifier.testTag("background-slide-apply-all:$src"))
                         }

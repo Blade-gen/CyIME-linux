@@ -218,7 +218,7 @@ fun DoublePinyinSettingsContent(onBack: () -> Unit) {
                 }
                 SettingsSection(title = "键位") {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("先点下面的声母或韵母，再点键盘上的键，把它放到那个键上。", style = MaterialTheme.typography.bodySmall)
+                        Text("选择声母或韵母，再点击要分配的按键。", style = MaterialTheme.typography.bodySmall)
                         DoublePinyinKeyMap(current, highlight = picked?.let { current.initials[it] ?: current.finals[it] }) { key ->
                             val item = picked ?: return@DoublePinyinKeyMap
                             draft = if (item in DoublePinyinScheme.SPECIAL_INITIALS) current.copy(initials = current.initials + (item to key))
@@ -279,7 +279,7 @@ fun DoublePinyinSettingsContent(onBack: () -> Unit) {
     if (discard) AlertDialog(onDismissRequest = { discard = false }, title = { Text("放弃未保存的修改？") },
         confirmButton = { TextButton(onClick = { discard = false; draft = null }) { Text("放弃") } },
         dismissButton = { TextButton(onClick = { discard = false }) { Text("继续编辑") } })
-    deleteId?.let { target -> AlertDialog(onDismissRequest = { deleteId = null }, title = { Text("删除这个双拼方案？") },
+    deleteId?.let { target -> AlertDialog(onDismissRequest = { deleteId = null }, title = { Text("删除此双拼方案？") },
         text = { Text("只删除键位，不删词库。正在用的话会换回小鹤双拼。") },
         confirmButton = { TextButton(onClick = {
             deleteId = null; busy = true

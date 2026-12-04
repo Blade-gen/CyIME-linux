@@ -121,7 +121,7 @@ internal fun InputExperienceSettings(
                     }
                 }
                 // 说明跟选中的方式和角标提示开关走（用户 11-08）：方向已画在卡片里，这里只补卡片表达不了的。
-                val hiddenNote = if (hints.up && hints.down) "" else "隐藏的角标照样能输入。"
+                val hiddenNote = if (hints.up && hints.down) "" else "隐藏角标后仍可输入对应符号。"
                 Text(when (corner) {
                     // 空格两边的标点键长按也输入角标（用户 11-09），写出来，和执行一致（用户 11-14）。
                     com.kingzcheung.xime.ui.keyboard.CornerInputChoice.SWIPE -> "滑动输入角标，松手上屏。"
@@ -482,7 +482,7 @@ internal fun InputExperienceSettings(
             }
             Column(Modifier.settingsSearchAnchor("符号键变 Ctrl 的时长", bleed = 16.dp, bleedVertical = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("符号键变 Ctrl 的时长：${"%.1f".format(settings.symbolKeyHoldSeconds)} 秒")
-                Text("按住 !@# 超过这个时间变成 Ctrl", style = MaterialTheme.typography.bodySmall)
+                Text("长按 !@# 达到设定时间后切换为 Ctrl", style = MaterialTheme.typography.bodySmall)
                 Slider(value = settings.symbolKeyHoldSeconds, modifier = Modifier.testTag("symbol-key-hold-slider"),
                     onValueChange = { settings = settings.copy(symbolKeyHoldSeconds = normalizeSymbolKeyHoldSeconds(it)) },
                     onValueChangeFinished = { settings.save(context) }, valueRange = 0.1f..2f, steps = 18)

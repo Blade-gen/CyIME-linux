@@ -822,8 +822,8 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
                         when {
                             preparing -> holdUntilPrepared(schemaId)
                             fromPending -> failPending(schemaId, RimeConfigHelper.deploymentProblem(service)
-                                .ifEmpty { "方案还没应用好" } + "；一直不行到「已安装的方案」点「重新部署(修复)」")
-                            else -> Toast.makeText(service, "方案还没应用好，请稍等再试；一直不行到「已安装的方案」点「重新部署(修复)」",
+                                .ifEmpty { "方案尚未生效" } + "。若问题仍然存在，请在「已安装的方案」中点击「重新部署(修复)」")
+                            else -> Toast.makeText(service, "方案尚未生效，请稍后重试。若问题仍然存在，请在「已安装的方案」中点击「重新部署(修复)」",
                                 Toast.LENGTH_SHORT).show()
                         }
                     }
@@ -922,7 +922,7 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
     private fun failPending(schemaId: String, reason: String) {
         clearPending()
         FileLogger.w(XimeInputMethodService.TAG, "pending switch to $schemaId failed: $reason")
-        Toast.makeText(service, "「${schemeName(schemaId)}」没换上：$reason", Toast.LENGTH_LONG).show()
+        Toast.makeText(service, "无法切换到「${schemeName(schemaId)}」：$reason", Toast.LENGTH_LONG).show()
     }
 
     /** 部署完、键盘重新准备好（[XimeInputMethodService.initRimeEngine] 末尾）：有等着的方案就换上。 */

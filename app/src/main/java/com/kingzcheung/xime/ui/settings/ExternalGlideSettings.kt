@@ -71,7 +71,7 @@ internal fun ExternalGlideSchemeItems(settings: KeyboardInputPreferences, onChan
         var selected by remember(id) { mutableStateOf(settings.externalGlideEncodings[id]) }
         AlertDialog(onDismissRequest = { editing = null }, title = { Text("$name 滑行") }, text = {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                Text("选这个方案用的拼音规则，选错了滑出的字不对。",
+                Text("选择与输入方案匹配的拼音规则，避免滑行输入识别错误。",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 ExternalGlideChoice("不滑行", selected == null) { selected = null }
                 choices.encodings.forEach { (encoding, title) ->

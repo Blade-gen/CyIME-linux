@@ -124,9 +124,9 @@ object OfflineTranslation {
     }
 
     fun download(context: Context, from: String, to: String): String? {
-        val steps = route(from, to) ?: return "离线翻译没有这个方向"
+        val steps = route(from, to) ?: return "不支持此语言组合的离线翻译"
         if (!OfflineTranslatorNative.load()) return "用不了离线翻译：${unsupportedReason(context)}"
-        val models = steps.map { ModelManager.getModel(it.modelId) ?: return "离线翻译没有这个方向" }
+        val models = steps.map { ModelManager.getModel(it.modelId) ?: return "不支持此语言组合的离线翻译" }
         for (model in models) {
             if (!ModelManager.isModelDownloaded(context, model)) ModelManager.downloadModelInBackground(context, model)
         }
@@ -141,7 +141,7 @@ object OfflineTranslation {
     fun translate(context: Context, text: String, from: String, to: String, listener: OfflineTranslateListener): Int {
         val steps = route(from, to)
         val failure = when {
-            steps == null -> "离线翻译没有这个方向"
+            steps == null -> "不支持此语言组合的离线翻译"
             !OfflineTranslatorNative.load() -> "用不了离线翻译：${unsupportedReason(context)}"
             steps.any { !ModelManager.isModelDownloaded(context, it.modelId) } -> "离线翻译模型还没下载"
             else -> null

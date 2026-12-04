@@ -64,8 +64,8 @@ import kotlinx.coroutines.withContext
 private const val TAG = "TypoReport"
 
 /**
- * 「打错的句子」：列出记下的句子，用户看过、改好「想打的」、取消不想给的，再上传或分享。
- * 键盘菜单「打错了」直接打开这一页。什么都不会自己发出去；第一次上传或分享前要先同意用途。
+ * 「输入纠错记录」：列出记下的句子，用户看过、改好「想打的」、取消不想给的，再上传或分享。
+ * 键盘菜单「反馈错词」直接打开这一页。什么都不会自己发出去；第一次上传或分享前要先同意用途。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -88,7 +88,7 @@ fun TypoReportScreen(onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("打错的句子") },
+                title = { Text("输入纠错记录") },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
                 },
@@ -111,7 +111,7 @@ fun TypoReportScreen(onBack: () -> Unit) {
                             val count = picked.size
                             val message = try {
                                 withContext(Dispatchers.IO) { TypoReports.upload(app, picked, BuildConfig.VERSION_NAME) }
-                                "传好了 $count 条，谢谢"
+                                "已上传 $count 条记录"
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (e: Exception) {
@@ -134,7 +134,7 @@ fun TypoReportScreen(onBack: () -> Unit) {
                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     clipData = android.content.ClipData.newRawUri(null, uri)
                                 }
-                                context.startActivity(Intent.createChooser(intent, com.kingzcheung.xime.ui.i18n.UiTexts.text(context, "分享打错的句子")))
+                                context.startActivity(Intent.createChooser(intent, com.kingzcheung.xime.ui.i18n.UiTexts.text(context, "分享输入纠错记录")))
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (e: Exception) {
@@ -152,22 +152,22 @@ fun TypoReportScreen(onBack: () -> Unit) {
             modifier = Modifier.settingsGutterScroll(listState).fillMaxSize().padding(innerPadding),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
             item {
-                SettingsSection(title = "记下", content = {
+                SettingsSection(title = "记录设置", content = {
                     SettingsToggleItem(
                         icon = Icons.TwoTone.ReportProblem,
-                        title = "自动记下打错的句子",
+                        title = "自动记录输入错误",
                         subtitle = if (TypoReports.uploadAvailable())
-                            "删了重打或首选不对的句子保存在本机，勾选后可上传或分享"
+                            "删除后重新输入或首选词有误的句子仅保存在本机，勾选后可上传或分享。"
                         else
-                            "删了重打或首选不对的句子保存在本机，勾选后可分享",
+                            "删除后重新输入或首选词有误的句子仅保存在本机，勾选后可分享。",
                         checked = recording,
                         onCheckedChange = { recording = it; TypoReports.setRecording(app, it) },
                     )
                 })
-                SettingsNote("打字时候选里没有想要的，点键盘菜单里的「打错了」，这一句就记下来。" +
-                    "密码框、无痕时不记；像电话、验证码、网址的句子不记。")
+                SettingsNote("候选栏中没有所需文字时，可点击键盘菜单中的「反馈错词」记录当前句子。" +
+                    "密码框和无痕模式下不记录，也不记录疑似包含电话号码、验证码或网址的句子。")
             }
-            if (reports.isEmpty()) item { DictionaryEmptyLine("还没有记下的句子") }
+            if (reports.isEmpty()) item { DictionaryEmptyLine("暂无记录") }
             else item { SettingsGroupTitle("已选 ${picked.size} / ${reports.size} 条") }
             itemsIndexed(reports, key = { _, r -> r.id }) { row, report ->
                 val checked = report.id !in unchecked
@@ -187,17 +187,17 @@ fun TypoReportScreen(onBack: () -> Unit) {
         val ok = TypoPrivacy.allowed(text)
         AlertDialog(
             onDismissRequest = { editing = null },
-            title = { Text("想打的句子") },
+            title = { Text("预期输入内容") },
             text = {
                 OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = false,
-                    isError = !ok, supportingText = { if (!ok) Text("带长串数字、网址的句子不收") },
-                    placeholder = { Text("不知道可以空着") })
+                    isError = !ok, supportingText = { if (!ok) Text("不支持包含长串数字或网址的句子") },
+                    placeholder = { Text("可选填") })
             },
             confirmButton = {
                 TextButton(enabled = ok, onClick = {
                     TypoReports.update(report.withRight(text, TypoReport.RightFrom.TYPED))
                     editing = null
-                }) { Text("好") }
+                }) { Text("确定") }
             },
             dismissButton = { TextButton(onClick = { editing = null }) { Text("取消") } },
         )
@@ -239,7 +239,7 @@ private fun TypoReportRow(
                 androidx.compose.material3.Text(report.right, style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.primary)
             } else {
-                Text("想打的是哪个？点一个，或点右边的笔自己写；不知道就空着", style = MaterialTheme.typography.bodySmall, color = muted)
+                Text("请选择预期输入的文字，或点击右侧的编辑按钮手动填写。此项可留空。", style = MaterialTheme.typography.bodySmall, color = muted)
                 val others = report.shown.filter { it != report.wrong }
                 if (others.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     others.forEach { candidate ->
@@ -252,10 +252,10 @@ private fun TypoReportRow(
                 style = MaterialTheme.typography.bodySmall, color = muted, fontFamily = FontFamily.Monospace)
         }
         IconButton(enabled = enabled, onClick = onEdit) {
-            Icon(Icons.TwoTone.Edit, contentDescription = "改想打的句子", tint = muted)
+            Icon(Icons.TwoTone.Edit, contentDescription = "编辑预期输入内容", tint = muted)
         }
         IconButton(enabled = enabled, onClick = onDelete) {
-            Icon(Icons.Default.Delete, contentDescription = "删掉这条", tint = muted)
+            Icon(Icons.Default.Delete, contentDescription = "删除此记录", tint = muted)
         }
     }
 }

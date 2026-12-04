@@ -64,7 +64,7 @@ internal fun ClipboardIncognitoNotice(onIncognitoOff: () -> Unit) {
             .testTag("clipboard-incognito"), verticalAlignment = Alignment.CenterVertically) {
             FlowRow(Modifier.weight(1f, fill = false), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("无痕模式开着，新复制的内容不会记进来", color = colors.onSurfaceVariant, fontSize = 12.sp,
+                Text("无痕模式已开启，新复制的内容不会保存到历史记录", color = colors.onSurfaceVariant, fontSize = 12.sp,
                     lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(vertical = 5.dp))
                 NoticeAction("关闭无痕", "clipboard-incognito-off", onIncognitoOff)

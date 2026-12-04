@@ -59,22 +59,22 @@ internal fun pendingUpdate(state: AppUpdateState): AppRelease? = when (state) {
 private fun updateSubtitle(state: AppUpdateState): String {
     val current = BuildConfig.VERSION_NAME
     return when (state) {
-        AppUpdateState.Idle -> "现在是 $current，点一下查最新正式版"
+        AppUpdateState.Idle -> "当前版本 $current，点击检查更新"
         AppUpdateState.Checking -> "正在检查…"
         is AppUpdateState.UpToDate -> when (state.latest) {
-            null -> "还没有正式版"
-            else -> "已是最新：现在是 $current，最新正式版是 ${state.latest}"
+            null -> "暂无正式版"
+            else -> "已是最新版本。当前版本 $current，最新正式版 ${state.latest}"
         }
         is AppUpdateState.Available -> state.release.asset?.let { asset ->
-            "${state.release.version} ${editionName(asset)} ${formatModelMegabytes(asset.sizeBytes)}，点一下看更新内容"
-        } ?: if (AppUpdater.privateBuild) "${state.release.version} 已发布，点一下打开发布页"
-        else "${state.release.version} 没有适合这台设备的安装包，点一下打开发布页"
+            "${state.release.version} ${editionName(asset)} ${formatModelMegabytes(asset.sizeBytes)}，点击查看更新内容"
+        } ?: if (AppUpdater.privateBuild) "${state.release.version} 已发布，点击查看发布页"
+        else "${state.release.version} 暂无适用于此设备的安装包，点击查看发布页"
         is AppUpdateState.Downloading -> {
             val total = if (state.total > 0) " / ${formatModelMegabytes(state.total)}" else ""
-            "正在下载 ${state.release.version}${state.release.asset?.let { " " + editionName(it) }.orEmpty()}：${formatModelMegabytes(state.downloaded)}$total，点一下暂停"
+            "正在下载 ${state.release.version}${state.release.asset?.let { " " + editionName(it) }.orEmpty()}：${formatModelMegabytes(state.downloaded)}$total，点击暂停"
         }
-        is AppUpdateState.ReadyToInstall -> "${state.release.version}${state.release.asset?.let { " " + editionName(it) }.orEmpty()} 已下载，点一下安装"
-        is AppUpdateState.Failed -> "${state.message}，点一下重试"
+        is AppUpdateState.ReadyToInstall -> "${state.release.version}${state.release.asset?.let { " " + editionName(it) }.orEmpty()} 已下载，点击安装"
+        is AppUpdateState.Failed -> "${state.message}，点击重试"
     }
 }
 
@@ -126,7 +126,7 @@ internal fun AppUpdateSection() {
                     is AppUpdateState.Available -> { prompt.notesFor = current.release }
                     is AppUpdateState.Downloading -> AppUpdater.cancelDownload()
                     is AppUpdateState.ReadyToInstall -> if (!AppUpdater.install(context, current.file)) {
-                        com.kingzcheung.xime.ui.i18n.UiToast.makeText(context, "请允许 CyIME 安装应用，回来后再点一次「检查更新」", Toast.LENGTH_LONG).show()
+                        com.kingzcheung.xime.ui.i18n.UiToast.makeText(context, "请允许 CyIME 安装应用，然后重新点击「检查更新」", Toast.LENGTH_LONG).show()
                     }
                     is AppUpdateState.Failed -> current.release?.let { prompt.startDownload(context, uriHandler, it) } ?: AppUpdater.check(context)
                     else -> AppUpdater.check(context)
@@ -146,7 +146,7 @@ internal fun AppUpdateSection() {
                 icon = Icons.TwoTone.SystemUpdate,
                 title = "改下${editionName(other)}",
                 subtitle = "${release.version} ${editionName(other)} ${formatModelMegabytes(other.sizeBytes)}，" +
-                    (if (toFull) "带内置模型，不联网也能用" else "不带内置模型，要用的模型用到时再下载") + "，点一下下载",
+                    (if (toFull) "内置模型，可离线使用" else "不含模型，可按需下载") + "，点击下载",
                 onClick = { prompt.startDownload(context, uriHandler, release.switchEdition()) },
             )
         }
@@ -226,7 +226,7 @@ internal fun AppUpdatePromptDialogs(prompt: AppUpdatePrompt) {
         AlertDialog(
             onDismissRequest = { prompt.meteredFor = null },
             title = { Text("用移动数据下载？") },
-            text = { Text("现在用的是移动数据，${release.version} ${release.asset?.let(::editionName).orEmpty()} 安装包约 ${formatModelMegabytes(release.asset?.sizeBytes ?: 0L)}。") },
+            text = { Text("当前使用移动数据。${release.version} ${release.asset?.let(::editionName).orEmpty()} 安装包大小约为 ${formatModelMegabytes(release.asset?.sizeBytes ?: 0L)}。") },
             confirmButton = {
                 TextButton(onClick = {
                     prompt.meteredFor = null
@@ -258,9 +258,9 @@ private fun AppUpdateNotesDialog(release: AppRelease, onUpdate: () -> Unit, onLa
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    if (notes.size > 1) "现在是 $current，中间还有 ${notes.size - 1} 个版本，新的在前，点版本号展开"
-                    else if (notes.isNotEmpty()) "现在是 $current，下面是这一版改了什么"
-                    else "现在是 $current，最新版是 ${release.version}",
+                    if (notes.size > 1) "当前版本 $current，另有 ${notes.size - 1} 个历史版本。按发布时间倒序排列，点击版本号可展开详情。"
+                    else if (notes.isNotEmpty()) "当前版本 $current，以下为本次更新内容"
+                    else "当前版本 $current，最新版本 ${release.version}",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 release.asset?.let { asset ->
@@ -268,7 +268,7 @@ private fun AppUpdateNotesDialog(release: AppRelease, onUpdate: () -> Unit, onLa
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (notes.isEmpty()) {
-                    Text("没取到这一版的更新内容，点这里打开发布页查看",
+                    Text("无法获取更新说明，点击前往发布页查看",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.clickable { uriHandler.openUri(release.pageUrl) })
@@ -279,7 +279,7 @@ private fun AppUpdateNotesDialog(release: AppRelease, onUpdate: () -> Unit, onLa
             }
         },
         confirmButton = {
-            TextButton(onClick = onUpdate) { Text(if (release.asset == null) "去发布页" else "更新") }
+            TextButton(onClick = onUpdate) { Text(if (release.asset == null) "查看发布页" else "更新") }
         },
         dismissButton = {
             Row {
@@ -298,10 +298,10 @@ internal fun AppUpdateHomeNotice(state: AppUpdateState, release: AppRelease, onS
     val summary = remember(release) { release.notes.firstOrNull()?.let { ReleaseNoteMarkdown.summary(it.markdown, maxChars = 40) }.orEmpty() }
     val subtitle = when (state) {
         is AppUpdateState.Downloading ->
-            if (state.total > 0) "正在下载 ${(state.downloaded * 100 / state.total).coerceIn(0, 100)}%，点这里到「关于」查看"
-            else "正在下载，点这里到「关于」查看"
-        is AppUpdateState.ReadyToInstall -> "已下载，点这里到「关于」安装"
-        else -> if (summary.isNotEmpty()) "新内容：$summary" else "现在是 ${BuildConfig.VERSION_NAME}，点这里看更新内容"
+            if (state.total > 0) "下载进度 ${(state.downloaded * 100 / state.total).coerceIn(0, 100)}%，点击前往「关于」查看"
+            else "正在下载，点击前往「关于」查看"
+        is AppUpdateState.ReadyToInstall -> "下载完成，点击前往「关于」安装"
+        else -> if (summary.isNotEmpty()) "新内容：$summary" else "当前版本 ${BuildConfig.VERSION_NAME}，点击查看更新内容"
     }
     SettingsSection(title = "版本更新") {
         SettingsItem(
@@ -325,7 +325,7 @@ internal fun ReleaseNotesHomeNotice(onOpen: () -> Unit, onDismiss: () -> Unit) {
                 SettingsItem(
                     icon = Icons.TwoTone.NewReleases,
                     title = "已更新到 CyIME ${BuildConfig.VERSION_NAME}",
-                    subtitle = "点这里看这一版改了什么",
+                    subtitle = "查看本次更新内容",
                     onClick = onOpen,
                     searchKey = "已更新提示",
                 )

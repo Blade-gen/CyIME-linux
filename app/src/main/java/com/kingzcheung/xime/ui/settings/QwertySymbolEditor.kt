@@ -247,7 +247,7 @@ internal fun QwertySymbolEditor(onBack: () -> Unit, initialTarget: String? = nul
             line("右上角的符号${topGesture}输入，左下角的${bottomGesture}输入。点一个键改它。")
             if (merged == null) {
                 line("强调色的是设成了动作，比如撤销、复制。")
-                line("颜色淡的一角键盘上不显示，照样能输入。")
+                line("浅色角标在键盘上隐藏，仍可输入对应符号。")
                 if (!english) line("带下划线的跟随全角半角。")
             }
         }
@@ -702,7 +702,7 @@ private fun FollowWidthRow(symbol: String, checked: Boolean, tag: String, onChan
     val paired = QwertySwipeSymbols.hasWidthPair(symbol)
     SymbolSwitchRow("跟随全角半角",
         if (paired) "全角时出 ${QwertySwipeSymbols.width(symbol, true)}，半角时出 ${QwertySwipeSymbols.width(symbol, false)}"
-        else "这个符号只有一种写法，全角半角都出它",
+        else "此符号的全角和半角形式相同",
         checked && paired, tag, enabled = paired, onChange = onChange)
 }
 

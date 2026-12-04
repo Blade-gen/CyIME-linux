@@ -336,7 +336,7 @@ object OnlineSpeechApi {
             404 -> "接口地址或模型名不对（404）"
             413 -> "这段录音太长（413）"
             429 -> "请求太多或余额不足（429）"
-            400 -> "接口不认这个请求（400）"
+            400 -> "请求格式错误（400）"
             else -> "接口返回 $code"
         }
         return if (detail != null) "$base：$detail" else base

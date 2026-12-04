@@ -351,15 +351,15 @@ internal fun OnlineSpeechApiSection() {
         // 装了语音插件才出现：上面的内置接口和每个插件各一行，点哪行用哪一路；插件的接口在它自己的插件页里填。
         if (plugins.isNotEmpty()) {
             SettingsItem(icon = Icons.TwoTone.GraphicEq, title = "上面填的接口",
-                subtitle = if (route == api.BUILTIN_ID) "在线语音用这一路" else "点一下改用这一路",
+                subtitle = if (route == api.BUILTIN_ID) "在线语音用这一路" else "点击切换语音服务",
                 status = if (route == api.BUILTIN_ID) "正在用" else null,
                 onClick = { choose(api.BUILTIN_ID) })
             plugins.forEach { (id, _) ->
                 val chosen = id == route
                 SettingsItem(icon = Icons.TwoTone.GraphicEq, title = pluginNames[id] ?: id,
-                    subtitle = if (!chosen) "点一下改用这个插件"
-                        else if (routeReady(id)) "在线语音用这个插件"
-                        else "先在「扩展 › 插件」里这个插件的页面填好接口",
+                    subtitle = if (!chosen) "点击切换到此插件"
+                        else if (routeReady(id)) "当前在线语音插件"
+                        else "请先在「扩展 › 插件」中打开插件设置，配置服务接口",
                     status = if (chosen) "正在用" else null,
                     onClick = { choose(id) })
             }

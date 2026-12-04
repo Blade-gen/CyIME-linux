@@ -30,7 +30,7 @@ internal fun ClipboardSensitiveSetting() {
     if (confirming) AlertDialog(
         onDismissRequest = { confirming = false },
         title = { Text("记录密码等敏感内容？") },
-        text = { Text("密码会存在这台手机的剪贴板历史里，别人拿到手机解锁后长按就能看到。") },
+        text = { Text("密码将保存在本机剪贴板历史中。任何能解锁设备的人都可以长按查看密码。") },
         confirmButton = { Button(onClick = {
             confirming = false
             enabled = true

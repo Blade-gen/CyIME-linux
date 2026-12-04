@@ -144,7 +144,7 @@ fun PluginSettingsContent(
                 pluginName = pluginInfo.name,
                 onBack = onBack,
                 // 字幕、日语插件的设置由宿主画在这一页（hasHostSettings），不能再说没有设置项（11-12 平板）。
-                note = if (hasHostSettings(pluginId)) null else "这个插件没有设置项",
+                note = if (hasHostSettings(pluginId)) null else "此插件没有可配置的选项",
             )
         }
     }

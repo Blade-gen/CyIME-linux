@@ -58,7 +58,7 @@ fun SchemaListView(
     val poolEntries = pool.filter { current != null && it.profile.mode == InputMode.KEYBOARD && it.profile.language == current.profile.language }
     // 关着的方案：和设置页一样启用并部署，好了键盘自动换上；面板先收起，不用等。
     val enableOff: (SchemaInfo) -> Unit = { entry ->
-        android.widget.Toast.makeText(context, "正在启用${entry.schemeLabel}，几秒后自动换上",
+        android.widget.Toast.makeText(context, "正在启用${entry.schemeLabel}，预计几秒后生效",
             android.widget.Toast.LENGTH_SHORT).show()
         SchemaPicking.enableAndPick(context, entry.schemaId, entry.profile.language) { ok ->
             if (!ok) android.widget.Toast.makeText(context, "方案部署失败，到「已安装的方案」点「重新部署(修复)」可看原因",

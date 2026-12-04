@@ -529,7 +529,7 @@ class CaptionController(context: Context) : CaptionInferenceClient.Listener {
             if (!remember) return@execute
             val id = client.rememberSpeaker(speakerId, name)
             main.post {
-                if (id <= 0) { message = "没能记住这个声音：他说的话还太少，多说几句再试"; return@post }
+                if (id <= 0) { message = "语音样本不足，请在对方继续说话后重试"; return@post }
                 knownNames[id] = name
                 if (id != speakerId) {
                     transcript.mergeSpeakers(speakerId, id)

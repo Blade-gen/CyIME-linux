@@ -263,7 +263,7 @@ internal fun SetupGuideContent(
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             Spacer(Modifier.height(4.dp))
-            Text("回答几个问题，按你的习惯设好键盘，并清掉用不到的模型。",
+            Text("根据输入习惯配置键盘，并清理不需要的模型。",
                 style = GuideText.body(), color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (facts == null || plan == null) {
                 Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator() }
@@ -280,8 +280,8 @@ internal fun SetupGuideContent(
                 if (plan.remove.isNotEmpty()) RemoveSection(plan.remove, removeIds, onToggleRemove)
                 SummarySection(facts, plan, removeIds)
                 if (facts.metered && facts.online && plan.downloadBytes > 0) GuideCard {
-                    GuideSwitchRow(title = "现在用流量下载",
-                        subtitle = "要下载 ${SetupGuidePlanner.mbText(plan.downloadBytes)}；不打开就等连上 Wi-Fi 自动下载",
+                    GuideSwitchRow(title = "使用移动数据下载",
+                        subtitle = "需下载 ${SetupGuidePlanner.mbText(plan.downloadBytes)}。关闭后将在连接 Wi-Fi 时自动下载。",
                         checked = allowMetered, tag = "setup-metered", onCheckedChange = onAllowMetered)
                 }
                 Button(onClick = onApply, enabled = !applying,
@@ -351,7 +351,7 @@ private fun DeviceSection(facts: SetupFacts, onOpenPerformance: (() -> Unit)?) {
                 .clickable(role = Role.Button, onClick = open).padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("性能与省电", style = GuideText.optionTitle())
-                    Text("按键动效、炫光和语音模型常驻多久", style = GuideText.body(),
+                    Text("按键动效、炫光和语音模型的内存保留时间", style = GuideText.body(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Spacer(Modifier.width(12.dp))
@@ -432,56 +432,56 @@ private fun <T> GuideQuestion(title: String, options: List<Triple<T, String, Str
 
 @Composable
 private fun AnswerSection(facts: SetupFacts, answers: SetupAnswers, onAnswers: (SetupAnswers) -> Unit) {
-    GuideQuestion("打中文用哪种方式？", listOfNotNull(
-        Triple(TypingWay.FULL_PINYIN, "全拼", "拼音全部打出来，如“中国”打 zhongguo；不用记键位"),
-        Triple(TypingWay.DOUBLE_PINYIN, "双拼", "每个字只按两个键，如小鹤双拼“中国”打 vsgo；打得快，要先记键位"),
-        Triple(TypingWay.WUBI, "五笔", "按字形拆成字根打，不看读音；" + when {
-            facts.typing == TypingWay.WUBI -> "现在就在用五笔"
+    GuideQuestion("中文输入方式", listOfNotNull(
+        Triple(TypingWay.FULL_PINYIN, "全拼", "输入完整拼音，例如输入 zhongguo 得到“中国”"),
+        Triple(TypingWay.DOUBLE_PINYIN, "双拼", "每个音节输入两个字母，例如小鹤双拼输入 vsgo 得到“中国”。需熟悉双拼键位。"),
+        Triple(TypingWay.WUBI, "五笔", "按字形拆分字根输入，无需拼音。" + when {
+            facts.typing == TypingWay.WUBI -> "当前使用五笔"
             facts.wubiInstalled && facts.wubi98Installed -> "五笔86、98 都已在${facts.device}上"
             facts.wubiInstalled -> "五笔86 已在${facts.device}上"
             facts.wubi98Installed -> "五笔98 已在${facts.device}上"
-            else -> "要下载五笔方案，1～2 MB"
+            else -> "需下载五笔方案，约 1–2 MB"
         }),
-        Triple(TypingWay.KEEP, "保持现在的${facts.typingName}", "不改打字方式").takeIf { facts.typing == TypingWay.KEEP },
+        Triple(TypingWay.KEEP, "保持现在的${facts.typingName}", "保留当前输入方式").takeIf { facts.typing == TypingWay.KEEP },
     ), answers.typing, "setup-typing") { onAnswers(answers.copy(typing = it)) }
     // 从别的打法改五笔才问哪一种（默认 86，用户 11-12）；已经在用五笔的不动。五笔只有 26 键，不问键盘，写一句为什么。
     if (answers.typing == TypingWay.WUBI && facts.typing != TypingWay.WUBI) {
         fun where(installed: Boolean, mb: Int) = if (installed) "已在${facts.device}上" else "要下载，约 $mb MB"
-        GuideQuestion("用哪一种五笔？", listOf(
+        GuideQuestion("五笔方案", listOf(
             Triple(SetupGuidePlanner.WUBI, "五笔86", "用的人最多的一版；" + where(facts.wubiInstalled, 2)),
             Triple(SetupGuidePlanner.WUBI98, "五笔98", "另一版字根，方案带繁体字；" + where(facts.wubi98Installed, 1)),
         ), answers.wubi, "setup-wubi",
-            note = "五笔只用 26 键打：14 键、九键一个键上有几组字根，打不了五笔。") { onAnswers(answers.copy(wubi = it)) }
+            note = "五笔仅支持 26 键布局。14 键和九键的单个按键对应多组字根，无法用于五笔输入。") { onAnswers(answers.copy(wubi = it)) }
     }
     if (answers.typing == TypingWay.DOUBLE_PINYIN && facts.doublePinyinChoices.isNotEmpty()) {
-        GuideQuestion("用哪一种双拼？", facts.doublePinyinChoices.map { choice ->
-            Triple(choice.id, choice.name, "“双拼”两个字打 ${choice.example}" + if (choice.builtin) "" else "(你自己建的)")
+        GuideQuestion("双拼方案", facts.doublePinyinChoices.map { choice ->
+            Triple(choice.id, choice.name, "“双拼”两个字打 ${choice.example}" + if (choice.builtin) "" else "（自定义）")
         }, answers.doublePinyin, "setup-double-pinyin") { onAnswers(answers.copy(doublePinyin = it)) }
     }
     val keyboards = SetupGuidePlanner.keyboards(facts, answers)
     val keyboard = SetupGuidePlanner.keyboardOf(facts, answers)
     if (keyboards.isNotEmpty()) {
         val double = answers.typing == TypingWay.DOUBLE_PINYIN
-        GuideQuestion("用哪种键盘打？", keyboards.map { way ->
+        GuideQuestion("键盘布局", keyboards.map { way ->
             Triple(way, if (way == KeyboardWay.KEEP) "保持现在的${facts.keyboardName.ifEmpty { "键盘" }}" else way.title, when (way) {
-                KeyboardWay.QWERTY -> "一个字母一个键，和电脑键盘一样" + if (double) "；每个字按两个键" else ""
-                KeyboardWay.K14 -> "两个字母合用一个键，键更大、更好按；点按自动组词，左右滑选单个字母"
-                KeyboardWay.T9 -> if (double) "按双拼键所在的数字键，每个字按两下；适合单手" else "按字母所在的数字键，像老手机；适合单手"
+                KeyboardWay.QWERTY -> "每键对应一个字母，排列与电脑键盘相同" + if (double) "；每个字按两个键" else ""
+                KeyboardWay.K14 -> "每键对应两个字母。点击自动组词，左右滑动可选择单个字母。"
+                KeyboardWay.T9 -> if (double) "按双拼字母对应的数字键，每个音节按两次，适合单手输入" else "按字母对应的数字键，适合单手输入"
                 KeyboardWay.KEEP -> "不换键盘"
             })
         }, keyboard, "setup-keyboard",
-            note = "以后随时可以在键盘上的「输入方式」里换。".takeIf { keyboards.size > 1 }
+            note = "可随时在键盘的「输入方式」中切换布局。".takeIf { keyboards.size > 1 }
                 ?: "${facts.doublePinyinChoices.firstOrNull { it.id == answers.doublePinyin }?.name ?: "这种双拼"}只有 26 键(ing 在分号键上，14 键、九键没有分号键)。") {
             onAnswers(answers.copy(keyboard = it))
         }
     }
     if (answers.typing == TypingWay.FULL_PINYIN) {
         // 多选：可以同时分不清几组；“都分得清”和其他互斥，让“一个都不选”也是看得见的选择。
-        GuideHeading("有分不清的读音吗？")
-        Text("选上的打开模糊音，两边的读音都能打出对方的字。全拼 26 键、14 键和九键都可用。",
+        GuideHeading("哪些读音需要模糊匹配？")
+        Text("启用后，相近读音可匹配同一组候选字。支持 26 键、14 键和九键全拼。",
             style = GuideText.body(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            GuideOption(answers.fuzzy.isEmpty(), "都分得清", "不打开模糊音，候选最准", "setup-fuzzy:none") {
+            GuideOption(answers.fuzzy.isEmpty(), "都分得清", "仅匹配标准拼音", "setup-fuzzy:none") {
                 onAnswers(answers.copy(fuzzy = emptySet()))
             }
             FuzzyHabit.entries.forEach { habit ->
@@ -492,12 +492,12 @@ private fun AnswerSection(facts: SetupFacts, answers: SetupAnswers, onAnswers: (
         }
     }
     // 11-25 他：候选栏右边的键很重要，新手引导里一定要问。和设置页同三张卡、同一个顺序，默认照现在的。
-    GuideHeading("候选栏右边的键怎么用？")
+    GuideHeading("候选栏右侧按键")
     Text(when (facts.gestureNav) {
-        true -> "你的${facts.device}用全面屏手势，返回不好按，「经典」或「右侧收起」收键盘更顺手。"
-        false -> "你的${facts.device}用三键导航，有返回键收键盘，用「默认」就好。"
-        null -> "有返回键的用「默认」；全面屏手势返回不好按，选「经典」或「右侧收起」。"
-    } + "以后在 设置 → 候选词 里随时能换。", style = GuideText.body(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        true -> "${facts.device}使用手势导航，建议选择「经典」或「右侧收起」，方便收起键盘。"
+        false -> "${facts.device}使用三键导航，可通过返回键收起键盘，建议保留「默认」。"
+        null -> "三键导航建议使用「默认」。手势导航建议使用「经典」或「右侧收起」。"
+    } + "可在“设置 → 候选词”中更改。", style = GuideText.body(), color = MaterialTheme.colorScheme.onSurfaceVariant)
     Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         listOf(com.kingzcheung.xime.settings.CandidateRightKey.EXPAND, com.kingzcheung.xime.settings.CandidateRightKey.CLOSE,
             com.kingzcheung.xime.settings.CandidateRightKey.HIDE).forEach { mode ->
@@ -506,49 +506,49 @@ private fun AnswerSection(facts: SetupFacts, answers: SetupAnswers, onAnswers: (
         }
     }
     // 选了九键就不再问一遍。全拼、双拼不管用不用九键都要词组模型（26 键整句也用它，11-15），这题只定新下哪一档。
-    if (keyboard != KeyboardWay.T9) GuideQuestion("也用九键打字吗？", listOf(
-        Triple(true, "用九键", "九键按整句常用说法组词，长句更容易一次打对；需要整句模型"),
-        Triple(false, "不用九键", if (SetupGuidePlanner.usesPinyin(facts, answers)) "只用 26 键、14 键或手写；拼音照样用整句模型"
-            else "只用 26 键、14 键或手写，不留整句模型"),
+    if (keyboard != KeyboardWay.T9) GuideQuestion("是否使用九键输入？", listOf(
+        Triple(true, "用九键", "使用整句模型改善九键长句选词"),
+        Triple(false, "不用九键", if (SetupGuidePlanner.usesPinyin(facts, answers)) "使用 26 键、14 键或手写，拼音输入仍使用整句模型"
+            else "使用 26 键、14 键或手写，不保留整句模型"),
     ), answers.t9, "setup-t9") { onAnswers(answers.copy(t9 = it)) }
     // 12-02 他：整句模型让人在小模型和完整模型里选，强烈推荐小模型。手机上、安装包里已经有一档就不问。
     if (SetupGuidePlanner.asksSentenceModel(facts, answers)) {
         fun size(id: String) = facts.sizes[id]?.takeIf { it > 0 }?.let { " " + SetupGuidePlanner.mbText(it) }.orEmpty()
-        GuideQuestion("整句模型下哪一档？", listOf(
-            Triple(CandidateModelCatalog.NGRAM_LITE, "小模型${size(CandidateModelCatalog.NGRAM_LITE)}（强烈推荐）",
-                "下得快，打字一样快，比不装准得多"),
-            Triple(CandidateModelCatalog.NGRAM, "完整模型${size(CandidateModelCatalog.NGRAM)}",
-                "再准一些，九键和 14 键最明显；建议连着 Wi-Fi 下"),
+        GuideQuestion("整句模型版本", listOf(
+            Triple(CandidateModelCatalog.NGRAM_LITE, "轻量版${size(CandidateModelCatalog.NGRAM_LITE)}（推荐）",
+                "下载量较小，适合日常输入"),
+            Triple(CandidateModelCatalog.NGRAM, "完整版${size(CandidateModelCatalog.NGRAM)}",
+                "优先提升九键和 14 键的选词准确率，建议使用 Wi-Fi 下载"),
         ), answers.sentenceModel ?: CandidateModelCatalog.NGRAM_LITE, "setup-sentence-model",
-            note = "整句模型让九键、14 键、26 键和双拼打长句更准。") { onAnswers(answers.copy(sentenceModel = it)) }
+            note = "整句模型用于改善九键、14 键、26 键和双拼的长句选词。") { onAnswers(answers.copy(sentenceModel = it)) }
     }
-    GuideQuestion("语音输入打算怎么用？", listOf(
-        Triple(VoiceUse.OFTEN, "经常用，想边说边看到字", "说话时字就跟着出来，停下后再自动改错、加标点"),
-        Triple(VoiceUse.SOMETIMES, "偶尔用，说完出字就行", "说完一句再出字，错字少、带标点，占的空间少一半"),
-        Triple(VoiceUse.NEVER, "不用语音", "关掉语音输入，不留语音模型(字幕要用的除外)"),
+    GuideQuestion("语音输入模式", listOf(
+        Triple(VoiceUse.OFTEN, "实时识别", "说话时实时显示文字，停顿后自动纠错并添加标点"),
+        Triple(VoiceUse.SOMETIMES, "整句识别", "说完一句后显示带标点的识别结果，模型占用空间较小"),
+        Triple(VoiceUse.NEVER, "不用语音", "关闭语音输入，仅保留字幕所需的语音模型"),
     ), answers.voice, "setup-voice") { onAnswers(answers.copy(voice = it)) }
     val speaker = facts.sizes[BuiltinModelCatalog.SPEAKER_MODEL]?.takeIf { it > 0 }?.let { "(${SetupGuidePlanner.mbText(it)})" }.orEmpty()
     val icon = when {
-        !facts.captionIconChangeable -> "桌面上的「字幕」图标保留"
-        facts.usesCaption -> "桌面上已有「字幕」图标，点一下就打开"
-        else -> "桌面上加一个「字幕」图标(系统会问一次要不要添加)，点一下就打开"
+        !facts.captionIconChangeable -> "保留桌面上的「字幕」快捷方式"
+        facts.usesCaption -> "桌面已添加「字幕」快捷方式"
+        else -> "添加「字幕」桌面快捷方式，需在系统提示中确认"
     }
-    GuideQuestion("要用「字幕」吗？", listOf(
-        Triple(true, "用字幕", "$icon；键盘菜单里也能进。会留下分清谁在说话的模型$speaker"),
-        Triple(false, "不用字幕", (if (facts.captionIconChangeable) "桌面上不放「字幕」图标(已有的会变灰，可长按移除)，" else "") +
-            "删掉分清谁在说话的模型。以后想用，在 设置 → 扩展 → 插件 里装「字幕」"),
+    GuideQuestion("是否启用字幕？", listOf(
+        Triple(true, "用字幕", "$icon。也可从键盘菜单打开字幕。将保留说话人识别模型$speaker"),
+        Triple(false, "不用字幕", (if (facts.captionIconChangeable) "不添加桌面快捷方式，已有图标将变灰，可长按移除。" else "") +
+            "将删除说话人识别模型。可在“设置 → 扩展 → 插件”重新安装「字幕」。"),
     ), answers.caption, "setup-caption",
         note = "「字幕」把身边的人说的话实时变成大字，适合开会、上课或和听力不好的人交流。") {
         onAnswers(answers.copy(caption = it))
     }
     // 用户 11-04：有人被几百兆吓退、内存不够。选了就只留必需的；默认照上次的回答，没答过是“没有”。
-    GuideQuestion("有内存焦虑吗？", listOf(
-        Triple(true, "有，能省就省", "只留必需的模型，整句用小模型，语音空闲后尽快卸载"),
-        Triple(false, "没有", "按这台${facts.device}的情况推荐"),
+    GuideQuestion("内存使用偏好", listOf(
+        Triple(true, "优先节省内存", "仅保留必要模型，使用轻量版整句模型，语音空闲后尽快释放内存"),
+        Triple(false, "自动选择", "根据${facts.device}性能自动选择"),
     ), answers.memorySaver, "setup-memory-saver") { onAnswers(answers.copy(memorySaver = it)) }
     // 用户 11-12：选项太少。答“有”时再列现在开着、关掉能省内存的功能，多选，默认一个不选，点了才关。
     if (answers.memorySaver && facts.memoryExtras.isNotEmpty()) {
-        Text("还可以关掉这些：",
+        Text("可关闭以下功能以节省内存",
             style = GuideText.body(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             facts.memoryExtras.forEach { extra ->
@@ -569,7 +569,7 @@ private fun AnswerSection(facts: SetupFacts, answers: SetupAnswers, onAnswers: (
 @Composable
 private fun InputSection(input: InputPlan, hideDoublePinyin: Boolean, onHide: (Boolean) -> Unit) {
     if (input.lines.isEmpty() && input.hideLine == null) return
-    GuideHeading("打字方式会这样改")
+    GuideHeading("输入方式变更")
     GuideCard {
         if (input.lines.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             input.lines.forEach { Text(it, style = GuideText.body()) }
@@ -669,14 +669,14 @@ private fun ResultSection(result: SetupGuide.Result, onDone: () -> Unit, onOpenM
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("✓ 已按推荐设置好", style = GuideText.heading(), color = MaterialTheme.colorScheme.onPrimaryContainer)
             val lines = buildList {
-                if (result.removed > 0) add("删掉了 ${result.removed} 个用不到的模型，空出 ${SetupGuidePlanner.mbText(result.freedBytes)}。")
+                if (result.removed > 0) add("已删除 ${result.removed} 个不需要的模型，释放 ${SetupGuidePlanner.mbText(result.freedBytes)}。")
                 // 写明是哪些模型在下载（语音、联想…），不只写多少 MB。
                 if (result.downloading > 0) add(if (result.waitingForWifi)
-                    "${SetupGuidePlanner.kindsText(result.downloadingIds)}还要下载 ${SetupGuidePlanner.mbText(result.downloading)}，连上 Wi-Fi 后自动下载。"
-                    else "${SetupGuidePlanner.kindsText(result.downloadingIds)}正在后台下载(${SetupGuidePlanner.mbText(result.downloading)})，下好就能用。")
+                    "${SetupGuidePlanner.kindsText(result.downloadingIds)}还需下载 ${SetupGuidePlanner.mbText(result.downloading)}，连接 Wi-Fi 后将自动下载。"
+                    else "正在后台下载${SetupGuidePlanner.kindsText(result.downloadingIds)}（${SetupGuidePlanner.mbText(result.downloading)}），完成后即可使用。")
                 if (result.unpackingIds.isNotEmpty())
-                    add("${SetupGuidePlanner.kindsText(result.unpackingIds)}正在从安装包取出，取好就能用。")
-                if (result.failed.isNotEmpty()) add("这些没删成：${result.failed.joinToString("、")}，可以在 扩展 → 已安装的模型 里再删。")
+                    add("正在从安装包提取${SetupGuidePlanner.kindsText(result.unpackingIds)}，完成后即可使用。")
+                if (result.failed.isNotEmpty()) add("以下模型删除失败：${result.failed.joinToString("、")}。请在“扩展 → 已安装的模型”中重试。")
                 addAll(result.inputDone)
                 addAll(result.inputFailed)
             }
@@ -697,7 +697,7 @@ private fun MoreEntry(onClick: () -> Unit) {
         Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("更多配置", style = GuideText.optionTitle(), color = MaterialTheme.colorScheme.primary)
-                Text("滑行、角标、删除键、字号、声音振动等，可以跳过",
+                Text("可选设置包括滑行输入、角标、删除键、字号、声音和振动",
                     style = GuideText.body(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -754,7 +754,7 @@ internal fun SetupMoreContent(
             } else if (result != null) {
                 Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(16.dp)) {
                     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("✓ 已改好", style = GuideText.heading(), color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text("✓ 已应用", style = GuideText.heading(), color = MaterialTheme.colorScheme.onPrimaryContainer)
                         result.forEach { Text(it, color = MaterialTheme.colorScheme.onPrimaryContainer, style = GuideText.body()) }
                     }
                 }
@@ -763,16 +763,16 @@ internal fun SetupMoreContent(
                 }
                 Spacer(Modifier.height(24.dp))
             } else {
-                Text("选中的是现在的设置，点一下立即生效。",
+                Text("已选中当前设置，点击其他选项可立即生效。",
                     style = GuideText.body(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 MoreQuestions(facts, answers, onAnswers)
                 if (onOpenRoute != null) {
-                    GuideHeading("要到单独页面设的")
+                    GuideHeading("其他设置")
                     GuideCard {
                         listOf(
-                            Triple(SettingsRoutes.ClipboardSync, "剪贴板同步", "这台设备和电脑、平板之间同步复制的内容"),
+                            Triple(SettingsRoutes.ClipboardSync, "剪贴板同步", "在手机、电脑和平板之间同步剪贴板内容"),
                             Triple(SettingsRoutes.KeyboardResize, "键盘尺寸与位置", "拖动调整键盘的高度、宽度和位置"),
-                            Triple(SettingsRoutes.Performance, "性能与省电", "按键动效、炫光和语音模型常驻多久"),
+                            Triple(SettingsRoutes.Performance, "性能与省电", "按键动效、炫光和语音模型的内存保留时间"),
                         ).forEachIndexed { index, (route, title, subtitle) ->
                             if (index > 0) GuideDivider()
                             Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).testTag("setup-more-open:$route")
@@ -791,7 +791,7 @@ internal fun SetupMoreContent(
                 }
                 val changed = facts.current != answers
                 Button(onClick = onApply, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("setup-more-apply")) {
-                    Text(if (changed) "好了" else "不改了", style = GuideText.optionTitle())
+                    Text(if (changed) "完成" else "跳过", style = GuideText.optionTitle())
                 }
                 Spacer(Modifier.height(24.dp))
             }
@@ -805,15 +805,15 @@ private fun MoreQuestions(facts: SetupMoreFacts, answers: SetupMoreChoices, onAn
     // 滑行先问：开了滑行，字母键的滑动都用来滑词，角标只能长按，下面那题跟着变。
     val glideLocked = facts.glideLock != null && answers.spaceHold != com.kingzcheung.xime.ui.keyboard.SpaceHoldAction.CURSOR
     if (glideLocked) {
-        GuideHeading("要滑行输入吗？")
-        Text("${facts.glideLock}：手指在键盘上拖动已经用来移动光标。下面「长按空格」选「移动光标」，或在 设置 → 输入 → 按键与手势 里关掉它，才能开滑行。",
+        GuideHeading("滑行输入")
+        Text("${facts.glideLock}：拖动手势已用于移动光标。请将「长按空格」设为「移动光标」，或在“设置 → 输入 → 按键与手势”中关闭拖动光标，再开启滑行输入。",
             style = GuideText.body(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    } else GuideQuestion("要滑行输入吗？", SetupMore.glideChoices(facts.current.glide).map { choice ->
+    } else GuideQuestion("滑行输入", SetupMore.glideChoices(facts.current.glide).map { choice ->
         Triple(choice, choice.title, when (choice) {
-            com.kingzcheung.xime.model.GlideChoice.OFF -> "一个键一个键点着打"
-            com.kingzcheung.xime.model.GlideChoice.ENGLISH -> "英文 26 键手指划过字母出整词"
-            com.kingzcheung.xime.model.GlideChoice.CHINESE -> "中文全拼、双拼 26 键划一个词的拼音"
-            com.kingzcheung.xime.model.GlideChoice.BOTH -> "英文划出整词，中文全拼、双拼 26 键划一个词的拼音"
+            com.kingzcheung.xime.model.GlideChoice.OFF -> "逐键输入"
+            com.kingzcheung.xime.model.GlideChoice.ENGLISH -> "在英文 26 键上连续滑过字母输入单词"
+            com.kingzcheung.xime.model.GlideChoice.CHINESE -> "在中文 26 键上滑动输入全拼或双拼"
+            com.kingzcheung.xime.model.GlideChoice.BOTH -> "在 26 键上滑动输入英文单词、全拼或双拼"
         } + if (choice != com.kingzcheung.xime.model.GlideChoice.OFF) "；字母键的滑动都用来滑词，角标改成长按输入" else "")
     }, answers.glide, "setup-more-glide") { onAnswers(answers.copy(glide = it)) }
 
@@ -821,13 +821,13 @@ private fun MoreQuestions(facts: SetupMoreFacts, answers: SetupMoreChoices, onAn
     val lower = if (answers.reverseSwipe) "下滑" else "上滑"
     if (SetupMore.cornerLockedByGlide(answers.glide)) {
         GuideHeading("按键角标的符号和数字")
-        Text("开着滑行时，角标改为长按输入。",
+        Text("滑行输入已开启，请长按输入角标。",
             style = GuideText.body(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    } else GuideQuestion("按键角标的符号和数字怎么输入？", com.kingzcheung.xime.ui.keyboard.CornerInputChoice.entries.map { choice ->
+    } else GuideQuestion("角标输入方式", com.kingzcheung.xime.ui.keyboard.CornerInputChoice.entries.map { choice ->
         Triple(choice, choice.label, when (choice) {
-            com.kingzcheung.xime.ui.keyboard.CornerInputChoice.SWIPE -> "${upper}出上角标，${lower}出下角标；长按没有反应"
-            com.kingzcheung.xime.ui.keyboard.CornerInputChoice.SWIPE_BUBBLE -> "${upper}出上角标，${lower}出下角标；长按弹出这个字母的大小写，元音还有带声调的写法"
-            com.kingzcheung.xime.ui.keyboard.CornerInputChoice.LONG_PRESS -> "按住一下出上角标，${lower}出下角标；九键长按出数字"
+            com.kingzcheung.xime.ui.keyboard.CornerInputChoice.SWIPE -> "${upper}输入上角标，${lower}输入下角标。长按无操作。"
+            com.kingzcheung.xime.ui.keyboard.CornerInputChoice.SWIPE_BUBBLE -> "${upper}输入上角标，${lower}输入下角标。长按可选择大小写字母或带声调的元音。"
+            com.kingzcheung.xime.ui.keyboard.CornerInputChoice.LONG_PRESS -> "长按输入上角标，${lower}输入下角标。九键长按输入数字。"
         })
     }, answers.corner, "setup-more-corner") { onAnswers(answers.copy(corner = it)) }
 
@@ -835,26 +835,26 @@ private fun MoreQuestions(facts: SetupMoreFacts, answers: SetupMoreChoices, onAn
         Triple(false, "下滑出上角标", "上滑出下角标；删除键" + if (facts.reverseDeleteSwipe) "上滑清空、下滑撤回" else "下滑清空、上滑撤回"),
         Triple(true, "上滑出上角标", "下滑出下角标；删除键" + if (facts.reverseDeleteSwipe) "下滑清空、上滑撤回" else "上滑清空、下滑撤回"),
     ), answers.reverseSwipe, "setup-more-reverse",
-        note = "就是设置里的「反转上下滑方向」。") { onAnswers(answers.copy(reverseSwipe = it)) }
+        note = "对应设置中的「反转上下滑方向」。") { onAnswers(answers.copy(reverseSwipe = it)) }
 
-    GuideQuestion("候选栏左边要取消按钮吗？", listOf(
-        Triple(true, "要", "打字时候选栏最左边有个左箭头，点它取消当前输入"),
-        Triple(false, "不要", "候选词从最左边开始，能多放一个词"),
+    GuideQuestion("是否显示候选栏左侧的取消键？", listOf(
+        Triple(true, "要", "点击候选栏最左侧的箭头可取消当前输入"),
+        Triple(false, "不要", "隐藏取消键，增加候选词显示空间"),
     ), answers.cancelButton, "setup-more-cancel") { onAnswers(answers.copy(cancelButton = it)) }
 
-    GuideQuestion("长按空格做什么？", com.kingzcheung.xime.ui.keyboard.CursorChoices.spaceHoldChoices.map { action ->
+    GuideQuestion("长按空格键", com.kingzcheung.xime.ui.keyboard.CursorChoices.spaceHoldChoices.map { action ->
         Triple(action, action.label, when (action) {
-            com.kingzcheung.xime.ui.keyboard.SpaceHoldAction.CURSOR -> "按住空格左右滑，光标跟着走"
-            com.kingzcheung.xime.ui.keyboard.SpaceHoldAction.REPEAT -> "按住一直出空格"
-            com.kingzcheung.xime.ui.keyboard.SpaceHoldAction.VOICE_TOGGLE -> "按住空格说话，松手上屏" +
-                if (facts.sttEnabled) "" else "；「语音转文本」关着，要先打开"
+            com.kingzcheung.xime.ui.keyboard.SpaceHoldAction.CURSOR -> "按住空格键左右滑动可移动光标"
+            com.kingzcheung.xime.ui.keyboard.SpaceHoldAction.REPEAT -> "连续输入空格"
+            com.kingzcheung.xime.ui.keyboard.SpaceHoldAction.VOICE_TOGGLE -> "按住空格键说话，松开后插入文字" +
+                if (facts.sttEnabled) "" else "。请先开启「语音转文本」"
         })
     }, answers.spaceHold, "setup-more-space") { onAnswers(answers.copy(spaceHold = it)) }
 
     // 智能联想关着就没有联想词，这题没意义。
-    if (facts.predictionEnabled) GuideQuestion("打完字出了联想词，按删除键", listOf(
-        Triple(false, "先收起联想词", "第二下才删字"),
-        Triple(true, "退格直接删字", "第一下就删字"),
+    if (facts.predictionEnabled) GuideQuestion("显示联想词时的退格操作", listOf(
+        Triple(false, "先收起联想词", "再按一次删除文字"),
+        Triple(true, "退格直接删字", "按一次即删除文字"),
     ), answers.deleteSkipsAssociation, "setup-more-delete") { onAnswers(answers.copy(deleteSkipsAssociation = it)) }
 
     // 跟着上面「上下滑的方向」那题走；删除键单独反向开着时再反过来。
@@ -863,7 +863,7 @@ private fun MoreQuestions(facts: SetupMoreFacts, answers: SetupMoreChoices, onAn
     val undo = if (deleteReversed) "下滑" else "上滑"
     GuideQuestion("删除键${clear}清空时", listOf(
         Triple(false, "清空整个输入框", "光标前后的字都清；清完立刻${undo}能撤回"),
-        Triple(true, "只清空光标前的内容", "光标后面的字留着"),
+        Triple(true, "只清空光标前的内容", "保留光标后的文字"),
     ), answers.clearBeforeCursorOnly, "setup-more-clear") { onAnswers(answers.copy(clearBeforeCursorOnly = it)) }
 
     GuideHeading("字大小")
@@ -881,14 +881,14 @@ private fun MoreQuestions(facts: SetupMoreFacts, answers: SetupMoreChoices, onAn
     GuideQuestion("按键声音和振动", SetupMore.feedbackChoices(facts.current.feedback).map { Triple(it, it.title, "") },
         answers.feedback, "setup-more-feedback") { onAnswers(answers.copy(feedback = it)) }
 
-    GuideQuestion("要玻璃效果吗？", listOf(
+    GuideQuestion("是否启用玻璃效果？", listOf(
         Triple(false, "不要", "键盘不透明"),
         Triple(true, "玻璃效果", "键盘半透明，透出后面的内容" + (facts.glassCost?.let { "。$it" } ?: "")),
     ), answers.glass, "setup-more-glass") { onAnswers(answers.copy(glass = it)) }
 
     // 语音转文本关着时不问标点。
-    if (facts.sttEnabled) GuideQuestion("语音输入要自动加标点吗？", listOf(
-        Triple(false, "不自动加", "停顿处留空格；说“逗号”“句号”照样出标点"),
+    if (facts.sttEnabled) GuideQuestion("语音输入时是否自动添加标点？", listOf(
+        Triple(false, "不自动加", "停顿处插入空格，口述“逗号”“句号”时仍输入对应标点"),
         Triple(true, "自动加标点", "保留识别模型加上的标点"),
     ), answers.autoPunctuation, "setup-more-punctuation") { onAnswers(answers.copy(autoPunctuation = it)) }
 }

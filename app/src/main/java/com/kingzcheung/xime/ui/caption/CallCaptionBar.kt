@@ -88,8 +88,8 @@ private fun FullBar(controller: CaptionController, route: CallRoute, onDrag: (Fl
                 CallRoute.Headset -> "戴着耳机时手机听不到对方，请改用免提"
                 CallRoute.Speaker -> when {
                     controller.status == CaptionController.Status.Error || controller.status == CaptionController.Status.Held -> controller.message
-                    floating && controller.status == CaptionController.Status.Paused -> "字幕已暂停，点这里回到字幕页"
-                    controller.micTaken -> "麦克风被别的应用占着（比如带声音的录屏），这会儿听不到对方"
+                    floating && controller.status == CaptionController.Status.Paused -> "字幕已暂停，点击返回字幕页"
+                    controller.micTaken -> "麦克风正被其他应用占用，暂时无法识别对方的语音"
                     else -> null
                 }
             }

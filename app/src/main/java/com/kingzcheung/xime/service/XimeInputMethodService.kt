@@ -4341,7 +4341,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if (!sameField) closeClipboardSearch(openBoard = false)
         // 换了输入框：上一处刚上屏的词不再跟着退格减学习。
         if (!sameField) rimeEngine.rejectedCommit.clear()
-        // 「打错的句子」：换了输入框，正在等的那条结算；开关在设置页拨过的话这里跟上。
+        // 「输入纠错记录」：换了输入框，正在等的那条结算；开关在设置页拨过的话这里跟上。
         if (!sameField) com.kingzcheung.xime.report.TypoReports.onEditorEnded()
         rimeEngine.typoTracking = com.kingzcheung.xime.report.TypoReports.tracking()
         val detachedComposition = inlineComposition.detach()
@@ -6625,7 +6625,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     /**
-     * 「打错的句子」（report/TypoReports）：键盘打出来的一段上屏，连同它前面那串键。
+     * 「输入纠错记录」（report/TypoReports）：键盘打出来的一段上屏，连同它前面那串键。
      * 引擎那边的按键无论如何取走（不留到下一段）；开关关着、无痕、语音、手写时不记。
      */
     private fun noteTypoCommit(text: String, source: com.kingzcheung.xime.stats.TypingStatsData.Source) {
@@ -6639,7 +6639,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     /**
-     * 菜单「打错了」：正在打时记下这串键和候选（「打不出来」），再打开「打错的句子」页。
+     * 菜单「反馈错词」：正在打时记下这串键和候选（「打不出来」），再打开「输入纠错记录」页。
      * 不看「自动记下」开关，这是用户自己点的；无痕、密码框照样不记。
      */
     internal fun openTypoReport() {
@@ -6655,7 +6655,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     /**
-     * 菜单「录日志」（问题反馈）：没在录就开始手动录，提示去把问题弄出来；正在手动录就结束，打开「问题反馈」填问题；
+     * 菜单「记录日志」（问题反馈）：没在录就开始手动录，提示去把问题弄出来；正在手动录就结束，打开「问题反馈」填问题；
      * 一直记着时存下刚才这段再打开。整理日志在页面里做（后台线程）。
      */
     internal fun onFeedbackLogButton() {
@@ -6665,7 +6665,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             null -> {
                 feedback.startManual(this)
                 Toast.makeText(this, com.kingzcheung.xime.ui.i18n.UiTexts.text(this,
-                    "开始记录了。把问题弄出来一次，再点菜单里的「录日志」结束"), Toast.LENGTH_LONG).show()
+                    "已开始记录。重现问题后，请再次点击键盘菜单中的「记录日志」结束记录。"), Toast.LENGTH_LONG).show()
             }
             com.kingzcheung.xime.feedback.Recording.Mode.MANUAL -> {
                 feedback.pendingAction = com.kingzcheung.xime.feedback.Feedbacks.Action.FINISH

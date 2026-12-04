@@ -89,7 +89,7 @@ private const val PREVIEW_CHARS = 200_000
 /**
  * 「问题反馈」（用户 11-26）：开始记录 → 去把问题弄出来 → 回来结束 → 填写出了什么问题，自动带上这段日志、
  * 机型、系统和设置 → 上传或分享。偶尔才出的问题用「一直记着」。下面列出录下的日志，可以看、勾选、删掉。
- * 键盘菜单「录日志」也能开始、结束（结束后打开这一页的填写页）。
+ * 键盘菜单「记录日志」也能开始、结束（结束后打开这一页的填写页）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,7 +121,7 @@ fun FeedbackScreen(onBack: () -> Unit) {
         scope.launch {
             val rec = withContext(Dispatchers.IO) { runCatching { Feedbacks.finishManual(app) }.getOrNull() }
             busy = false
-            if (rec != null) { selected = setOf(rec.id); formIds = listOf(rec.id) } else say("这次没有录到日志")
+            if (rec != null) { selected = setOf(rec.id); formIds = listOf(rec.id) } else say("未记录到日志")
         }
     }
 
@@ -130,11 +130,11 @@ fun FeedbackScreen(onBack: () -> Unit) {
         scope.launch {
             val rec = withContext(Dispatchers.IO) { runCatching { Feedbacks.saveRecent(app) }.getOrNull() }
             busy = false
-            if (rec != null) { selected = setOf(rec.id); formIds = listOf(rec.id) } else say("还没有记下东西")
+            if (rec != null) { selected = setOf(rec.id); formIds = listOf(rec.id) } else say("暂无可保存的日志")
         }
     }
 
-    // 键盘菜单「录日志」点了结束：页面一打开就收尾。
+    // 键盘菜单「记录日志」点了结束：页面一打开就收尾。
     LaunchedEffect(Unit) {
         when (Feedbacks.pendingAction.also { Feedbacks.pendingAction = null }) {
             Feedbacks.Action.FINISH -> finishManual()
@@ -172,11 +172,11 @@ fun FeedbackScreen(onBack: () -> Unit) {
             ) {
                 if (selected.isNotEmpty()) OutlinedButton(enabled = !busy, onClick = { confirmDelete = true }) {
                     Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text(" 删掉 ${selected.size} 段")
+                    Text("删除 ${selected.size} 段")
                 }
                 Button(enabled = !busy, modifier = Modifier.weight(1f), onClick = {
                     formIds = recordings.filter { it.id in selected }.map { it.id }
-                }) { Text(if (selected.isEmpty()) "填写问题（不带日志）" else "填写问题，带上 ${selected.size} 段日志") }
+                }) { Text(if (selected.isEmpty()) "填写问题（不带日志）" else "填写问题（附 ${selected.size} 段日志）") }
             }
         },
     ) { innerPadding ->
@@ -191,11 +191,11 @@ fun FeedbackScreen(onBack: () -> Unit) {
                     onAlways = { Feedbacks.startAlways(app) },
                     onSaveRecent = { saveRecent() },
                     onStopAlways = { Feedbacks.stopAlways(app) })
-                SettingsNote("只记键盘自己的运行情况：用到哪些功能、出了什么错、在哪个应用里用的。" +
-                    "你打的字在记下来之前就换成了「〔3字〕」这样的记号；无痕和密码框里不记。日志保存在本机，发送前可查看内容。")
+                SettingsNote("日志仅记录键盘功能的使用情况、错误信息和所在应用。" +
+                    "输入内容会在记录前替换为字数标记（如“〔3字〕”）。无痕模式和密码框中不记录。日志保存在本机，发送前可预览。")
             }
-            if (recordings.isEmpty()) item { DictionaryEmptyLine("还没有录下的日志") }
-            else item { SettingsGroupTitle("录下的日志（已选 ${selected.size} / ${recordings.size} 段）") }
+            if (recordings.isEmpty()) item { DictionaryEmptyLine("暂无日志") }
+            else item { SettingsGroupTitle("已保存的日志（已选 ${selected.size} / ${recordings.size} 段）") }
             itemsIndexed(recordings, key = { _, r -> r.id }) { row, rec ->
                 val checked = rec.id in selected
                 SettingsGroupRow(row, recordings.size) {
@@ -215,10 +215,10 @@ fun FeedbackScreen(onBack: () -> Unit) {
 
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
-        title = { Text("删掉选中的 ${selected.size} 段日志？") },
-        text = { Text("只删这台手机上的，删了找不回来。") },
+        title = { Text("删除选中的 ${selected.size} 段日志？") },
+        text = { Text("仅删除本机日志。删除后无法恢复。") },
         confirmButton = {
-            TextButton(onClick = { Feedbacks.remove(app, selected); selected = emptySet(); confirmDelete = false }) { Text("删掉") }
+            TextButton(onClick = { Feedbacks.remove(app, selected); selected = emptySet(); confirmDelete = false }) { Text("删除") }
         },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消") } },
     )
@@ -237,33 +237,33 @@ private fun RecordCard(
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (live == null) {
-                Text("遇到问题？录下来发给作者", style = MaterialTheme.typography.titleMedium)
+                Text("记录问题日志", style = MaterialTheme.typography.titleMedium)
                 Text(if (ContribUpload.available())
-                    "1. 点「开始记录」\n2. 重现问题\n3. 回来点「结束，填写问题」，写好后点「上传」或「分享」"
+                    "1. 点击「开始记录」\n2. 重现问题\n3. 返回此页，点击「结束，填写问题」。填写说明后，点击「上传」或「分享」。"
                 else
-                    "1. 点「开始记录」\n2. 重现问题\n3. 回来点「结束，填写问题」，写好后点「分享」，选择发送方式",
+                    "1. 点击「开始记录」\n2. 重现问题\n3. 返回此页，点击「结束，填写问题」。填写说明后，点击「分享」并选择发送方式。",
                     style = MaterialTheme.typography.bodyMedium)
-                Text("也可以在键盘菜单里点「录日志」开始、结束。", style = MaterialTheme.typography.bodySmall,
+                Text("也可通过键盘菜单中的「记录日志」开始或停止记录。", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Button(enabled = !busy, onClick = onStart, modifier = Modifier.fillMaxWidth()) { Text("开始记录") }
-                TextButton(enabled = !busy, onClick = onAlways) { Text("问题偶尔才出？一直记着") }
+                TextButton(enabled = !busy, onClick = onAlways) { Text("持续记录偶发问题") }
             } else when (live.mode) {
                 Recording.Mode.MANUAL -> {
                     RecordingDot("正在记录 · ${durationLabel(now - live.startedAt)}")
-                    Text("重现问题后，回来点「结束，填写问题」。", style = MaterialTheme.typography.bodyMedium)
+                    Text("重现问题后，请返回此页点击「结束，填写问题」。", style = MaterialTheme.typography.bodyMedium)
                     Button(enabled = !busy, onClick = onFinish, modifier = Modifier.fillMaxWidth()) {
                         Text(if (busy) "正在整理…" else "结束，填写问题")
                     }
                 }
                 else -> {
                     val left = FeedbackRecorder.MAX_ALWAYS_MS - (now - live.startedAt)
-                    RecordingDot("一直记着 · 已开 ${durationLabel(now - live.startedAt)}")
-                    Text("只留最近一段。问题出现后回到这里点「存下刚才这段」；闪退、卡死时会自动存一段。" +
-                        "${durationLabel(left.coerceAtLeast(0))}后自动关。", style = MaterialTheme.typography.bodyMedium)
+                    RecordingDot("持续记录中 · 已运行 ${durationLabel(now - live.startedAt)}")
+                    Text("仅保留最近一段日志。问题出现后，请点击「保存近期日志并填写问题」。应用崩溃或无响应时会自动保存日志。" +
+                        "${durationLabel(left.coerceAtLeast(0))}后自动停止。", style = MaterialTheme.typography.bodyMedium)
                     Button(enabled = !busy, onClick = onSaveRecent, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (busy) "正在整理…" else "存下刚才这段，填写问题")
+                        Text(if (busy) "正在整理…" else "保存近期日志并填写问题")
                     }
-                    TextButton(enabled = !busy, onClick = onStopAlways) { Text("关掉一直记着") }
+                    TextButton(enabled = !busy, onClick = onStopAlways) { Text("停止持续记录") }
                 }
             }
         }
@@ -290,7 +290,7 @@ private fun RecordingRow(rec: Recording, checked: Boolean, enabled: Boolean, onC
             if (rec.crash.isNotEmpty()) androidx.compose.material3.Text(rec.crash, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error)
         }
-        IconButton(onClick = onView) { Icon(Icons.TwoTone.Visibility, contentDescription = "看看内容", tint = muted) }
+        IconButton(onClick = onView) { Icon(Icons.TwoTone.Visibility, contentDescription = "查看日志", tint = muted) }
     }
 }
 
@@ -392,31 +392,31 @@ private fun FeedbackForm(initial: List<String>, recordings: List<Recording>, onB
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             OutlinedTextField(value = problem, onValueChange = { problem = it.take(FeedbackReport.MAX_PROBLEM) },
-                label = { Text("出了什么问题") }, minLines = 3, modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("比如：在微信里用九键，打着打着候选栏不见了") })
+                label = { Text("问题描述") }, minLines = 3, modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("例如：在微信中使用九键输入时，候选栏突然消失") })
             OutlinedTextField(value = steps, onValueChange = { steps = it.take(FeedbackReport.MAX_STEPS) },
-                label = { Text("怎么弄出来的（可以不写）") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-            Text("别写手机号、密码这类信息。", style = MaterialTheme.typography.bodySmall,
+                label = { Text("重现步骤（选填）") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+            Text("请勿填写手机号、密码等敏感信息。", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            SettingsGroupTitle("一起发的日志")
-            if (recordings.isEmpty()) Text("没有录下的日志，也可以只发文字。", style = MaterialTheme.typography.bodyMedium)
+            SettingsGroupTitle("附加日志")
+            if (recordings.isEmpty()) Text("未附加日志，可直接发送问题描述。", style = MaterialTheme.typography.bodyMedium)
             recordings.forEach { rec ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = rec.id in picked, onCheckedChange = { on -> picked = if (on) picked + rec.id else picked - rec.id })
                     Text("${timeLabel(rec.startedAt)} · ${rec.mode.label} · ${rec.lines} 行", style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            Text("还会自动带上：$summary", style = MaterialTheme.typography.bodyMedium)
+            Text("自动附加的信息：$summary", style = MaterialTheme.typography.bodyMedium)
             TextButton(onClick = {
                 previewOpen = true
                 preview = null
                 scope.launch { preview = report().toShareText(BuildConfig.VERSION_NAME, System.currentTimeMillis()) }
-            }) { Text("看看要发的全部内容") }
+            }) { Text("预览完整反馈") }
             Spacer(Modifier.heightIn(min = 24.dp))
         }
     }
 
-    if (previewOpen) TextPreviewDialog(title = "要发的内容", text = preview, onDismiss = { previewOpen = false })
+    if (previewOpen) TextPreviewDialog(title = "反馈内容", text = preview, onDismiss = { previewOpen = false })
 
     consentFor?.let { pending ->
         AlertDialog(
@@ -432,18 +432,18 @@ private fun FeedbackForm(initial: List<String>, recordings: List<Recording>, onB
 
     if (sent) AlertDialog(
         onDismissRequest = { sent = false; onSent() },
-        title = { Text("传好了，谢谢") },
+        title = { Text("反馈已上传") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("反馈编号")
                 androidx.compose.material3.Text(code, style = MaterialTheme.typography.headlineMedium, fontFamily = FontFamily.Monospace)
-                Text("到群里说这个编号，作者就能找到这份反馈和日志。")
+                Text("在反馈群中提供此编号，便于作者查找对应的反馈和日志。")
             }
         },
         confirmButton = {
             TextButton(onClick = { clipboard.setText(AnnotatedString(code)); sent = false; onSent() }) { Text("复制编号") }
         },
-        dismissButton = { TextButton(onClick = { sent = false; onSent() }) { Text("好") } },
+        dismissButton = { TextButton(onClick = { sent = false; onSent() }) { Text("确定") } },
     )
 }
 
@@ -455,9 +455,9 @@ private fun TextPreviewDialog(title: String, text: String?, onDismiss: () -> Uni
         title = { Text(title) },
         text = {
             Column(Modifier.heightIn(max = 480.dp)) {
-                if (text == null) Text("正在读…")
+                if (text == null) Text("正在读取…")
                 else {
-                    if (text.length > PREVIEW_CHARS) Text("太长了，这里只显示最后一部分；发出去的是整份。",
+                    if (text.length > PREVIEW_CHARS) Text("预览仅显示末尾部分，发送时将包含完整内容。",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     // 日志原样显示，不进界面翻译表。
                     androidx.compose.material3.Text(text.takeLast(PREVIEW_CHARS), fontFamily = FontFamily.Monospace, fontSize = 11.sp,
@@ -465,7 +465,7 @@ private fun TextPreviewDialog(title: String, text: String?, onDismiss: () -> Uni
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关上") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
     )
 }
 

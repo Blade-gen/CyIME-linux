@@ -128,7 +128,7 @@ internal fun blurOffReason(context: android.content.Context): String {
 }
 
 internal fun blurOffText(powerSave: Boolean, developerOff: Boolean): String = when {
-    powerSave -> "省电模式开着，系统把所有应用的模糊都关了；关掉省电模式就恢复，调好的强度会保留"
-    developerOff -> "开发者选项里开了「停用窗口级模糊」，关掉它就恢复，调好的强度会保留"
-    else -> "系统暂时关了模糊（比如正在播放视频，或这台手机不支持），恢复后自动用上调好的强度"
+    powerSave -> "省电模式已停用系统模糊效果。退出省电模式后将恢复原有强度。"
+    developerOff -> "开发者选项中的「停用窗口级模糊」已开启。关闭该选项后将恢复原有强度。"
+    else -> "系统暂时停用模糊效果，或此设备不支持该效果。恢复后将自动应用原有强度。"
 }
