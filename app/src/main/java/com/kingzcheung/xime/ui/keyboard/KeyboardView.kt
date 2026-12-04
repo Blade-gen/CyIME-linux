@@ -669,6 +669,9 @@ fun KeyboardView(
         onCornerTap = callbacks.onKeyboardResize,
         onCornerHandlesPositioned = onCornerHandlesPositioned,
         sidesFilled = inputPreferences.fillBlankAreas && !state.handwritingExpanded,
+        // 分体两半按屏幕对称：挖孔或横屏导航栏只在一边时，另一边也往里让同样多。
+        symmetricSides = inputPreferences.splitKeyboardEnabled && !state.handwritingExpanded &&
+            supportsSplitKeyboard(state.currentSchemaId, state.isAsciiMode),
     ) {
         // 候选栏随键盘半速放大：按卡片实际尺寸算，调节尺寸时跟着预览走；剪贴板上拉和搜索时卡片临时变高，不跟。
         val barScaleFrozen = LocalClipboardPanelExpansion.current != null || state.clipboardSearchVisible
