@@ -2143,19 +2143,23 @@ internal fun preeditTabColor(fallbackSurface: Color): Color {
  */
 @Composable
 internal fun PreeditBubbleHost(visible: Boolean, bubble: @Composable (hidden: Boolean) -> Unit) {
-    // 透明的 Compose Popup 仍逐帧检查位置。只跨短词间隔保留窗口，
-    // 再次输入时离开这个分支，自动取消上一个词的延迟释放。
+    // 透明的 Compose Popup 仍逐帧检查位置，不能一直留着；但 500 ms 太短，词和词之间稍一停顿窗口就拆了，
+    // 下个词的第一个字母又要等系统新开窗口（撤回了 12-02 fb7141e95 的效果）。留 [PREEDIT_WINDOW_KEEP_MS]：
+    // 连着打字时一直复用，真停下来才拆。再次输入时离开这个分支，自动取消上一个词的延迟释放。
     var windowOpen by remember { mutableStateOf(false) }
     if (visible) {
         SideEffect { windowOpen = true }
     } else if (windowOpen) {
         LaunchedEffect(Unit) {
-            kotlinx.coroutines.delay(500)
+            kotlinx.coroutines.delay(PREEDIT_WINDOW_KEEP_MS)
             windowOpen = false
         }
     }
     if (visible || windowOpen) bubble(!visible)
 }
+
+/** 编码清空后透明气泡窗口留多久等下一个词（打字间的停顿一般在这之内）。 */
+internal const val PREEDIT_WINDOW_KEEP_MS = 5_000L
 
 /**
  * 拼音气泡、小签的浮窗属性：不抢焦点；藏起来（透明、留着窗口等下一个词）时也不接触摸，点到那块的手指照常落到应用上。
