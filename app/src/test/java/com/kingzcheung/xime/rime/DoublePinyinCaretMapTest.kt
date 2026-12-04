@@ -85,4 +85,47 @@ class DoublePinyinCaretMapTest {
         // Separators the user typed are boundaries on both sides.
         assertEquals(3, snapDoublePinyinCaret("wo'xl", "wo'xiang", flypy, 3))
     }
+
+    // GitHub #615：九键自然码双拼，读音是全拼，一个字两个键。编辑条要显示双拼键字母，一个字母对一个数字键。
+    private val ziranma = DoublePinyinScheme.ZIRANMA
+    private fun keysOf(letters: String) = letters.filter { it != '\'' }.map(::t9KeyOf).joinToString("")
+
+    @Test fun nineKeyDoublePinyinReadingBecomesOneLetterPerKey() {
+        val letters = listOf("qi", "shi", "ying", "gai", "shi", "zhe", "yang", "de").joinToString("'") { ziranma.code(it)!! }
+        val keys = keysOf(letters)
+        assertEquals(16, keys.length)
+        val shown = t9DoublePinyinKeys(keys, "qi shi ying gai shi zhe yang de", ziranma)
+        assertEquals(letters, shown)
+        // 一个字母一个键：删光标前的键、插键时按字母换回的数字就是原来按的键（以前 shi 换回 744，多出键）。
+        assertEquals(keys, keysOf(shown!!))
+        assertEquals(keys.length, codeKeysBefore(shown, shown.length))
+    }
+
+    @Test fun nineKeyDoublePinyinKeepsEchoedDigitsAndAHalfSyllable() {
+        val qi = ziranma.code("qi")!!
+        val shi = ziranma.code("shi")!!
+        // 光标后 Rime 原样回显的数字照抄。
+        val echoed = keysOf(qi) + keysOf(shi)
+        assertEquals("$qi'" + keysOf(shi), t9DoublePinyinKeys(echoed, "qi " + keysOf(shi), ziranma))
+        // 最后只按了一个键：取那个字的第一个键。
+        val half = keysOf(qi) + keysOf(shi).take(1)
+        assertEquals("$qi'" + shi.take(1), t9DoublePinyinKeys(half, "qi shi", ziranma))
+        // 对不上（读音的键和按的键不同、按键里有字母）时不换。
+        assertNull(t9DoublePinyinKeys(keysOf(qi), "shi", ziranma))
+        assertNull(t9DoublePinyinKeys("q4", "qi", ziranma))
+        assertNull(t9DoublePinyinKeys(keysOf(qi), "qi", null))
+    }
+
+    @Test fun nineKeyDoublePinyinCaretSnapsToSyllableBoundaries() {
+        val text = "qi'ui'yy"
+        assertEquals(0, snapT9DoublePinyinCaret(text, 0))
+        // 点在 ui 两个键中间：一样近取后面（ui 后），往前取 ui 前。
+        assertEquals(5, snapT9DoublePinyinCaret(text, 4))
+        assertEquals(3, snapT9DoublePinyinCaret(text, 4, -1))
+        assertEquals(text.length, snapT9DoublePinyinCaret(text, 7, 1))
+        // 只显示数字时两个键一组。
+        assertEquals(2, snapT9DoublePinyinCaret("7484", 1, 1))
+        assertEquals(0, snapT9DoublePinyinCaret("7484", 1, -1))
+        assertEquals(4, snapT9DoublePinyinCaret("7484", 4))
+    }
 }
