@@ -1860,7 +1860,8 @@ fun KeyboardView(
                         !state.isAsciiMode && (usesSentenceDragEdit(state.inputProfile) ||
                             usesT9DragReselect(state.inputProfile) && callbacks.onReselectSentenceRange != null) &&
                         !expandedDataMode && sentenceDragApplies(cs.candidates.firstOrNull(), inputPreferences.sentenceDragEdit)) { start, end ->
-                        if (usesT9DragReselect(state.inputProfile) && end > start + 1) {
+                        // 按字数不按 UTF-16 长度：补充平面的生僻字（𠮷）占两个 char，仍是一个字，走单字改。
+                        if (usesT9DragReselect(state.inputProfile) && spansSeveralCharacters(cs.candidates.firstOrNull(), start, end)) {
                             val sentence = cs.candidates.firstOrNull()
                             if (sentence != null && callbacks.isCandidateSnapshotCurrent(cs))
                                 callbacks.onReselectSentenceRange?.invoke(sentence, start, end)

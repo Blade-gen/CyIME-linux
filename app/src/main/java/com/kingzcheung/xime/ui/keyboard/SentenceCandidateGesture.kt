@@ -72,3 +72,8 @@ internal fun Modifier.sentenceCandidateGesture(
         }
     }
 }
+
+/** 首选里 [start, end) 这一段是不是不止一个字（按码点数，补充平面字算一个）；拿不到首选时按 UTF-16 长度。 */
+internal fun spansSeveralCharacters(sentence: String?, start: Int, end: Int): Boolean =
+    if (sentence != null && start in 0..end && end <= sentence.length) sentence.codePointCount(start, end) > 1
+    else end > start + 1
