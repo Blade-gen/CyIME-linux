@@ -1929,7 +1929,7 @@ public:
         return true;
     }
     
-    // 只启停了方案（其他部署输入都没变，Kotlin 侧 RimeConfigHelper.schemaListChange 判定）：不进维护状态、
+    // 只启停了方案、或只改了留着的方案自己的文件（其他部署输入都没变，Kotlin 侧 RimeConfigHelper.schemaListChange 判定）：不进维护状态、
     // 不把列表里每个方案的词典都读一遍算校验和（11-23 平板实测那样要 19–21 秒），只重编方案列表和新开的方案。
     // 编译会原地改写 build 里的文件（mapped_file.cc Resize），所以照旧先关会话、编完再开。任何一步失败返回 false，
     // 由调用方退回原来的维护部署。
@@ -1953,10 +1953,12 @@ public:
         remove(compiled_list.c_str());
         bool ok = rime->deploy_config_file("default.yaml", "config_version");
         if (!ok) LOGE("deploySchemaListChange: default.yaml failed");
-        for (const auto& source : sources) {
-            if (!ok) break;
-            ok = rime->deploy_schema(source.c_str());
-            if (!ok) LOGE("deploySchemaListChange: %s failed", source.c_str());
+        for (size_t i = 0; i < sources.size() && ok; ++i) {
+            // 改了补丁的方案也走这里（12-04）：librime 按秒级修改时间判断要不要重编方案，同一秒里改两次会漏，删掉编出的方案保证重编。
+            const std::string compiled = user_data_dir_ + "/build/" + added[i] + ".schema.yaml";
+            remove(compiled.c_str());
+            ok = rime->deploy_schema(sources[i].c_str());
+            if (!ok) LOGE("deploySchemaListChange: %s failed", sources[i].c_str());
         }
         const bool reloaded = reloadSessionAfterMaintenance();
         return ok && reloaded;
