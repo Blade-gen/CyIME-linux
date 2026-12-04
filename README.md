@@ -27,6 +27,14 @@
 2. 安装后在系统设置里启用 **CyIME**，并把它设为当前输入法。
 3. 以后在「设置 › 关于 › 检查更新」更新，会下载和现在同一种（轻量／完整）的安装包交给系统安装，国内先从魔搭下载。
 
+**怎么认官方安装包**：作者只在本页 [Releases](https://github.com/Cyletix/CyIME/releases) 和[魔搭社区 Cyletix/cyime-model](https://www.modelscope.cn/models/Cyletix/cyime-model/files) 发布，包名 `com.cyletix.cyime`，签名证书 SHA-256：
+
+`E0:D4:19:CB:FC:77:15:E0:BE:5B:D9:8E:7E:5A:26:AB:7D:14:7A:67:B1:5D:09:61:79:71:97:E6:C7:6C:05:E2`
+
+GitHub 上有很多 fork 在发自己改过的安装包，有的也叫 CyIME、用和官方一样的版本号，还删掉了「非官方安装包」提示。别处下载的包，签名不是上面这一把就不是作者发布的，出了问题请找它的发布者。查签名可以用 MT 管理器之类的工具看安装包的「签名信息」。
+
+**发布 fork 的请注意**：欢迎 fork 和修改（GPL-3.0）。对外发布安装包时请换成自己的应用名和包名，版本号不要用官方版本号，并在说明里写明是基于 CyIME 的修改版、改了什么，免得用户把问题算到 CyIME 头上。
+
 <details>
 <summary>安装失败、谷歌开发者验证、从旧版迁移</summary>
 
