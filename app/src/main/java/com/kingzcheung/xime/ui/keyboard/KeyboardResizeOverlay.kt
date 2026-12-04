@@ -721,7 +721,7 @@ internal fun KeyboardResizeOverlay(
                                 val raw = (splitStartGap + 2f * splitEdge * splitDrag) / gestureRect.width
                                 // 在上下限和正方形吸附之前判断。只认向内拖动，抬手前就开始合拢。
                                 if (onSplitKeyboardChange != null && splitEdge * amount.x < 0f &&
-                                    raw <= SplitKeyboardGeometry.JOIN_GAP_FRACTION && splitEdge * splitDrag < 0f) {
+                                    raw <= SplitKeyboardGeometry.joinAt(splitStartGap / gestureRect.width) && splitEdge * splitDrag < 0f) {
                                     val (left, right) = currentSplitEdges
                                     // 同一帧可能来了多次 move，沿用上次已经画出的缝，别拿旧边界去裁新按键。
                                     session.onSplitGapChange(currentPreviewState.splitGapFraction ?: -1f)

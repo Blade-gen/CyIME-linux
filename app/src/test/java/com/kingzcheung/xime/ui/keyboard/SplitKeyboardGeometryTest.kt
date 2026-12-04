@@ -238,4 +238,12 @@ class SplitKeyboardGeometryTest {
         assertEquals(hole, gap.touchHole(300f))
         assertEquals(4, changes)
     }
+
+    /** 已存缝宽比吸合门槛还窄（0.05–0.08）：要再往里拖一段才合拢，不是一碰就合；宽缝照旧在 0.08 合拢。 */
+    @Test fun narrowSavedGapNeedsInwardTravelBeforeJoining() {
+        assertEquals(SplitKeyboardGeometry.JOIN_GAP_FRACTION, SplitKeyboardGeometry.joinAt(0.25f), 1e-6f)
+        assertEquals(SplitKeyboardGeometry.JOIN_GAP_FRACTION, SplitKeyboardGeometry.joinAt(0.11f), 1e-6f)
+        val start = SplitKeyboardGeometry.MIN_GAP_FRACTION + 0.01f
+        assertTrue(SplitKeyboardGeometry.joinAt(start) < start - 0.02f)
+    }
 }

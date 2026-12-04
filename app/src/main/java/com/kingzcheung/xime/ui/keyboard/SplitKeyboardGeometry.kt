@@ -50,6 +50,14 @@ internal object SplitKeyboardGeometry {
     /** 调节中向内拉到这里开始吸合，留给动画一段可见的行程。旧设置仍按原来的范围读取。 */
     const val JOIN_GAP_FRACTION = 0.08f
     const val MAX_GAP_FRACTION = 0.6f
+    /** 从多窄的缝开始拖，都要再往里拖这么多（占键盘宽）才合拢。 */
+    const val JOIN_TRAVEL_FRACTION = 0.03f
+
+    /**
+     * 这次拖动拉到多窄开始合拢：一般是 [JOIN_GAP_FRACTION]；已存的缝本来就比它窄（0.05–0.08）时，
+     * 从起点再往里拖 [JOIN_TRAVEL_FRACTION] 才合拢，不会一碰就合上。
+     */
+    fun joinAt(startFraction: Float): Float = minOf(JOIN_GAP_FRACTION, startFraction - JOIN_TRAVEL_FRACTION)
     /** 自动缝宽的范围：窄屏仍留出两拇指之间的空隙，宽屏不把两半挤成两小块。 */
     const val AUTO_MIN_GAP_FRACTION = 0.12f
     const val AUTO_MAX_GAP_FRACTION = 0.4f
