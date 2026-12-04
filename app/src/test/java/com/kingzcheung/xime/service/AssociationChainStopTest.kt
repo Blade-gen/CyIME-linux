@@ -30,9 +30,9 @@ class AssociationChainStopTest {
         val router = File(root, "app/src/main/java/com/kingzcheung/xime/service/ImeKeyRouter.kt").readText()
         val select = router.substringAfter("internal fun selectAssociation(").substringBefore("\n    }\n")
         assertTrue(select.contains("chained = true"))
-        // 空格上屏第一个联想词也是选联想词。
-        assertTrue(router.contains("service.commitTextAndPredict(association, isPaste = false, chained = true)"))
-        assertEquals(2, Regex("chained = true").findAll(router).count())
+        // 空格上屏第一个联想词也是选联想词：和点选走同一个 selectAssociation(0)，只剩这一处 chained = true。
+        assertTrue(router.contains("withEditor { selectAssociation(0) }"))
+        assertEquals(1, Regex("chained = true").findAll(router).count())
         val service = File(root, "app/src/main/java/com/kingzcheung/xime/service/XimeInputMethodService.kt").readText()
         assertTrue(service.contains("override fun commitText(text: String) {\n        commitTextAndPredict(text, isPaste = false)\n"))
     }

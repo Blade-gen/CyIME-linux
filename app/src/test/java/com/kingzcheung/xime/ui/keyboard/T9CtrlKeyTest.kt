@@ -27,6 +27,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -110,7 +111,7 @@ class T9CtrlKeyTest {
         rule.waitForIdle()
         assertEquals(shortcutCommands, commands)
         assertEquals("不打字也不开符号", emptyList<String>(), keys)
-        verify(controller, never()).onDigitPressed(any())
+        verify(controller, never()).onDigitPressed(any(), anyOrNull())
     }
 
     @Test fun dragFromSymbolKeyToEachDigitSendsItsShortcut() {
@@ -128,7 +129,7 @@ class T9CtrlKeyTest {
         }
         assertEquals(shortcutCommands, commands)
         assertEquals(emptyList<String>(), keys)
-        verify(controller, never()).onDigitPressed(any())
+        verify(controller, never()).onDigitPressed(any(), anyOrNull())
     }
 
     /** 从 !@# 拖到回车上松手：Ctrl+回车；连拖两次都一样。 */
