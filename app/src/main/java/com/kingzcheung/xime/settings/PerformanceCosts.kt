@@ -190,7 +190,8 @@ object PerformanceCosts {
             Item.SYMBOL_NAMES -> input.symbolNames
             Item.CHEMICAL_FORMULAS -> input.chemicalFormulas
             Item.GREEK_LETTERS -> input.greekLetters
-            Item.PREDICTION -> SettingsPreferences.isSmartPredictionEnabled(context)
+            // 省电页的「智能联想」管中文联想和英文补全两样（12-04 他：关了联想英文还出是老问题，要修）。
+            Item.PREDICTION -> SettingsPreferences.isSmartPredictionEnabled(context) || SettingsPreferences.isDirectWordCompletionEnabled(context)
             Item.GLASS -> FrostedGlassPreferences.readProfiles(context).dark.enabled
             Item.KEY_ANIMATION -> KeyEffectPreferences.animationEnabled(prefs)
             Item.KEY_GLOW -> KeyEffectPreferences.glowEnabled(prefs)
@@ -270,7 +271,10 @@ object PerformanceCosts {
             Item.SYMBOL_NAMES -> input.copy(symbolNames = on).save(context)
             Item.CHEMICAL_FORMULAS -> input.copy(chemicalFormulas = on).save(context)
             Item.GREEK_LETTERS -> input.copy(greekLetters = on).save(context)
-            Item.PREDICTION -> SettingsPreferences.setSmartPredictionEnabled(context, on)
+            Item.PREDICTION -> {
+                SettingsPreferences.setSmartPredictionEnabled(context, on)
+                SettingsPreferences.setDirectWordCompletionEnabled(context, on)
+            }
             Item.GLASS -> FrostedGlassPreferences.saveProfiles(context, FrostedGlassPreferences.readProfiles(context).withEnabled(on))
             Item.KEY_ANIMATION -> KeyEffectPreferences.setAnimationEnabled(prefs, on)
             Item.KEY_GLOW -> KeyEffectPreferences.setGlowEnabled(prefs, on)
