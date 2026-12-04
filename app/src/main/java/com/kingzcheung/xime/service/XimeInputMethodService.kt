@@ -1311,6 +1311,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         com.kingzcheung.xime.ui.keyboard.ImeHighRefresh.apply = highRefreshVote
         // 键盘开着换到九键（14 键、注音）：补读新方案的词组模型，不等头几键读盘。
         rimeEngine.onSchemaSwitched = schemaSwitchPrefetch
+        // 折叠屏：折痕位置和半折姿态（分体两半居中在折痕两边、半折时键盘铺满下半屏）。
+        KeyboardFoldWatcher.start(this, serviceScope)
         // 记录与打字速度有关的本机状态（用户词库体积、可选模型、内存余量），只记数量不记内容。
         serviceScope.launch(Dispatchers.IO) {
             delay(5_000)
@@ -3441,6 +3443,16 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         val config = resources.configuration
         val landscape = config.screenWidthDp > config.screenHeightDp
         val preview = state.showKeyboardResize && !reset
+        // 翻盖折叠屏半折立在桌上（横折痕、半折，12-04 他）：固定键盘铺满折痕以下的下半屏，应用在上半屏。
+        // 读的是快照状态，在界面里调用时姿态一变就重排。悬浮、调节尺寸、重置时照用户自己的尺寸。
+        val tabletopHeight = if (floating || preview || reset) null else
+            com.kingzcheung.xime.ui.keyboard.FoldKeyboardGeometry.tabletopKeyboardHeight(
+                com.kingzcheung.xime.ui.keyboard.KeyboardFoldState.fold, bottomSpaceDp.toFloat())
+        if (tabletopHeight != null) {
+            val limits = KeyboardAspectLimits.forLayout(state.inputProfile.layout.kind, splitKeyboardActive(state)).extremes
+            return ProtectedKeyboardSize(availableWidthDp,
+                tabletopHeight.coerceAtMost(limits.maxHeight(availableWidthDp.toFloat()).toInt()).coerceAtLeast(1), 0)
+        }
         val height = if (preview && state.resizePreviewHeightDp > 0) state.resizePreviewHeightDp else
             if (floating && !reset && state.clipboardSearchFloatingHeightDp > 0) state.clipboardSearchFloatingHeightDp else
             // 固定键盘「重置」回到 1.15.104 同一个默认高度（按 244dp 下限夹过）；新的物理下限只放宽拖动范围。
@@ -5867,6 +5879,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             com.kingzcheung.xime.ui.keyboard.ImeHighRefresh.apply = null
         }
         if (rimeEngine.onSchemaSwitched === schemaSwitchPrefetch) rimeEngine.onSchemaSwitched = null
+        KeyboardFoldWatcher.stop()
         KeyboardPanelLaunch.previewVisible = false
         com.kingzcheung.xime.runtime.adaptation.CpuBenchmarkRunner.keyboardShown = false
         if (com.kingzcheung.xime.ui.keyboard.HandwritingGlassRegion.reporter === handwritingGlassRegionReporter)

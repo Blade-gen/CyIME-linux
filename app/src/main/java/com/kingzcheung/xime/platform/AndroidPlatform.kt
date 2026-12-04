@@ -44,6 +44,7 @@ enum class PlatformFeature(val minSdk: Int, val label: String) {
 
     // —— 窗口状态 ——
     WINDOW_VISIBILITY_LISTENER(Build.VERSION_CODES.UPSIDE_DOWN_CAKE, "窗口可见性回调（以下轮询）"),
+    FOLD_POSTURE(Build.VERSION_CODES.S, "输入法读得到折叠屏折痕和半折姿态（输入法服务是 UiContext）"),
 
     // —— 文件与权限 ——
     MEDIASTORE_DOWNLOADS(Build.VERSION_CODES.Q, "MediaStore 写公共下载/图片目录"),
@@ -180,6 +181,8 @@ object AndroidPlatform {
     // —— 窗口状态 ——
     @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     val windowVisibilityListener: Boolean = has(PlatformFeature.WINDOW_VISIBILITY_LISTENER)
+    @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES.S)
+    val foldPosture: Boolean = has(PlatformFeature.FOLD_POSTURE)
 
     // —— 文件与权限 ——
     @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES.Q)

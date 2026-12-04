@@ -718,7 +718,9 @@ internal fun KeyboardResizeOverlay(
                                 if (joinMotion.active != null) return
                                 dragRect = gestureRect
                                 splitDrag += amount.x
-                                val raw = (splitStartGap + 2f * splitEdge * splitDrag) / gestureRect.width
+                                // 折叠屏两半居中时空余一半给外侧留白，边只走四分之一，倍数见 gapDragFactor。
+                                val dragFactor = SplitKeyboardGeometry.gapDragFactor(splitWidthDp)
+                                val raw = (splitStartGap + dragFactor * splitEdge * splitDrag) / gestureRect.width
                                 // 在上下限和正方形吸附之前判断。只认向内拖动，抬手前就开始合拢。
                                 if (onSplitKeyboardChange != null && splitEdge * amount.x < 0f &&
                                     raw <= SplitKeyboardGeometry.joinAt(splitStartGap / gestureRect.width) && splitEdge * splitDrag < 0f) {
@@ -738,7 +740,7 @@ internal fun KeyboardResizeOverlay(
                                 }
                                 var fraction = raw.coerceIn(splitRange.start, splitRange.endInclusive)
                                 // Past a limit the edge stops; drop the excess so reversing moves it at once.
-                                if (fraction != raw) splitDrag = (fraction * gestureRect.width - splitStartGap) / (2f * splitEdge)
+                                if (fraction != raw) splitDrag = (fraction * gestureRect.width - splitStartGap) / (dragFactor * splitEdge)
                                 val tolerance = snapBandDp.dp.toPx() / gestureRect.width
                                 val target = splitTargets.entries.minByOrNull { kotlin.math.abs(it.value - fraction) }
                                     ?.takeIf { kotlin.math.abs(it.value - fraction) <= tolerance }

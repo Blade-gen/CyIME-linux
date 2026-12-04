@@ -363,6 +363,8 @@ dependencies {
 
     // Autofill inline suggestions (API 30+)
     implementation(libs.androidx.autofill)
+    // 折叠屏：分体两半居中在折痕两边、半折时键盘铺满下半屏（KeyboardFoldWatcher）。
+    implementation(libs.androidx.window)
 
     // exp4j for calculator expression evaluation
     implementation(libs.exp4j)

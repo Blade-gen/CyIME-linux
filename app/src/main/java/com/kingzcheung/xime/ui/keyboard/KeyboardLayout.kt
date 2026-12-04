@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.DisposableEffect
@@ -232,13 +233,37 @@ fun KeyboardLayout(
     val splitGapSetting = LocalSplitGapPreview.current?.value ?: LocalKeyboardInputPreferences.current.let {
         if (metricConfiguration.screenWidthDp > metricConfiguration.screenHeightDp) it.splitGapLandscape else it.splitGapPortrait
     }
+    // 键盘区在窗口里的左边（px）：折叠屏上要知道折痕落在键盘的哪里。
+    var splitAreaLeftPx by remember { mutableStateOf(Float.NaN) }
     BoxWithConstraints(modifier.then(if (splitKeyboard && splitGap != null)
-        Modifier.onGloballyPositioned { splitGap.reportAreaTop(it.boundsInWindow().top) } else Modifier)) {
+        Modifier.onGloballyPositioned { splitGap.reportAreaTop(it.boundsInWindow().top) } else Modifier)
+        .then(if (splitKeyboard) Modifier.onGloballyPositioned {
+            val left = it.boundsInWindow().left
+            if (left != splitAreaLeftPx) splitAreaLeftPx = left
+        } else Modifier)) {
     val splitGutterDp = SplitKeyboardGeometry.gutterDp(uiState.isFloatingMode)
     val keyboardHeight = maxHeight
-    val splitGapFraction = if (splitKeyboard) SplitKeyboardGeometry.resolvedGap(
-        splitGapSetting, maxWidth.value, splitGutterDp, physicalTargetCellDp) else 0f
-    val splitGapDp = (splitGapFraction * maxWidth.value).dp
+    // 折叠屏内屏（竖折痕从键盘中间过，12-04 他转来的三星内屏截图）：两半各自居中在折痕两边那块屏，外侧留白，
+    // 键大小和不留白时一样，只是挪到那块屏中间。还没量到位置时按键盘在窗口里居中算（固定分体本来就铺满居中）。
+    val foldPanels = if (!splitKeyboard) null else KeyboardFoldState.fold?.let { fold ->
+        val areaLeft = if (splitAreaLeftPx.isNaN()) (fold.windowWidth - maxWidth.value) / 2f else splitAreaLeftPx / pixelsPerDp
+        FoldKeyboardGeometry.splitPanels(fold, areaLeft, areaLeft + maxWidth.value)
+    }
+    val baseSplitGapFraction = if (splitKeyboard) SplitKeyboardGeometry.resolvedGap(
+        splitGapSetting, maxWidth.value, splitGutterDp, physicalTargetCellDp, foldPanels) else 0f
+    val foldSides = foldPanels?.let { FoldKeyboardGeometry.centeredSides(it,
+        FoldKeyboardGeometry.halfWidth(maxWidth.value, baseSplitGapFraction, splitGutterDp), splitGutterDp) }
+    val splitAreaWidth = maxWidth.value - (foldSides?.let { it.first + it.second } ?: 0f)
+    val splitGapFraction = foldSides?.let {
+        FoldKeyboardGeometry.gapAfterSides(maxWidth.value, baseSplitGapFraction, splitGutterDp, it) } ?: baseSplitGapFraction
+    val splitGapDp = (splitGapFraction * splitAreaWidth).dp
+    // 工具栏、候选栏分到两侧时也只排在两半上面，不排到外侧留白里。
+    if (splitGap != null) {
+        val outer = foldSides?.takeUnless { splitAreaLeftPx.isNaN() }?.let { (left, right) ->
+            (splitAreaLeftPx + left * pixelsPerDp) to (splitAreaLeftPx + (maxWidth.value - right) * pixelsPerDp)
+        }
+        androidx.compose.runtime.SideEffect { splitGap.updateOuter(outer) }
+    }
     // 「中文键盘字母显示大写」：键盘里读 uppercaseKeyLabels 的地方（26 键三种行、14 键左右滑提示）按当前语言取值，只用于显示，不保存。
     val keyLabelPrefs = LocalKeyboardInputPreferences.current.let {
         it.copy(uppercaseKeyLabels = letterLabelsUppercase(it, isAsciiMode, uiState.inputProfile))
@@ -246,12 +271,13 @@ fun KeyboardLayout(
     // 分体两半贴住左右边：不套用居中的键宽上限。
     CompositionLocalProvider(LocalKeyboardExplicitWidth provides (LocalKeyboardExplicitWidth.current || splitKeyboard),
         LocalDoublePinyinKeyHints provides dpKeyHints, LocalKeyboardInputPreferences provides keyLabelPrefs) {
-    KeyboardKeySpacingScope(Modifier.fillMaxSize(),
+    KeyboardKeySpacingScope(Modifier.fillMaxSize().then(foldSides?.let { (left, right) ->
+            Modifier.absolutePadding(left = left.dp, right = right.dp) } ?: Modifier),
         columns = letterKeyboardColumns(keyRows, fourteenKey),
         // 数字行和字母行共用键盘高度：多一排就按多出的份数算每排高度，键高与纵缝跟着变。
         rows = 4f + numberRowWeight,
         widthFraction = if (splitKeyboard) SplitKeyboardGeometry.keyWidthFraction(
-            maxWidth.value, splitGapFraction, splitGutterDp) else 1f,
+            splitAreaWidth, splitGapFraction, splitGutterDp) else 1f,
         policy = KeyVisualPolicy.Qwerty,
         allowShrink = uiState.isFloatingMode,
         applyGutter = true,

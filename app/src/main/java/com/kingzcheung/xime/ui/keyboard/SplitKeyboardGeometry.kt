@@ -83,19 +83,42 @@ internal object SplitKeyboardGeometry {
         return MIN_GAP_FRACTION..usable.coerceIn(MIN_GAP_FRACTION, MAX_GAP_FRACTION)
     }
 
-    /** 自动缝宽：让每半的按键回到标定的实体键距；屏幕不够宽时只留最小可用缝。 */
-    fun defaultGap(widthDp: Float, gutterDp: Float, pitchDp: Float?): Float {
+    /**
+     * 宽 [widthDp] 的分体键盘居中铺在输入法窗口里时，竖折痕左右两块屏的宽（[FoldKeyboardGeometry.splitPanels]）；
+     * 不是折叠屏内屏、键盘没铺满窗口（悬浮）时为 null，一切照旧。
+     */
+    fun foldPanels(widthDp: Float, fold: KeyboardFold? = KeyboardFoldState.fold): Pair<Float, Float>? {
+        val current = fold ?: return null
+        val left = (current.windowWidth - widthDp) / 2f
+        return FoldKeyboardGeometry.splitPanels(current, left, left + widthDp)
+    }
+
+    /**
+     * 拖中缝内侧边时，缝宽（两半之外的全部空余）每像素变几倍：平常两边各让一半，是 2；
+     * 折叠屏两半居中在各自那块屏时，空余一半给中缝、一半给外侧留白，中缝的边只走四分之一，要 4 倍才跟手。
+     */
+    fun gapDragFactor(widthDp: Float): Float = if (foldPanels(widthDp) != null) 4f else 2f
+
+    /**
+     * 自动缝宽：让每半的按键回到标定的实体键距；屏幕不够宽时只留最小可用缝。
+     * 折叠屏内屏（[foldPanels] 不为 null）每半占较窄那块屏的 [FoldKeyboardGeometry.DEFAULT_HALF_PANEL_FRACTION]。
+     */
+    fun defaultGap(widthDp: Float, gutterDp: Float, pitchDp: Float?,
+        panels: Pair<Float, Float>? = foldPanels(widthDp)): Float {
         val range = gapRange(widthDp, gutterDp)
+        if (panels != null) return FoldKeyboardGeometry.defaultGap(widthDp, gutterDp, panels)
+            .coerceIn(range.start, range.endInclusive)
         val wanted = if (pitchDp == null || !pitchDp.isFinite() || pitchDp <= 0f) FALLBACK_GAP_FRACTION
             else (widthDp - 2f * gutterDp - 10f * pitchDp) / widthDp
         return wanted.coerceIn(AUTO_MIN_GAP_FRACTION, AUTO_MAX_GAP_FRACTION)
             .coerceIn(range.start, range.endInclusive)
     }
 
-    fun resolvedGap(saved: Float?, widthDp: Float, gutterDp: Float, pitchDp: Float?): Float {
+    fun resolvedGap(saved: Float?, widthDp: Float, gutterDp: Float, pitchDp: Float?,
+        panels: Pair<Float, Float>? = foldPanels(widthDp)): Float {
         val range = gapRange(widthDp, gutterDp)
         return saved?.takeIf { it.isFinite() && it > 0f }?.coerceIn(range.start, range.endInclusive)
-            ?: defaultGap(widthDp, gutterDp, pitchDp)
+            ?: defaultGap(widthDp, gutterDp, pitchDp, panels)
     }
 
     /** 键区（去掉外边距后）留给按键的宽度比例。 */
@@ -270,6 +293,18 @@ internal class SplitKeyboardGap {
         onChanged?.invoke()
     }
 
+    /**
+     * 两半最外侧的边（窗口横坐标 px）：折叠屏两半居中在各自那块屏、外侧留白时才有，平常为 null（两半贴着键盘边）。
+     * 分到两侧的工具栏按它排，不把图标排进留白里。
+     */
+    var outerX by mutableStateOf<Pair<Float, Float>?>(null)
+        private set
+
+    fun updateOuter(value: Pair<Float, Float>?) {
+        if (outerX == value) return
+        outerX = value
+    }
+
     /** 卡片外侧圆角（像素）和上下两角是否圆；两半靠中缝的那侧照这个画圆角（GitHub #78）。 */
     private var cornerRadius by mutableFloatStateOf(0f)
     private var cornerTop by mutableStateOf(false)
@@ -413,6 +448,8 @@ internal fun Modifier.clipSplitGapColumn(
 internal fun SplitGapRow(
     gapWindowX: Pair<Float, Float>,
     modifier: Modifier = Modifier,
+    /** 两半最外侧的边（窗口横坐标，[SplitKeyboardGap.outerX]）；给了就只排在两半上面，外侧留白空着。 */
+    outerWindowX: Pair<Float, Float>? = LocalSplitKeyboardGap.current?.outerX,
     left: @Composable (leftWidth: Dp, rightWidth: Dp) -> Unit,
     right: @Composable (leftWidth: Dp, rightWidth: Dp) -> Unit,
 ) {
@@ -422,9 +459,12 @@ internal fun SplitGapRow(
         val width = constraints.maxWidth.toFloat()
         val leftPx = if (originX.isNaN()) width / 2f else (gapWindowX.first - originX).coerceIn(0f, width)
         val rightStart = if (originX.isNaN()) width / 2f else (gapWindowX.second - originX).coerceIn(leftPx, width)
-        val leftDp = (leftPx / density).dp
-        val rightDp = ((width - rightStart) / density).dp
-        androidx.compose.foundation.layout.Box(Modifier.width(leftDp).fillMaxHeight()) { left(leftDp, rightDp) }
+        val leftStart = if (originX.isNaN() || outerWindowX == null) 0f else (outerWindowX.first - originX).coerceIn(0f, leftPx)
+        val rightEnd = if (originX.isNaN() || outerWindowX == null) width else (outerWindowX.second - originX).coerceIn(rightStart, width)
+        val leftDp = ((leftPx - leftStart) / density).dp
+        val rightDp = ((rightEnd - rightStart) / density).dp
+        androidx.compose.foundation.layout.Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(leftStart.toInt(), 0) }
+            .width(leftDp).fillMaxHeight()) { left(leftDp, rightDp) }
         androidx.compose.foundation.layout.Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(rightStart.toInt(), 0) }
             .width(rightDp).fillMaxHeight()) { right(leftDp, rightDp) }
     }
