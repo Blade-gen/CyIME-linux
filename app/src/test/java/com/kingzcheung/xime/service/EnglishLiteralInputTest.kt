@@ -8,7 +8,8 @@ import org.mockito.kotlin.*
 class EnglishLiteralInputTest {
     private val sentenceField = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
 
-    @Test fun editorWithoutSentenceFlagNeverCapitalizesEvenAtAnOpener() {
+    /** 开关开着就大写，不看输入框有没有声明 CAP_SENTENCES（微信、QQ 不声明）；只有非文字框和网址、邮箱、密码框不大写。 */
+    @Test fun followsTheSettingInTextFieldsWithoutSentenceFlagButNotInUrlEmailPassword() {
         val app = mock<android.content.Context>()
         val editor = mock<android.view.inputmethod.InputConnection>()
         val prefs = mock<android.content.SharedPreferences>()
@@ -16,13 +17,24 @@ class EnglishLiteralInputTest {
         whenever(prefs.getBoolean(ENGLISH_SENTENCE_CAPS, false)).thenReturn(true)
         whenever(editor.getCursorCapsMode(any())).thenReturn(android.text.TextUtils.CAP_MODE_SENTENCES)
         whenever(editor.getTextBeforeCursor(any(), any())).thenReturn("«")
-        for (type in listOf(InputType.TYPE_NULL, InputType.TYPE_CLASS_TEXT,
-            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE,
-            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED)) {
+        for (type in listOf(InputType.TYPE_NULL,
+            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED,
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)) {
             assertFalse(englishSentenceStart(app, editor, type, wordStart = true))
         }
         verifyNoInteractions(editor)
-        assertTrue(englishSentenceStart(app, editor, sentenceField, wordStart = true))
+        for (type in listOf(InputType.TYPE_CLASS_TEXT,
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE,
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE, sentenceField)) {
+            assertTrue(englishSentenceStart(app, editor, type, wordStart = true))
+        }
+        whenever(prefs.getBoolean(ENGLISH_SENTENCE_CAPS, false)).thenReturn(false)
+        assertFalse(englishSentenceStart(app, editor, InputType.TYPE_CLASS_TEXT, wordStart = true))
     }
     @Test fun continuingAWordKeepsCompletionsUntilReplacementArrives() {
         val state = CandidateState(pendingEnglishText = "he", associationCandidates = listOf("hello", "help"))
