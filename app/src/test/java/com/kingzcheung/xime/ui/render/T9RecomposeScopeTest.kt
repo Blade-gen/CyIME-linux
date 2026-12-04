@@ -30,7 +30,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 九键每按一个数字只应重组候选栏和左栏，九键键区（T9KeyboardContent）只在 0 键在「0」和「下一项」之间切换时重组。
- * 用 Compose 的组合追踪数 T9KeyboardContent 本身被执行了几次。
+ * 用 Compose 的组合追踪数 T9KeyboardContent 本身被执行了几次。0 键所在的右列拆成了 T9ActionColumn（R8 寄存器），一起算。
  */
 @OptIn(InternalComposeTracingApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -43,7 +43,7 @@ class T9RecomposeScopeTest {
     private val tracer = object : CompositionTracer {
         override fun isTraceInProgress() = true
         override fun traceEventStart(key: Int, dirty1: Int, dirty2: Int, info: String) {
-            if (info.contains(".T9KeyboardContent (")) contentRuns.incrementAndGet()
+            if (info.contains(".T9KeyboardContent (") || info.contains(".T9ActionColumn (")) contentRuns.incrementAndGet()
         }
         override fun traceEventEnd() {}
     }

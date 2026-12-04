@@ -851,155 +851,195 @@ private fun T9KeyboardContent(
         }
 
         // ── 第3列：功能键（退格 / 重输 / 确定） ──
-        Column(
-            modifier = Modifier
-                .fillMaxHeight()
-                .weight(NineGridFrame.ACTION).testTag("t9-right-rail"),
-        ) {
-            // 按住 !@# 点删除：Ctrl+删除（用户 11-13）；还在打字时照常删编码，九键的删除要先经过它自己的选音节撤回。
-            val ctrlDelete: () -> Unit = {
-                val composing = candidateState.value.let { it.isComposing || it.inputText.isNotEmpty() || it.preeditText.isNotEmpty() }
-                if (composing || !ctrlTargets.ctrlBackspace()) onDelete()
-            }
-            SwipeableIconKeyButton(
-                icon = rememberVectorPainter(Icons.AutoMirrored.Filled.Backspace),
-                onClick = ctrlDelete,
-                onLongClick = ctrlDelete,
-                backgroundColor = specialKeyBackgroundColor,
-                iconColor = specialKeyTextColor,
-                modifier = Modifier.weight(1f).testTag("t9-delete-key").semantics { contentDescription = "删除" },
-                swipeText = if (compactMode) null else "清空",
-                onSwipe = { onKeyPress("clear_composition") },
-                onPress = { onKeyPressDown?.invoke("delete") },
-                followSymbolSwipeDirection = true,
-                upFeedback = KeyFlickFeedback.DELETE,
-                swipeUpLabel = "上滑清空",
-                downFeedback = KeyFlickFeedback.UNDO,
-                swipeDownLabel = "下滑撤回",
-                onSwipeUp = { onKeyPress("clear_all") },
-                onSwipeDown = { onKeyPress("undo_clear") },
-                distanceDelete = true,
-                onSwipeStateChange = { state, bounds ->
-                    onSwipeStateChange?.invoke(state, bounds)
-                },
-                shadowEnabled = shadowEnabled,
-                shadowElevation = shadowElevation,
-                shadowShapeRadius = shadowShapeRadius,
-            )
-            ResetKey(
-                onClick = {
-                    controller.clearAll()
-                    // 重输 = 只清输入态（预编辑/候选/左栏），不动已上屏文本（对标主流输入法 2026-08-11）：
-                    //   · 输入态点重输 → 清除输入态内容
-                    //   · 空闲态点重输 → 无反应（clear_composition 无可清内容）
-                    onKeyPress("clear_composition")
-                },
-                onPress = { onKeyPressDown?.invoke("clear") },
-                backgroundColor = specialKeyBackgroundColor,
-                textColor = specialKeyTextColor,
-                modifier = Modifier.weight(1f),
-                shadowEnabled = shadowEnabled,
-                shadowElevation = shadowElevation,
-                shadowShapeRadius = shadowShapeRadius,
-                compactMode = compactMode,
-            )
-            // 只在「0 键是不是下一项」变化时重组九键整块，每按一个数字只重组候选栏和左栏。
-            val nextCandidate by remember(candidateState, uiState.inputProfile) {
-                androidx.compose.runtime.derivedStateOf { candidateState.value.usesT9CandidateNavigation(uiState.inputProfile) }
-            }
-            // 长按“下一项”= 按住 Shift：按住期间候选中英对调，松手就恢复（用户 10-30：松手不恢复就再也变不回去）；
-            // 长按那次松手不切下一项。
-            var glossHoldUsed by remember { mutableStateOf(false) }
-            // 「九键去掉 0 键」开着时没有 0 键（用户 11-15，默认关）：下一项、长按换中英、拖到候选都没有，0 在大回车上滑。
-            val mergeZero = LocalKeyboardInputPreferences.current.t9MergeZeroIntoEnter
-            androidx.compose.runtime.LaunchedEffect(nextCandidate, mergeZero) {
-                if (!nextCandidate || mergeZero) com.kingzcheung.xime.gloss.CandidateGlossary.t9NextHeld.value = false
-            }
-            // 读 revision 让词典加载完成后重组到这里。
-            val glossHoldEnabled = nextCandidate && com.kingzcheung.xime.gloss.CandidateGlossary.revision
-                .let { com.kingzcheung.xime.gloss.CandidateGlossary.isLoaded }
-            // 「空格上滑输入 0」开着时 0 在空格上滑，这个键一直是「→」（用户 11-22）：没有候选时点它光标右移、左右滑移光标。
-            val arrowOnly = LocalKeyboardInputPreferences.current.t9SpaceSwipeUpZero && !nextCandidate
-            val onCursorMove = LocalKeyboardInputActions.current.onCursorMove
-            if (!mergeZero) NineKeyButton(
-                digit = "", letters = if (nextCandidate) "下一项" else if (arrowOnly) "光标右移" else "0",
-                icon = if (nextCandidate || arrowOnly) rememberVectorPainter(Icons.AutoMirrored.Filled.KeyboardArrowRight) else null,
-                // 箭头只占图标框中间一小块，按退格等功能图标的视觉高度放大（用户 10-24：太小看不清）。
-                iconSizeDp = T9NextCandidateIconDp,
-                onClick = {
-                    if (glossHoldUsed) glossHoldUsed = false
-                    else if (nextCandidate) {
-                        callbacks.onDismissPreeditEditor?.invoke()
-                        callbacks.onNextCandidate(candidateState.value)
-                    } else if (arrowOnly) onCursorMove?.invoke(1)
-                    else commitDirect("0")
-                },
-                backgroundColor = keyBackgroundColor, textColor = keyTextColor,
-                // 拖出超过键盘一半宽或高（设置里可调）才算拖动选词（画出拖线），拖到候选上松手等于按住 Shift 选它（有英文上屏英文）；
-                // 没拖那么远仍是本键的左滑「上一项」等手势（用户 10-25）。拖动选词和 26 键 Shift 拖动一样不看释义词典：
-                // 注释是拼音时照样选中文候选（用户 10-31：九键拖不动了）；只有长按对调中英要等词典。
-                modifier = Modifier.weight(1f).testTag("t9-zero-key").dragToCandidate(nextCandidate, dragArea,
-                    fraction = LocalKeyboardInputPreferences.current.candidateDragPercent / 100f).t9NextShiftHold(glossHoldEnabled,
-                    onDown = { glossHoldUsed = false }, onHeld = { glossHoldUsed = true }),
-                onSwipeLeft = if (nextCandidate) ({
-                    callbacks.onDismissPreeditEditor?.invoke()
-                    callbacks.onPreviousCandidate(candidateState.value)
-                }) else if (arrowOnly && onCursorMove != null) ({ onCursorMove(-1) }) else null,
-                onSwipeRight = if (nextCandidate) ({
+        // 放在单独的函数里：T9KeyboardContent 的寄存器到了 R8 的 256 上限附近（12-04 查到 253），再加东西就会出 VerifyError。
+        T9ActionColumn(
+            modifier = Modifier.fillMaxHeight().weight(NineGridFrame.ACTION).testTag("t9-right-rail"),
+            onKeyPress = onKeyPress, callbacks = callbacks, uiState = uiState, controller = controller,
+            keyBackgroundColor = keyBackgroundColor, keyTextColor = keyTextColor,
+            specialKeyBackgroundColor = specialKeyBackgroundColor, specialKeyTextColor = specialKeyTextColor,
+            shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
+            onKeyPressDown = onKeyPressDown, onSwipeStateChange = onSwipeStateChange, onDelete = onDelete,
+            compactMode = compactMode, candidateState = candidateState, onGestureAction = onGestureAction,
+            dragArea = dragArea, ctrlTargets = ctrlTargets, commitDirect = commitDirect,
+            zeroSwipes = { swipesFor("0") }, zeroHintShown = hintsActive && swipeHints.up,
+        )
+    }
+}
+
+/** 九键右边一列：删除、重输、0 键（下一项）、回车。从 [T9KeyboardContent] 拆出来，行为不变。 */
+@Composable
+private fun T9ActionColumn(
+    modifier: Modifier,
+    onKeyPress: (String) -> Unit,
+    callbacks: KeyboardCallbacks,
+    uiState: KeyboardUiState,
+    controller: T9InputController,
+    keyBackgroundColor: Color,
+    keyTextColor: Color,
+    specialKeyBackgroundColor: Color,
+    specialKeyTextColor: Color,
+    shadowEnabled: Boolean,
+    shadowElevation: Dp,
+    shadowShapeRadius: Dp,
+    onKeyPressDown: ((String) -> Unit)?,
+    onSwipeStateChange: ((SwipeState, Rect) -> Unit)?,
+    onDelete: () -> Unit,
+    compactMode: Boolean,
+    candidateState: State<CandidateState>,
+    onGestureAction: ((GestureAction, String) -> Unit)?,
+    dragArea: () -> Rect,
+    ctrlTargets: ShiftSlideTargets,
+    commitDirect: (String) -> Unit,
+    /** 0 键的滑动设置，只在有 0 键时才读。 */
+    zeroSwipes: () -> T9KeySwipes,
+    /** 合并回车上画不画 0 角标（还要看「上下滑输入符号」）。 */
+    zeroHintShown: Boolean,
+) {
+    val dragSpace = LocalKeyDragSpace.current
+    Column(modifier = modifier) {
+        // 按住 !@# 点删除：Ctrl+删除（用户 11-13）；还在打字时照常删编码，九键的删除要先经过它自己的选音节撤回。
+        val ctrlDelete: () -> Unit = {
+            val composing = candidateState.value.let { it.isComposing || it.inputText.isNotEmpty() || it.preeditText.isNotEmpty() }
+            if (composing || !ctrlTargets.ctrlBackspace()) onDelete()
+        }
+        SwipeableIconKeyButton(
+            icon = rememberVectorPainter(Icons.AutoMirrored.Filled.Backspace),
+            onClick = ctrlDelete,
+            onLongClick = ctrlDelete,
+            backgroundColor = specialKeyBackgroundColor,
+            iconColor = specialKeyTextColor,
+            modifier = Modifier.weight(1f).testTag("t9-delete-key").semantics { contentDescription = "删除" },
+            swipeText = if (compactMode) null else "清空",
+            onSwipe = { onKeyPress("clear_composition") },
+            onPress = { onKeyPressDown?.invoke("delete") },
+            followSymbolSwipeDirection = true,
+            upFeedback = KeyFlickFeedback.DELETE,
+            swipeUpLabel = "上滑清空",
+            downFeedback = KeyFlickFeedback.UNDO,
+            swipeDownLabel = "下滑撤回",
+            onSwipeUp = { onKeyPress("clear_all") },
+            onSwipeDown = { onKeyPress("undo_clear") },
+            distanceDelete = true,
+            onSwipeStateChange = { state, bounds ->
+                onSwipeStateChange?.invoke(state, bounds)
+            },
+            shadowEnabled = shadowEnabled,
+            shadowElevation = shadowElevation,
+            shadowShapeRadius = shadowShapeRadius,
+        )
+        ResetKey(
+            onClick = {
+                controller.clearAll()
+                // 重输 = 只清输入态（预编辑/候选/左栏），不动已上屏文本（对标主流输入法 2026-08-11）：
+                //   · 输入态点重输 → 清除输入态内容
+                //   · 空闲态点重输 → 无反应（clear_composition 无可清内容）
+                onKeyPress("clear_composition")
+            },
+            onPress = { onKeyPressDown?.invoke("clear") },
+            backgroundColor = specialKeyBackgroundColor,
+            textColor = specialKeyTextColor,
+            modifier = Modifier.weight(1f),
+            shadowEnabled = shadowEnabled,
+            shadowElevation = shadowElevation,
+            shadowShapeRadius = shadowShapeRadius,
+            compactMode = compactMode,
+        )
+        // 只在「0 键是不是下一项」变化时重组九键整块，每按一个数字只重组候选栏和左栏。
+        val nextCandidate by remember(candidateState, uiState.inputProfile) {
+            androidx.compose.runtime.derivedStateOf { candidateState.value.usesT9CandidateNavigation(uiState.inputProfile) }
+        }
+        // 长按“下一项”= 按住 Shift：按住期间候选中英对调，松手就恢复（用户 10-30：松手不恢复就再也变不回去）；
+        // 长按那次松手不切下一项。
+        var glossHoldUsed by remember { mutableStateOf(false) }
+        // 「九键去掉 0 键」开着时没有 0 键（用户 11-15，默认关）：下一项、长按换中英、拖到候选都没有，0 在大回车上滑。
+        val mergeZero = LocalKeyboardInputPreferences.current.t9MergeZeroIntoEnter
+        androidx.compose.runtime.LaunchedEffect(nextCandidate, mergeZero) {
+            if (!nextCandidate || mergeZero) com.kingzcheung.xime.gloss.CandidateGlossary.t9NextHeld.value = false
+        }
+        // 读 revision 让词典加载完成后重组到这里。
+        val glossHoldEnabled = nextCandidate && com.kingzcheung.xime.gloss.CandidateGlossary.revision
+            .let { com.kingzcheung.xime.gloss.CandidateGlossary.isLoaded }
+        // 「空格上滑输入 0」开着时 0 在空格上滑，这个键一直是「→」（用户 11-22）：没有候选时点它光标右移、左右滑移光标。
+        val arrowOnly = LocalKeyboardInputPreferences.current.t9SpaceSwipeUpZero && !nextCandidate
+        val onCursorMove = LocalKeyboardInputActions.current.onCursorMove
+        if (!mergeZero) NineKeyButton(
+            digit = "", letters = if (nextCandidate) "下一项" else if (arrowOnly) "光标右移" else "0",
+            icon = if (nextCandidate || arrowOnly) rememberVectorPainter(Icons.AutoMirrored.Filled.KeyboardArrowRight) else null,
+            // 箭头只占图标框中间一小块，按退格等功能图标的视觉高度放大（用户 10-24：太小看不清）。
+            iconSizeDp = T9NextCandidateIconDp,
+            onClick = {
+                if (glossHoldUsed) glossHoldUsed = false
+                else if (nextCandidate) {
                     callbacks.onDismissPreeditEditor?.invoke()
                     callbacks.onNextCandidate(candidateState.value)
-                }) else if (arrowOnly && onCursorMove != null) ({ onCursorMove(1) }) else null,
-                onPress = { onKeyPressDown?.invoke("0") },
-                onSwipeStateChange = onSwipeStateChange, swipes = swipesFor("0"),
-                shadowEnabled = shadowEnabled, shadowElevation = shadowElevation,
-                shadowShapeRadius = shadowShapeRadius,
-            )
-            // 按住 !@# 点回车、或从 !@# 拖到回车上松手：Ctrl+回车，发送（同 26 键，用户 11-03）。
-            // 位置一定下来就登记（这一列布局后不一定重组，只靠重组会漏登记，拖到回车上没反应）；
-            // 目标换了一份时重组再按记下的位置登记一次。id 每个回车键各一个。
-            val enterTargetId = remember { Any() }
-            var enterBounds by remember { mutableStateOf(Rect.Zero) }
-            androidx.compose.runtime.DisposableEffect(ctrlTargets) { onDispose { ctrlTargets.remove(enterTargetId) } }
-            androidx.compose.runtime.SideEffect {
-                if (enterBounds != Rect.Zero) ctrlTargets.putEnter(enterTargetId, enterBounds)
-            }
-            val enterText = heldEnterText(uiState.enterKeyText, ctrlTargets.ctrlFaces)
-            val onEnter = { if (!ctrlTargets.ctrlEnter()) onKeyPress("enter") }
-            // 普通回车和合并回车都只在「回车发送」时长按换行（#169、#801）。
-            val onEnterHold = enterLongPressNewline(uiState.enterKeyText, onGestureAction?.let { action ->
-                { if (!ctrlTargets.ctrlEnter()) action(GestureAction.COMMAND, com.kingzcheung.xime.keyboard.CtrlShortcuts.SHIFT_ENTER_COMMAND) }
-            })
-            val enterModifier = Modifier.weight(if (mergeZero) 2f else 1f).testTag("t9-enter-key")
-                .onGloballyPositioned {
-                    enterBounds = dragSpace.bounds(it)
-                    ctrlTargets.putEnter(enterTargetId, enterBounds)
-                }
-            if (mergeZero) T9MergedEnterKey(
-                text = enterText, onClick = onEnter,
-                onLongClick = onEnterHold,
-                // 没在选候选时（原来 0 键点一下打 0 的时候）往角标方向滑打 0，方向和 1~9 的数字一样；
-                // 关了「上下滑输入符号」就不接（同其他数字角标），0 只在数字键盘里有。
-                onZero = if (!nextCandidate && LocalKeyboardInputPreferences.current.cornerSymbolInput) ({ commitDirect("0") }) else null,
-                // 打不出 0 时回车上也不画 0（用户 11-16：功能关了还显示角标）。
-                showZeroHint = hintsActive && swipeHints.up && LocalKeyboardInputPreferences.current.cornerSymbolInput,
-                backgroundColor = specialKeyBackgroundColor, textColor = specialKeyTextColor,
-                modifier = enterModifier,
-                onPress = { onKeyPressDown?.invoke("enter") },
-                onSwipeStateChange = onSwipeStateChange,
-                shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
-            ) else ActionKeyButton(
-                text = enterText,
-                onClick = onEnter,
-                backgroundColor = specialKeyBackgroundColor,
-                textColor = specialKeyTextColor,
-                modifier = enterModifier,
-                onPress = { onKeyPressDown?.invoke("enter") },
-                shadowEnabled = shadowEnabled,
-                shadowElevation = shadowElevation,
-                shadowShapeRadius = shadowShapeRadius,
-                onLongClick = onEnterHold,
-            )
+                } else if (arrowOnly) onCursorMove?.invoke(1)
+                else commitDirect("0")
+            },
+            backgroundColor = keyBackgroundColor, textColor = keyTextColor,
+            // 拖出超过键盘一半宽或高（设置里可调）才算拖动选词（画出拖线），拖到候选上松手等于按住 Shift 选它（有英文上屏英文）；
+            // 没拖那么远仍是本键的左滑「上一项」等手势（用户 10-25）。拖动选词和 26 键 Shift 拖动一样不看释义词典：
+            // 注释是拼音时照样选中文候选（用户 10-31：九键拖不动了）；只有长按对调中英要等词典。
+            modifier = Modifier.weight(1f).testTag("t9-zero-key").dragToCandidate(nextCandidate, dragArea,
+                fraction = LocalKeyboardInputPreferences.current.candidateDragPercent / 100f).t9NextShiftHold(glossHoldEnabled,
+                onDown = { glossHoldUsed = false }, onHeld = { glossHoldUsed = true }),
+            onSwipeLeft = if (nextCandidate) ({
+                callbacks.onDismissPreeditEditor?.invoke()
+                callbacks.onPreviousCandidate(candidateState.value)
+            }) else if (arrowOnly && onCursorMove != null) ({ onCursorMove(-1) }) else null,
+            onSwipeRight = if (nextCandidate) ({
+                callbacks.onDismissPreeditEditor?.invoke()
+                callbacks.onNextCandidate(candidateState.value)
+            }) else if (arrowOnly && onCursorMove != null) ({ onCursorMove(1) }) else null,
+            onPress = { onKeyPressDown?.invoke("0") },
+            onSwipeStateChange = onSwipeStateChange, swipes = zeroSwipes(),
+            shadowEnabled = shadowEnabled, shadowElevation = shadowElevation,
+            shadowShapeRadius = shadowShapeRadius,
+        )
+        // 按住 !@# 点回车、或从 !@# 拖到回车上松手：Ctrl+回车，发送（同 26 键，用户 11-03）。
+        // 位置一定下来就登记（这一列布局后不一定重组，只靠重组会漏登记，拖到回车上没反应）；
+        // 目标换了一份时重组再按记下的位置登记一次。id 每个回车键各一个。
+        val enterTargetId = remember { Any() }
+        var enterBounds by remember { mutableStateOf(Rect.Zero) }
+        androidx.compose.runtime.DisposableEffect(ctrlTargets) { onDispose { ctrlTargets.remove(enterTargetId) } }
+        androidx.compose.runtime.SideEffect {
+            if (enterBounds != Rect.Zero) ctrlTargets.putEnter(enterTargetId, enterBounds)
         }
+        val enterText = heldEnterText(uiState.enterKeyText, ctrlTargets.ctrlFaces)
+        val onEnter = { if (!ctrlTargets.ctrlEnter()) onKeyPress("enter") }
+        // 普通回车和合并回车都只在「回车发送」时长按换行（#169、#801）。
+        val onEnterHold = enterLongPressNewline(uiState.enterKeyText, onGestureAction?.let { action ->
+            { if (!ctrlTargets.ctrlEnter()) action(GestureAction.COMMAND, com.kingzcheung.xime.keyboard.CtrlShortcuts.SHIFT_ENTER_COMMAND) }
+        })
+        val enterModifier = Modifier.weight(if (mergeZero) 2f else 1f).testTag("t9-enter-key")
+            .onGloballyPositioned {
+                enterBounds = dragSpace.bounds(it)
+                ctrlTargets.putEnter(enterTargetId, enterBounds)
+            }
+        if (mergeZero) T9MergedEnterKey(
+            text = enterText, onClick = onEnter,
+            onLongClick = onEnterHold,
+            // 没在选候选时（原来 0 键点一下打 0 的时候）往角标方向滑打 0，方向和 1~9 的数字一样；
+            // 关了「上下滑输入符号」就不接（同其他数字角标），0 只在数字键盘里有。
+            onZero = if (!nextCandidate && LocalKeyboardInputPreferences.current.cornerSymbolInput) ({ commitDirect("0") }) else null,
+            // 打不出 0 时回车上也不画 0（用户 11-16：功能关了还显示角标）。
+            showZeroHint = zeroHintShown && LocalKeyboardInputPreferences.current.cornerSymbolInput,
+            backgroundColor = specialKeyBackgroundColor, textColor = specialKeyTextColor,
+            modifier = enterModifier,
+            onPress = { onKeyPressDown?.invoke("enter") },
+            onSwipeStateChange = onSwipeStateChange,
+            shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
+        ) else ActionKeyButton(
+            text = enterText,
+            onClick = onEnter,
+            backgroundColor = specialKeyBackgroundColor,
+            textColor = specialKeyTextColor,
+            modifier = enterModifier,
+            onPress = { onKeyPressDown?.invoke("enter") },
+            shadowEnabled = shadowEnabled,
+            shadowElevation = shadowElevation,
+            shadowShapeRadius = shadowShapeRadius,
+            onLongClick = onEnterHold,
+        )
     }
 }
 
