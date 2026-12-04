@@ -183,7 +183,7 @@ internal fun CustomLayoutManager(themeId: String, dark: Boolean, createNew: Bool
     val page = Modifier.fillMaxSize().padding(paddingValues).imePadding()
     if (id == null) {
         com.kingzcheung.xime.ui.settings.LayoutMenuManagement(initialLanguage, message, page) {
-            SettingsSection(title = "按键符号") {
+            SettingsSection(title = com.kingzcheung.xime.ui.settings.KEY_EDITOR_TITLE) {
                 SettingsListRow("26键", "固定字母排列 · 各输入方案共用符号") {
                     TextButton(onClick = { symbols = true }) { Text("编辑符号") }
                 }

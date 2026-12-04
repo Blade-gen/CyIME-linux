@@ -30,8 +30,12 @@ import com.kingzcheung.xime.ui.keyboard.InputGestureLocks
 import com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences
 import com.kingzcheung.xime.settings.SettingsPreferences
 
-/** Groups of [InputExperienceSettings]; the 布局与显示 sub-pages each show some of them. */
-internal enum class InputExperiencePart { SYMBOLS, DELETE, FLICK_DISC, KANA, CURSOR, EDGE, TIMING, HANDWRITING, KEY_TEXT }
+// Groups of [InputExperienceSettings]; the 布局与显示 sub-pages each show some of them.
+/**
+ * [SYMBOLS]：角标怎么输入（上下滑输入符号、三选一、长按时长、反转方向）；[CORNER_HINTS]：键上画不画上下角标。
+ * 12-04 两样都搬进「自定义按键」页（用户：自定义按键相关的设置都放到一起），分成「怎么输入」「键上显示」两组。
+ */
+internal enum class InputExperiencePart { SYMBOLS, CORNER_HINTS, DELETE, FLICK_DISC, KANA, CURSOR, EDGE, TIMING, HANDWRITING, KEY_TEXT }
 
 /** 「时长与距离」里的几项（设置搜索点中其中一项时自动展开，见 [InputExperienceSettings] 的 collapsedSummary）。 */
 internal val TIMING_SEARCH_KEYS = setOf("长按空格多久开始", "从中间滑到边缘走几行", "光标每移动一字所需距离", "上下滑输入符号的距离",
@@ -43,6 +47,8 @@ internal fun InputExperienceSettings(
     title: String = "共通输入",
     /** 默认收起，点标题行展开（用户 10-31：「按键与手势」的时长、距离滑条收起来）；设置搜索点中里面的项时自动展开。 */
     collapsedSummary: String? = null,
+    /** 角标三选一卡片里画哪个键和它的两个角标；自定义按键页传这一套里 A 键的真实符号，和上面的键盘图对得上。 */
+    cornerSample: Triple<String, String, String>? = null,
 ) {
     val context = LocalContext.current
     val saved = rememberKeyboardInputPreferences()
@@ -104,7 +110,9 @@ internal fun InputExperienceSettings(
                             tag = "corner-input:${choice.name}", titleMaxLines = 2, illustrationPadding = 2.dp) {
                             // 被滑行锁成长按时字母键下滑用来滑词：长按卡不画「下滑出下角标」那一行，下角标改在长按弹出的两格里选（用户 11-11）。
                             val lowerReachable = glideLock == null || t9OnlyLock || choice != com.kingzcheung.xime.ui.keyboard.CornerInputChoice.LONG_PRESS
-                            CornerInputIllustration(choice, settings.reverseSymbolSwipe, hints.up, hints.down && lowerReachable)
+                            if (cornerSample != null) CornerInputIllustration(choice, settings.reverseSymbolSwipe, hints.up,
+                                hints.down && lowerReachable, cornerSample)
+                            else CornerInputIllustration(choice, settings.reverseSymbolSwipe, hints.up, hints.down && lowerReachable)
                         }
                     }
                 }
@@ -146,8 +154,10 @@ internal fun InputExperienceSettings(
                     })
             }
             }
-            HorizontalDivider()
-            // 显示开关放在最下面（用户 11-14：放在选择卡上面很丑）；和上面的手势各管各的。
+            }
+            if (InputExperiencePart.CORNER_HINTS in parts) {
+            divider()
+            // 显示开关和上面的手势各管各的（用户 11-14）；12-04 在「自定义按键」里单成「键上显示」一组。
             CornerHintVisibilitySettings()
             }
             if (InputExperiencePart.DELETE in parts) {

@@ -88,6 +88,8 @@ fun SettingsScreen(
         val current = navController.currentBackStackEntry
         if (target.target == SEARCH_TARGET_CUSTOM_LAYOUT) {
             context.startActivity(android.content.Intent(context, com.kingzcheung.xime.CustomLayoutActivity::class.java))
+        } else if (target.target == SEARCH_TARGET_KEY_EDITOR) {
+            openKeyEditor(context)
         } else if (!settingsPageMatches(current?.destination?.route, { current?.arguments?.getString(it) }, target.target)) {
             runCatching { navController.navigate(target.target) }
         }

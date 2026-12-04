@@ -136,22 +136,59 @@ internal fun IllustratedChoiceCard(
     }
 }
 
-/** 一个迷你按键：主字符居中，上方角标在右上，下方角标在左下（与键盘实际位置一致）。 */
+/**
+ * 设置里画一个键，各页同一种画法（12-04 用户：自定义按键、按键与手势、角标与气泡的按键图示各画各的，不统一）：
+ * 主字居中，上方角标在右上、下方角标在左下，和键盘上的位置一致；双拼键位提示的声母左上、韵母右下。
+ * 设成动作（撤销、复制等）的角标用强调色；键盘上不显示的那一角画淡；跟随全角半角的角标加下划线。
+ * 大小由 [modifier] 定（选择卡片里 44×50，自定义按键的键盘图按键宽排）。
+ */
 @Composable
-private fun MiniKey(main: String, top: String?, bottom: String?, highlight: Color? = null) {
+internal fun SettingsKeyFace(
+    main: String, upper: String?, lower: String?, modifier: Modifier = Modifier,
+    mainSize: androidx.compose.ui.unit.TextUnit = 20.sp, cornerSize: androidx.compose.ui.unit.TextUnit = 11.sp,
+    upperShown: Boolean = true, lowerShown: Boolean = true,
+    upperAction: Boolean = false, lowerAction: Boolean = false,
+    upperUnderline: Boolean = false, lowerUnderline: Boolean = false,
+    /** 角标不透明度（自定义按键 › 键上显示），乘在平常的淡色上。 */
+    cornerOpacity: Float = 1f,
+    /** 双拼键位提示：左上声母、右下韵母。 */
+    initial: String? = null, finals: String? = null,
+    selected: Boolean = false, highlight: Color? = null,
+) {
     val onSurface = MaterialTheme.colorScheme.onSurface
+    val primary = MaterialTheme.colorScheme.primary
+    val cornerColor = onSurface.copy(alpha = 0.6f * cornerOpacity.coerceIn(0.1f, 1f))
     Box(
-        Modifier.size(width = 44.dp, height = 50.dp).clip(RoundedCornerShape(7.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(7.dp)),
+        modifier.clip(RoundedCornerShape(7.dp))
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
+            .border(if (selected) 1.5.dp else 0.5.dp,
+                if (selected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant,
+                RoundedCornerShape(7.dp)),
     ) {
-        Text(main, Modifier.align(Alignment.Center), fontSize = 20.sp, color = onSurface)
-        if (top != null) Text(top, Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 5.dp),
-            fontSize = 11.sp, color = highlight ?: onSurface.copy(alpha = 0.6f), fontWeight = FontWeight.Medium)
-        if (bottom != null) Text(bottom, Modifier.align(Alignment.BottomStart).padding(start = 5.dp, bottom = 2.dp),
-            fontSize = 11.sp, color = highlight ?: onSurface.copy(alpha = 0.6f))
+        Text(main, Modifier.align(Alignment.Center), fontSize = mainSize, color = onSurface, maxLines = 1)
+        @Composable fun corner(text: String?, alignment: Alignment, padding: Modifier, shown: Boolean, action: Boolean,
+            underline: Boolean, weight: FontWeight? = null) {
+            if (text.isNullOrEmpty()) return
+            Text(text, Modifier.align(alignment).then(padding).alpha(if (shown) 1f else 0.38f),
+                fontSize = cornerSize, maxLines = 1, overflow = TextOverflow.Clip, fontWeight = weight,
+                color = highlight ?: if (action) primary else cornerColor,
+                textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline.takeIf { underline })
+        }
+        corner(upper, Alignment.TopEnd, Modifier.padding(top = 2.dp, end = 4.dp, start = 3.dp), upperShown, upperAction,
+            upperUnderline, FontWeight.Medium)
+        corner(lower, Alignment.BottomStart, Modifier.padding(start = 4.dp, bottom = 2.dp, end = 3.dp), lowerShown, lowerAction,
+            lowerUnderline)
+        if (!initial.isNullOrEmpty()) Text(initial, Modifier.align(Alignment.TopStart).padding(start = 4.dp, top = 2.dp),
+            fontSize = cornerSize * 0.9f, color = primary, fontWeight = FontWeight.Medium)
+        if (!finals.isNullOrEmpty()) Text(finals, Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 2.dp),
+            fontSize = cornerSize * 0.9f, color = primary)
     }
 }
+
+/** 选择卡片里的迷你按键：[SettingsKeyFace] 的 44×50 一格。 */
+@Composable
+private fun MiniKey(main: String, top: String?, bottom: String?, highlight: Color? = null) =
+    SettingsKeyFace(main, top, bottom, Modifier.size(width = 44.dp, height = 50.dp), highlight = highlight)
 
 @Composable
 private fun GestureLine(gesture: String, symbol: String) {
@@ -440,28 +477,31 @@ internal fun CornerInputIllustration(
     reversed: Boolean,
     upHint: Boolean = true,
     downHint: Boolean = true,
+    /** 画哪个键、它的上下两个角标：自定义按键页里传这一套里真实的符号，和上面的键盘图对得上。 */
+    sample: Triple<String, String, String> = Triple("a", "@", "1"),
 ) {
+    val (key, upperSymbol, lowerSymbol) = sample
     val down = "↓下滑"
     val up = "↑上滑"
     val top = if (reversed) up else down
     val bottom = if (reversed) down else up
-    MiniKey("a", "@".takeIf { upHint }, "1".takeIf { downHint })
+    MiniKey(key, upperSymbol.takeIf { upHint }, lowerSymbol.takeIf { downHint })
     Spacer(Modifier.height(6.dp))
     Column(verticalArrangement = Arrangement.spacedBy(2.dp), horizontalAlignment = Alignment.Start) {
         when (choice) {
             com.kingzcheung.xime.ui.keyboard.CornerInputChoice.SWIPE -> {
-                if (upHint) GestureLine(top, "@")
-                if (downHint) GestureLine(bottom, "1")
+                if (upHint) GestureLine(top, upperSymbol)
+                if (downHint) GestureLine(bottom, lowerSymbol)
                 GestureLine("长按", "无")
             }
             com.kingzcheung.xime.ui.keyboard.CornerInputChoice.SWIPE_BUBBLE -> {
-                if (upHint) GestureLine(top, "@")
-                if (downHint) GestureLine(bottom, "1")
+                if (upHint) GestureLine(top, upperSymbol)
+                if (downHint) GestureLine(bottom, lowerSymbol)
                 GestureLine("长按", "A á")
             }
             com.kingzcheung.xime.ui.keyboard.CornerInputChoice.LONG_PRESS -> {
-                if (upHint) GestureLine("长按", "@")
-                if (downHint) GestureLine(bottom, "1")
+                if (upHint) GestureLine("长按", upperSymbol)
+                if (downHint) GestureLine(bottom, lowerSymbol)
             }
         }
     }
@@ -587,28 +627,16 @@ internal fun KeyLabelCaseIllustration(choice: com.kingzcheung.xime.ui.keyboard.K
 @Composable
 internal fun KeyFaceHintsLegend(up: Boolean, down: Boolean, doublePinyin: Boolean, opacity: Float) {
     val onSurface = MaterialTheme.colorScheme.onSurface
-    val primary = MaterialTheme.colorScheme.primary
     // 小鹤双拼的 u、i、o 三个键；角标只是示意。
     val keys = listOf(Triple("u", "sh", "u"), Triple("i", "ch", "i"), Triple("o", null, "uo"))
     val corners = listOf("&" to "7", "*" to "8", "(" to "9")
-    val cornerColor = onSurface.copy(alpha = 0.6f * opacity.coerceIn(0.1f, 1f))
     SettingsLegend("key-face-hints-legend", Modifier.padding(top = 8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             keys.zip(corners).forEach { (key, corner) ->
                 val (letter, initial, finals) = key
-                Box(Modifier.size(width = 48.dp, height = 54.dp).clip(RoundedCornerShape(7.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(7.dp))) {
-                    Text(letter, Modifier.align(Alignment.Center), fontSize = if (doublePinyin) 16.sp else 20.sp, color = onSurface)
-                    if (doublePinyin && initial != null) Text(initial, Modifier.align(Alignment.TopStart).padding(start = 4.dp, top = 2.dp),
-                        fontSize = 10.sp, color = primary, fontWeight = FontWeight.Medium)
-                    if (doublePinyin) Text(finals, Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 2.dp),
-                        fontSize = 10.sp, color = primary)
-                    if (up) Text(corner.first, Modifier.align(Alignment.TopEnd).padding(end = 4.dp, top = 2.dp),
-                        fontSize = 10.sp, color = cornerColor)
-                    if (down) Text(corner.second, Modifier.align(Alignment.BottomStart).padding(start = 4.dp, bottom = 2.dp),
-                        fontSize = 10.sp, color = cornerColor)
-                }
+                SettingsKeyFace(letter, corner.first.takeIf { up }, corner.second.takeIf { down },
+                    Modifier.size(width = 48.dp, height = 54.dp), mainSize = if (doublePinyin) 16.sp else 20.sp, cornerSize = 10.sp,
+                    cornerOpacity = opacity, initial = initial.takeIf { doublePinyin }, finals = finals.takeIf { doublePinyin })
             }
         }
         if (!doublePinyin && !up && !down) Text("键上只有字母，滑动照样能输入符号",

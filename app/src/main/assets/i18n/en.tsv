@@ -2661,6 +2661,27 @@ Z X C V {0}改为撤销、剪切、复制、粘贴	Z X C V {0} changed to Undo, 
 已载入「{0}」	Loaded “{0}”
 删除「{0}」	Delete “{0}”
 现在是「{0}」，清掉下面的滑动动作才输入符号	Now “{0}”; clear the swipe action below to type symbols
+{0} 键	{0} key
+自定义按键	Customize keys
+每个键的符号和滑动动作、角标怎么输入和显示、侧栏和数字行	Symbols and swipe actions for each key, how hints are typed and shown, side bars and the number row
+输入方式、反转方向、键上显示，都在「{0}」里	Input method, reversed direction and what keys show are all in “{0}”
+上下角标的显示和不透明度	Showing top and bottom hints, and their opacity
+在「{0} › 键上显示」	In “{0} › Shown on keys”
+怎么输入	How to type
+键上显示	Shown on keys
+右上角的符号{0}输入，左下角的{1}输入。点一个键改它。	The top-right symbol is typed by {0}, the bottom-left one by {1}. Tap a key to change it.
+强调色的是设成了动作，比如撤销、复制。	Accent-colored ones are set to an action, such as undo or copy.
+颜色淡的一角键盘上不显示，照样能输入。	Faded corners are not shown on the keyboard but can still be typed.
+带下划线的跟随全角半角。	Underlined ones follow full/half width.
+分体见「键盘布局」；改键、角标见「键盘布局 › 自定义按键」；光标见「按键与手势」；字号见「主题与外观 › 按键字号」；纠错、模糊音见「语言与方案 › 中文输入」。	Split: “Keyboard layouts”. Keys and hints: “Keyboard layouts › Customize keys”. Cursor: “Keys & gestures”. Font size: “Theme & appearance › Key label size”. Typo correction and fuzzy Pinyin: “Languages & schemes › Chinese input”.
+键盘布局 › 自定义按键	Keyboard layouts › Customize keys
+上方角标	Top corner
+下方角标	Bottom corner
+键上不显示	Not shown on the key
+输入符号	Type symbol
+输入「{0}」	Type “{0}”
+点一行修改。上方、下方符号那一行，输入符号和动作二选一。	Tap a row to change it. For the top and bottom symbol rows, choose either a symbol or an action.
+滑行输入开着：字母键上的滑动都给了滑行，上方、下方符号长按选，这里的滑动动作要关掉滑行才起作用。	Glide typing is on: swipes on letter keys go to gliding. Pick the top and bottom symbols by long press; swipe actions here work only with glide typing off.
 上方（{0}）	Top ({0})
 ，键盘上不显示	, not shown on the keyboard
 留空不放符号	Leave empty for no symbol

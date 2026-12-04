@@ -149,10 +149,8 @@ private fun LayoutDisplayPage(
                             perOrientation = it; com.kingzcheung.xime.settings.OrientationLayouts.setEnabled(context, it)
                         })
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    SettingsItem(Icons.TwoTone.EmojiSymbols, "按键符号", "按键角标、侧栏和数字行的符号",
-                        onClick = { context.startActivity(android.content.Intent(context, com.kingzcheung.xime.CustomLayoutActivity::class.java)
-                            .putExtra("edit_symbols", true)) },
-                        showArrow = true)
+                    SettingsItem(Icons.TwoTone.EmojiSymbols, KEY_EDITOR_TITLE, "每个键的符号和滑动动作、角标怎么输入和显示、侧栏和数字行",
+                        onClick = { openKeyEditor(context) }, showArrow = true)
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     var punctuationCandidate by remember {
                         mutableStateOf(SettingsPreferences.isPunctuationCommitsCandidateEnabled(context))
@@ -851,8 +849,12 @@ private fun LayoutDisplayPage(
             }
 
             if (page == "key_tips") item { KeyTipsSettings() }
+            // 角标怎么输入、键上显示 12-04 搬进「自定义按键」（用户：自定义按键相关的设置放到一起），这里只留一行指过去。
             if (page == "gestures") item {
-                InputExperienceSettings(setOf(InputExperiencePart.SYMBOLS), "角标与长按")
+                SettingsSection(title = "角标与长按", content = {
+                    KeyEditorJumpRow("按键角标的符号和数字", "输入方式、反转方向、键上显示，都在「$KEY_EDITOR_TITLE」里",
+                        "gestures-key-editor-jump")
+                })
             }
             if (page == "gestures") item { InputExperienceSettings(setOf(InputExperiencePart.DELETE), "删除键") }
             if (page == "gestures") item { InputExperienceSettings(setOf(InputExperiencePart.CURSOR), "光标与空格") }
@@ -971,7 +973,8 @@ internal fun KeyboardAppearanceSettings() {
                 SettingsSection(title = "角标与气泡", content = {
                     // 11-01：去掉和「双拼键位提示」的互锁和「和角标一起显示」开关；都开着时键面自动分层（KeyButton 的 dpWithCorners）。
                     val keyPrefs = com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences()
-                    CornerHintVisibilitySettings(Modifier.padding(16.dp))
+                    // 上下角标的显示、不透明度 12-04 搬进「自定义按键 › 键上显示」，这里只留一行指过去。
+                    KeyEditorJumpRow("上下角标的显示和不透明度", "在「$KEY_EDITOR_TITLE › 键上显示」", "theme-key-editor-jump")
                     HorizontalDivider(
                         modifier = Modifier.padding(start = 16.dp),
                         thickness = 0.5.dp,
@@ -1003,38 +1006,10 @@ internal fun KeyboardAppearanceSettings() {
                         }
                         Switch(checked = keyPrefs.doublePinyinKeyHints, onCheckedChange = null)
                     }
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 16.dp),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
-                    // 角标不透明度（GitHub #7 #60）：乘在原来的淡化上，100% 就是原样；开了玻璃也起作用。
-                    var cornerOpacity by remember(keyPrefs.cornerHintOpacity) { mutableStateOf(keyPrefs.cornerHintOpacity) }
-                    Column(
-                        modifier = Modifier.settingsSearchAnchor("角标不透明度")
-                            .fillMaxWidth()
-                            .padding(16.dp)
-                    ) {
-                        Text(
-                            text = "角标不透明度：${kotlin.math.round(cornerOpacity * 100).toInt()}%",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Slider(
-                            value = cornerOpacity,
-                            onValueChange = { cornerOpacity = com.kingzcheung.xime.ui.keyboard.normalizeCornerHintOpacity(it) },
-                            onValueChangeFinished = {
-                                com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.read(context)
-                                    .copy(cornerHintOpacity = cornerOpacity).save(context)
-                            },
-                            valueRange = 0.1f..1f,
-                            steps = 17,
-                            modifier = Modifier.testTag("corner-hint-opacity")
-                        )
-                        // 图例：上面三个开关和这里的不透明度一起实时变化；怎么输入角标在「按键与手势」。
-                        KeyFaceHintsLegend(keyPrefs.swipeUpHints, keyPrefs.swipeDownHints, keyPrefs.doublePinyinKeyHints, cornerOpacity)
-                        SettingsNote("角标的输入方式见「按键与手势 › 按键角标的符号和数字」",
-                            jumps = listOf("按键与手势 › 按键角标的符号和数字"))
+                    // 图例：双拼键位提示开关实时变化，角标照「自定义按键」里的显示开关和不透明度画。
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+                        KeyFaceHintsLegend(keyPrefs.swipeUpHints, keyPrefs.swipeDownHints, keyPrefs.doublePinyinKeyHints,
+                            keyPrefs.cornerHintOpacity)
                     }
                     HorizontalDivider(
                         modifier = Modifier.padding(start = 16.dp),

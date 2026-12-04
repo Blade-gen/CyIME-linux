@@ -1,6 +1,14 @@
 package com.kingzcheung.xime.ui.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
@@ -23,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kingzcheung.xime.settings.*
 import com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences
 import com.kingzcheung.xime.ui.keyboard.rememberSwipeHintsEnabled
@@ -46,9 +55,10 @@ internal fun QwertySymbolEditor(onBack: () -> Unit, initialTarget: String? = nul
     val context = LocalContext.current
     val inputSettings = rememberKeyboardInputPreferences()
     val reverseSwipe = inputSettings.reverseSymbolSwipe
+    // 和「按键与手势」、点键面板一样叫「上滑／下滑」（11-01 定的，不再混用「上拉／下拉」）。
     val topGesture = if (inputSettings.symbolInputMode == SymbolInputMode.LONG_PRESS) "长按"
-        else if (reverseSwipe) "上拉" else "下拉"
-    val bottomGesture = if (reverseSwipe) "下拉" else "上拉"
+        else if (reverseSwipe) "上滑" else "下滑"
+    val bottomGesture = if (reverseSwipe) "下滑" else "上滑"
     val scope = rememberCoroutineScope()
     var english by rememberSaveable { mutableStateOf(false) }
     // 合并键布局按键编辑：内置 14 键（FourteenKeySymbols）或某个自建双字母布局（CustomLayoutSymbols，存布局 id）；
@@ -171,7 +181,7 @@ internal fun QwertySymbolEditor(onBack: () -> Unit, initialTarget: String? = nul
     val versionsAvailable = side == null && merged == null
     val tabName = side?.let(::sideSymbolPageLabel) ?: customLayout?.name ?: if (fourteen) "中文14键"
         else "${if (english) "英文26键" else "中文26键"}（${variant.label}）"
-    KeyboardSettingsScaffold("按键符号", ::back, preview = true, actions = {
+    KeyboardSettingsScaffold(KEY_EDITOR_TITLE, ::back, preview = true, actions = {
         Box {
             IconButton(onClick = { menu = true }, enabled = !busy, modifier = Modifier.testTag("symbol-menu")) {
                 Icon(Icons.Default.MoreVert, "更多")
@@ -179,17 +189,9 @@ internal fun QwertySymbolEditor(onBack: () -> Unit, initialTarget: String? = nul
             DropdownMenu(menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("恢复默认") }, enabled = side != null || loaded,
                     onClick = { menu = false; confirmReset = true })
-                // 原「按键与手势」里的 Z X C V 开关（11-02 用户：和 Ctrl 的逻辑不搭，收进这里）：一次填好四个键的滑动动作，之后每个键还能单独改。
+                // 「Z X C V 设为撤销、剪切、复制、粘贴」12-04 去掉（用户：问的人太多，直接放开自定义）：点开任何键，
+                // 上滑、下滑那一行都能直接选撤销、剪切、复制、粘贴等动作。以前用这个设过的照样存在 letter_swipes 里、照样生效。
                 if (side == null && merged == null) {
-                    val presetOn = LetterSwipeBindings.hasEditPreset(swipes, reverseSwipe)
-                    DropdownMenuItem(text = { Text(if (presetOn) "取消 Z X C V 的撤销、剪切、复制、粘贴" else "Z X C V 设为撤销、剪切、复制、粘贴") },
-                        enabled = loaded, modifier = Modifier.testTag("symbol-zxcv-preset"), onClick = {
-                            menu = false
-                            if (presetOn) persist(values, swipes - LetterSwipeBindings.editPresetActions.keys
-                                .map { "$it.${LetterSwipeBindings.upperDirection(reverseSwipe)}" }.toSet(), "Z X C V 已换回符号")
-                            else persist(values, LetterSwipeBindings.withEditPreset(swipes, reverseSwipe),
-                                "Z X C V ${LetterSwipeBindings.directions[LetterSwipeBindings.upperDirection(reverseSwipe)]}改为撤销、剪切、复制、粘贴")
-                        })
                     // 中文才分全角半角；一次把整套设成跟随或固定，单个格子在点键弹出的小框里改。
                     if (!english) {
                         DropdownMenuItem(text = { Text("有两种写法的符号都跟随全角半角") }, enabled = loaded,
@@ -238,21 +240,17 @@ internal fun QwertySymbolEditor(onBack: () -> Unit, initialTarget: String? = nul
     }
     if (side != null) SideSymbolEditor(side, onResetReady = { sideReset = it })
     else {
-        if (merged == null) {
-            // 这三个就是键盘本身的开关（和「键盘布局」「按键与手势」里的是同一个）：切到哪种情形，下面就是那种情形的一套。
-            SymbolSwitchRow("数字行", "字母上方加一排数字", inputSettings.numberRow, "symbol-switch-number-row") {
-                SettingsPreferences.setNumberRowEnabled(context, it) }
-            SymbolSwitchRow("上方角标提示", "显示按键右上角的小符号", hints.up, "symbol-switch-up") {
-                SettingsPreferences.setSwipeUpHintsEnabled(context, it) }
-            SymbolSwitchRow("下方角标提示", "显示按键左下角的小符号", hints.down, "symbol-switch-down") {
-                SettingsPreferences.setSwipeDownHintsEnabled(context, it) }
-            Text("正在编辑「${variant.label}」这一套。", modifier = Modifier.testTag("symbol-variant"),
-                style = MaterialTheme.typography.bodyMedium)
+        // 图上方几句话说清哪个角怎么输入、怎么改（12-04 用户：要直观看到哪个键干什么、怎么改）。一句一行，英文界面整句能翻。
+        Column(Modifier.testTag("symbol-editor-legend"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            @Composable fun line(text: String) = Text(text, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            line("右上角的符号${topGesture}输入，左下角的${bottomGesture}输入。点一个键改它。")
+            if (merged == null) {
+                line("强调色的是设成了动作，比如撤销、复制。")
+                line("颜色淡的一角键盘上不显示，照样能输入。")
+                if (!english) line("带下划线的跟随全角半角。")
+            }
         }
-        Text("点按键修改，${topGesture}输入上方，${bottomGesture}输入下方" + (if (merged != null) ""
-            else if (english) "。颜色淡的一边键盘上不显示，照样能滑出"
-            else "。颜色淡的一边键盘上不显示，照样能滑出；带下划线的跟随全角半角"),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val boardRows = if (fourteen) FourteenKeySymbols.rows
             else customLayout?.let(CustomLayoutSymbols::rows)
             ?: QwertySwipeSymbols.rows.map { row -> row.map(Char::toString) }
@@ -282,43 +280,50 @@ internal fun QwertySymbolEditor(onBack: () -> Unit, initialTarget: String? = nul
                         // 设了上下滑动作的方向，预览和键盘一样写动作名（强调色）。
                         val (boundUp, boundDown) = if (merged == null) LetterSwipeBindings.cornerLabels(swipes, key, reverseSwipe)
                             else null to null
-                        Surface(modifier = Modifier.weight(width(key).toFloat()).height(64.dp).testTag("symbol-editor-key:$key")
-                            .clickable(enabled = loaded && !busy) { editing = key; message = "" },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (editing == key) MaterialTheme.colorScheme.secondaryContainer
-                                else MaterialTheme.colorScheme.surfaceVariant) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.SpaceEvenly) {
-                                Text(boundUp ?: values["up.$key"].orEmpty(), style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                                    modifier = Modifier.alpha(if (variant.showsUp) 1f else 0.38f),
-                                    textDecoration = TextDecoration.Underline.takeIf { boundUp == null && "up.$key" in follows },
-                                    color = if (boundUp != null) MaterialTheme.colorScheme.primary else Color.Unspecified)
-                                Text(key.uppercase(), style = MaterialTheme.typography.titleMedium)
-                                Text(boundDown ?: values["down.$key"].orEmpty(), style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                                    modifier = Modifier.alpha(if (variant.showsDown) 1f else 0.38f),
-                                    textDecoration = TextDecoration.Underline.takeIf { boundDown == null && "down.$key" in follows },
-                                    color = if (boundDown != null) MaterialTheme.colorScheme.primary else Color.Unspecified)
-                            }
-                        }
+                        // 和键盘、选择卡片、点键面板同一种画法（12-04）：上方角标右上、下方角标左下，动作名强调色。
+                        SettingsKeyFace(if (inputSettings.uppercaseKeyLabels) key.uppercase() else key,
+                            boundUp ?: values["up.$key"].orEmpty(), boundDown ?: values["down.$key"].orEmpty(),
+                            Modifier.weight(width(key).toFloat()).height(56.dp).testTag("symbol-editor-key:$key")
+                                .clickable(enabled = loaded && !busy) { editing = key; message = "" },
+                            mainSize = 18.sp, cornerSize = 10.sp,
+                            upperShown = variant.showsUp, lowerShown = variant.showsDown,
+                            upperAction = boundUp != null, lowerAction = boundDown != null,
+                            upperUnderline = boundUp == null && "up.$key" in follows,
+                            lowerUnderline = boundDown == null && "down.$key" in follows,
+                            cornerOpacity = inputSettings.cornerHintOpacity, selected = editing == key)
                     }
                     if (units < rowSlots - 1e-3) Spacer(Modifier.weight(((rowSlots - units) / 2).toFloat()))
                 }
             }
         }
-        if (merged == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { rowInput = true; message = "" }, enabled = loaded && !busy,
-                modifier = Modifier.testTag("symbol-row-input")) { Text("整排输入") }
-            OutlinedButton(onClick = { copying = true; message = "" }, enabled = loaded && !busy,
-                modifier = Modifier.testTag("symbol-copy")) { Text("从另一套复制") }
+        if (merged == null) {
+            // 这一套跟着下面「键上显示」里的数字行、上下角标开关走，和键盘上实际用的是同一套。
+            Text("正在编辑「${variant.label}」这一套。", modifier = Modifier.testTag("symbol-variant"),
+                style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { rowInput = true; message = "" }, enabled = loaded && !busy,
+                    modifier = Modifier.testTag("symbol-row-input")) { Text("整排输入") }
+                OutlinedButton(onClick = { copying = true; message = "" }, enabled = loaded && !busy,
+                    modifier = Modifier.testTag("symbol-copy")) { Text("从另一套复制") }
+            }
         }
+        if (message.isNotEmpty()) Text(message, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // 原在「按键与手势」「主题与外观 › 角标与气泡」的角标设置（12-04 搬来）：卡片里画的是这一套 A 键（14 键是 AS 键）的真实角标。
+        val sampleKey = boardRows.getOrNull(1)?.firstOrNull() ?: "a"
+        KeyEditorSettingsSections(Triple(if (inputSettings.uppercaseKeyLabels) sampleKey.uppercase() else sampleKey,
+            values["up.$sampleKey"].orEmpty(), values["down.$sampleKey"].orEmpty()), numberRow = merged == null)
     }
-    if (message.isNotEmpty()) Text(message, style = MaterialTheme.typography.bodySmall,
+    if (side != null && message.isNotEmpty()) Text(message, style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     }
     editing?.takeIf { side == null && loaded }?.let { key ->
-        KeySymbolDialog(key, values["up.$key"].orEmpty(), values["down.$key"].orEmpty(),
-            topGesture, bottomGesture, swipes.takeIf { merged == null },
+        KeySymbolDialog(key, tabName, values["up.$key"].orEmpty(), values["down.$key"].orEmpty(),
+            swipes.takeIf { merged == null },
+            // 滑行开着时字母键的滑动给了滑行，键自己的滑动动作不起作用（见 detectExclusiveKeyGestures 的 reserveDragForGlide）。
+            glideOwnsSwipes = (if (english) inputSettings.glideTyping else inputSettings.chineseGlideTyping) &&
+                inputSettings.cursorGesture != com.kingzcheung.xime.ui.keyboard.CursorGestureMode.KEYBOARD,
             // 长按输入时上方符号靠长按，滑动动作占的是空着的那个方向，不挡符号。
             upperSlot = LetterSwipeBindings.upperDirection(reverseSwipe)
                 .takeUnless { inputSettings.symbolInputMode == SymbolInputMode.LONG_PRESS },
@@ -420,12 +425,16 @@ internal fun QwertySymbolEditor(onBack: () -> Unit, initialTarget: String? = nul
 private val FOURTEEN = InputLayout.MERGED14.id
 
 /**
- * 点一个键弹出的小框：上方、下方两个符号，26 键另有滑动动作。点「完成」才写入，「取消」不改。
- * [swipes] 为 null 时（14 键、自建布局）不显示滑动动作。
+ * 点一个键从底部升起的面板（12-01 用户：原来压在页面中间的小框太丑；接着又问「真要人想改一个东西，能看得明白吗、能改得顺利吗」）。
+ * 按方向排：上方符号、下方符号那两下，再加上空着的方向，一行一个，每行右边写着现在做什么，点哪行就在那行里改。
+ * 上方、下方那两下在同一行里选「输入符号」或一个动作，二选一（原来符号和滑动动作分两处设，设了动作符号就不起作用，只能靠一行小字提醒）。
+ * 顶上的小键帽跟着改动实时变，角标位置和键盘上一样。点「完成」才写入，「取消」不改；改了还没保存时往下拉、点外面或返回，先问。
+ * [swipes] 为 null 时（14 键、自建布局）没有滑动动作，只改两个符号。[upperSlot] 为 null 表示上方符号靠长按（长按输入）。
  */
 @Composable
-private fun KeySymbolDialog(key: String, up: String, down: String, topGesture: String, bottomGesture: String,
-    swipes: Map<String, String>?, upperSlot: String?, lowerSlot: String,
+@OptIn(ExperimentalMaterial3Api::class)
+private fun KeySymbolDialog(key: String, subtitle: String, up: String, down: String,
+    swipes: Map<String, String>?, upperSlot: String?, lowerSlot: String, glideOwnsSwipes: Boolean = false,
     upShown: Boolean = true, downShown: Boolean = true, followUp: Boolean? = null, followDown: Boolean? = null,
     onDismiss: () -> Unit, onDone: (String, String, Map<String, String>?, Boolean?, Boolean?) -> Unit) {
     var upText by rememberSaveable(key) { mutableStateOf(up) }
@@ -434,40 +443,224 @@ private fun KeySymbolDialog(key: String, up: String, down: String, topGesture: S
     var upFollows by rememberSaveable(key) { mutableStateOf(followUp == true) }
     var downFollows by rememberSaveable(key) { mutableStateOf(followDown == true) }
     var swipeDraft by remember(key) { mutableStateOf(swipes) }
-    // 这个方向设了滑动动作时，对应的符号暂时用不上：写在框下，免得以为改了符号没反应。
-    fun shadowedBy(slot: String?): String? = slot?.let { swipeDraft?.get("${key.lowercase()}.$it") }
-        ?.let { "现在是「${LetterSwipeBindings.label(it)}」，清掉下面的滑动动作才输入符号" }
-    val upNote = shadowedBy(upperSlot)
-    val downNote = shadowedBy(lowerSlot)
+    val letter = key.lowercase()
     fun finish() = onDone(upText, downText, swipeDraft, upFollows.takeIf { followUp != null }, downFollows.takeIf { followDown != null })
     val changed = upText != up || downText != down || swipeDraft != swipes ||
         (followUp != null && upFollows != (followUp == true)) || (followDown != null && downFollows != (followDown == true))
+    fun bind(direction: String, binding: String) {
+        val current = swipeDraft ?: return
+        val slot = "$letter.$direction"
+        swipeDraft = if (binding.isEmpty()) current - slot else current + (slot to binding)
+    }
+    val directions = LetterSwipeBindings.directions
+    // 空着的方向：不输入上方、下方符号的那几下（左滑、右滑；长按输入时还有原来输入上方符号的那一滑）。
+    val freeDirections = if (swipeDraft == null) emptyList() else directions.keys.filter { it != upperSlot && it != lowerSlot }
+    val upperDirection = if (lowerSlot == "up") "down" else "up"
+    var open by rememberSaveable(key) { mutableStateOf("upper") }
     var leaving by remember(key) { mutableStateOf(false) }
-    AlertDialog(onDismissRequest = { if (changed) leaving = true else onDismiss() }, modifier = Modifier.testTag("symbol-editor-dialog"),
-        title = { Text(key.uppercase()) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = upText, onValueChange = { upText = it }, singleLine = true,
-                    label = { Text("上方（$topGesture）" + if (upShown) "" else "，键盘上不显示") }, placeholder = { Text("留空不放符号") },
-                    supportingText = upNote?.let { { Text(it) } },
-                    modifier = Modifier.fillMaxWidth().testTag("symbol-editor-up"))
-                if (followUp != null) FollowWidthRow(upText, upFollows, "symbol-editor-up-follow") { upFollows = it }
-                OutlinedTextField(value = downText, onValueChange = { downText = it }, singleLine = true,
-                    label = { Text("下方（$bottomGesture）" + if (downShown) "" else "，键盘上不显示") }, placeholder = { Text("留空不放符号") },
-                    supportingText = downNote?.let { { Text(it) } },
-                    modifier = Modifier.fillMaxWidth().testTag("symbol-editor-down"))
-                if (followDown != null) FollowWidthRow(downText, downFollows, "symbol-editor-down-follow") { downFollows = it }
-                swipeDraft?.let { current ->
-                    LetterSwipeEditor(key, current) { slot, binding ->
-                        swipeDraft = if (binding.isEmpty()) current - slot else current + (slot to binding)
+    val askFirst by rememberUpdatedState(changed)
+    // 拉下、点外面、返回都先过这里：改过就不关，弹「改的还没保存」。
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { target ->
+        if (target == SheetValue.Hidden && askFirst) { leaving = true; false } else true
+    })
+    val scope = rememberCoroutineScope()
+    // 万一某条关闭路径没走上面的检查、面板已经收下去：照样先问，选「接着改」再把面板升回来。
+    ModalBottomSheet(onDismissRequest = { if (changed) leaving = true else onDismiss() },
+        modifier = Modifier.windowInsetsPadding(SheetOuterInsets).testTag("symbol-editor-dialog"),
+        sheetState = sheetState, containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = sheetContentInsets) {
+        Column(Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // 和键盘上同一个规矩：上方那一滑设了动作，右上角写动作名；左右滑键面上不写。
+                    val draft = swipeDraft.orEmpty()
+                    val upperBound = LetterSwipeBindings.label(draft["$letter.$upperDirection"])
+                    val lowerBound = LetterSwipeBindings.label(draft["$letter.$lowerSlot"])
+                    SettingsKeyFace(key.uppercase(), upperBound ?: upText, lowerBound ?: downText,
+                        Modifier.size(width = 72.dp, height = 84.dp).testTag("symbol-editor-keycap"),
+                        mainSize = 26.sp, cornerSize = 13.sp, upperShown = upShown, lowerShown = downShown,
+                        upperAction = upperBound != null, lowerAction = lowerBound != null)
+                    Column(Modifier.padding(start = 14.dp)) {
+                        Text("${key.uppercase()} 键", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (swipeDraft != null) Text(
+                    if (glideOwnsSwipes) "滑行输入开着：字母键上的滑动都给了滑行，上方、下方符号长按选，这里的滑动动作要关掉滑行才起作用。"
+                    else "点一行修改。上方、下方符号那一行，输入符号和动作二选一。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (glideOwnsSwipes) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp))
+                Surface(Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Column {
+                        SymbolGestureRow("upper", upperSlot, "上方角标", upShown, upText, { upText = it },
+                            followUp?.let { upFollows }, { upFollows = it }, swipeDraft, letter, open == "upper",
+                            { open = if (open == "upper") "" else "upper" }, ::bind, "symbol-editor-up")
+                        SettingsRowDivider()
+                        SymbolGestureRow("lower", lowerSlot, "下方角标", downShown, downText, { downText = it },
+                            followDown?.let { downFollows }, { downFollows = it }, swipeDraft, letter, open == "lower",
+                            { open = if (open == "lower") "" else "lower" }, ::bind, "symbol-editor-down")
+                        freeDirections.forEach { direction ->
+                            SettingsRowDivider()
+                            FreeGestureRow(direction, swipeDraft.orEmpty()["$letter.$direction"].orEmpty(),
+                                open == direction, { open = if (open == direction) "" else direction }) { bind(direction, it) }
+                        }
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = { finish() }) { Text("完成") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } })
+            // 取消、完成钉在面板底部，内容再长也不用滚下去找。
+            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f).height(48.dp),
+                    shape = RoundedCornerShape(24.dp)) { Text("取消") }
+                Button(onClick = { finish() }, modifier = Modifier.weight(1f).height(48.dp).testTag("symbol-editor-done"),
+                    shape = RoundedCornerShape(24.dp)) { Text("完成") }
+            }
+        }
+    }
     if (leaving) UnsavedChangesDialog(onSave = { leaving = false; finish() }, onDiscard = { leaving = false; onDismiss() },
-        onKeepEditing = { leaving = false })
+        onKeepEditing = { leaving = false; scope.launch { sheetState.show() } })
+}
+
+/** 一行的抬头：左边哪个手势、它对应什么，右边现在做什么，再一个展开箭头。 */
+@Composable
+private fun GestureRowHeader(title: String, place: String, value: String, valueDim: Boolean, valueLarge: Boolean,
+    expanded: Boolean, tag: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(onClick = onClick).testTag(tag)
+        .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            if (place.isNotEmpty()) Text(place, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(value, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = if (valueLarge) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyMedium,
+            color = if (valueDim) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
+            modifier = Modifier.padding(start = 12.dp).widthIn(max = 160.dp))
+        Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp))
+    }
+}
+
+/**
+ * 输入上方或下方符号的那一下。[slot] 是那一滑的方向，null 表示靠长按（这时不能设动作）。
+ * 有滑动动作时（26 键）可以把这一下换成动作：选了动作就不输入符号，选回「输入符号」就清掉动作。
+ */
+@Composable
+private fun SymbolGestureRow(id: String, slot: String?, place: String, shown: Boolean, text: String, onText: (String) -> Unit,
+    follows: Boolean?, onFollows: (Boolean) -> Unit, swipes: Map<String, String>?, letter: String, expanded: Boolean,
+    onToggle: () -> Unit, bind: (String, String) -> Unit, tag: String) {
+    val binding = slot?.let { swipes?.get("$letter.$it") }.orEmpty()
+    val canBind = slot != null && swipes != null
+    GestureRowHeader(slot?.let { LetterSwipeBindings.directions[it] } ?: "长按",
+        place + if (shown) "" else "，键盘上不显示",
+        if (binding.startsWith("text:")) "输入「${binding.removePrefix("text:")}」"
+        else LetterSwipeBindings.actions[binding] ?: text.ifEmpty { "留空不放符号" },
+        valueDim = binding.isEmpty() && text.isEmpty(), valueLarge = binding.isEmpty() && text.isNotEmpty(),
+        expanded = expanded, tag = "symbol-gesture:$id", onClick = onToggle)
+    if (!expanded) return
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        if (canBind) {
+            val choices = buildMap {
+                put("", "输入符号")
+                // 以前在这个方向设过「输入文字」的照样认得，能看到、能改回符号。
+                if (binding.startsWith("text:")) put("text:", "输入文字")
+            }
+            SwipeChoiceChips(listOf(choices) + swipeActionGroups(), binding) { bind(slot!!, it) }
+        }
+        if (binding.isEmpty()) {
+            OutlinedTextField(value = text, onValueChange = onText, singleLine = true,
+                placeholder = { Text("留空不放符号") },
+                textStyle = MaterialTheme.typography.titleLarge,
+                trailingIcon = if (text.isEmpty()) null else {
+                    { IconButton(onClick = { onText("") }) { Icon(Icons.Default.Close, "清空") } }
+                },
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag(tag))
+            if (follows != null) Box(Modifier.padding(start = 16.dp, end = 12.dp)) {
+                FollowWidthRow(text, follows, "$tag-follow", onFollows)
+            }
+        } else if (binding.startsWith("text:")) SwipeTextField(binding) { bind(slot!!, it) }
+    }
+}
+
+/** 空着的方向（左滑、右滑等）：沿用原动作、输入文字或一个动作。左右滑键面上不写。 */
+@Composable
+private fun FreeGestureRow(direction: String, binding: String, expanded: Boolean, onToggle: () -> Unit,
+    bind: (String) -> Unit) {
+    GestureRowHeader(LetterSwipeBindings.directions.getValue(direction),
+        if (direction == "left" || direction == "right") "键上不显示" else "",
+        if (binding.startsWith("text:")) "输入「${binding.removePrefix("text:")}」"
+        else LetterSwipeBindings.actions[binding] ?: "沿用原动作",
+        valueDim = binding.isEmpty(), valueLarge = false, expanded = expanded,
+        tag = "symbol-gesture:$direction", onClick = onToggle)
+    if (!expanded) return
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        SwipeChoiceChips(listOf(mapOf("" to "沿用原动作", "text:" to "输入文字")) + swipeActionGroups(), binding, bind)
+        if (binding.startsWith("text:")) SwipeTextField(binding, bind)
+    }
+}
+
+/** 动作分两组：撤销到粘贴这几个编辑动作一组，其余一组。中间一条细线隔开，不另起组名。 */
+private fun swipeActionGroups(): List<Map<String, String>> {
+    val editActions = setOf("undo", "select_all", "copy", "cut", "paste")
+    return listOf(LetterSwipeBindings.actions.filterKeys { it in editActions },
+        LetterSwipeBindings.actions.filterKeys { it !in editActions })
+}
+
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun SwipeChoiceChips(groups: List<Map<String, String>>, binding: String, choose: (String) -> Unit) {
+    fun chosen(id: String) = when (id) {
+        "" -> binding.isEmpty()
+        "text:" -> binding.startsWith("text:")
+        else -> binding == id
+    }
+    groups.forEachIndexed { index, group ->
+        if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 12.dp), thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant)
+        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            group.forEach { (id, title) ->
+                val selected = chosen(id)
+                FilterChip(selected = selected, onClick = { if (!selected) choose(id) },
+                    label = { Text(title) },
+                    leadingIcon = if (selected) { { Icon(Icons.Default.Check, null, Modifier.size(18.dp)) } } else null,
+                    modifier = Modifier.testTag("symbol-swipe-action:${id.ifEmpty { "none" }}"))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SwipeTextField(binding: String, bind: (String) -> Unit) {
+    OutlinedTextField(value = binding.removePrefix("text:"), onValueChange = { bind("text:$it") },
+        label = { Text("滑动输入的文字") }, singleLine = true,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("symbol-swipe-text"))
+}
+
+/**
+ * 「自定义按键」页键盘图下面的两组（12-04 从「按键与手势」「主题与外观 › 角标与气泡」搬来，存的值不变）：
+ * 「怎么输入」角标用什么手势输入；「键上显示」数字行、上下角标画不画、角标多淡。
+ */
+@Composable
+private fun KeyEditorSettingsSections(cornerSample: Triple<String, String, String>, numberRow: Boolean) {
+    val context = LocalContext.current
+    val inputSettings = rememberKeyboardInputPreferences()
+    Spacer(Modifier.height(4.dp))
+    InputExperienceSettings(setOf(InputExperiencePart.SYMBOLS), "怎么输入", cornerSample = cornerSample)
+    SettingsSection(title = "键上显示", content = {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (numberRow) {
+                SymbolSwitchRow("数字行", "字母上方加一排数字", inputSettings.numberRow, "symbol-switch-number-row") {
+                    SettingsPreferences.setNumberRowEnabled(context, it) }
+                HorizontalDivider()
+            }
+            CornerHintVisibilitySettings()
+            HorizontalDivider()
+            CornerHintOpacitySetting()
+        }
+    })
 }
 
 /**
@@ -584,39 +777,4 @@ private fun SymbolRowPreview(row: List<String>, text: String) {
         }
         if (extra > 0) Text("多写了 $extra 格，最后 $extra 格不放", color = MaterialTheme.colorScheme.error)
     }
-}
-
-@Composable
-private fun LetterSwipeEditor(key: String, swipes: Map<String, String>, change: (String, String) -> Unit) {
-    var direction by rememberSaveable { mutableStateOf("left") }
-    var chooseDirection by remember { mutableStateOf(false) }
-    var chooseAction by remember { mutableStateOf(false) }
-    val slot = "$key.$direction"
-    val binding = swipes[slot].orEmpty()
-    Text("滑动动作", style = MaterialTheme.typography.labelLarge)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box {
-            OutlinedButton(onClick = { chooseDirection = true }) {
-                Text(LetterSwipeBindings.directions.getValue(direction))
-            }
-            DropdownMenu(chooseDirection, onDismissRequest = { chooseDirection = false }) {
-                LetterSwipeBindings.directions.forEach { (id, title) ->
-                    DropdownMenuItem(text = { Text(title) }, onClick = { direction = id; chooseDirection = false })
-                }
-            }
-        }
-        Box {
-            OutlinedButton(onClick = { chooseAction = true }) {
-                Text(LetterSwipeBindings.actions[binding] ?: if (binding.startsWith("text:")) "输入文字" else "沿用原动作")
-            }
-            DropdownMenu(chooseAction, onDismissRequest = { chooseAction = false }) {
-                (mapOf("" to "沿用原动作", "text:" to "输入文字") + LetterSwipeBindings.actions).forEach { (id, title) ->
-                    DropdownMenuItem(text = { Text(title) }, onClick = { change(slot, id); chooseAction = false })
-                }
-            }
-        }
-    }
-    if (binding.startsWith("text:")) OutlinedTextField(value = binding.removePrefix("text:"),
-        onValueChange = { change(slot, "text:$it") }, label = { Text("滑动输入的文字") }, singleLine = true,
-        modifier = Modifier.fillMaxWidth())
 }

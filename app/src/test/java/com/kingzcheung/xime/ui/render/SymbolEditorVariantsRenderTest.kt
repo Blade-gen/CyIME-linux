@@ -27,7 +27,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /**
- * 「按键符号」26 键页（用户 11-15）：页上三个开关切到哪种情形就编辑哪一套。设了 CYIME_RENDER_OUT 时另存截图。
+ * 「自定义按键」26 键页（用户 11-15）：「键上显示」里的三个开关切到哪种情形就编辑哪一套。设了 CYIME_RENDER_OUT 时另存截图。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], application = Application::class, qualifiers = "w420dp-h1400dp-xhdpi")
@@ -75,7 +75,7 @@ class SymbolEditorVariantsRenderTest {
         shot("symbol-editor-number-row-both")
 
         // 关掉下方角标：又是另一套。
-        rule.onNodeWithTag("symbol-switch-down").performScrollTo().performClick()
+        rule.onNodeWithTag("settings-search-anchor:下方角标提示").performScrollTo().performClick()
         waitForVariant(CornerVariant.NR_UP)
         shot("symbol-editor-number-row-up")
 
