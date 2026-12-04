@@ -1,10 +1,39 @@
 package com.kingzcheung.xime.clipboard
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
 
 class ClipboardDraftSaveTest {
+    @Test fun pendingAddIgnoresDoubleTapAndFailureAllowsRetryWithTheSameDraft() = runBlocking {
+        val form = ClipboardFormSubmission()
+        val pending = CompletableDeferred<ClipboardDraftSaveResult>()
+        var calls = 0
+        val add: suspend (String, String) -> ClipboardDraftSaveResult = { text, code ->
+            assertEquals(" 保留草稿\n", text)
+            assertEquals("sc", code)
+            calls++
+            pending.await()
+        }
+        suspend fun save(write: suspend (String, String) -> ClipboardDraftSaveResult) =
+            form.save(" 保留草稿\n", " sc ", null, write) { _, _, _ -> error("Unexpected edit") }
+        val first = async(start = CoroutineStart.UNDISPATCHED) { save(add) }
+        assertEquals(null, save(add))
+        assertEquals(1, calls)
+        pending.complete(ClipboardDraftSaveResult.FULL)
+        assertEquals(ClipboardDraftSaveResult.FULL, first.await())
+        assertEquals(ClipboardDraftSaveResult.FAILED, save { _, _ -> error("write failed") })
+        assertEquals(ClipboardDraftSaveResult.ACCEPTED, save { text, code ->
+            assertEquals(" 保留草稿\n", text)
+            assertEquals("sc", code)
+            ClipboardDraftSaveResult.ACCEPTED
+        })
+    }
+
     @Test fun blankDraftIsRejectedBeforeAnyStorageOperation() {
         for (id in listOf(null, 7L)) {
             val result = submitClipboardDraft(" \n\t", "code", id,

@@ -107,6 +107,7 @@ data class KeyboardCallbacks(
     val glideLeftContext: () -> String? get() = glide.glideLeftContext
     // T9Callbacks
     val t9LeftContext: () -> String? get() = t9.t9LeftContext
+    val onT9CommitIdleOne: (suspend () -> Boolean)? get() = t9.onT9CommitIdleOne
     val onT9UnconsumedDelete: (suspend (com.kingzcheung.xime.keyboard.RepeatInput?) -> Unit)? get() = t9.onT9UnconsumedDelete
     var onT9RefreshAfterPreeditEdit: (() -> Unit)?
         get() = t9.onT9RefreshAfterPreeditEdit
@@ -242,12 +243,15 @@ data class GlideCallbacks(
     val t9GlideComposition: () -> String = { "" },
     /** 滑行（九键、中文 26 键）按前文排序用的上文：光标前已上屏的字，正在组合时再接上组合里排第一的那句；null 表示未知。 */
     val glideLeftContext: () -> String? = { null },
+    val onCalibratedGlide: ((String, List<String>, Long?, com.kingzcheung.xime.glide.GlideEndpoints?) -> Unit)? = null,
 )
 
 /** 九键控制器和服务层之间的往来。见 [KeyboardCallbacks]。 */
 data class T9Callbacks(
     /** 九键组句和中文滑行选编码的上文：组合为空时光标前的已上屏文字；null 表示未知或正在组合。 */
     val t9LeftContext: () -> String? = { null },
+    /** 在原按键队列里提交空闲状态的 1，返回 false 时仍按分词键处理。 */
+    val onT9CommitIdleOne: (suspend () -> Boolean)? = null,
     val onT9UnconsumedDelete: (suspend (com.kingzcheung.xime.keyboard.RepeatInput?) -> Unit)? = null,
     var onT9RefreshAfterPreeditEdit: (() -> Unit)? = null,
     val onT9ReplaceFullPinyin: ((String) -> Unit)? = null,
@@ -352,7 +356,7 @@ data class CandidateMenuCallbacks(
     val onRequestExpandedCandidates: (() -> Unit)? = null,
     /** 收起的候选栏滑到最后几个：服务层把展开列表接到候选栏后面。 */
     val onExtendCandidateStrip: (() -> Unit)? = null,
-    /** 展开页打开了「单字」：服务层在已读候选里单字不够时接着往后读。 */
+    /** 展开页已开「单字」且列表将尽时，服务层从当前引擎偏移继续读。 */
     val onSingleCharFilterOn: (() -> Unit)? = null,
 )
 

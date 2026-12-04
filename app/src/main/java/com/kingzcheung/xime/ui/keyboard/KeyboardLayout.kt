@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.settings.DisplayMode
 import com.kingzcheung.xime.settings.ButtonLayout
+import com.kingzcheung.xime.settings.CustomKeyboardLayout
 import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.settings.swipeHandlerFor
 import com.kingzcheung.xime.keyboard.GestureAction
@@ -149,11 +150,19 @@ fun KeyboardLayout(
     val doublePinyinCorrection = LocalKeyboardInputPreferences.current.doublePinyinCorrection
     // 注音键帽是注音符号：按大千键码量键位（ZhuyinKeys.neighborGeometry），同样跟「邻键纠错」。
     val zhuyinNeighbors = !isAsciiMode && uiState.inputProfile.layout.kind == com.kingzcheung.xime.settings.LayoutKind.ZHUYIN
-    val geometry = remember(cfgVer, keyRows, neighborCorrection, doublePinyin, doublePinyinCorrection, uiState.currentSchemaId, splitKeyboard, zhuyinNeighbors) {
+    // 自建合并键布局（a、s 合一个键）：合并键上的字母也登记位置，邻键表才齐、才交给引擎（14 键用自己固定的表，不在这里）。
+    val spreadMergedKeys = !isAsciiMode && letterLayout?.mergedGroups?.isNotEmpty() == true &&
+        uiState.inputProfile.layout != com.kingzcheung.xime.settings.InputLayout.MERGED14
+    val schemeUsesSemicolon = remember(uiState.currentSchemaId, cfgVer) {
+        com.kingzcheung.xime.settings.DoublePinyinSchemes.find(uiState.currentSchemaId)?.usesSemicolon == true
+    }
+    val glideSemicolon = !isAsciiMode && doublePinyin && schemeUsesSemicolon
+    val geometry = remember(cfgVer, keyRows, neighborCorrection, doublePinyin, doublePinyinCorrection, uiState.currentSchemaId, splitKeyboard,
+        zhuyinNeighbors, spreadMergedKeys, glideSemicolon) {
         LetterGeometry({ encoded ->
             callbacks.onLetterNeighbors?.invoke(uiState.currentSchemaId,
                 com.kingzcheung.xime.keyboard.letterNeighborsForEngine(encoded, neighborCorrection, doublePinyin, doublePinyinCorrection))
-        }, if (zhuyinNeighbors) com.kingzcheung.xime.service.ZhuyinKeys.neighborGeometry else null)
+        }, if (zhuyinNeighbors) com.kingzcheung.xime.service.ZhuyinKeys.neighborGeometry else null, spreadMergedKeys, glideSemicolon)
     }
     DisposableEffect(geometry) {
         callbacks.onLetterNeighbors?.invoke(uiState.currentSchemaId, "")
@@ -174,9 +183,9 @@ fun KeyboardLayout(
         remember(candidateState) { { shiftTapTypesSeparator(true, candidateState.value.isComposing) } }
         else if (shiftApostrophe && candidateState != null)
         remember(candidateState) { { typingWord(candidateState.value.pendingEnglishText) } } else null
-    // 双拼键位提示（默认关）：双拼 26 键每个键写出 zh/ch/sh 和韵母，和双拼方案页的键位图一样；14 键、九键不显示。
-    // 自己排的合并键布局（一个键两个字母）也不显示：合并键写不下两个字母的提示，只有单字母键有会前后不一。
-    val dpKeyHints = if (doublePinyin && !isAsciiMode && !fourteenKey && keyRows.all { row -> row.all { it.length <= 1 } } &&
+    // 双拼键位提示（默认关）：双拼字母键盘每个键写出 zh/ch/sh 和韵母，和双拼方案页的键位图一样。设置写的是「用双拼时，按键上
+    // 显示声母和韵母」，以前 14 键和自建合并键布局不显示；现在合并键把两个字母的提示接起来写（[forKey]），字小了自动缩、分两行。
+    val dpKeyHints = if (doublePinyin && !isAsciiMode &&
         LocalKeyboardInputPreferences.current.doublePinyinKeyHints) remember(uiState.currentSchemaId, cfgVer) {
         com.kingzcheung.xime.settings.DoublePinyinSchemes.find(uiState.currentSchemaId)?.let { scheme ->
             // 自带键盘的双拼（乱序十七）键帽已经写着声母（Zh、HP），提示只写韵母，不在角上再写一遍 zh。
@@ -186,9 +195,6 @@ fun KeyboardLayout(
     // 「ing 放在 Shift 键上」（默认关）：第二排不补分号键（KeysConfigHelper.setSemicolonOnShift，KeyboardView 交给它），
     // 微软双拼打了声母等韵母时，左下角的 Shift 键换成 ing（SemicolonShiftKey）。
     val semicolonOnShift = LocalKeyboardInputPreferences.current.doublePinyinSemicolonOnShift
-    val schemeUsesSemicolon = remember(uiState.currentSchemaId, cfgVer) {
-        com.kingzcheung.xime.settings.DoublePinyinSchemes.find(uiState.currentSchemaId)?.usesSemicolon == true
-    }
     val ingOnShift = if (semicolonOnShift && schemeUsesSemicolon && doublePinyin && !isAsciiMode && !fourteenKey &&
         candidateState != null) remember(candidateState) {
         androidx.compose.runtime.derivedStateOf { awaitsDoublePinyinFinal(candidateState.value.inputText) }
@@ -275,11 +281,13 @@ fun KeyboardLayout(
     }
     val standardRowInset = overrideRowInset ?: letterRowGeometry?.middleRowInsetDp?.dp
     val standardRowEndInset = overrideRowInset ?: letterRowGeometry?.middleRowEndInsetDp?.dp
-    // geometry.shift_key：关掉时第三行不放 Shift（份数按 0 算），写了 weight 按它；默认照旧。
+    // 隐藏 Shift 优先。只覆盖当前布局手动调整的一侧，恢复默认即跟随方案和屏宽。
     val shiftKeyShown = geometryOverride?.shiftKeyEnabled != false
     val frameSideKeyWeight = letterRowGeometry?.outerKeyWeight ?: 1.4f
-    val letterSideKeyWeight = if (!shiftKeyShown) 0f else geometryOverride?.shiftKeyWeight ?: frameSideKeyWeight
-    val letterDeleteKeyWeight = geometryOverride?.deleteKeyWeight ?: letterRowGeometry?.deleteKeyWeight ?: 1.4f
+    val shiftOverride = letterLayout?.sideWidth(CustomKeyboardLayout.SHIFT) ?: geometryOverride?.shiftKeyWeight
+    val deleteOverride = letterLayout?.sideWidth(CustomKeyboardLayout.DELETE) ?: geometryOverride?.deleteKeyWeight
+    val letterSideKeyWeight = if (!shiftKeyShown) 0f else shiftOverride ?: frameSideKeyWeight
+    val letterDeleteKeyWeight = deleteOverride ?: letterRowGeometry?.deleteKeyWeight ?: 1.4f
     val letterBottomWeight = letterRowGeometry?.bottomLetterWeight ?: 7f
     val splitWeighted = letterLayout != null || fourteenKey
     val baseRow1 = keyRows.getOrElse(1) { listOf("a", "s", "d", "f", "g", "h", "j", "k", "l") }
@@ -487,9 +495,16 @@ fun KeyboardLayout(
                     runCatching {
                         val keyboard = com.kingzcheung.xime.glide.GlideLexicon.keyboard(keys)
                         if (chinese) {
-                            (if (left.isNullOrEmpty()) com.kingzcheung.xime.glide.GlideLexicon.chineseDecoder(glideContext, keyboard, doublePinyin).decode(xs, ys, limit = 1)
-                            else com.kingzcheung.xime.glide.GlideLexicon.decodeStroke(glideContext, keyboard, true, doublePinyin, xs, ys, left))
-                                .firstOrNull()?.word?.let { it to null }
+                            val calibrated = !left.isNullOrEmpty() && com.kingzcheung.xime.glide.GlideCalibration.enabled()
+                            val decoded = if (left.isNullOrEmpty())
+                                com.kingzcheung.xime.glide.GlideLexicon.chineseDecoder(glideContext, keyboard, doublePinyin).decode(xs, ys, limit = 1)
+                            else com.kingzcheung.xime.glide.GlideLexicon.decodeStroke(glideContext, keyboard, true, doublePinyin, xs, ys, left)
+                            val ranked = if (calibrated && decoded.size > 1)
+                                com.kingzcheung.xime.glide.GlideCalibration.rank(glideContext,
+                                    com.kingzcheung.xime.glide.GlideEndpoints(doublePinyin?.id ?: "full", keyboard,
+                                        xs.first(), ys.first(), xs.last(), ys.last(), decoded.first().word), decoded)
+                            else decoded
+                            ranked.firstOrNull()?.word?.let { it to null }
                         } else {
                             val candidates = com.kingzcheung.xime.glide.GlideLexicon.decoder(glideContext, keyboard).decode(xs, ys)
                             if (candidates.isEmpty()) null else {
@@ -536,10 +551,21 @@ fun KeyboardLayout(
         glideScope.launch {
             var handedOff = false
             try {
+            var contact: com.kingzcheung.xime.glide.GlideEndpoints? = null
             val candidates = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 // 词表读不出来时这一笔当没认出，不闪退（用户 11-12）。
-                com.kingzcheung.xime.glide.GlideLexicon.decodeStroke(glideContext,
-                    com.kingzcheung.xime.glide.GlideLexicon.keyboard(keys), chinese, doublePinyin, xs, ys, left)
+                val keyboard = com.kingzcheung.xime.glide.GlideLexicon.keyboard(keys)
+                val decoded = com.kingzcheung.xime.glide.GlideLexicon.decodeStroke(glideContext,
+                    keyboard, chinese, doublePinyin, xs, ys, left)
+                if (!chinese || decoded.isEmpty() || com.kingzcheung.xime.settings.IncognitoState.active) decoded
+                else {
+                    val sample = com.kingzcheung.xime.glide.GlideEndpoints(doublePinyin?.id ?: "full", keyboard,
+                        xs.first(), ys.first(), xs.last(), ys.last(), decoded.first().word)
+                    val ranked = com.kingzcheung.xime.glide.GlideCalibration.rank(glideContext, sample, decoded)
+                    contact = if (ranked === decoded) sample else com.kingzcheung.xime.glide.GlideEndpoints(
+                        doublePinyin?.id ?: "full", keyboard, xs.first(), ys.first(), xs.last(), ys.last(), ranked.first().word)
+                    ranked
+                }
             }
             if (candidates.isEmpty()) {
                 // 很短又认不出词：快打时手指一抖被当成了滑行，按点了起点那个键算，不吞这一下（用户 11-11）。
@@ -555,8 +581,12 @@ fun KeyboardLayout(
             }
             viewModel.onCharacterTyped()
             if (chinese) {
-                kotlinx.coroutines.withContext(inputContext) { callbacks.onGlideCode?.invoke(candidates.first().word,
-                    com.kingzcheung.xime.glide.chineseGlideAlternatives(candidates), heldPreview) }
+                kotlinx.coroutines.withContext(inputContext) {
+                    val alternatives = com.kingzcheung.xime.glide.chineseGlideAlternatives(candidates)
+                    val calibrated = callbacks.glide.onCalibratedGlide
+                    if (calibrated != null) calibrated(candidates.first().word, alternatives, heldPreview, contact)
+                    else callbacks.onGlideCode?.invoke(candidates.first().word, alternatives, heldPreview)
+                }
                 handedOff = true
                 return@launch
             }
@@ -573,7 +603,10 @@ fun KeyboardLayout(
     LaunchedEffect(glideEnabled, chineseGlide) {
         if (glideEnabled) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching {
-                if (chineseGlide) com.kingzcheung.xime.glide.GlideLexicon.pinyin(glideContext)
+                if (chineseGlide) {
+                    com.kingzcheung.xime.glide.GlideCalibration.warm(glideContext)
+                    com.kingzcheung.xime.glide.GlideLexicon.pinyin(glideContext)
+                }
                 else {
                     com.kingzcheung.xime.glide.GlideLexicon.words(glideContext)
                     com.kingzcheung.xime.glide.GlideLexicon.bigrams(glideContext)
@@ -855,9 +888,9 @@ fun KeyboardLayout(
                                 keyBackgroundColor = keyBackgroundColor.copy(alpha = 0.5f),
                                 specialKeyBackgroundColor = specialKeyBackgroundColor.copy(alpha = 0.5f),
                                 keyboardBackgroundColor = keyboardBackgroundColor,
-                                sideKeyWeight = if (!shiftKeyShown) 0f else geometryOverride?.shiftKeyWeight
+                                sideKeyWeight = if (!shiftKeyShown) 0f else shiftOverride
                                     ?: if (letterRowGeometry != null) letterSideKeyWeight else 1.2f,
-                                endKeyWeight = geometryOverride?.deleteKeyWeight
+                                endKeyWeight = deleteOverride
                                     ?: if (letterRowGeometry != null) letterDeleteKeyWeight else 1.2f,
                                 letterWeight = letterBottomWeight,
                                 splitAt = splitAt2, splitGap = splitGapDp,

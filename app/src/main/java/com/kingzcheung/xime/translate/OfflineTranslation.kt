@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * 离线翻译：Mozilla Firefox 翻译模型（Firefox Translations / Bergamot 项目训练，int8 量化），
  * 手机上用 slimt 引擎（libcytranslate.so）翻，不联网。每个方向一个模型，在「扩展 › 模型」下载。
  *
- * 模型条目（文件、哈希、下载地址）在 BuiltinModelCatalog（translate-zh-en、translate-en-zh）。
+ * 模型条目在 BuiltinModelCatalog。中日互译用两个本机方向串联，共用已安装的中英模型。
  */
 object OfflineTranslation {
     private const val TAG = "OfflineTranslation"
@@ -33,10 +33,25 @@ object OfflineTranslation {
             "vocab.zhen.spm", "vocab.zhen.spm", "lex.50.50.zhen.s2t.bin"),
         Direction("en", "zh", "translate-en-zh", "model.enzh.intgemm.alphas.bin",
             "srcvocab.enzh.spm", "trgvocab.enzh.spm", "lex.50.50.enzh.s2t.bin"),
+        Direction("en", "ja", "translate-en-ja", "model.enja.intgemm.alphas.bin",
+            "srcvocab.enja.spm", "trgvocab.enja.spm", "lex.50.50.enja.s2t.bin"),
+        Direction("ja", "en", "translate-ja-en", "model.jaen.intgemm.alphas.bin",
+            "vocab.jaen.spm", "vocab.jaen.spm", "lex.50.50.jaen.s2t.bin"),
     )
 
     internal fun direction(from: String, to: String): Direction? =
         directions.firstOrNull { it.from == from.lowercase() && it.to == to.lowercase() }
+
+    internal fun route(from: String, to: String): List<Direction>? {
+        if (from.equals(to, ignoreCase = true)) return null
+        direction(from, to)?.let { return listOf(it) }
+        return listOf(direction(from, "en") ?: return null, direction("en", to) ?: return null)
+    }
+
+    internal fun runRoute(steps: List<Direction>, text: String, translate: (Direction, String) -> String): String =
+        steps.fold(text) { input, step ->
+            translate(step, input).also { check(it.isNotBlank()) { "离线翻译没有结果" } }
+        }
 
     /** 用完不关会一直占着内存：最后一次翻译后这么久没再用就关掉引擎（模型文件映射一起释放）。 */
     private const val IDLE_CLOSE_MS = 60_000L
@@ -68,18 +83,32 @@ object OfflineTranslation {
     }
 
     fun status(context: Context, from: String, to: String): OfflineTranslateStatus {
-        val direction = direction(from, to) ?: return OfflineTranslateStatus(OfflineTranslateHostApi.STATE_UNSUPPORTED)
-        val model = ModelManager.getModel(direction.modelId) ?: return OfflineTranslateStatus(OfflineTranslateHostApi.STATE_UNSUPPORTED)
-        val sizeMb = ((model.files.sumOf { it.sizeBytes } + 512 * 1024) / (1024 * 1024)).toInt()
+        val steps = route(from, to) ?: return OfflineTranslateStatus(OfflineTranslateHostApi.STATE_UNSUPPORTED)
         if (!OfflineTranslatorNative.load())
             return OfflineTranslateStatus(OfflineTranslateHostApi.STATE_UNSUPPORTED, reason = unsupportedReason(context))
-        if (ModelManager.isModelDownloaded(context, model)) return OfflineTranslateStatus(OfflineTranslateHostApi.STATE_READY, sizeMb = sizeMb)
-        val downloading = ModelManager.downloadStates.value[model.id] as? ModelDownloadState.Downloading
-        if (downloading != null) {
-            return OfflineTranslateStatus(OfflineTranslateHostApi.STATE_DOWNLOADING,
-                (downloading.progress * 100).toInt().coerceIn(0, 100), sizeMb)
+        val states = ModelManager.downloadStates.value
+        return routeStatus(steps.map { step ->
+            val model = ModelManager.getModel(step.modelId) ?: return OfflineTranslateStatus(OfflineTranslateHostApi.STATE_UNSUPPORTED)
+            val bytes = model.files.sumOf { it.sizeBytes }
+            val downloading = states[model.id] as? ModelDownloadState.Downloading
+            Part(bytes, ModelManager.isModelDownloaded(context, model), downloading?.progress)
+        })
+    }
+
+    internal data class Part(val bytes: Long, val installed: Boolean, val progress: Float?)
+
+    internal fun routeStatus(parts: List<Part>): OfflineTranslateStatus {
+        val pending = parts.filterNot { it.installed }
+        fun size(items: List<Part>) = ((items.sumOf { it.bytes } + 512 * 1024) / (1024 * 1024)).toInt()
+        if (pending.isEmpty()) return OfflineTranslateStatus(OfflineTranslateHostApi.STATE_READY, sizeMb = size(parts))
+        // A failed or unstarted step must remain retryable while another step is downloading.
+        val missing = pending.filter { it.progress == null }
+        if (missing.isNotEmpty()) return OfflineTranslateStatus(OfflineTranslateHostApi.STATE_MISSING, sizeMb = size(missing))
+        val done = parts.sumOf { part ->
+            if (part.installed) part.bytes else (part.bytes * part.progress!!.coerceIn(0f, 1f)).toLong()
         }
-        return OfflineTranslateStatus(OfflineTranslateHostApi.STATE_MISSING, sizeMb = sizeMb)
+        return OfflineTranslateStatus(OfflineTranslateHostApi.STATE_DOWNLOADING,
+            (100L * done / parts.sumOf { it.bytes }.coerceAtLeast(1L)).toInt().coerceIn(0, 100), size(pending))
     }
 
     /**
@@ -95,11 +124,12 @@ object OfflineTranslation {
     }
 
     fun download(context: Context, from: String, to: String): String? {
-        val direction = direction(from, to) ?: return "离线翻译没有这个方向"
+        val steps = route(from, to) ?: return "离线翻译没有这个方向"
         if (!OfflineTranslatorNative.load()) return "用不了离线翻译：${unsupportedReason(context)}"
-        val model = ModelManager.getModel(direction.modelId) ?: return "离线翻译没有这个方向"
-        if (ModelManager.isModelDownloaded(context, model)) return null
-        ModelManager.downloadModelInBackground(context, model)
+        val models = steps.map { ModelManager.getModel(it.modelId) ?: return "离线翻译没有这个方向" }
+        for (model in models) {
+            if (!ModelManager.isModelDownloaded(context, model)) ModelManager.downloadModelInBackground(context, model)
+        }
         return null
     }
 
@@ -109,11 +139,11 @@ object OfflineTranslation {
     @Volatile private var cancelledId = -1
 
     fun translate(context: Context, text: String, from: String, to: String, listener: OfflineTranslateListener): Int {
-        val direction = direction(from, to)
+        val steps = route(from, to)
         val failure = when {
-            direction == null -> "离线翻译没有这个方向"
+            steps == null -> "离线翻译没有这个方向"
             !OfflineTranslatorNative.load() -> "用不了离线翻译：${unsupportedReason(context)}"
-            !ModelManager.isModelDownloaded(context, direction.modelId) -> "离线翻译模型还没下载"
+            steps.any { !ModelManager.isModelDownloaded(context, it.modelId) } -> "离线翻译模型还没下载"
             else -> null
         }
         if (failure != null) {
@@ -128,11 +158,13 @@ object OfflineTranslation {
             if (id != newestId || id == cancelledId) return@execute
             idleClose?.cancel(false)
             val result = runCatching {
-                val handle = engineFor(app, direction!!)
-                OfflineTranslatorNative.nativeTranslate(handle, text)
+                runRoute(steps!!, text) { step, input ->
+                    check(id == newestId && id != cancelledId) { "翻译已取消" }
+                    OfflineTranslatorNative.nativeTranslate(engineFor(app, step), input)
+                }
             }
             idleClose = worker.schedule({ closeEngine() }, IDLE_CLOSE_MS, TimeUnit.MILLISECONDS)
-            if (id == cancelledId) return@execute
+            if (id != newestId || id == cancelledId) return@execute
             result.onSuccess { listener.onDone(it) }.onFailure { error ->
                 FileLogger.w(TAG, "离线翻译失败", error)
                 // 引擎出错就整个关掉，下次重开（模型文件被删、被换掉时）

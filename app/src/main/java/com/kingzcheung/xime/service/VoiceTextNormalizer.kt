@@ -6,6 +6,8 @@ import com.kingzcheung.xime.settings.InputLanguage
 private val dictatedPunctuation = Regex(" *(逗号|句号|问号|感叹号|叹号) *")
 /** With model marks kept, a dictated mark replaces the marks the model put right next to it. */
 private val dictatedWithMarks = Regex("[，。？！、；：]*\\s*(逗号|句号|问号|感叹号|叹号)\\s*[，。？！、；：]*")
+// “句号这个符号”是在说标点的名字。不要连同模型在它前后加的标点一起吃掉。
+private val punctuationNameSuffix = Regex("""\s*(?:[，,]\s*)?(?:这(?:一)?个(?:标点|符号|词)|这两个字|的(?:用法|写法|含义))""")
 
 /**
  * Which of the model's marks 自动加标点 keeps; a dropped kind becomes spacing. Dictated marks always stay.
@@ -52,7 +54,9 @@ internal fun normalizeVoiceText(text: String, language: InputLanguage = InputLan
     val clean = cleanSpeechText(text, keepMarks).let { if (keepMarks) dropMarks(it, marks) else it }
     if (language != InputLanguage.CHINESE) return clean
     val punctuated = (if (keepMarks) dictatedWithMarks else dictatedPunctuation).replace(clean) {
-        when (it.groupValues[1]) {
+        val name = it.groups[1]!!
+        if (punctuationNameSuffix.matchesAt(clean, name.range.last + 1)) it.value
+        else when (name.value) {
             "逗号" -> "，"
             "句号" -> "。"
             "问号" -> "？"
@@ -82,4 +86,10 @@ internal fun withoutCjkSpaces(text: String): String = buildString {
         if (left != null && right != null && !isCjkText(left) && !isCjkText(right)) append(' ')
         i = next
     }
+}
+
+/** 先按用户设置接好原文，再让繁体词表识别横跨分段的姓名。 */
+internal fun formatVoiceScript(text: String, keepPauseSpaces: Boolean, traditional: ((String) -> String)?): String {
+    val spaced = if (keepPauseSpaces) text else withoutCjkSpaces(text)
+    return traditional?.invoke(spaced) ?: spaced
 }

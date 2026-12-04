@@ -63,6 +63,7 @@ fun InlineSuggestionView(
                 AndroidView(
                     factory = { view },
                     modifier = Modifier.fillMaxHeight().then(widthLimit),
+                    onRelease = { it.showSurface(false) },
                     update = { it.showSurface(shown) },
                 )
             }

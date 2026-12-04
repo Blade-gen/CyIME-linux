@@ -60,7 +60,9 @@ public final class LearnedSentenceProbe {
       if (!e.nativeProcessKey(c, 0)) throw new Exception("unhandled key " + c + " in " + keys);
       if (t9) e.nativeT9FlushRimeInput();
       e.nativeInspectCandidates(5);
-      keyNanos.add(System.nanoTime() - t);
+      long elapsed = System.nanoTime() - t;
+      keyNanos.add(elapsed);
+      RimeEngine.waitForKeyInterval(t, 50);
     }
     // The pause after the last key, as on the phone: nine keys finish their refinement, the others take the pause step.
     if (t9) {

@@ -135,4 +135,56 @@ val prepareStrokeDictionary by tasks.registering {
         File(root, "stroke_phrase.dict.yaml").writeText(table.toString())
     }
 }
-tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(prepareStrokeDictionary) }
+// 叠写误拆的整字备选。两个部件的拼音和笔顺都须对上，重码不猜。手机只读结果，不在手写时扫描大字表。
+val prepareHandwritingParts by tasks.registering {
+    dependsOn(prepareStrokeDictionary, "prepareChineseDictionaries")
+    val ice = layout.buildDirectory.dir("generated/chinese-assets/rime_ice").get().asFile
+    val standard = file("data/cyime_standard_chars.tsv")
+    val rare = File(ice, "cyime_rare.txt")
+    val strokes = strokeAssetRoot.get().file("stroke.dict.yaml").asFile
+    val radicals = File(ice, "radical_pinyin.dict.yaml")
+    val output = layout.buildDirectory.file("generated/stroke-assets/handwriting/hanzi_parts.tsv").get().asFile
+    inputs.files(standard, rare, strokes, radicals)
+    outputs.file(output)
+    doLast {
+        // 只补中文基本区和扩展 A。补充平面的字另需检查设备字形。
+        fun singles(table: File, visit: (String, String) -> Unit) = table.forEachLine { line ->
+            if (line.getOrNull(1) == '\t' && line[0] != '#') {
+                visit(line.take(1), line.substringAfter('\t').substringBefore('\t'))
+            }
+        }
+        val allowed = HashSet<String>()
+        val readings = HashMap<String, List<String>>()
+        singles(standard) { ch, codes -> allowed += ch; readings[ch] = codes.split(' ') }
+        singles(rare) { ch, _ -> allowed += ch }
+        val codes = HashMap<String, MutableSet<String>>()
+        val parts = HashMap<String, MutableSet<String>>()
+        singles(strokes) { ch, code ->
+            if (ch in allowed) {
+                codes.getOrPut(ch) { HashSet() }.add(code)
+                for (py in readings[ch].orEmpty()) parts.getOrPut("$code:$py") { HashSet() }.add(ch)
+            }
+        }
+        val combined = sortedMapOf<String, String>()
+        singles(radicals) { ch, reading ->
+            val py = reading.split('\'')
+            if (py.size == 2) for (code in codes[ch].orEmpty()) {
+                // 两段各至少两笔，避免随便一横一竖就拼出字来。
+                for (i in 2..code.length - 2) {
+                    val left = parts[code.take(i) + ":" + py[0]] ?: continue
+                    val right = parts[code.drop(i) + ":" + py[1]] ?: continue
+                    for (a in left) for (b in right) {
+                        val key = "$a$b\t$i\t${code.length - i}"
+                        combined.merge(key, ch) { prev, next -> if (prev == next) prev else "" }
+                    }
+                }
+            }
+        }
+        check(combined["火召\t4\t5"] == "炤" && combined["吉吉\t6\t6"] == "喆")
+        output.parentFile.mkdirs()
+        output.bufferedWriter().use { out ->
+            for ((key, ch) in combined) if (ch.isNotEmpty()) out.appendLine("$key\t$ch")
+        }
+    }
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(prepareHandwritingParts) }

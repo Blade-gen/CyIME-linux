@@ -19,6 +19,7 @@ sealed interface CandidateBarState {
         val comments: List<String> = emptyList(),
         val hasMore: Boolean = false,
         val highlightIndex: Int = -1,
+        val deletionRecovery: Boolean = false,
     ) : CandidateBarState
 
     data class EnglishCandidates(
@@ -60,6 +61,7 @@ sealed interface CandidateBarState {
             hardwareHighlightIndex: Int? = null,
             associationHighlightIndex: Int? = null,
             expandAssociations: Boolean = true,
+            deletionRecovery: Boolean = false,
         ): CandidateBarState {
             val hasCandidates = candidates.isNotEmpty()
             val hasAssociations = associationCandidates.isNotEmpty()
@@ -83,7 +85,8 @@ sealed interface CandidateBarState {
                 !isComposing && !hasInput && hasAssociations && !hasCandidates ->
                     AssociationOnly(
                         candidates = associationCandidates,
-                        hasMore = expandAssociations && associationCandidates.size > 1,
+                        hasMore = !deletionRecovery && expandAssociations && associationCandidates.size > 1,
+                        deletionRecovery = deletionRecovery,
                         highlightIndex = hardwareHighlightIndex ?: associationHighlightIndex ?: -1,
                     )
                 hasCandidates || hasInput ->

@@ -110,4 +110,22 @@ class ClipboardSensitiveTest {
         val kept = listOf(ClipboardItem(3, "Abc-123-示例", sensitive = true))
         assertEquals(ClipboardPasteMode.PRIVATE, clipboardPasteMode("Abc-123-示例", kept))
     }
+
+    @Test fun recopyCannotRevealOrRewriteAGroupedPassword() = runBlocking {
+        val saved = "  分组口令  "
+        val id = dao.addToGroup(saved, "code", 1_000L)
+        dao.setSensitive(id, true)
+        dao.upsert(saved.trim(), 2_000L, "fzkl")
+        val record = all().single()
+        assertEquals(id, record.id)
+        assertEquals(saved, record.text)
+        assertTrue(record.grouped && record.sensitive)
+        assertEquals("", record.searchKey)
+        assertTrue(dao.search(ClipboardSearch.likePattern("口令"), 20).isEmpty())
+        dao.unmarkGrouped(listOf(id))
+        dao.upsert(saved.trim(), 3_000L, "fzkl")
+        val ordinary = all().single()
+        assertFalse(ordinary.sensitive)
+        assertEquals(saved.trim(), ordinary.text)
+    }
 }

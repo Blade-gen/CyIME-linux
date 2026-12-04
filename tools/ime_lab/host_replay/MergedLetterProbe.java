@@ -5,19 +5,43 @@ import java.util.Arrays;
 /** Exercises the deployed prism, including mixed exact letters and ambiguous taps. */
 public final class MergedLetterProbe {
   public static void main(String[] args) throws Exception {
-    System.load(new File(args[0], "librime_jni.so").getAbsolutePath());
-    File logs = new File(args[1], "logs");
+    RimeEngine.loadReplayLibrary(args[0]);
+    // An optional separate user directory exercises already deployed, read-only dictionaries.
+    boolean prebuilt = args.length > 3;
+    String user = prebuilt ? args[3] : args[1];
+    File logs = new File(user, "logs");
     if (!logs.isDirectory() && !logs.mkdirs()) throw new Exception("cannot create native log directory");
     RimeEngine e = new RimeEngine();
-    e.nativeInitialize(args[1], args[1]);
+    e.nativeInitialize(user, args[1]);
     try {
-      e.nativeStartMaintenance(true);
+      if (!prebuilt) e.nativeStartMaintenance(true);
       long until = System.currentTimeMillis() + 180000;
       while (e.nativeIsMaintaining()) {
         if (System.currentTimeMillis() > until) throw new Exception("deployment timeout");
         Thread.sleep(100);
       }
       if (!e.nativeCreateSession()) throw new Exception("session unavailable");
+      if (args.length > 2 && args[2].equals("--initials")) {
+        initials(e);
+        return;
+      }
+      // Each deployed layout supplies its real pair of initial keys, e.g.
+      // pinyin_14jian:Tm, pinyin_17jian:ym or a custom TY/NM layout:tn.
+      if (args.length > 2 && args[2].equals("--initial-pairs")) {
+        require(args.length > 4, "expected user directory and schema:code pairs");
+        for (int i = 4; i < args.length; ++i) {
+          String[] pair = args[i].split(":", 2);
+          require(pair.length == 2, "expected schema:code");
+          initialPair(e, pair[0], pair[1]);
+        }
+        return;
+      }
+      if (args.length > 2 && args[2].equals("--boundary")) {
+        lockedBoundary(e);
+        partialReadings(e);
+        selection(e, "double_pinyin_flypy", "lo", "lo", "luo");
+        return;
+      }
       if (args.length > 2 && args[2].equals("--single-key")) {
         for (String schema : new String[]{"pinyin_14jian", "double_pinyin_flypy_14jian"}) {
           reset(e, schema, "A");
@@ -59,6 +83,7 @@ public final class MergedLetterProbe {
       exactLetter(e);
       confirmedPrefix(e);
       lockedBoundary(e);
+      partialReadings(e);
       delimiterAndIncompletePrefix(e);
       invalidation(e);
       chainedChoices(e);
@@ -92,8 +117,76 @@ public final class MergedLetterProbe {
     e.nativeProcessKey(0xff1b, 0);
     if (!e.nativeSwitchSchema(schema)) throw new Exception("schema unavailable: " + schema);
     e.nativeSetOption("ascii_mode", false);
-    for (char c : code.toCharArray()) if (!e.nativeProcessKey(c, 0)) throw new Exception("unhandled key " + c);
+    for (char c : code.toCharArray()) {
+      e.beginReplayKey();
+      if (!e.nativeProcessKey(c, 0)) throw new Exception("unhandled key " + c);
+    }
     require(code.equals(e.nativeGetInput()), "raw input changed before selection");
+  }
+
+  static void initials(RimeEngine e) throws Exception {
+    for (String raw : new String[]{"ym", "y'm"}) {
+      reset(e, "rime_ice", raw);
+      System.out.println(raw + " " + firstWords(e) + " rail=" + Arrays.toString(e.nativePinyinSyllableOptions()));
+      for (String reading : new String[]{"ye", "yao", "yi", "yu"}) {
+        String[] edge = option(e, reading);
+        require(edge[2].equals("0") && Integer.parseInt(edge[3]) == raw.length() - 1, "wrong initial span");
+      }
+      choose(e, "ye");
+      require(Integer.parseInt(option(e, "mei")[2]) == raw.length() - 1, "m options did not follow y");
+      choose(e, "mei");
+      require(firstWords(e).contains("也没"), "missing 也没 for ye + mei: " + firstWords(e));
+      require(e.nativeUndoPinyinSyllable(raw, "rime_ice"), "cannot undo mei");
+      require(e.nativeUndoPinyinSyllable(raw, "rime_ice"), "cannot undo ye");
+      choose(e, "yao");
+      require(Arrays.stream(e.nativeInspectCandidates(500)).anyMatch(row -> row[0].equals("要")),
+          "no single-character 要 after selecting yao");
+    }
+    reset(e, "rime_ice", "y");
+    choose(e, "ye");
+    for (char c : "'m".toCharArray()) {
+      e.beginReplayKey();
+      require(e.nativeProcessKey(c, 0), "cannot extend a chosen initial");
+    }
+    require(option(e, "mei")[2].equals("2"), "appended delimiter hid m");
+    choose(e, "mei");
+    reset(e, "rime_ice", "yi");
+    option(e, "yi");
+    for (String row : e.nativePinyinSyllableOptions())
+      require(!row.split("\\t")[1].equals("yao"), "initial buried a complete spelling");
+    reset(e, "rime_ice", "zh");
+    require(option(e, "zhong")[3].equals("2"), "zh split into z+h");
+    choose(e, "zhong");
+    reset(e, "rime_ice", "xianm");
+    choose(e, "xia");
+    choose(e, "ni");
+    choose(e, "men");
+    require(e.nativePinyinSyllablesChosen() == 3, "xian hid the n+m suffix after xia");
+    System.out.println("PASS initials: ym, y'm, undo, single characters, complete spelling, zh and xia+n+m");
+  }
+
+  static void initialPair(RimeEngine e, String schema, String raw) throws Exception {
+    reset(e, schema, raw);
+    if (raw.startsWith("T")) option(e, "ta");
+    choose(e, "ye");
+    require(Integer.parseInt(option(e, "mei")[2]) == raw.length() - 1, "wrong m span for " + raw);
+    choose(e, "mei");
+    require(firstWords(e).contains("也没"), "lost 也没 for " + schema + " " + raw);
+    require(e.nativeUndoPinyinSyllable(raw, schema) && e.nativeUndoPinyinSyllable(raw, schema),
+        "failed to undo both readings");
+    choose(e, "yao");
+    require(Arrays.stream(e.nativeInspectCandidates(500)).anyMatch(row -> row[0].equals("要")),
+        "missing 要 after reselecting yao for " + schema + " " + raw);
+    System.out.println("PASS initial pair " + schema + " " + raw);
+  }
+
+  static void partialReadings(RimeEngine e) throws Exception {
+    for (String raw : new String[]{"Tm", "T'm", "ym"}) initialPair(e, "pinyin_14jian", raw);
+    reset(e, "double_pinyin_flypy", "y");
+    choose(e, "ye");
+    require(firstWords(e).contains("也"), "missing single character after completion");
+    initialPair(e, "double_pinyin_flypy", "y'm");
+    System.out.println("PASS 14-key grouped, delimited and exact initials; double-pinyin completion");
   }
 
   /** Readings chosen so far; the rail itself moves on to the next syllable after a choice. */
@@ -133,6 +226,9 @@ public final class MergedLetterProbe {
       // syllable IDs. This contract constrains Chinese phonetic candidates.
       if (row.length < 9 || row[8].isEmpty() || !row[5].equals(value[2]) ||
           !row[0].codePoints().anyMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN)) continue;
+      // e.g. zh -> 找bug (cyime_cn_en's zhaobug completion) uses the table's own code IDs.
+      if (row[2].equals("completion") && row[0].chars().anyMatch(c ->
+          (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) continue;
       found = true;
       require(row[8].split(",")[0].equals(value[0]),
           "candidate escaped selected pronunciation " + reading + ": " + Arrays.toString(row));
@@ -195,6 +291,7 @@ public final class MergedLetterProbe {
   static void lockedBoundary(RimeEngine e) throws Exception {
     reset(e, "pinyin_14jian", "BU");
     choose(e, "ni");
+    e.beginReplayKey();
     e.nativeProcessKey('n', 0);
     require(e.nativeGetInput().equals("BUn"), "boundary test lost original grouped code");
     assertConstrained(e, "ni");

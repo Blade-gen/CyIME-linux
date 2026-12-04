@@ -19,6 +19,27 @@ class OverlappedHandwritingRecognizerTest {
 
     private fun cand(ch: String, score: Float) = listOf(HandwritingCandidate(ch, score))
 
+    @Test fun `保留真实连写首选并复用整字推理但明确换字时不附整字`() {
+        // 既有「我们」连写样本的整字首选为「戕」0.324，降低合并阈值会把两字吞掉。
+        var wholeCalls = 0
+        val recognizer = OverlappedHandwritingRecognizer()
+        fun recognize(gaps: List<Long>) = recognizer.recognize(strokesOf(8), gaps) { seg, _ ->
+            when (seg.size) {
+                8 -> { wholeCalls++; cand("戕", .324f) }
+                4 -> cand(if (seg.first().first().second == 0f) "我" else "们", .91f)
+                else -> emptyList()
+            }
+        }.segments
+        val continuous = recognize(emptyList())
+        assertEquals(listOf("我", "们"), continuous.map { it.candidates.first().char })
+        assertTrue(continuous.first().wholeCandidates.isEmpty())
+        assertEquals("戕", continuous.last().wholeCandidates.single().char)
+        assertEquals(1, wholeCalls)
+        val paused = recognize(listOf(0, 80, 80, 80, 900, 80, 80, 80))
+        assertEquals(listOf("我", "们"), paused.map { it.candidates.first().char })
+        assertTrue(paused.all { it.wholeCandidates.isEmpty() })
+    }
+
     @Test fun `弱候选且没有换字停顿时不把单字拆成多个字`() {
         val result = OverlappedHandwritingRecognizer().recognize(strokesOf(4), listOf(0, 180, 180, 180)) { segment, _ ->
             if (segment.size == 4) cand("中", .08f) else cand("一", .22f)

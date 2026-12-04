@@ -170,6 +170,7 @@ internal fun rememberImeKeyboardCallbacks(
                 // ImeSessionController/updateUIWithResult 的在途回填校验）。
                 service.candidateState.value = service.candidateState.value.copy(
                     associationCandidates = emptyList(),
+                    deletionRecovery = emptyList(),
                     pendingEnglishText = ""
                 )
             },
@@ -265,6 +266,7 @@ internal fun rememberImeKeyboardCallbacks(
                     // 「语音转文本」总开关关着：屏幕键盘也不开麦，与物理键盘 Alt+H 同一句提示。
                     android.widget.Toast.makeText(service, "请先在设置中启用语音输入", android.widget.Toast.LENGTH_SHORT).show()
                 } else if (!service.uiState.value.isVoiceMode && !service.editorInputPolicy.field.blocksVoice) {
+                    service.keyRouter.dismissDeletionRecovery()
                     service.uiState.value = service.uiState.value.copy(
                         isVoiceMode = true,
                         voiceSticky = false,
@@ -293,6 +295,7 @@ internal fun rememberImeKeyboardCallbacks(
                 } else if (!state.isVoiceMode && !service.editorInputPolicy.field.blocksVoice) {
                     // 工具栏独立语音组件，不占用空格或改变键盘页面。
                     service.feedbackManager.playKeySound("voice_start")
+                    service.keyRouter.dismissDeletionRecovery()
                     service.uiState.value = service.uiState.value.copy(
                         isVoiceMode = true,
                         voiceSticky = true,
@@ -367,7 +370,8 @@ internal fun rememberImeKeyboardCallbacks(
             },
             glide = GlideCallbacks(
                 onGlideWord = service.keyRouter::commitGlideWord,
-                onGlideCode = service.keyRouter::typeGlideCode,
+                onGlideCode = { code, others, token -> service.keyRouter.typeGlideCode(code, others, token) },
+                onCalibratedGlide = service.keyRouter::typeGlideCode,
                 onT9GlideAlternatives = { digits, words ->
                     val state = service.uiState.value
                     service.candidateTransform.t9GlideAlternatives.offer(digits, words, state.currentSchemaId, state.inputSessionId)
@@ -408,6 +412,11 @@ internal fun rememberImeKeyboardCallbacks(
                     else runCatching { service.currentInputConnection?.getTextBeforeCursor(16, 0)?.toString() }.getOrNull()
                 },
                 onT9UnconsumedDelete = service.keyRouter::processDeleteKey,
+                onT9CommitIdleOne = {
+                    commitIdleT9One(service.t9PartialSegments.isNotEmpty(), service.rimeEngine::queuedT9IsIdle) {
+                        service.textCommit.literalSubmission(it)?.invoke()
+                    }
+                },
                 onT9ReplaceFullPinyin = { pinyin ->
                     service.serviceScope.launch(service.keyProcessingDispatcher) {
                         when {
@@ -712,3 +721,11 @@ private fun spaceCursorSelecting(service: XimeInputMethodService): Boolean =
 /** 数字面板上的 . / 是数字和运算符，不当方案编码键（#87）。 */
 private fun numberPanelShown(service: XimeInputMethodService): Boolean =
     service.keyboardViewModel.keyboardState.value is com.kingzcheung.xime.ui.keyboard.KeyboardLayoutState.Number
+
+/** 在当前按键事务中执行。已选片段、余码和未完成的拼音都要保留原分词行为。 */
+internal suspend fun commitIdleT9One(hasPartial: Boolean, engineIdle: () -> Boolean,
+    commit: suspend (String) -> Unit): Boolean {
+    if (hasPartial || !engineIdle()) return false
+    commit("1")
+    return true
+}

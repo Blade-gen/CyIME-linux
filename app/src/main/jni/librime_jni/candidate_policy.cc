@@ -721,10 +721,11 @@ class PolicyTranslation : public Translation {
               })) continue;
           const double own = weight(c);
           auto old = std::find_if(head_.begin(), head_.end(), same);
-          // 14 keys: the same word already further down may read only part of the keys (我们 for QOm of QOmBE); the
-          // pause reading of all of them goes in instead, so choosing it takes every key.
+          // 26 keys & 14 keys (#781): the same word already further down may read only part of the keys
+          // (e.g. 你好 for niho of nihoa, or 我们 for QOm of QOmBE); never replace a full-input pause reading
+          // with a partial candidate, otherwise tapping it consumes only part of the input and requires a second tap.
           if (old != head_.end()) {
-            if (!pause_letters || (*old)->end() == end_) c = *old;
+            if ((*old)->end() == end_) c = *old;
             head_.erase(old);
           }
           seen_.insert(c->text());

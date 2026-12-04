@@ -1,6 +1,7 @@
 """Regression tests for rejecting incomplete or internally inconsistent evidence."""
 
 from copy import deepcopy
+import csv
 import json
 from pathlib import Path
 import tempfile
@@ -43,6 +44,74 @@ def sample():
 
 
 class DailyChatSummaryTest(unittest.TestCase):
+    def test_rank_scores_are_scoped_to_complete_syllables_and_passes(self):
+        continuous = [dict(row, mode="continuous") for row in sample() if row["stage"] != "syllable_settled"]
+        records = continuous + sample()
+        report, snapshots = audit.summarize(FIXTURE, records, ["digits:continuous", "digits:paused"])
+        self.assertEqual(report["rank_scoring"]["points"], [100, 75, 56.25, 42.1875, 31.640625])
+        for result in report["passes"].values():
+            immediate = result["metrics"]["immediate_characters"]["body"]
+            self.assertEqual((immediate["count"], immediate["top3"], immediate["top100"]), (2, 1, 1))
+            self.assertEqual(immediate["weighted_score"], 37.5)
+            self.assertEqual(immediate["rank_counts"]["miss"], 1)
+            self.assertEqual(result["metrics"]["immediate_clauses"]["all"]["weighted_score"], 0)
+            self.assertEqual(result["metrics"]["settled_clauses"]["all"]["weighted_score"], 100)
+            self.assertIsNone(result["metrics"]["settled_clauses"]["body_10plus"]["weighted_score"])
+        self.assertEqual(report["passes"]["digits:continuous"]["metrics"]["settled_characters"]["all"]["weighted_score"], 100)
+        self.assertEqual(report["passes"]["digits:paused"]["metrics"]["settled_characters"]["all"]["weighted_score"], 87.5)
+        self.assertTrue(all(row["rank_score"] is None for row in snapshots if not row["syllable_boundary"]))
+        self.assertEqual(audit.metrics([{"rank": 6}, {"rank": 100}, {"rank": 101}])["top100"], 2)
+        self.assertIsNone(audit.metrics([{"rank": None}])["weighted_score"])
+
+    def test_execution_errors_are_visible_but_excluded_from_weighted_score(self):
+        rows = sample()
+        rows[-1]["settle"]["timeout"] = True
+        rows[-2]["accepted"] = False
+        report, snapshots = audit.summarize(FIXTURE, rows, ["digits:paused"])
+        result = report["passes"]["digits:paused"]
+        self.assertEqual(len(result["execution_issues"]), 2)
+        self.assertIsNone(snapshots[-1]["rank_score"])
+        self.assertIsNone(result["metrics"]["immediate_clauses"]["all"]["weighted_score"])
+        settled = result["metrics"]["settled_clauses"]["all"]
+        self.assertEqual((settled["count"], settled["top1"], settled["scored"], settled["unknown"]), (1, 1, 0, 1))
+        self.assertIsNone(settled["weighted_score"])
+        self.assertEqual(result["metrics"]["settled_characters"]["all"]["weighted_score"], 75)
+
+    def test_export_and_compact_index_show_ranks_without_changing_gate(self):
+        from t9_replay import compact_report
+
+        continuous = [dict(row, mode="continuous") for row in sample() if row["stage"] != "syllable_settled"]
+        records = continuous + sample()
+        report, snapshots = audit.summarize(FIXTURE, records, ["digits:continuous", "digits:paused"])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            audit.export_report(root / "report", report, snapshots)
+            compact_report(root, FIXTURE, report, records, {"exit_code": 1})
+            for page in (root / "index.html", root / "report/index.html"):
+                html = page.read_text(encoding="utf-8")
+                for label in ("Top1", "Top3", "Top5", "Top100", "加权均分", "名次分布", "0.75", "100.00"):
+                    self.assertIn(label, html)
+            self.assertIn("已知异常或回归约束失败", (root / "index.html").read_text(encoding="utf-8"))
+            with (root / "report/per-key.tsv").open(encoding="utf-8-sig") as stream:
+                rows = list(csv.DictReader(stream, delimiter="\t"))
+            self.assertEqual([r["rank_score"] for r in rows[:5]], ["", "75.0", "", "", "0.0"])
+
+    def test_long_message_metrics_exclude_headings_short_clauses_and_prefixes(self):
+        rows = [
+            {"target": "两个朋友的日常聊天记录", "is_body": False, "rank": 1},
+            {"target": "我到了给你发短信", "is_body": True, "rank": 1},
+            {"target": "要是拖到七点你就先走", "is_body": True, "rank": 2},
+            {"target": "我这边开完会再给你回电话", "is_body": True, "rank": -1},
+        ]
+        for phase in ("immediate_clauses", "settled_clauses"):
+            counts = audit.scoped_metrics(phase, rows)
+            self.assertEqual(counts["all"]["count"], 4)
+            self.assertEqual(counts["body"]["count"], 3)
+            long = counts["body_10plus"]
+            self.assertEqual((long["count"], long["top1"], long["top5"]), (2, 0, 1))
+            self.assertIsNone(audit.scoped_metrics(phase, rows[:2])["body_10plus"]["top1_percent"])
+        self.assertNotIn("body_10plus", audit.scoped_metrics("immediate_characters", rows))
+
     def test_prefix_and_endpoint_denominators_and_ranks_are_distinct(self):
         report, rows = audit.summarize(FIXTURE, sample(), ["digits:paused"])
         result = report["passes"]["digits:paused"]

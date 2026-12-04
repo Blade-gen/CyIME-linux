@@ -15,8 +15,11 @@ object RuntimePreferences {
         fun origin(store: SharedPreferences, vararg keys: String) =
             if (keys.any(store::contains)) PreferenceOrigin.SAVED_UNATTRIBUTED else PreferenceOrigin.CURRENT_DEFAULT
         val localVoice = SettingsPreferences.isSttEnabled(context) && SettingsPreferences.isSttUseLocal(context)
-        val manager = AsrModelManager(context)
-        val selections = com.kingzcheung.xime.settings.InputLanguage.speech.map { manager.getSelectedModelId(it) }
+        val usesCorrection = localVoice && AsrModelManager(context).let { manager ->
+            com.kingzcheung.xime.settings.InputLanguage.speech.any {
+                SpeechModelSelection.hasCorrection(manager.getSelectedModelId(it))
+            }
+        }
         val correctionOrigin = if ((listOf("selected_model") + com.kingzcheung.xime.settings.InputLanguage.speech.map { "selected_model_${it.id}" }).any(asr::contains)) PreferenceOrigin.SAVED_UNATTRIBUTED else
             origin(prefs, SettingsPreferences.KEY_STT_ENABLED, SettingsPreferences.KEY_STT_USE_LOCAL,
                 SettingsPreferences.KEY_STT_ONLINE_PLUGIN_ID)
@@ -24,8 +27,8 @@ object RuntimePreferences {
             animation = RuntimeRequest(if (KeyEffectPreferences.animationEnabled(prefs)) AnimationLevel.STANDARD
                 else AnimationLevel.OFF, origin(prefs, KeyEffectPreferences.ANIMATION, KeyEffectPreferences.GLOW)),
             neuralPrediction = RuntimeRequest(SettingsPreferences.isSmartPredictionEnabled(context),
-                origin(prefs, SettingsPreferences.KEY_SMART_PREDICTION_ENABLED)),
-            voiceCorrection = RuntimeRequest(localVoice && selections.any(SpeechModelSelection::hasCorrection), correctionOrigin),
+                origin(prefs, SettingsPreferences.KEY_CHINESE_PREDICTION, SettingsPreferences.KEY_SMART_PREDICTION_ENABLED)),
+            voiceCorrection = RuntimeRequest(usesCorrection, correctionOrigin),
             keyGlow = RuntimeRequest(KeyEffectPreferences.glowEnabled(prefs), origin(prefs, KeyEffectPreferences.GLOW)),
         )
     }

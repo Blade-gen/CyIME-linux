@@ -458,26 +458,34 @@ class OnlineApiAsrBackend(
         (session?.let { runCatching { it.finish() } } ?: OnlineSpeechApi.transcribe(context, pcm, language))
             .onSuccess { keepsPunctuation = true; onResult?.invoke(it); onState?.invoke(RecognitionState.IDLE) }
             .onFailure { error ->
-                if (recognizeLocally(pcm)) onNotice("在线语音没识别出来（${error.message}），这次已改用本地模型")
-                else { onError?.invoke("在线语音：${error.message}；本地模型也没能识别"); onState?.invoke(RecognitionState.ERROR) }
+                val localText = recognizeLocally(pcm)
+                val preview = session?.latestTranscript.orEmpty()
+                if (localText != null || preview.isNotBlank()) {
+                    keepsPunctuation = localText == null
+                    onResult?.invoke(localText ?: preview)
+                    onState?.invoke(RecognitionState.IDLE)
+                    onNotice(if (localText != null) "在线语音没识别出来（${error.message}），这次已改用本地模型"
+                        else "在线语音未能定稿，已保留断开前识别到的文字")
+                } else {
+                    onError?.invoke("在线语音：${error.message}；本地模型也没能识别")
+                    onState?.invoke(RecognitionState.ERROR)
+                }
             }
     }
 
-    /** 把这段录音交给本地模型识别；本地也不可用时返回 false。 */
-    private fun recognizeLocally(pcm: ByteArray): Boolean {
-        val local = runCatching { localFallback() }.getOrNull() ?: return false
+    /** 返回本地整段重识别的文字；没有可用结果时保留在线预览的机会。 */
+    private fun recognizeLocally(pcm: ByteArray): String? {
+        val local = runCatching { localFallback() }.getOrNull() ?: return null
         return try {
-            var text: String? = null
-            local.setCallbacks(onResult = { text = (text.orEmpty() + it) }, onPartialResult = null,
+            val text = StringBuilder()
+            local.setCallbacks(onResult = { text.append(it) }, onPartialResult = null,
                 onStateChange = {}, onError = {})
-            if (!local.initialize(language) || !local.start(language)) return false
+            if (!local.initialize(language) || !local.start(language)) return null
             pcm.asList().chunked(3200).forEach { local.processAudioChunk(it.toByteArray()) }
             local.stop()
-            keepsPunctuation = false
-            onResult?.invoke(text.orEmpty()); onState?.invoke(RecognitionState.IDLE)
-            true
+            text.toString().takeIf { it.isNotBlank() }
         } catch (_: Exception) {
-            false
+            null
         } finally {
             runCatching { local.release() }
         }

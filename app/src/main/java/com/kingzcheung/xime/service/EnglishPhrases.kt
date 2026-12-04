@@ -27,14 +27,20 @@ internal object EnglishPhrases {
         com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(context).edit().putBoolean(PREF_KEY, on).apply()
     }
 
-    private fun isCodeLetter(c: Char) = c in 'a'..'z'
+    private fun isCodeLetter(c: Char) = c in 'a'..'z' || c in 'A'..'Z'
+
+    private fun isEnglishCode(code: String) = code.firstOrNull()?.let(::isCodeLetter) == true &&
+        code.all { isCodeLetter(it) || it in '0'..'9' }
+
+    /** A digit extends the current English token only when a saved shortcut needs that prefix. */
+    fun hasPrefix(code: String, phrases: List<DictEntry>): Boolean =
+        isEnglishCode(code) && phrases.any { it.code.startsWith(code, ignoreCase = true) }
 
     /** 编码正好是 [typed]（不分大小写）的短语：按权重、再按表里的先后；和打的字母本身一样的不给。 */
     fun matching(typed: String, phrases: List<DictEntry>): List<String> {
-        if (typed.isEmpty() || typed.any { it !in 'a'..'z' && it !in 'A'..'Z' }) return emptyList()
-        val code = typed.lowercase()
+        if (!isEnglishCode(typed)) return emptyList()
         return phrases.withIndex()
-            .filter { (_, e) -> e.code == code && e.word.isNotBlank() && e.word != typed }
+            .filter { (_, e) -> e.code.equals(typed, ignoreCase = true) && e.word.isNotBlank() && e.word != typed }
             .sortedWith(compareBy<IndexedValue<DictEntry>>({ -(it.value.weight ?: 0) }, { it.index }))
             .map { it.value.word }.distinct().take(LIMIT)
     }
@@ -49,7 +55,7 @@ internal object EnglishPhrases {
 
     @Volatile private var cache: Pair<Stamp, List<DictEntry>>? = null
 
-    /** 编码全是字母的单行短语。文件没变（修改时间和大小）不重读。不要在主线程调用。 */
+    /** 英文字母开头的单行短语。文件没变（修改时间和大小）不重读。不要在主线程调用。 */
     fun phrases(context: Context): List<DictEntry> = phrases(PersonalDictManager.getCustomPhraseFile(context, null))
 
     internal fun phrases(file: File): List<DictEntry> {
@@ -58,7 +64,7 @@ internal object EnglishPhrases {
         val entries = if (!file.isFile) emptyList() else runCatching {
             PersonalDictManager.parseStableDbEntries(file.readText(Charsets.UTF_8))
         }.getOrDefault(emptyList()).filter { e ->
-            e.code.isNotEmpty() && e.code.all(::isCodeLetter) && com.kingzcheung.xime.settings.PhraseLineBreaks.STORED !in e.word
+            isEnglishCode(e.code) && com.kingzcheung.xime.settings.PhraseLineBreaks.STORED !in e.word
         }
         cache = stamp to entries
         return entries

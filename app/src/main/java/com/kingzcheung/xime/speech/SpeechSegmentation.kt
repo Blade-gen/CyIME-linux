@@ -115,6 +115,12 @@ internal fun wholeSessionChunks(total: Int, pauses: List<Int>, maxSamples: Int =
     return chunks
 }
 
+internal fun wholeSessionBoundary(end: Int, total: Int, pauses: List<Int>): SpeechBoundary = when {
+    end == total -> SpeechBoundary.STOP
+    end in pauses -> SpeechBoundary.PAUSE
+    else -> SpeechBoundary.LIMIT
+}
+
 private const val PAUSE_TAIL_FRAMES = 8 // 256 ms of a pause stay with the sentence before it
 
 /** 32 ms acoustic frames, 1024 ms pre-roll, adaptive pauses. Every sample is decoded at most once. */
@@ -268,7 +274,10 @@ private fun keepSpeechMarks(text: String): String {
         // Digits are neutral: "版本 1.14。" stays Chinese, "version 2." stays ASCII.
         val word = out.lastOrNull { !it.isDigit() && it != ' ' && it != '.' }
         if (left != null) {
-            if (word != null && word.code < 128 && word.isLetter()) {
+            // A Latin suffix does not turn a Chinese sentence into English (“流量还剩50个G。”).
+            // Keep the existing comma rule and stop at the preceding sentence boundary.
+            val chinesePeriod = best == '。' && out.currentSentenceHasHan()
+            if (!chinesePeriod && word != null && word.code < 128 && word.isLetter()) {
                 out.append(when (best) { '，', '、' -> ','; '。' -> '.'; '？' -> '?'; '！' -> '!'; '；' -> ';'; else -> ':' })
                 if (j < text.length) out.append(' ')
             } else out.append(best)
@@ -276,6 +285,17 @@ private fun keepSpeechMarks(text: String): String {
         i = j
     }
     return out.toString().trim()
+}
+
+private fun StringBuilder.currentSentenceHasHan(): Boolean {
+    for (index in lastIndex downTo 0) {
+        when (this[index]) {
+            in '一'..'鿿', in '㐀'..'䶿' -> return true
+            '。', '！', '？', '!', '?', '\n' -> return false
+            '.' -> if (getOrNull(index + 1)?.isDigit() != true) return false
+        }
+    }
+    return false
 }
 
 private fun cleanSpeechTextOnly(text: String): String {

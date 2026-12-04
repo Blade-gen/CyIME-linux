@@ -118,6 +118,19 @@ class ClipboardImagePreviewStateTest {
 
     private val shot = ClipboardImage("content://media/external/images/media/42", "image/png", now, "截图")
 
+    @Test fun oldTimerKeepsTheNewerPreviewUntilItsOwnDeadline() {
+        val state = ClipboardImagePreviewState(null)
+        state.offerScreenshot(shot, now)
+        val later = image.copy(timestamp = now + 30_000)
+        val key = state.beginCopy(later.uri, later.timestamp)!!
+        state.prepared(key, later, later.timestamp)
+        assertEquals(270_000L, state.expire(now + 60_000))
+        assertEquals(later, state.preview.value)
+        assertEquals(300_000L, state.expire(now - 100))
+        assertNull(state.expire(now + 330_000))
+        assertNull(state.preview.value)
+    }
+
     @Test fun screenshotWithinOneMinuteIsOfferedOnceAndExpiresAfterAMinute() {
         val state = ClipboardImagePreviewState(null)
         assertTrue(state.offerScreenshot(shot, now + 10_000))
@@ -164,5 +177,17 @@ class ClipboardImagePreviewStateTest {
         val newer = shot.copy(uri = "content://media/external/images/media/43", timestamp = now + 5_000)
         assertTrue(state.offerScreenshot(newer, now + 6_000))
         assertEquals(newer, state.preview.value)
+    }
+
+    @Test fun keptCopyIsNotOfferedAndItsDelayedResultDoesNotHideANewerCopy() {
+        val state = ClipboardImagePreviewState(null)
+        val kept = state.beginCopy("content://source/kept", now)!!
+        state.prepared(kept, image, now, kept = true)
+        assertNull(state.preview.value)
+        assertNull(state.beginCopy("content://source/kept", now))
+        val fresh = state.beginCopy("content://source/fresh", now + 1)!!
+        state.prepared(fresh, image, now + 1)
+        state.prepared(kept, image, now + 2, kept = true)
+        assertEquals(image, state.preview.value)
     }
 }

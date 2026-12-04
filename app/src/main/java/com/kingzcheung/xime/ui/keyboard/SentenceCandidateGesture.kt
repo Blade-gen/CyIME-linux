@@ -1,0 +1,74 @@
+package com.kingzcheung.xime.ui.keyboard
+
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextLayoutResult
+import kotlin.math.abs
+
+internal fun sentenceDragRange(dragged: Boolean, first: Int, last: Int): IntRange? =
+    if (dragged && last != first) minOf(first, last)..maxOf(first, last) else null
+
+/** On a held sentence, an upward movement chooses one character. A range already started stays a range. */
+internal fun Modifier.sentenceCandidateGesture(
+    text: String,
+    allowSingle: Boolean,
+    textLayout: () -> TextLayoutResult?,
+    magnify: (Offset) -> Unit,
+    preview: (IntRange?) -> Unit,
+    select: (Int, Int) -> Unit,
+    showMenu: () -> Unit,
+): Modifier = pointerInput(text, allowSingle) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val held = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+        val layout = textLayout() ?: return@awaitEachGesture
+        fun characterAt(point: Offset): Int {
+            val offset = layout.getOffsetForPosition(point).coerceIn(0, text.lastIndex)
+            val hit = if (offset > 0 && layout.getBoundingBox(offset - 1).contains(point)) offset - 1 else offset
+            return if (hit > 0 && text[hit].isLowSurrogate() && text[hit - 1].isHighSurrogate()) hit - 1 else hit
+        }
+        val first = characterAt(down.position)
+        var range: IntRange? = null
+        var lift: Float? = null
+        var released = false
+        magnify(held.position)
+        try {
+            do {
+                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                val delta = change.position - down.position
+                val lifting = allowSingle && range == null && -delta.y > abs(delta.x)
+                if (lift == null && lifting && -delta.y >= 2f * viewConfiguration.touchSlop) {
+                    lift = -delta.y
+                }
+                val liftOffset = lift
+                // Keep the lens on the original text row as the finger rises above it.
+                val point = if (liftOffset == null) change.position else change.position + Offset(0f, liftOffset)
+                val next = characterAt(point)
+                val across = sentenceDragRange(!lifting && delta.getDistance() >= viewConfiguration.touchSlop, first, next)
+                val selection = when {
+                    liftOffset != null -> next until next + Character.charCount(text.codePointAt(next))
+                    across != null -> across.first until across.last + Character.charCount(text.codePointAt(across.last))
+                    else -> range
+                }
+                if (selection != range) {
+                    range = selection
+                    preview(selection)
+                }
+                magnify(if (liftOffset != null) layout.getBoundingBox(next).center else point)
+                change.consume()
+                released = !change.pressed
+            } while (!released)
+        } finally {
+            preview(null)
+            magnify(Offset.Unspecified)
+        }
+        if (released) {
+            val chosen = range
+            if (chosen == null) showMenu() else select(chosen.first, chosen.last + 1)
+        }
+    }
+}

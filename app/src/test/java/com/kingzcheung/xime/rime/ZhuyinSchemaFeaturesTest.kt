@@ -22,7 +22,7 @@ class ZhuyinSchemaFeaturesTest {
         val k14 = filters("pinyin_14jian")
         val zhTw = zhuyin.indexOf("simplifier@zh_tw")
         assertTrue(zhTw >= 0)
-        for (feature in listOf("cyime_datetime", "simplifier@emoji", "simplifier@cyime_symbols")) {
+        for (feature in listOf("cyime_datetime", "simplifier@emoji", "simplifier@cyime_symbols", "simplifier@cyime_chemistry")) {
             assertTrue("14 键应有 $feature", feature in k14)
             val at = zhuyin.indexOf(feature)
             assertTrue("注音缺 $feature", at >= 0)
@@ -31,6 +31,7 @@ class ZhuyinSchemaFeaturesTest {
         val text = File("src/main/assets/rime_chinese/cyime_zhuyin.schema.yaml").readText()
         assertTrue(text.contains("\nemoji:\n  option_name: emoji\n  opencc_config: emoji.json\n"))
         assertTrue(text.contains("\ncyime_symbols:\n  option_name: cyime_symbol_names\n  opencc_config: cyime_symbols.json\n"))
+        assertTrue(text.contains("\ncyime_chemistry:\n  option_name: cyime_chemical_formulas\n  opencc_config: cyime_chemistry.json\n"))
     }
 
     /** default.custom.yaml 标点表里每个键的写法：{ 是字典，[ 是列表，其余是字符串。 */

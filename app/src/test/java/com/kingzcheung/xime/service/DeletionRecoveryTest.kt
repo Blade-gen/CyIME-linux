@@ -2,12 +2,12 @@ package com.kingzcheung.xime.service
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** 「删字后给同音字」（用户反馈 10-31，默认关）：删掉的字排第一，后面同音字；不挡接着删。 */
+/** 「删字后给同音字」（用户反馈 10-31，默认关）：不回显已删错字，不挡接着删。 */
 class DeletionRecoveryTest {
     private val index by lazy {
         File("src/main/assets/handwriting/hanzi_pinyin.tsv").bufferedReader(Charsets.UTF_8).useLines { pinyin ->
@@ -46,18 +46,41 @@ class DeletionRecoveryTest {
         assertTrue(index.homophones("你好").isEmpty())
     }
 
-    @Test fun consecutiveDeletesBuildTheRunFromTheFront() {
-        val first = DeletionRecovery.nextRun(null, "吗")
-        assertEquals("吗", first)
-        assertEquals("好吗", DeletionRecovery.nextRun(first, "好"))
-        assertNull(DeletionRecovery.nextRun("好吗", " "))
-        assertNull(DeletionRecovery.nextRun(null, "\n"))
-        assertNull(DeletionRecovery.nextRun("字".repeat(DeletionRecovery.MAX_RUN), "多"))
-        assertEquals("𠀀字", DeletionRecovery.nextRun("字", "𠀀"))
+    @Test fun onlySingleHanWithContextIsEligible() {
+        for (text in listOf("", "好嘛", "!", " ", "a", "3", "😀", "é", "、", "👩‍💻")) {
+            assertFalse(text, DeletionRecovery.eligible(text, "前文"))
+        }
+        assertTrue(DeletionRecovery.eligible("号", "你"))
+        assertTrue(DeletionRecovery.eligible("𠀀", "你"))
+        assertFalse(DeletionRecovery.eligible("号", ""))
+        assertFalse(DeletionRecovery.eligible("号", "  "))
+        assertTrue("好" in index.homophones("号").take(3))
+        assertFalse("号" in index.homophones("号"))
     }
 
-    @Test fun restoredTextLeadsTheList() {
-        assertEquals(listOf("在", "再", "载"), DeletionRecovery.words("在", listOf("再", "载")))
-        assertEquals(listOf("好吗", "号", "好"), DeletionRecovery.words("好吗", listOf("号", "好")))
+    @Test fun secondAndSubsequentDeletesStayQuietEvenAfterTheRowIsGone() {
+        val sequence = DeletionRecovery()
+        assertTrue(sequence.shouldOffer(1, 0, false, false))
+        assertFalse(sequence.shouldOffer(1, 1500, false, true))
+        for (i in 1..40) assertFalse(sequence.shouldOffer(1, 1500L + i * 50, false, false))
+        assertFalse(sequence.shouldOffer(1, 5000, true, false))
+        assertFalse(sequence.shouldOffer(1, 5050, false, false))
+        assertTrue(sequence.shouldOffer(2, 5100, false, false))
+        assertTrue(sequence.shouldOffer(2, 8000, false, false))
+    }
+
+    @Test fun expiredRowCannotDismissNewSuggestionsOrComposition() {
+        val first = listOf("好", "浩")
+        val second = listOf("好", "浩")
+        val state = CandidateState(associationCandidates = first, deletionRecovery = first)
+        assertTrue(state.isDeletionRecovery)
+        assertEquals(CandidateState(), state.withoutDeletionRecovery(first))
+        val next = state.copy(associationCandidates = second, deletionRecovery = second)
+        assertSame(next, next.withoutDeletionRecovery(first))
+        val normal = state.copy(associationCandidates = second)
+        assertFalse(normal.isDeletionRecovery)
+        assertSame(second, normal.withoutDeletionRecovery(first).associationCandidates)
+        val composing = state.copy(associationCandidates = emptyList(), isComposing = true, inputText = "ni", candidates = listOf("你"))
+        assertEquals(composing.copy(deletionRecovery = emptyList()), composing.withoutDeletionRecovery(first))
     }
 }

@@ -106,7 +106,7 @@ class LuaTranslateOfflineTest {
         val offline = FakeOffline()
         val (adapter, _) = setup(offline = offline)
         assertEquals("download", adapter.button().key)
-        assertTrue(adapter.hint().contains("52 MB"))
+        assertTrue(adapter.hint().contains("104 MB"))
         adapter.generate("你好")
         assertTrue(offline.requests.isEmpty())
         adapter.onPanelAction("download")
@@ -168,11 +168,43 @@ class LuaTranslateOfflineTest {
     }
 
     @Test
-    fun `日文没有离线：提示要填 API`() {
-        val (adapter, store) = setup()
+    fun `选择日文后下载双向并分别转交中日原文`() {
+        val offline = FakeOffline()
+        val (adapter, store) = setup(offline = offline)
         adapter.onPanelAction("lang")
         assertEquals("日文", store.get("targetLang"))
-        assertTrue(adapter.hint().contains("中英互译"))
+        assertEquals("download", adapter.button().key)
+        adapter.onPanelAction("download")
+        assertEquals(listOf("zh-ja", "ja-zh"), offline.downloads)
+        offline.states["zh-ja"] = OfflineTranslateHostApi.STATE_READY
+        offline.states["ja-zh"] = OfflineTranslateHostApi.STATE_READY
+        adapter.generate("明天见")
+        assertEquals("zh-ja", offline.requests.single().second)
+        offline.requests.single().third.onDone("また明日。")
+        adapter.awaitIdle()
+        assertEquals("また明日。", adapter.getPanelState("").items.single().text)
+        adapter.generate("明日会いましょう")
+        assertEquals("ja-zh", offline.requests.last().second)
+    }
+
+    @Test
+    fun `默认中英栏粘贴日语时下载实际缺少的日译中`() {
+        val offline = FakeOffline()
+        val (adapter, _) = setup(offline = offline)
+        adapter.generate("ﾊﾞｽは何時ですか")
+        adapter.onPanelAction("download")
+        assertEquals(listOf("ja-zh"), offline.downloads)
+    }
+
+    @Test
+    fun `设置页指定中译日只下载一个方向`() {
+        val offline = FakeOffline()
+        val (adapter, _) = setup(offline = offline)
+        adapter.onPanelAction("select:targetLang:日文")
+        adapter.onPanelAction("select:sourceLang:简体中文")
+        val message = kotlinx.coroutines.runBlocking { adapter.onAction("downloadOffline") }
+        assertTrue(message!!.contains("中译日"))
+        assertEquals(listOf("zh-ja"), offline.downloads)
     }
 
     @Test
@@ -212,7 +244,7 @@ class LuaTranslateOfflineTest {
     }
 
     @Test
-    fun `指定了源语言：离线按指定方向翻，不是中英就提示要填接口`() {
+    fun `指定源语言时纯汉字也可以按日译中处理，韩文仍需接口`() {
         val offline = FakeOffline().apply {
             states["en-zh"] = OfflineTranslateHostApi.STATE_READY
             states["zh-en"] = OfflineTranslateHostApi.STATE_READY
@@ -223,6 +255,10 @@ class LuaTranslateOfflineTest {
         adapter.generate("see you")
         assertEquals("en-zh", offline.requests.single().second)
         adapter.onPanelAction("select:sourceLang:日文")
-        assertTrue(adapter.hint().contains("日文翻成简体中文"))
+        offline.states["ja-zh"] = OfflineTranslateHostApi.STATE_READY
+        adapter.generate("明日")
+        assertEquals("ja-zh", offline.requests.last().second)
+        adapter.onPanelAction("select:sourceLang:韩文")
+        assertTrue(adapter.hint().contains("韩文翻成简体中文"))
     }
 }

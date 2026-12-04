@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.ui.settings
 
+import com.kingzcheung.xime.ui.theme.LocalSelectedCandidateWeight
 import com.kingzcheung.xime.ui.theme.KeyShapes
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -488,9 +489,9 @@ private fun PreviewCandidate(
     ) {
         Text(
             text = text,
-            color = if (isSelected) selectedTextColor else textColor,
+            color = if (isSelected && LocalSelectedCandidateWeight.current != FontWeight.Normal) selectedTextColor else textColor,
             fontSize = textSize.sp,
-            fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+            fontWeight = if (isSelected) LocalSelectedCandidateWeight.current else FontWeight.Normal,
             maxLines = 1,
         )
     }

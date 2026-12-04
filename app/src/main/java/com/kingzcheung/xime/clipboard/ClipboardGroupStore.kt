@@ -1,6 +1,7 @@
 package com.kingzcheung.xime.clipboard
 
 import android.content.Context
+import com.kingzcheung.xime.clipboard.db.ClipboardDao
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -89,6 +90,18 @@ class ClipboardGroupStore private constructor(context: Context) {
     /** Null [groupId] takes the records out of their group. */
     fun assign(keys: Collection<String>, groupId: String?) {
         if (keys.isNotEmpty()) update { it.assigned(keys, groupId) }
+    }
+
+    /** 只对「新增到收藏」执行固定，不改变手动分组、改名或导入的记录。 */
+    internal suspend fun addText(dao: ClipboardDao, groupId: String, text: String, code: String, now: Long, searchKey: String) {
+        val group = state.value.groups.firstOrNull { it.id == groupId }
+        if (group == null) {
+            // The group disappeared while saving. Keep the text in the fixed section.
+            dao.addPinned(text, code, now, searchKey)
+            return
+        }
+        val id = dao.addToGroup(text, code, now, searchKey, pin = group.name == "收藏")
+        assign(listOf("text:$id"), group.id)
     }
 
     /**

@@ -21,6 +21,7 @@
 #include <rime/menu.h>
 #include <rime/schema.h>
 #include <rime/ticket.h>
+#include "t9_rail_choice.h"
 
 namespace cyime {
 namespace pinyin_selection {
@@ -31,7 +32,7 @@ namespace pinyin_selection {
 // readings immediately so that clearing/retyping cannot revive an old selection.
 inline constexpr const char* kProperty = "_cyime_pinyin_syllable_lock_v1";
 inline constexpr const char* kAppliedProperty = "_cyime_pinyin_syllable_applied_v1";
-// Local sentence editing may choose a reading encoded as an abbreviation.
+// Local sentence editing includes initials even alongside a complete spelling.
 inline constexpr const char* kAllowAbbreviationProperty = "_cyime_sentence_allow_abbreviation";
 
 // One chosen reading. Like nine-key choices, readings are chosen one after
@@ -280,7 +281,7 @@ inline void RebuildIndices(rime::SyllableGraph* graph) {
 // Pure graph operation, also used by the native regression probe. Span ends
 // include any trailing speller delimiters, exactly as Rime's graph does.
 inline bool ConstrainGraph(rime::SyllableGraph* graph, size_t start, size_t end,
-                           rime::SyllableId syllable, bool allow_abbreviation = false,
+                           rime::SyllableId syllable, bool allow_partial = false,
                            const std::vector<rime::SyllableId>& fuzzy = {}) {
   if (!graph || start >= end || end > graph->input_length) return false;
   auto from = graph->edges.find(start);
@@ -289,7 +290,8 @@ inline bool ConstrainGraph(rime::SyllableGraph* graph, size_t start, size_t end,
   if (to == from->second.end()) return false;
   auto target = to->second.find(syllable);
   if (target == to->second.end() || (target->second.type >= rime::kAbbreviation &&
-      !(allow_abbreviation && target->second.type == rime::kAbbreviation))) return false;
+      !(allow_partial && (target->second.type == rime::kAbbreviation ||
+                          target->second.type == rime::kCompletion)))) return false;
   auto chosen = target->second;
   chosen.ambiguous_source_positions.clear();
   // #573: the 模糊音 equivalents still on these keys, ranked after the chosen reading.
@@ -350,9 +352,10 @@ inline bool ApplyGraphLock(rime::Context* context, rime::Schema* schema,
   bool applied = segment_start <= lock_start &&
       lock_end <= segment_start + graph->input_length;
   for (size_t i = 0; applied && i < active; ++i) {
+    // Select already validated this specific syllable and span against the prism.
     applied = ConstrainGraph(graph, lock.spans[i].start - segment_start,
                              lock.spans[i].end - segment_start, lock.spans[i].syllable,
-                             context->get_property(kAllowAbbreviationProperty) == "1",
+                             /* allow_partial = */ true,
                              lock.spans[i].fuzzy);
   }
   if (applied) {
@@ -390,6 +393,46 @@ inline void AppendGraph(const rime::SyllableGraph& part, size_t offset,
   }
 }
 
+// Numeric input can be fuzzy, but the rail already offered those alternate
+// readings. Do not expand a chosen spelling a second time. Preserve every
+// normal reading of the spelling (tones, double-pinyin aliases) and let
+// initials with only abbreviated edges keep their normal completion logic.
+inline void ApplyRailChoice(rime::Context* context, const std::string& input,
+                            size_t segment_start, rime::SyllableGraph* graph) {
+  if (!context || input.empty() || input.front() < 'a' || input.front() > 'z') return;
+  const auto prefix = context->get_property(cyime::kRailChoice);
+  if (prefix.size() <= segment_start || context->input().compare(0, prefix.size(), prefix) != 0 ||
+      (segment_start && prefix[segment_start - 1] != '\'')) return;
+  bool changed = false;
+  for (size_t start = 0; start < input.size() && segment_start + start < prefix.size();) {
+    auto end = input.find('\'', start);
+    if (end == std::string::npos) end = input.size();
+    if (end + segment_start > prefix.size() ||
+        prefix.compare(start + segment_start, end - start, input, start, end - start) != 0) break;
+    const size_t next = end < input.size() ? end + 1 : end;
+    auto from = graph->edges.find(start);
+    if (from != graph->edges.end()) {
+      auto to = from->second.find(next);
+      if (to != from->second.end()) {
+        auto& spellings = to->second;
+        auto exact = [](const auto& item) {
+          return item.second.type == rime::kNormalSpelling && !item.second.is_correction;
+        };
+        if (std::any_of(spellings.begin(), spellings.end(), exact)) {
+          for (auto it = spellings.begin(); it != spellings.end();) {
+            if (exact(*it)) { ++it; continue; }
+            if (!changed) graph->indices.clear();
+            changed = true;
+            it = spellings.erase(it);
+          }
+        }
+      }
+    }
+    start = next;
+  }
+  if (changed) RebuildIndices(graph);
+}
+
 // An explicit syllable boundary must participate BEFORE global pruning. For
 // example ni+n must remain available after choosing ni, even though the normal
 // unselected graph prefers the complete syllable nin and removes that path.
@@ -406,7 +449,9 @@ inline size_t BuildGraph(rime::Syllabifier& builder, const std::string& input,
       ? ActiveSpans(lock, context->caret_pos()) : 0;
   if (active == 0 || segment_start >= lock.spans[active - 1].end ||
       segment_start + input.size() <= lock.spans.front().start) {
-    return static_cast<size_t>(builder.BuildSyllableGraph(input, prism, graph, cache));
+    const auto consumed = static_cast<size_t>(builder.BuildSyllableGraph(input, prism, graph, cache));
+    ApplyRailChoice(context, input, segment_start, graph);
+    return consumed;
   }
   if (constrained) *constrained = true;
   const auto fail = [&]() -> size_t {
@@ -436,10 +481,33 @@ inline size_t BuildGraph(rime::Syllabifier& builder, const std::string& input,
         input, lock.spans[i].end - segment_start, delimiters, input.size());
     const size_t chosen_length = chosen_end - end;
     chosen[i].first = end;
-    if (static_cast<size_t>(builder.BuildSyllableGraph(
-            input.substr(end, chosen_length), prism, &chosen[i].second)) != chosen_length ||
-        !ConstrainGraph(&chosen[i].second, 0, chosen_length, lock.spans[i].syllable,
-                        context->get_property(kAllowAbbreviationProperty) == "1",
+    auto& part = chosen[i].second;
+    const auto code = input.substr(end, chosen_length);
+    if (static_cast<size_t>(builder.BuildSyllableGraph(code, prism, &part)) != chosen_length) return fail();
+    // Older pinyin tables contain standalone m/n. Global pruning then removes
+    // mei/ni even in an isolated segment. Restore only the explicitly chosen
+    // abbreviation, with its original prism properties and exact raw span.
+    const auto syllable = lock.spans[i].syllable;
+    if (const auto from = part.indices.find(0);
+        from == part.indices.end() || !from->second.count(syllable)) {
+      int value;
+      const auto key = code.substr(0, code.find_first_of(delimiters));
+      bool strict = false;
+      schema->config()->GetBool("translator/strict_spelling", &strict);
+      if (!strict && SkipDelimiters(code, key.size(), delimiters, code.size()) == code.size() &&
+          prism.GetValue(key, &value)) {
+        for (auto item = prism.QuerySpelling(value); !item.exhausted(); item.Next()) {
+          if (item.syllable_id() != syllable || item.properties().type != rime::kAbbreviation ||
+              item.properties().is_correction) continue;
+          rime::EdgeProperties props(item.properties());
+          props.end_pos = chosen_length;
+          part.edges[0][chosen_length].emplace(syllable, props);
+          break;
+        }
+      }
+    }
+    if (!ConstrainGraph(&part, 0, chosen_length, syllable,
+                        /* allow_partial = */ true,
                         lock.spans[i].fuzzy)) return fail();
     end = chosen_end;
   }
@@ -507,8 +575,10 @@ inline std::unique_ptr<rime::Dictionary> OpenDictionary(rime::Schema* schema) {
 // Readings that start at [start] and end by the caret, from the prism itself.
 inline std::vector<Option> OptionsAt(rime::Context* context, rime::Schema* schema, rime::Engine* engine,
                                      rime::Dictionary* dictionary, size_t start,
-                                     const Lock* selected) {
+                                     const Lock* selected, bool* partial_only = nullptr) {
   std::vector<Option> result;
+  std::vector<Option> initials;
+  const bool include_all = context->get_property(kAllowAbbreviationProperty) == "1";
   const size_t caret = context->caret_pos();
   const auto delimiters = Delimiters(schema);
   bool strict = false;
@@ -528,15 +598,16 @@ inline std::vector<Option> OptionsAt(rime::Context* context, rime::Schema* schem
     for (auto spelling = dictionary->prism()->QuerySpelling(match.value);
          !spelling.exhausted(); spelling.Next()) {
       const auto properties = spelling.properties();
-      const bool abbreviation = properties.type == rime::kAbbreviation &&
-          context->get_property(kAllowAbbreviationProperty) == "1";
-      if ((properties.type >= rime::kAbbreviation && !abbreviation) || properties.is_correction ||
+      const bool abbreviation = properties.type == rime::kAbbreviation;
+      if (properties.type > rime::kAbbreviation || properties.is_correction ||
+          (strict && abbreviation && !include_all) ||
           (strict && end == caret && properties.type != rime::kNormalSpelling && !abbreviation)) continue;
       const auto syllable = spelling.syllable_id();
       if (!seen.emplace(end, syllable).second) continue;
       const auto pinyin = dictionary->primary_table()->GetSyllableById(syllable);
       if (pinyin.empty()) continue;
-      result.push_back({syllable, pinyin, start, end,
+      auto& choices = abbreviation && !include_all ? initials : result;
+      choices.push_back({syllable, pinyin, start, end,
           selected && std::any_of(selected->spans.begin(), selected->spans.end(),
               [&](const Span& span) {
                 return span.start == start && span.end >= code_start + match.length &&
@@ -544,42 +615,60 @@ inline std::vector<Option> OptionsAt(rime::Context* context, rime::Schema* schem
               }), properties.type == rime::kFuzzySpelling});
     }
   }
-  // Use the same schema and live keyboard geometry as the script translator.
-  // Corrections are graph edges, not necessarily entries in the prism itself.
-  // The schemas always enable correction; the keyboard switch only decides whether
-  // a neighbor map is sent (cyime_neighbors), so skip the extra graph when it is empty.
+  // ym (displayed as y'm) has no complete first spelling. Offer the real
+  // readings of y, without flooding a complete spelling like yi with all of y.
+  // Standalone syllabic consonants (呒 m, 嗯 n) coexist with initial
+  // readings in older dictionaries. Keep both, but never bury a full ni.
+  if (!initials.empty() && std::all_of(result.begin(), result.end(), [](const Option& option) {
+        return option.pinyin == "m" || option.pinyin == "n";
+      })) {
+    if (partial_only) *partial_only = true;
+    const auto longest = std::max_element(initials.begin(), initials.end(),
+        [](const Option& a, const Option& b) { return a.end < b.end; })->end;
+    for (auto& option : initials)
+      if (option.end == longest) result.push_back(std::move(option));
+  }
+  // A lone double-pinyin initial can produce candidates through completion
+  // even with abbreviations off. Ask the same syllabifier as the translator,
+  // only when the prism did not already yield a reading or correction is on.
+  bool completion = true;
+  schema->config()->GetBool("translator/enable_completion", &completion);
+  const bool need_completion = result.empty() && completion && !strict;
   bool correction = false;
+  std::unique_ptr<rime::Corrector> corrector;
   if (engine && !context->get_property("cyime_neighbors").empty() &&
       schema->config()->GetBool("translator/enable_correction", &correction) && correction) {
     auto component = rime::Corrector::Require("corrector");
-    std::unique_ptr<rime::Corrector> corrector(component
-        ? component->Create(rime::Ticket(engine, "translator", "script_translator")) : nullptr);
-    if (corrector) {
-      bool completion = false;
-      schema->config()->GetBool("translator/enable_completion", &completion);
-      rime::Syllabifier builder(delimiters, completion, strict);
-      bool preserve_final_ne = false;
-      if (!strict && schema->config()->GetBool("translator/preserve_final_ne", &preserve_final_ne) && preserve_final_ne)
-        builder.PreserveFinalNe();
-      builder.EnableCorrection(corrector.get());
-      rime::SyllableGraph graph;
-      builder.BuildSyllableGraph(context->input().substr(code_start, caret - code_start),
-                                *dictionary->prism(), &graph);
-      auto from = graph.edges.find(0);
-      if (from != graph.edges.end()) {
-        for (const auto& edge : from->second) {
-          const size_t end = code_start + edge.first;
-          if (end > caret) continue;
-          for (const auto& spelling : edge.second) {
-            if (!spelling.second.is_correction || spelling.second.type >= rime::kAbbreviation ||
-                !seen.emplace(end, spelling.first).second) continue;
-            const auto pinyin = dictionary->primary_table()->GetSyllableById(spelling.first);
-            if (pinyin.empty()) continue;
-            result.push_back({spelling.first, pinyin, start, end,
-                selected && std::any_of(selected->spans.begin(), selected->spans.end(),
-                    [&](const Span& span) { return span.start == start && span.end == end && span.syllable == spelling.first; }),
-                spelling.second.type == rime::kFuzzySpelling});
-          }
+    if (component) corrector.reset(component->Create(
+        rime::Ticket(engine, "translator", "script_translator")));
+  }
+  if (need_completion || corrector) {
+    rime::Syllabifier builder(delimiters, completion, strict);
+    bool preserve_final_ne = false;
+    if (!strict && schema->config()->GetBool("translator/preserve_final_ne", &preserve_final_ne) && preserve_final_ne)
+      builder.PreserveFinalNe();
+    if (corrector) builder.EnableCorrection(corrector.get());
+    rime::SyllableGraph graph;
+    builder.BuildSyllableGraph(context->input().substr(code_start, caret - code_start),
+                              *dictionary->prism(), &graph);
+    auto from = graph.edges.find(0);
+    if (from != graph.edges.end()) {
+      for (const auto& edge : from->second) {
+        const size_t end = code_start + edge.first;
+        if (end > caret) continue;
+        for (const auto& spelling : edge.second) {
+          const auto& props = spelling.second;
+          const bool completed = need_completion && end == caret &&
+              props.type == rime::kCompletion && !props.is_correction;
+          if (!completed && (!props.is_correction || props.type >= rime::kAbbreviation)) continue;
+          if (!seen.emplace(end, spelling.first).second) continue;
+          const auto pinyin = dictionary->primary_table()->GetSyllableById(spelling.first);
+          if (pinyin.empty()) continue;
+          if (completed && partial_only) *partial_only = true;
+          result.push_back({spelling.first, pinyin, start, end,
+              selected && std::any_of(selected->spans.begin(), selected->spans.end(),
+                  [&](const Span& span) { return span.start == start && span.end == end && span.syllable == spelling.first; }),
+              props.type == rime::kFuzzySpelling});
         }
       }
     }
@@ -630,11 +719,16 @@ inline std::vector<Option> Options(rime::Context* context, rime::Schema* schema,
   if (active == 0) return OptionsAt(context, schema, engine, dictionary, confirmed, lock);
   // Like the nine-key rail, the next syllable is offered once one is chosen.
   // When nothing can follow before the caret, the last chosen one can be changed.
-  auto next = OptionsAt(context, schema, engine, dictionary,
-      SkipDelimiters(context->input(), selected.spans[active - 1].end, Delimiters(schema),
-                     context->input().size()), lock);
-  return next.empty()
-      ? OptionsAt(context, schema, engine, dictionary, selected.spans[active - 1].start, lock) : next;
+  const auto& last = selected.spans[active - 1];
+  const auto next_start = SkipDelimiters(context->input(), last.end, Delimiters(schema), caret);
+  bool partial_only = false;
+  auto next = OptionsAt(context, schema, engine, dictionary, next_start, lock, &partial_only);
+  if (!next.empty() && !partial_only) return next;
+  auto previous = OptionsAt(context, schema, engine, dictionary, last.start, lock);
+  // Preserve reselecting ni -> nin after appending n to an already chosen ni.
+  if (next.empty() || std::any_of(previous.begin(), previous.end(),
+      [&](const Option& option) { return option.end == caret && option.end > next_start; })) return previous;
+  return next;
 }
 
 // Applies [lock] (empty spans: none) and keeps it only if Rime still has a menu.

@@ -1,5 +1,6 @@
 #ifndef T9_ALGO_ONLY_BUILD
 #include "t9_sentence_scorer.h"
+#include "t9_ngram_model.h"
 #include <rime/resource.h>
 #include <rime/service.h>
 #include <onnxruntime_cxx_api.h>
@@ -29,6 +30,7 @@ struct SentenceScorer {
   Ort::MemoryInfo memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
   std::unordered_map<std::string, int64_t> vocabulary;
   std::unordered_map<std::string, double> scores;
+  bool kv = false;
   explicit SentenceScorer(const path& model, const path& vocab) {
     std::ifstream input(vocab);
     std::string token;
@@ -38,15 +40,65 @@ struct SentenceScorer {
       if (!token.empty() && token.back() == '\r') token.pop_back();
       vocabulary.emplace(token, id++);
     }
-    if (id != 21128 || vocabulary.at("[MASK]") != 103)
+    kv = model.stem().string() == "t9_rerank";
+    if (kv ? (id != 8000 || vocabulary.size() != 8000 || vocabulary.at("<s>") != 1 ||
+              vocabulary.at("<unk>") != 3) : (id != 21128 || vocabulary.at("[MASK]") != 103))
       throw std::runtime_error("invalid T9 sentence vocabulary");
     Ort::SessionOptions options;
     options.SetIntraOpNumThreads(1);
     options.SetInterOpNumThreads(1);
     options.SetExecutionMode(ExecutionMode::ORT_SEQUENTIAL);
+    options.AddConfigEntry("session.intra_op.allow_spinning", "0");
     options.DisableCpuMemArena();
     options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_EXTENDED);
     session = Ort::Session(environment, model.c_str(), options);
+  }
+  // rs2 int8, one bounded batch on the idle worker. The first column is a
+  // masked dummy KV slot. No candidate sees any other candidate's tokens.
+  std::vector<double> ScoreKv(const std::vector<std::string>& texts) {
+    std::vector<int64_t> ids, positions, targets;
+    std::vector<size_t> starts;
+    for (const auto& text : texts) {
+      starts.push_back(ids.size());
+      int64_t previous = 1;
+      auto p = text.begin();
+      while (p != text.end()) {
+        auto begin = p;
+        utf8::next(p, text.end());
+        auto token = vocabulary.find(std::string(begin, p));
+        positions.push_back(static_cast<int64_t>(ids.size() - starts.back()));
+        ids.push_back(previous);
+        previous = token == vocabulary.end() ? 3 : token->second;
+        targets.push_back(previous);
+      }
+    }
+    const size_t n = ids.size();
+    if (n == 0 || n > 12 * 24) throw std::runtime_error("invalid T9 rerank batch");
+    starts.push_back(n);
+    std::vector<float> mask(n * (n + 1), -std::numeric_limits<float>::infinity());
+    for (size_t i = 0; i < n; ++i)
+      for (size_t j = i - positions[i]; j <= i; ++j) mask[i * (n + 1) + j + 1] = 0;
+    const int64_t len = static_cast<int64_t>(n);
+    const int64_t past_shape[] = {6, 6, 1, 64}, mask_shape[] = {len, len + 1};
+    std::vector<float> past(6 * 6 * 64, 0);
+    Ort::Value inputs[] = {
+        Ort::Value::CreateTensor<int64_t>(memory, ids.data(), n, &len, 1),
+        Ort::Value::CreateTensor<int64_t>(memory, positions.data(), n, &len, 1),
+        Ort::Value::CreateTensor<int64_t>(memory, targets.data(), n, &len, 1),
+        Ort::Value::CreateTensor<float>(memory, past.data(), past.size(), past_shape, 4),
+        Ort::Value::CreateTensor<float>(memory, past.data(), past.size(), past_shape, 4),
+        Ort::Value::CreateTensor<float>(memory, mask.data(), mask.size(), mask_shape, 2)};
+    const char* names[] = {"ids", "pos", "tgt", "past_k", "past_v", "mask"};
+    const char* outputs[] = {"logp"};
+    auto out = session.Run(Ort::RunOptions{nullptr}, names, inputs, 6, outputs, 1);
+    auto info = out.front().GetTensorTypeAndShapeInfo();
+    if (info.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT || info.GetElementCount() != n)
+      throw std::runtime_error("invalid T9 rerank output");
+    auto values = out.front().GetTensorData<float>();
+    std::vector<double> result(texts.size());
+    for (size_t i = 0; i < result.size(); ++i)
+      for (size_t j = starts[i]; j < starts[i + 1]; ++j) result[i] += values[j];
+    return result;
   }
   double Score(const std::string& text) {
     if (const auto found = scores.find(text); found != scores.end()) return found->second;
@@ -104,8 +156,12 @@ class AsyncScorer {
     worker_.join();
   }
   bool Request(const path& model, const std::vector<std::string>& texts, std::vector<double>* result) {
+    const auto revision = T9NgramModel::Generation();
     std::lock_guard<std::mutex> lock(mutex_);
-    if (model_ != model || texts_ != texts) {
+    const bool replaced = model_ != model || revision != revision_;
+    if (!replaced && failed_) return false;
+    if (replaced || texts_ != texts) {
+      if (replaced) { revision_ = revision; loaded_ = failed_ = false; }
       model_ = model; texts_ = texts; ++generation_; ready_ = false;
       changed_ = std::chrono::steady_clock::now();
       wake_.notify_one();
@@ -113,7 +169,10 @@ class AsyncScorer {
     if (ready_) *result = result_;
     return ready_;
   }
-  bool Ready() { std::lock_guard<std::mutex> lock(mutex_); return ready_; }
+  int State() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return failed_ || texts_.empty() ? 0 : ready_ ? 2 : 1;
+  }
   void Cancel() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (texts_.empty()) return;
@@ -133,6 +192,7 @@ class AsyncScorer {
 #endif
     std::unique_ptr<SentenceScorer> scorer;
     path loaded;
+    unsigned loaded_revision = 0;
     uint64_t processed = 0;
     std::unique_lock<std::mutex> lock(mutex_);
     while (!stopping_) {
@@ -143,35 +203,47 @@ class AsyncScorer {
       if (wake_.wait_until(lock, changed_ + std::chrono::milliseconds(90),
             [&] { return stopping_ || generation_ != generation; })) continue;
       const auto model = model_;
+      const auto revision = revision_;
       const auto texts = texts_;
       lock.unlock();
       std::vector<double> result;
       bool failed = false;
       try {
-        if (loaded != model) {
-          scorer.reset(); loaded = model;
+        if (!scorer || loaded != model || loaded_revision != revision) {
+          scorer.reset();
           scorer = std::make_unique<SentenceScorer>(model, model.parent_path() / (model.stem().string() + ".vocab"));
+          loaded = model;
+          loaded_revision = revision;
         }
-        for (const auto& text : texts) {
-          { std::lock_guard<std::mutex> guard(mutex_);
-            if (stopping_ || generation != generation_) break; }
-          result.push_back(scorer ? scorer->Score(text) : std::numeric_limits<double>::quiet_NaN());
+        if (scorer->kv) {
+          result = scorer->ScoreKv(texts);
+        } else {
+          for (const auto& text : texts) {
+            { std::lock_guard<std::mutex> guard(mutex_);
+              if (stopping_ || generation != generation_) break; }
+            result.push_back(scorer->Score(text));
+          }
         }
       } catch (const std::exception& error) {
         LOG(ERROR) << "T9 sentence scoring unavailable: " << error.what();
         scorer.reset(); failed = true;
-        result.assign(texts.size(), std::numeric_limits<double>::quiet_NaN());
+        result.clear();
       }
       lock.lock();
-      loaded_ = scorer != nullptr; failed_ = failed;
       processed = generation;
-      if (generation == generation_) { result_ = std::move(result); ready_ = true; }
+      if (generation == generation_) {
+        loaded_ = scorer != nullptr;
+        failed_ = failed;
+        result_ = std::move(result);
+        ready_ = !failed;
+      }
     }
   }
   std::mutex mutex_;
   std::condition_variable wake_;
   bool stopping_ = false, ready_ = false, loaded_ = false, failed_ = false;
   uint64_t generation_ = 0;
+  unsigned revision_ = 0;
   path model_;
   std::vector<std::string> texts_;
   std::vector<double> result_;
@@ -197,15 +269,21 @@ bool T9RequestSentenceScores(const std::string& model, const std::vector<std::st
     const ResourceType type{"t9_sentence", "", ".onnx"};
     std::unique_ptr<ResourceResolver> resolver(Service::instance().CreateResourceResolver(type));
     if (!scorer) scorer = std::make_unique<AsyncScorer>();
+    const auto resolved = resolver->ResolvePath(model);
+    // Never run a KV graph through the retired masked-model ranking path.
+    if (T9UsesKvScorer(model) != (resolved.stem().string() == "t9_rerank")) {
+      T9CancelSentenceScores();
+      return false;
+    }
     requested = true;
-    return scorer->Request(resolver->ResolvePath(model), texts, scores);
+    return scorer->Request(resolved, texts, scores);
   } catch (const std::exception& error) {
     T9CancelSentenceScores();
     LOG(ERROR) << "T9 sentence worker unavailable: " << error.what();
     return false;
   }
 }
-int T9SentenceRefinementState() { return !requested || !scorer ? 0 : scorer->Ready() ? 2 : 1; }
+int T9SentenceRefinementState() { return !requested || !scorer ? 0 : scorer->State(); }
 void T9CancelSentenceScores() { requested = false; if (scorer) scorer->Cancel(); }
 bool T9RefiningSentences() { return refining; }
 void T9SetRefiningSentences(bool active) { refining = active; }

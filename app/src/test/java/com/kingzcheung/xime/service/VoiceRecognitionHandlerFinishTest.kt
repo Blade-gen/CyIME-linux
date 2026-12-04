@@ -127,6 +127,22 @@ class VoiceRecognitionHandlerFinishTest {
         copy.forEach { it.run() }
     }
 
+    @Test fun dictatedTextDoesNotReachAndroidLogs() {
+        val messages = mutableListOf<String>()
+        val marker = "语音隐私测试标记"
+        org.mockito.Mockito.mockStatic(android.util.Log::class.java, org.mockito.stubbing.Answer { call ->
+            messages += call.arguments.filterIsInstance<String>()
+            org.mockito.Answers.RETURNS_DEFAULTS.answer(call)
+        }).use {
+            onPartial(marker)
+            handler.finishRecognition()
+            onResult(marker + "定稿")
+            onError(marker + "错误", false)
+        }
+        assertTrue(messages.isNotEmpty())
+        assertFalse(messages.any { marker in it })
+    }
+
     @Test fun japaneseFinalizationIsNotCutOffByTheOldUiDeadline() {
         whenever(mockManager.finishTimeoutMs).thenReturn(18000L)
         onPartial("今日は東京")

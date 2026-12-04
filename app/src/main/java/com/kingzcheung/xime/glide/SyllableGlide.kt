@@ -21,7 +21,8 @@ import kotlin.math.sqrt
  * 坐标单位与 [GlideDecoder] 一样是键宽。
  */
 class SyllableGlide(private val keyboard: GlideKeyboard, syllables: List<String>, words: List<String> = emptyList()) {
-    private val keys: CharArray = keyboard.centers.keys.toCharArray()
+    // 同一布局可以按不同顺序注册键。等距时沿固定顺序扩展，不能让 Compose 注册顺序决定回溯路径。
+    private val keys: CharArray = keyboard.centers.keys.sorted().toCharArray()
     private val keyX = FloatArray(keys.size) { keyboard.centers.getValue(keys[it]).first / keyboard.keyUnit }
     private val keyY = FloatArray(keys.size) { keyboard.centers.getValue(keys[it]).second / keyboard.keyUnit }
 
@@ -133,7 +134,7 @@ class SyllableGlide(private val keyboard: GlideKeyboard, syllables: List<String>
 
     /** 最多 [limit] 串编码，按代价从小到大；轨迹太短或切不成音节时为空。 */
     fun decode(xs: FloatArray, ys: FloatArray, limit: Int = 3): List<String> {
-        if (xs.size < 2 || xs.size != ys.size) return emptyList()
+        if (limit <= 0 || xs.size < 2 || xs.size != ys.size) return emptyList()
         val unit = keyboard.keyUnit
         val (px, py) = resampleByStep(FloatArray(xs.size) { xs[it] / unit }, FloatArray(ys.size) { ys[it] / unit })
         val n = px.size
@@ -155,6 +156,12 @@ class SyllableGlide(private val keyboard: GlideKeyboard, syllables: List<String>
         val nearKeys = Array(n) { i ->
             keys.indices.filter { k -> dist(px[i], py[i], keyX[k], keyY[k]) <= HIT_RADIUS }.toIntArray()
         }
+        val hitCosts = Array(n) { i ->
+            FloatArray(nearKeys[i].size) { at ->
+                val key = nearKeys[i][at]
+                HIT_WEIGHT * dist(px[i], py[i], keyX[key], keyY[key])
+            }
+        }
         // 从 i 出发轨迹大致还是直线的最远位置：两命中点之间只能是一段直线，拐弯处要另起一键。
         val straightUntil = IntArray(n) { i ->
             var j = i + 1
@@ -173,10 +180,16 @@ class SyllableGlide(private val keyboard: GlideKeyboard, syllables: List<String>
                 if (start >= 0) target.put(start, value + endCost[node], i, node)
             }
         }
-        for (k in nearKeys[0]) {
+        for (at in nearKeys[0].indices) {
+            val k = nearKeys[0][at]
             val node = child(0, k)
-            if (node >= 0) frontiers[0].put(node, HIT_WEIGHT * dist(px[0], py[0], keyX[k], keyY[k]), -1, -1)
+            if (node >= 0) frontiers[0].put(node, hitCosts[0][at], -1, -1)
         }
+        // 一处命中位置最多有 BEAM 个前缀，却只有附近几个键。相同起点、起键到后续各键的
+        // 几何代价与词典前缀无关。只为当前起点缓存，下一点复用同一批数组，保留原有扩展与加法顺序。
+        val edgeCount = nearKeys.sumOf { it.size }
+        val rows = Array(nearKeys.maxOf { it.size }) { FloatArray(edgeCount) }
+        val rowByKey = IntArray(keys.size)
         for (i in 0 until n) {
             val here = frontiers[i]
             if (here.size == 0) continue
@@ -193,23 +206,30 @@ class SyllableGlide(private val keyboard: GlideKeyboard, syllables: List<String>
             }
             val limitCost = here.threshold(BEAM)
             val reach = straightUntil[i]
+            rowByKey.fill(-1)
+            var used = 0
             for (s in 0 until here.size) {
                 val value = here.costs[s]
                 if (value > limitCost) continue
                 val node = here.nodes[s]
                 val k = nodeKey[node]
+                val fill = rowByKey[k] < 0
+                if (fill) rowByKey[k] = used++
+                val costs = rows[rowByKey[k]]
+                var edge = 0
                 for (j in i + 1..reach) {
-                    for (next in nearKeys[j]) {
+                    for (at in nearKeys[j].indices) {
+                        val next = nearKeys[j][at]
                         if (next == k) continue
-                        relax(i, node, j, next, value + segmentCost(px, py, i, j, k, next, step) + KEY_COST +
-                            HIT_WEIGHT * dist(px[j], py[j], keyX[next], keyY[next]))
+                        if (fill) costs[edge] = segmentCost(px, py, i, j, k, next, step)
+                        relax(i, node, j, next, value + costs[edge++] + KEY_COST + hitCosts[j][at])
                     }
                 }
             }
         }
         val last = frontiers[n - 1]
         val ends = (0 until last.size).filter { !endCost[last.nodes[it]].isNaN() }
-            .sortedBy { last.costs[it] + endCost[last.nodes[it]] }
+            .sortedWith(compareBy<Int> { last.costs[it] + endCost[last.nodes[it]] }.thenBy { last.nodes[it] })
         val codes = LinkedHashSet<String>()
         for (end in ends) {
             codes += backtrack(frontiers, n - 1, last.nodes[end])

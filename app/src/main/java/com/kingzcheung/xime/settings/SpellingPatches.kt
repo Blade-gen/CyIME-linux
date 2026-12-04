@@ -238,7 +238,8 @@ object SpellingPatches {
 
     /** 现在用的是不是中文九键（全拼或双拼的九键）。 */
     fun usingNineKey(context: Context): Boolean = InputProfiles.describe(SettingsPreferences.getCurrentSchema(context))
-        .let { it.language == InputLanguage.CHINESE && it.layout.kind == LayoutKind.T9 }
+        .let { it.language == InputLanguage.CHINESE && it.layout.kind == LayoutKind.T9 &&
+            (it.scheme == InputScheme.PINYIN || it.scheme == InputScheme.DOUBLE_PINYIN) }
 
     /** 设置页改完开关后在后台线程调用：写补丁，有改动就通知输入法重新部署。 */
     @Synchronized fun apply(context: Context) {
@@ -275,9 +276,14 @@ object SpellingPatches {
                     Part(SymbolShortcodes.KEY, SymbolShortcodes.lines(schema()))
             } || changed
         }
-        // 导入、扩展里装的全拼方案只写模糊音；错字开关、首字偏好是按自带方案调的，不动它们。
+        // 导入的 26 键全拼也用键盘实测的邻键表。合并键方案保留自己的拼写规则。
         for (id in otherFullPinyinSchemas(rimeDir, fullPinyin.toSet())) {
-            changed = write(rimeDir, id) { schema -> listOf(fuzzyPart(schema, fuzzy) ?: return@write null) } || changed
+            val correctionParts = importedCorrectionParts(InputProfiles.describe(id).layout.kind, lead)
+            changed = write(rimeDir, id) { schema ->
+                val fuzzyRules = fuzzyPart(schema, fuzzy)
+                if (fuzzyRules == null && correctionParts.isEmpty()) return@write null
+                listOfNotNull(fuzzyRules) + correctionParts
+            } || changed
         }
         // 双拼：拼写规则先按全拼派生模糊音，再换成双拼编码（同雾凇双拼方案注释里的位置），所以两段写在同一个文件里。
         for (id in doublePinyinSchemas(context)) {
@@ -427,6 +433,16 @@ object SpellingPatches {
     /** 原来的编码显示规则抄在这里：希腊字母（cyime_greek_letters.lua）按它把双拼键换回全拼再比对名字。 */
     internal const val DOUBLE_PINYIN_READING = "cyime_double_pinyin_reading"
     private const val CORRECTION = "translator/enable_correction"
+
+    private const val NEIGHBOR_CORRECTION = "translator/cyime_neighbor_correction"
+
+    // 启用邻键表的能力，是否传入键位仍由键盘开关控制。write 会保留用户在托管区外指定的同名项。
+    internal fun importedCorrectionParts(layout: LayoutKind, lead: TypoStrength.Lead): List<Part> =
+        if (layout != LayoutKind.ALPHABETIC) emptyList() else listOf(
+            Part(CORRECTION, listOf("\"$CORRECTION\": true")),
+            Part(NEIGHBOR_CORRECTION, listOf("\"$NEIGHBOR_CORRECTION\": true")),
+            Part(LEAD_BIAS, listOf("\"$LEAD_BIAS\": ${lead.bias}")),
+        )
 
     /** 补丁里的一个键：[lines] 为空表示不写这个键。 */
     internal class Part(val key: String, val lines: List<String>)

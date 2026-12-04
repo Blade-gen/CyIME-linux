@@ -77,6 +77,25 @@ class NgramTrie {
         for (token in prefix) node = node.children[token] ?: return 0L
         return node.children.values.sumOf { it.count.toLong() }
     }
+
+    /**
+     * 旧库只存了「智能 → 联」和「能联 → 想」两条三元记录。相邻的两条记录不一定来自同一句，
+     * 必须两次以上、第二步至少占四分之三，才允许分出一部分首字概率给整词。
+     * 只读两个前缀节点，按两步较少的观测次数封顶，不把推测写入词库。
+     */
+    internal fun likelySecond(context: String, first: String): Pair<String, Float>? {
+        if (context.length != 2 || first.length != 1) return null
+        val previous = root.children[context[0].toString()]?.children?.get(context[1].toString()) ?: return null
+        val firstCount = previous.children[first]?.count ?: return null
+        if (firstCount < 2) return null
+        val next = root.children[context[1].toString()]?.children?.get(first)?.children ?: return null
+        val best = next.maxByOrNull { it.value.count } ?: return null
+        val count = best.value.count
+        if (count < 2) return null
+        val total = next.values.sumOf { it.count.toLong() }
+        if (count * 4L < total * 3L) return null
+        return best.key to count.toFloat() / maxOf(total, firstCount.toLong())
+    }
     
     fun getAllEntries(): List<Pair<List<String>, Int>> {
         val entries = mutableListOf<Pair<List<String>, Int>>()

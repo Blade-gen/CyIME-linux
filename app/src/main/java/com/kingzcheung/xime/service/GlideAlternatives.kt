@@ -24,6 +24,7 @@ internal class GlideAlternatives {
         val session: Long,
         val choices: List<Choice>,
         val seen: Boolean = false,
+        val contact: com.kingzcheung.xime.glide.GlideEndpoints? = null,
     )
 
     @Volatile var entry: Entry? = null
@@ -38,9 +39,15 @@ internal class GlideAlternatives {
         firstPage: Boolean,
         schema: String,
         session: Long,
+        preedit: String = "",
     ): CandidateTransformResult? {
         val current = entry ?: return base
         if (current.schema != schema || current.session != session) { entry = null; return base }
+        // 部分选词后原始编码可能不变，但候选只对应后缀，不能再用整笔备选替换。
+        if (preedit.any { it.code >= 0x3400 } && preedit.codePoints().anyMatch(Character::isIdeographic)) {
+            clear()
+            return base
+        }
         if (current.input != inputText) {
             if (current.seen) entry = null
             return base

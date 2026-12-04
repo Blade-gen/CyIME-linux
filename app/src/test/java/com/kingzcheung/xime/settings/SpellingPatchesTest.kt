@@ -128,6 +128,16 @@ class SpellingPatchesTest {
         }
     }
 
+    @Test fun importedFullPinyinUsesMeasuredNeighborsOnlyOnAlphabeticLayout() {
+        fun patch(id: String, lead: TypoStrength.Lead = TypoStrength.LEAD_DEFAULT) =
+            SpellingPatches.importedCorrectionParts(InputProfiles.describe(id).layout.kind, lead).flatMap { it.lines }
+        assertEquals(listOf("\"translator/enable_correction\": true", "\"translator/cyime_neighbor_correction\": true",
+            "\"t9/correction_lead_bias\": 2.3"), patch("luna_pinyin"))
+        assertEquals("\"t9/correction_lead_bias\": 99.0", patch("luna_pinyin", TypoStrength.Lead.NEVER).last())
+        assertTrue(patch("pinyin_18jian").isEmpty())
+        assertTrue(patch("t9_pinyin").isEmpty())
+    }
+
     @Test fun anAndAngLeaveIanAndUanToTheirOwnGroups() {
         val toAn = Regex("(^|[^iu])ang$")
         val toAng = Regex("(^|[^iu])an$")

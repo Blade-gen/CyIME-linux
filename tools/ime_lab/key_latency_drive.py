@@ -2,9 +2,9 @@
 
 Usage:
   python tools/ime_lab/key_latency_drive.py --serial SERIAL --keys keys.json \
-      --words "nihao,zhongguorenmin" --interval 60 --hold 20 --rounds 5
+      --words "gangfadegongzihuanwanxinyongkahehuabeijiubushengduoshaole" --interval 50 --hold 20 --rounds 5
 
-Replays one monkey script, so all touches come from a single process with fixed spacing
+Replays one event script, so all touches come from a single process with fixed spacing
 (shell cannot write /dev/input on the Samsung tablet, and `adb shell input` costs ~250 ms
 per tap). keys.json maps each key label to its screen centre [x, y]; "delete" must be
 present: every word ends with a swipe down on delete (one-key clear). The real per-key
@@ -18,11 +18,11 @@ import subprocess
 import tempfile
 
 REMOTE = "/data/local/tmp/cyime-latency.txt"
+PLAYER = "/data/local/tmp/cyime-latency-inject.dex"
 
 
 def pointer(down_ms, at_ms, action, x, y):
-    # Monkey rebases these recorded times to now (pacing still comes from UserWait); a zero
-    # down time would make CyIME discard the touch as stale.
+    # The on-device player stamps dispatches with its current monotonic clock.
     return f"DispatchPointer({down_ms},{at_ms},{action},{x},{y},1.0,0.05,0,1.0,1.0,0,0)"
 
 
@@ -31,10 +31,16 @@ def main():
     parser.add_argument("--serial", required=True)
     parser.add_argument("--keys", required=True)
     parser.add_argument("--words", required=True, help="comma-separated key sequences")
-    parser.add_argument("--interval", type=int, default=60, help="ms from one key down to the next")
+    parser.add_argument("--interval", type=int, default=50, help="ms from one key down to the next")
+    parser.add_argument("--dex", default="D:/CyIME-Data/demo-video/cyime-inject.dex",
+                        help="event player built by tools/demo_typer/inject/build.sh")
     parser.add_argument("--hold", type=int, default=20, help="ms between down and up")
     parser.add_argument("--rounds", type=int, default=1)
     args = parser.parse_args()
+    if args.hold <= 0 or args.hold >= args.interval:
+        parser.error("--hold must be positive and shorter than --interval")
+    if args.rounds < 1 or not all(args.words.split(",")):
+        parser.error("--rounds must be positive and every word must contain at least one key")
     with open(args.keys, encoding="utf-8") as source:
         keys = json.load(source)
 
@@ -65,9 +71,11 @@ def main():
             out.write(script)
         subprocess.run(["adb", "-s", args.serial, "push", "-q", path, REMOTE], check=True)
     try:
-        subprocess.run(["adb", "-s", args.serial, "shell", f"monkey -f {REMOTE} 1 >/dev/null"], check=True)
+        subprocess.run(["adb", "-s", args.serial, "push", "-q", args.dex, PLAYER], check=True)
+        subprocess.run(["adb", "-s", args.serial, "shell", "chmod", "444", PLAYER], check=True)
+        subprocess.run(["adb", "-s", args.serial, "shell", f"CLASSPATH={PLAYER}", "app_process", "/", "Inject", REMOTE], check=True)
     finally:
-        subprocess.run(["adb", "-s", args.serial, "shell", "rm", "-f", REMOTE], check=False)
+        subprocess.run(["adb", "-s", args.serial, "shell", "rm", "-f", REMOTE, PLAYER], check=False)
     print(f"keys={taps}")
 
 

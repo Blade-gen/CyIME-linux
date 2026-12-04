@@ -186,7 +186,7 @@ internal fun KeyboardResizeOverlay(
     }
     var splitMode by remember(isSplitKeyboard) { mutableStateOf(isSplitKeyboard) }
     // 分体两半贴边：开启前的宽度留着，关闭分体时还原。
-    var rectBeforeSplit by remember { mutableStateOf<ResizeRect?>(null) }
+    var rectBeforeSplit by remember(floatingMode, isLandscape) { mutableStateOf<ResizeRect?>(null) }
     val splitActive = splitMode && splitKeyboardSupported
     var opacity by remember { mutableFloatStateOf(initialOpacity.coerceIn(0.3f, 1f)) }
 
@@ -214,9 +214,11 @@ internal fun KeyboardResizeOverlay(
     ) {
         val viewRect = viewRectOf(maxWidth.value * density.density, maxHeight.value * density.density)
         val previewState = LocalKeyboardResizePreviewState.current
+        val joinMotion = LocalSplitJoinMotion.current ?: remember(floatingMode, maxWidth, maxHeight) { SplitJoinMotion() }
+        val join = joinMotion.active
         var dragRect by remember(floatingMode, maxWidth, maxHeight) { mutableStateOf<ResizeRect?>(null) }
         // 调节界面里拖边、拖角、拖着移动时按屏幕最高刷新率跟手（用户 11-19）。
-        HighRefreshWhile(dragRect != null)
+        HighRefreshWhile(dragRect != null || join != null)
         var dragEdge by remember { mutableStateOf(ResizeHandle.NONE) }
         // 悬浮键盘转着时，边框、把手和按钮跟键盘一起绕键盘中心转；手势在键盘自己的（未旋转）坐标里算。
         // 手势进行中以按下时的中心为轴：手势坐标 = 把真实矩形的中心绕轴转回去，写回时再转过来。
@@ -237,6 +239,27 @@ internal fun KeyboardResizeOverlay(
         }
         val currentViewRect by rememberUpdatedState(viewRect)
         val currentPreviewState by rememberUpdatedState(previewState)
+        fun joinedRect(current: ResizeRect) = (rectBeforeSplit ?: currentPreviewState.nonSplitRect ?: current)
+            .copy(top = current.top, bottom = current.bottom)
+        fun closeSplit(target: ResizeRect) {
+            dragRect = null
+            gesturePivot = null
+            splitMode = false
+            onSplitKeyboardChange?.invoke(false)
+            currentPreviewRectSink(target)
+            rectBeforeSplit = null
+        }
+        fun finishJoin(motion: SplitJoin) {
+            closeSplit(motion.to)
+            // 再次点分体，恢复这次拖动之前的间距，自动宽度也仍是自动。
+            currentPreviewState.onSplitGapChange(motion.gapBeforeDrag ?: -1f)
+        }
+        LaunchedEffect(join) {
+            if (join != null) {
+                join.animateJoin { if (joinMotion.active === join) finishJoin(join) }
+                if (joinMotion.active === join) joinMotion.active = null
+            }
+        }
         fun maximumFixedPadding(contentHeight: Float): Float {
             val session = currentPreviewState
             return minOf(maxOf(defaultBottomPaddingDp + 80f, session.initialBottomPaddingDp.toFloat()),
@@ -304,7 +327,9 @@ internal fun KeyboardResizeOverlay(
             SplitKeyboardGeometry.gutterDp(floatingMode), previewState.splitPitchDp)
         // 中缝两条内侧竖边：优先用实际渲染出的中缝，测量前按居中对称估算。
         val splitGapPx = if (splitActive) splitGapFraction(frame) * frame.width else 0f
-        val measuredHole = LocalSplitKeyboardGap.current?.hole(0f)?.takeIf { splitActive }
+        val splitGap = LocalSplitKeyboardGap.current
+        // 旋转卡片的窗口包围盒并非卡片局部的中缝，把手和裁切统一使用未旋转的坐标。
+        val measuredHole = if (splitActive && !isFloatingRotated(rotation)) splitGap?.hole(0f) else null
         val splitInnerLeft = measuredHole?.let { it.left - overlayOrigin.x } ?: (frame.centerX - splitGapPx / 2f)
         val splitInnerRight = measuredHole?.let { it.right - overlayOrigin.x } ?: (frame.centerX + splitGapPx / 2f)
         val currentSplitEdges by rememberUpdatedState(splitInnerLeft to splitInnerRight)
@@ -334,6 +359,8 @@ internal fun KeyboardResizeOverlay(
         }
         val currentOnFloatingModeChange by rememberUpdatedState(onFloatingModeChange)
         fun switchFloating(enabled: Boolean) {
+            joinMotion.active?.let { it.contact { finishJoin(it) } }
+            joinMotion.active = null
             floatingMode = enabled
             if (!enabled) {
                 opacity = 1f // 透明度 0%，即完全不透明。
@@ -399,23 +426,29 @@ internal fun KeyboardResizeOverlay(
         val layerPivot = gesturePivot ?: Offset(frame.centerX, frame.centerY)
         if (onPreviewControlsPositioned == null && !editingOpacity && !adjustingOpacity)
             Box(Modifier.fillMaxSize().testTag("keyboard-resize-scrim").drawBehind {
-                val left = frame.left.roundToInt().toFloat()
+                val centerX = frame.centerX + (join?.offsetX ?: 0f)
+                val width = join?.width ?: frame.width
+                val left = (centerX - width / 2f).roundToInt().toFloat()
                 val top = frame.top.roundToInt().toFloat()
-                val card = Size(frame.width.roundToInt().toFloat().coerceAtLeast(1f),
+                val card = Size(width.roundToInt().toFloat().coerceAtLeast(1f),
                     frame.height.roundToInt().toFloat().coerceAtLeast(1f))
                 val hole = Path().apply {
                     addOutline(panelShape.createOutline(card, layoutDirection, this@drawBehind))
                     translate(Offset(left, top))
                     if (rotation != 0f) transform(androidx.compose.ui.graphics.Matrix().apply {
-                        translate(layerPivot.x, layerPivot.y)
+                        val pivotX = layerPivot.x + (join?.offsetX ?: 0f)
+                        translate(pivotX, layerPivot.y)
                         rotateZ(rotation)
-                        translate(-layerPivot.x, -layerPivot.y)
+                        translate(-pivotX, -layerPivot.y)
                     })
                 }
                 clipPath(hole, ClipOp.Difference) { drawRect(Color.Black.copy(alpha = 0.44f)) }
             })
         fun confirmResize() {
-            val finalRect = currentPreviewRect ?: previewState.rect
+            val pending = joinMotion.active
+            pending?.contact { finishJoin(pending) }
+            joinMotion.active = null
+            val finalRect = pending?.to ?: currentPreviewRect ?: previewState.rect
             if (floatingMode && finalRect != null) {
                 val geometry = finalRect.toGeometry(
                     viewWidthPx = viewRect.width,
@@ -430,11 +463,12 @@ internal fun KeyboardResizeOverlay(
                 currentHeightDp = finalRect.height / density.density - previewState.bottomPaddingDp
                 currentOnGeometryChange(finalRect.toGeometry(viewRect.width, viewRect.height, 0f, density.density))
             }
-            if (splitActive) previewState.onSplitGapCommit()
+            if (splitActive && pending == null) previewState.onSplitGapCommit()
             if (floatingMode) rotationState?.let { onRotationConfirm?.invoke(it.floatValue) }
             onConfirm(currentHeightDp.roundToInt(), previewState.bottomPaddingDp, floatingMode, opacity)
         }
         Box(Modifier.fillMaxSize().graphicsLayer {
+            translationX = join?.offsetX ?: 0f
             rotationZ = rotation
             transformOrigin = TransformOrigin(layerPivot.x / size.width.coerceAtLeast(1f),
                 layerPivot.y / size.height.coerceAtLeast(1f))
@@ -469,9 +503,10 @@ internal fun KeyboardResizeOverlay(
                         .coerceAtMost((frame.height - 2f * (bracketLeg + 8.dp.toPx())).coerceAtLeast(pillThickness))
 
                     // 外框就是键盘卡片本身的矩形：取整方式与 FloatingKeyboardContainer 摆放卡片一致（roundToInt）。
-                    val cardLeft = frame.left.roundToInt().toFloat()
+                    val width = join?.width ?: frame.width
+                    val cardLeft = (frame.centerX - width / 2f).roundToInt().toFloat()
                     val cardTop = frame.top.roundToInt().toFloat()
-                    val cardRight = cardLeft + frame.width.roundToInt().toFloat()
+                    val cardRight = cardLeft + width.roundToInt().toFloat()
                     val cardBottom = cardTop + frame.height.roundToInt().toFloat()
                     val cardSize = Size((cardRight - cardLeft).coerceAtLeast(1f), (cardBottom - cardTop).coerceAtLeast(1f))
                     // 形状用卡片自己的 panelShape：悬浮四角圆，固定键盘上下两角按设置。
@@ -533,14 +568,14 @@ internal fun KeyboardResizeOverlay(
                             drawRoundRect(accentColor, Offset(cardSize.width / 2f + cardLeft - length / 2f,
                                 bottomHandleY - thickness / 2f), Size(length, thickness), CornerRadius(thickness / 2f))
                         }
-                        if (splitGapPx > 0f) {
+                        if (splitGapPx > 0f && (join == null || join.seamOpen)) {
                             // 分体：外侧贴边不可拖，改为拖内侧两条竖边对称调整中缝。
-                            listOf(splitInnerLeft, splitInnerRight).forEach { x ->
+                            listOf(join?.visibleLeft ?: splitInnerLeft, join?.visibleRight ?: splitInnerRight).forEach { x ->
                                 drawLine(accentColor, Offset(x, cardTop), Offset(x, cardBottom), stroke)
                                 drawRoundRect(accentColor, Offset(x - pillThickness / 2f, frame.centerY - sidePillLength / 2f),
                                     Size(pillThickness, sidePillLength), CornerRadius(pillThickness / 2f))
                             }
-                        } else {
+                        } else if (splitGapPx <= 0f) {
                             pill(cardLeft, frame.centerY, false, emphasis(ResizeHandle.LEFT))
                             pill(cardRight, frame.centerY, false, emphasis(ResizeHandle.RIGHT))
                         }
@@ -561,7 +596,7 @@ internal fun KeyboardResizeOverlay(
                     previewState.fixedBottomInsetDp, defaultBottomPaddingDp) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
-                        if (editingOpacity) {
+                        if (editingOpacity || joinMotion.active?.joined == false) {
                             down.consume()
                             do {
                                 val event = awaitPointerEvent()
@@ -569,6 +604,7 @@ internal fun KeyboardResizeOverlay(
                             } while (event.changes.any { it.pressed })
                             return@awaitEachGesture
                         }
+                        joinMotion.active = null
                         val hit = RESIZE_EDGE_HIT_DP.dp.toPx()
                         val cornerHit = RESIZE_CORNER_HIT_DP.dp.toPx()
                         val gestureViewRect = currentViewRect
@@ -679,8 +715,27 @@ internal fun KeyboardResizeOverlay(
                             if (followed) return
                             didDrag = true
                             if (splitEdge != 0) {
+                                if (joinMotion.active != null) return
+                                dragRect = gestureRect
                                 splitDrag += amount.x
                                 val raw = (splitStartGap + 2f * splitEdge * splitDrag) / gestureRect.width
+                                // 在上下限和正方形吸附之前判断。只认向内拖动，抬手前就开始合拢。
+                                if (onSplitKeyboardChange != null && splitEdge * amount.x < 0f &&
+                                    raw <= SplitKeyboardGeometry.JOIN_GAP_FRACTION && splitEdge * splitDrag < 0f) {
+                                    val (left, right) = currentSplitEdges
+                                    // 同一帧可能来了多次 move，沿用上次已经画出的缝，别拿旧边界去裁新按键。
+                                    session.onSplitGapChange(currentPreviewState.splitGapFraction ?: -1f)
+                                    val dt = lastChange?.let { it.uptimeMillis - it.previousUptimeMillis } ?: 0L
+                                    // 两侧同时靠拢。将手速换算成每秒跑完几次剩余距离，限制甩动的过冲。
+                                    val speed = if (dt > 0L && right > left)
+                                        (-2000f * splitEdge * amount.x / dt / (right - left)).coerceIn(0f, 10f) else 0f
+                                    val rows = if (isFloatingRotated(rotationState?.floatValue ?: 0f)) null
+                                        else splitGap?.joinRows(overlayOrigin + Offset(gestureRect.left, gestureRect.top))
+                                    joinMotion.active = SplitJoin(gestureRect, joinedRect(gestureRect),
+                                        session.splitGapFraction, left, right, speed, rows.orEmpty())
+                                    snapFeedback("split-close")
+                                    return
+                                }
                                 var fraction = raw.coerceIn(splitRange.start, splitRange.endInclusive)
                                 // Past a limit the edge stops; drop the excess so reversing moves it at once.
                                 if (fraction != raw) splitDrag = (fraction * gestureRect.width - splitStartGap) / (2f * splitEdge)
@@ -1035,6 +1090,7 @@ internal fun KeyboardResizeOverlay(
                         description = "重置",
                         icon = { Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(controlIconSize)) },
                     ) {
+                        joinMotion.active = null
                         opacity = 1f
                         currentOnPreviewOpacity(opacity)
                         if (splitActive) previewState.onSplitGapChange(-1f)
@@ -1101,18 +1157,19 @@ internal fun KeyboardResizeOverlay(
                             )
                         },
                     ) {
-                        splitMode = !splitMode
-                        onSplitKeyboardChange?.invoke(splitMode)
+                        val pending = joinMotion.active
+                        joinMotion.active = null
                         val current = currentPreviewRect ?: frame
-                        if (splitMode && splitKeyboardSupported) {
+                        if (!splitMode && splitKeyboardSupported) {
+                            splitMode = true
+                            onSplitKeyboardChange?.invoke(true)
                             val bounds = previewState.bounds ?: viewRect
                             rectBeforeSplit = current
                             currentOnPreviewRectChange(current.copy(left = bounds.left, right = bounds.right))
-                        } else if (!splitMode) {
-                            // 本次调节里开过分体就退回开之前的样子；一进来就是分体的，退回存着的非分体宽度和位置。
-                            (rectBeforeSplit ?: previewState.nonSplitRect)
-                                ?.let { currentOnPreviewRectChange(it.copy(top = current.top, bottom = current.bottom)) }
-                            rectBeforeSplit = null
+                        } else if (pending != null) {
+                            pending.contact { finishJoin(pending) }
+                        } else {
+                            closeSplit(joinedRect(current))
                         }
                     }
 
@@ -1189,7 +1246,8 @@ internal fun KeyboardResizeOverlay(
                 IntOffset(frame.left.roundToInt(), (frame.top + hintInset.toPx()).roundToInt())
             }.size(with(density) { frame.width.toDp() }, hintRowHeight)
                 .testTag("keyboard-resize-split-hint"), contentAlignment = Alignment.Center) {
-                EdgeHint(Icons.Default.VerticalSplit, "拖动内侧边缘调整间距")
+                EdgeHint(Icons.Default.VerticalSplit, "拖内侧调间距，向内合拢",
+                    Modifier.graphicsLayer { alpha = (1f - (join?.travel ?: 0f) * 2f).coerceAtLeast(0f) })
             }
         }
         var movePillCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }

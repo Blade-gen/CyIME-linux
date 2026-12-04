@@ -143,7 +143,9 @@ internal fun LayoutPreviewChoices(
                     // Custom layouts are observable; do not cache their rows across an edit.
                     val rows = previewRows(layout, language, revision, numberPadTop789)
                     val custom = CustomKeyboardLayouts.find(layout.id)?.takeIf { it.widths.isNotEmpty() }
-                    val widthOf = custom?.let { l -> { key: String -> l.widthOf(key) } }
+                    val widthOf = custom?.let { l -> { key: String ->
+                        l.widths[key] ?: letterKeySpan(key, true, evenMergedKeys)
+                    } }
                     Box(Modifier.choiceRowSlideIn(scroll)) {
                     PreviewChoiceCard(layout.displayName, chosen, width, previewHeight,
                         containerColor, contentColor, accentColor, "$itemTagPrefix${layout.id}", { scroll.picked(); onSelect(layout.id) },
@@ -153,7 +155,7 @@ internal fun LayoutPreviewChoices(
                                     contentColor, Modifier.testTag("layout-preview:${layout.id}"), fillKeys = !containerColor.isNearBlack(),
                                     equalMergedKeys = layout.kind == LayoutKind.MERGED && CustomKeyboardLayouts.find(layout.id) == null,
                                     evenMergedKeys = evenMergedKeys && CustomKeyboardLayouts.find(layout.id) != null,
-                                    qwertyStagger = qwertyPreviewStagger, widthOf = widthOf)
+                                    qwertyStagger = qwertyPreviewStagger, widthOf = widthOf, custom = custom)
                     }
                     }
                 }
@@ -236,7 +238,8 @@ private fun previewRows(layout: InputLayout, language: InputLanguage, @Suppress(
 internal fun MiniatureKeyboard(rows: List<List<String>>, letterLayout: Boolean, contentColor: Color, modifier: Modifier,
     fillKeys: Boolean = true, equalMergedKeys: Boolean = false, qwertyStagger: Float = 0f,
     /** 「合并键均匀排布」：行宽不变，行内按 [letterKeySpan] 分键宽，同键盘。 */
-    evenMergedKeys: Boolean = false, widthOf: ((String) -> Float)? = null) {
+    evenMergedKeys: Boolean = false, widthOf: ((String) -> Float)? = null,
+    custom: CustomKeyboardLayout? = null) {
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER } }
     val frame = if (letterLayout) letterKeyboardFrame(rows) else null
     val columns = rows.maxOfOrNull { it.sumOf { key -> if (letterLayout) key.length.coerceAtLeast(1) else 1 } } ?: 1
@@ -263,13 +266,20 @@ internal fun MiniatureKeyboard(rows: List<List<String>>, letterLayout: Boolean, 
             } else null
             val units = customSpans?.sum() ?: row.sumOf { if (letterLayout) it.length.coerceAtLeast(1) else 1 }.toFloat()
             // Typing compacts an editor-only spare cell; the first row still fills the frame.
-            val rowUnit = if (frame != null && r == 0) (size.width - gap * (units - 1)) / units else unit
+            val bottom = geometry?.takeIf { r == 2 && custom != null }
+            val shift = custom?.sideWidth(CustomKeyboardLayout.SHIFT) ?: geometry?.outerKeyWeight ?: 0f
+            val delete = custom?.sideWidth(CustomKeyboardLayout.DELETE) ?: geometry?.deleteKeyWeight ?: 0f
+            val rowUnit = when {
+                frame != null && r == 0 -> (size.width + gap) / units - gap
+                bottom != null -> (size.width + gap) / (shift + units + delete) - gap
+                else -> unit
+            }
             val rowWidth = units * rowUnit + (units - 1) * gap
             var x = (size.width - rowWidth) / 2
             if (geometry != null) {
                 x = when (r) {
                     1 -> geometry.middleRowInsetDp
-                    2 -> geometry.outerKeyWeight * (unit + gap)
+                    2 -> shift * (rowUnit + gap)
                     else -> 0f
                 }
             }

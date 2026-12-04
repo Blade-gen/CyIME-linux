@@ -1,6 +1,9 @@
 package com.kingzcheung.xime.service
 
 import com.kingzcheung.xime.settings.SchemaInfo
+import com.kingzcheung.xime.settings.InputLanguage
+import com.kingzcheung.xime.settings.InputProfiles
+import com.kingzcheung.xime.settings.LayoutKind
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.speech.RecognitionState
 import com.kingzcheung.xime.keyboard.ToolbarButton
@@ -114,9 +117,18 @@ data class InputUIState(
     /** 翻译栏开着时离线翻译模型的下载进度 0~1（栏里输入框底下画一条进度线）；没在下载是 null。 */
     val toolPanelDownloadProgress: Float? = null,
     val clipboardSyncEnabled: Boolean = false,
+    /** 英文单词方案会替换母语方案，只记切入时的布局类型，旋转后按新窗口重新算高度。 */
+    val englishWordSourceLayout: LayoutKind? = null,
 ) {
     val inputProfile: com.kingzcheung.xime.settings.InputProfile get() {
         val entry = schemas.firstOrNull { it.schemaId == currentSchemaId }
         return com.kingzcheung.xime.settings.InputProfiles.current(currentSchemaId, isAsciiMode, entry?.language, entry?.scheme)
+    }
+
+    /** 直接英文仍挂在母语方案上，单词模式则需沿用切换前的布局。 */
+    internal fun nativeKeyboardLayout(): LayoutKind? {
+        val entry = schemas.firstOrNull { it.schemaId == currentSchemaId }
+        val native = InputProfiles.current(currentSchemaId, false, entry?.language, entry?.scheme)
+        return if (native.language == InputLanguage.ENGLISH) englishWordSourceLayout else native.layout.kind
     }
 }

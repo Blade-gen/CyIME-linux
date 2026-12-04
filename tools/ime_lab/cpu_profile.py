@@ -27,7 +27,7 @@ Run it under the guarded runner, after reading <notes>/Project/Agent状态同步
     python tools/ime_lab/cpu_profile.py --serial TABLET_SERIAL \\
       --layouts tools/demo_typer/layouts/sm-x800.json --layout cn26 \\
       --host-cmd "am start -n md.obsidian/.MainActivity" --host-window md.obsidian \\
-      --interval 100 --out D:/CyIME-Data/eval/cpu-profile-<date>
+      --interval 50 --out D:/CyIME-Data/eval/cpu-profile-<date>
 The text field should be another app's: CyIME's own test field lives in the keyboard's process and its redrawing
 would be counted as the keyboard's.
 """
@@ -145,7 +145,7 @@ def main():
     parser.add_argument("--words", default=pcb.WORDS)
     parser.add_argument("--scheme", default="pinyin", choices=["pinyin", "flypy"])
     parser.add_argument("--rounds", type=int, default=4, help="typing rounds (4 ≈ 600 keys)")
-    parser.add_argument("--interval", type=int, default=100, help="ms between key downs")
+    parser.add_argument("--interval", type=int, default=50, help="ms between key downs")
     parser.add_argument("--hold", type=int, default=40)
     parser.add_argument("--idle", type=int, default=30, help="seconds for idle_shown and hidden_focused")
     parser.add_argument("--frequency", type=int, default=1000, help="samples per second of CPU time per thread")

@@ -134,7 +134,7 @@ fun TypoReportScreen(onBack: () -> Unit) {
                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     clipData = android.content.ClipData.newRawUri(null, uri)
                                 }
-                                context.startActivity(Intent.createChooser(intent, "分享打错的句子"))
+                                context.startActivity(Intent.createChooser(intent, com.kingzcheung.xime.ui.i18n.UiTexts.text(context, "分享打错的句子")))
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (e: Exception) {
@@ -156,7 +156,10 @@ fun TypoReportScreen(onBack: () -> Unit) {
                     SettingsToggleItem(
                         icon = Icons.TwoTone.ReportProblem,
                         title = "自动记下打错的句子",
-                        subtitle = "删了重打的、首选不对的句子记在这里。只存在这台手机上，点上传才发出去",
+                        subtitle = if (TypoReports.uploadAvailable())
+                            "删了重打或首选不对的句子保存在本机，勾选后可上传或分享"
+                        else
+                            "删了重打或首选不对的句子保存在本机，勾选后可分享",
                         checked = recording,
                         onCheckedChange = { recording = it; TypoReports.setRecording(app, it) },
                     )

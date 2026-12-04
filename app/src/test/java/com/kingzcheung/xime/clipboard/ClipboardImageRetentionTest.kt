@@ -157,4 +157,16 @@ class ClipboardImageRetentionTest {
         val fixedOnly = (1..3).map { CachedImageFile("p$it", 300 * mb, it.toLong()) }
         assertTrue(clipboardImageEvictions(fixedOnly, fixedOnly.mapTo(mutableSetOf()) { it.name }).isEmpty())
     }
+
+    @Test fun keepingEitherSideOfAScreenshotProtectsBothUris() {
+        val shot = image(9).copy(uri = "content://media/external/images/media/9")
+        val copy = image(10, "own").copy(source = "content://media/external_primary/images/media/9")
+        assertTrue(shot.isKeptImage(setOf("image:${copy.uri}"), listOf(copy)))
+        assertTrue(copy.isKeptImage(setOf("image:${shot.uri}"), listOf(copy)))
+        assertTrue(copy.isKeptImage(setOf("image:${copy.uri}"), emptyList()))
+        assertFalse(shot.isKeptImage(setOf("image:content://media/external/images/media/2"), listOf(copy)))
+        val unrelated = image(11, "own").copy(source = "content://provider/reused")
+        val other = image(12, "own").copy(source = unrelated.source)
+        assertFalse(other.isKeptImage(setOf("image:${unrelated.uri}"), listOf(unrelated, other)))
+    }
 }

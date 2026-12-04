@@ -34,7 +34,11 @@ class RuntimeObserver(
     private var lastHistory: RuntimePolicyResolver.History? = null
     @Volatile private var generation = 0L
 
-    fun start() {
+    fun start(enabled: Boolean = true) {
+        if (!enabled) {
+            if (job != null) stop()
+            return
+        }
         if (job?.isActive == true) return
         val token = ++generation
         job = scope.launch {

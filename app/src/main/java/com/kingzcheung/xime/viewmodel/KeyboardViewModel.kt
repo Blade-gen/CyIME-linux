@@ -832,6 +832,9 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
         clipboardManager.addPinnedText(text, code, groupId)
     }
 
+    internal suspend fun savePinnedText(text: String, code: String, groupId: String?) =
+        clipboardManager.savePinnedText(text, code, groupId)
+
     fun updateClipboardItem(id: Long, text: String, code: String? = null): Boolean =
         clipboardManager.updateClipboardItem(id, text, code)
 

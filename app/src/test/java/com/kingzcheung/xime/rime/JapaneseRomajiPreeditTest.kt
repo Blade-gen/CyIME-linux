@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.rime
 
+import com.kingzcheung.xime.service.dragRomaji
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -12,6 +13,15 @@ import java.io.File
  * 末尾剩辅音串说明还在等后续元音，azooKey 原样保留这些字母（kash → かsh）。
  */
 class JapaneseRomajiPreeditTest {
+    @Test fun distanceDeleteUsesKanaUnitsAndCanReturnToTheOriginalReading() {
+        assertEquals(listOf("ki", "", "", "ki", "kimi"), listOf(1, 2, 99, 1, 0).map { dragRomaji("kimi", it) })
+        assertEquals("ki", dragRomaji("kikya", 1))
+        assertEquals("ki", dragRomaji("kisha", 1))
+        assertEquals("kis", dragRomaji("kish", 1))
+        assertEquals("gaxtsu", dragRomaji("gakko", 1))
+        assertEquals("ga", dragRomaji("gakko", 2))
+    }
+
     @Test fun rebuildingInputMatchesContextualKeyProcessing() {
         mapOf("yoy" to "yoy", "kitte" to "kixtsute", "gakkou" to "gaxtsukou",
             "nk" to "nnk", "nnk" to "nnk", "nky" to "nnky", "ny" to "ny",

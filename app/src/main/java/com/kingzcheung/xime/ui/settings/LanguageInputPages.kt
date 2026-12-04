@@ -11,7 +11,9 @@ import androidx.compose.material.icons.twotone.FontDownload
 import androidx.compose.material.icons.twotone.Functions
 import androidx.compose.material.icons.twotone.Link
 import androidx.compose.material.icons.twotone.Schedule
+import androidx.compose.material.icons.twotone.Science
 import androidx.compose.material.icons.twotone.SpaceBar
+import androidx.compose.material.icons.twotone.Spellcheck
 import androidx.compose.material.icons.twotone.Translate
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
@@ -23,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.kingzcheung.xime.settings.SettingsPreferences
 
 /*
  * 语言与方案 › 中文输入 / 英文输入（11-02 整理设置）：原来都排在「语言与方案」一页里，约 30 行，模糊音 13 行夹在中间；
@@ -129,12 +132,33 @@ private fun ChineseOutputSection() {
             costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.SYMBOL_NAMES)
         CandidateExtraLegend("symbol-names-legend", "sheshidu", listOf("摄氏度"), "℃", input.symbolNames)
         HorizontalDivider()
+        SettingsToggleItem(Icons.TwoTone.Science, "化学式",
+            "打物质名时给出化学式，如 硫酸亚铁 FeSO₄",
+            checked = input.chemicalFormulas, onCheckedChange = { input.copy(chemicalFormulas = it).save(context) },
+            costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.CHEMICAL_FORMULAS)
+        CandidateExtraLegend("chemical-formulas-legend", "liusuanyatie", listOf("硫酸亚铁"), "FeSO₄", input.chemicalFormulas)
+        HorizontalDivider()
         SettingsToggleItem(Icons.TwoTone.Functions, "希腊字母",
             "打 xita、pi、alpha 时给出 θ、π、α",
             checked = input.greekLetters, onCheckedChange = { input.copy(greekLetters = it).save(context) },
             costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.GREEK_LETTERS)
         CandidateExtraLegend("greek-letters-legend", "pi", listOf("批", "皮"), "π", input.greekLetters)
     }
+}
+
+/** 「英文输入」和「智能联想」共用两项设置，打字补全与空格后联想互不依赖。 */
+@Composable
+internal fun EnglishSuggestionToggles() {
+    val context = LocalContext.current
+    var completion by remember { mutableStateOf(SettingsPreferences.isDirectWordCompletionEnabled(context)) }
+    SettingsToggleItem(Icons.TwoTone.Translate, "英文补全建议",
+        "按已打字母补全英文等单词",
+        checked = completion, onCheckedChange = {
+            completion = it
+            SettingsPreferences.setDirectWordCompletionEnabled(context, it)
+        })
+    HorizontalDivider()
+    EnglishNextWordToggle()
 }
 
 /** #101 英文下一词（默认关）；输入法每次按空格时读这个开关，改了马上生效。 */
@@ -144,7 +168,7 @@ private fun EnglishNextWordToggle() {
     val prefs = remember { com.kingzcheung.xime.settings.SettingsPreferences.getPrefsPublic(context) }
     var on by remember { mutableStateOf(prefs.getBoolean(com.kingzcheung.xime.service.EnglishNextWords.PREF_KEY, false)) }
     SettingsToggleItem(Icons.TwoTone.Translate, "英文下一词",
-        "英文打完一个词按空格后，候选栏给出常跟在后面的词",
+        "按空格后提示下一个英文单词",
         checked = on, onCheckedChange = {
             on = it
             prefs.edit().putBoolean(com.kingzcheung.xime.service.EnglishNextWords.PREF_KEY, it).apply()
@@ -181,12 +205,20 @@ private fun EnglishInputSection() {
             checked = input.englishAutoSpace, onCheckedChange = { input.copy(englishAutoSpace = it).save(context) })
         AutoSpaceLegend("english-auto-space-legend", "点 world", "hello world", "|", input.englishAutoSpace)
         HorizontalDivider()
-        EnglishNextWordToggle()
+        EnglishSuggestionToggles()
         HorizontalDivider()
         SettingsToggleItem(Icons.TwoTone.SpaceBar, "标点后自动加空格",
             "英文打 , . ? ! 后自动加一个空格",
             checked = input.englishPunctuationSpace, onCheckedChange = { input.copy(englishPunctuationSpace = it).save(context) })
         AutoSpaceLegend("english-punctuation-space-legend", "打 ,", "Hello,", "|", input.englishPunctuationSpace)
+        HorizontalDivider()
+        SettingsToggleItem(Icons.TwoTone.Spellcheck, "拼错时给正确的词",
+            "打错时给出常用词，如 teh → the",
+            checked = input.englishTypoCorrection, onCheckedChange = { input.copy(englishTypoCorrection = it).save(context) })
+        HorizontalDivider()
+        SettingsToggleItem(Icons.TwoTone.FontDownload, "单独的 i 改成 I",
+            "句中单独打的 i 按空格时改成 I",
+            checked = input.englishCapitalI, onCheckedChange = { input.copy(englishCapitalI = it).save(context) })
         HorizontalDivider()
         SettingsToggleItem(Icons.TwoTone.AlternateEmail, "打 @ 时给邮箱后缀",
             "打 @ 后给出 gmail.com 等常用后缀",

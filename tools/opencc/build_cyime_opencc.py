@@ -20,6 +20,7 @@ Usage (Linux):
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import shutil
 import subprocess
@@ -81,6 +82,45 @@ def taiwan_phrases(build: Path, occ_path: Path) -> dict[str, str]:
 
 SURNAMES = "CyimeSurnames.txt"
 USER_KEEP = "CyimeUserKeep.txt"
+MIXED_FORMS = "CyimeMixedForms.txt"
+
+
+def first_values(path: Path) -> dict[str, str]:
+    pairs = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line and not line.startswith("#"):
+            key, values = line.split("\t")
+            pairs[key] = values.split()[0]
+    return pairs
+
+
+def mixed_forms() -> dict[str, str]:
+    """Preserve a phrase's contextual spelling if some of its other letters were already converted."""
+    dictionaries = SOURCE.parent / "dictionary"
+    characters = first_values(dictionaries / "STCharacters.txt")
+    phrases = first_values(dictionaries / "STPhrases.txt")
+    surnames = first_values(OUT / SURNAMES)
+    known = {**phrases, **surnames}
+    # The label uses this spelling on its own Simplified and Traditional pages:
+    # https://www.jvrmusic.com/about?lang=zh_TW
+    added = {"杰威尔": "杰威爾"}
+    candidates: dict[str, set[str]] = {}
+    for source, target in (known | added).items():
+        if len(source) != len(target) or source == target:
+            continue
+        if not any(a == b and characters.get(a, a) != a for a, b in zip(source, target)):
+            continue
+        # Only alternate the positions already decided by this dictionary entry.
+        # The ambiguous character itself stays exactly as supplied.
+        for letters in itertools.product(*(tuple(dict.fromkeys((a, b))) for a, b in zip(source, target))):
+            variant = "".join(letters)
+            if variant not in known:
+                candidates.setdefault(variant, set()).add(target)
+    return {key: next(iter(values)) for key, values in sorted(candidates.items()) if len(values) == 1}
+
+
+def mixed_forms_text() -> str:
+    return "".join(f"{k}\t{v}\n" for k, v in mixed_forms().items())
 
 
 def write_cyime_configs(config: dict) -> None:
@@ -88,6 +128,7 @@ def write_cyime_configs(config: dict) -> None:
     cyime_s2tw_user.json for the user's own phrases: same, but 余 with no phrase around it stays as written."""
     for group in (config["segmentation"]["dict"]["dicts"], config["conversion_chain"][0]["dict"]["dicts"][0]["dicts"]):
         group.append({"type": "text", "file": SURNAMES})
+        group.append({"type": "text", "file": MIXED_FORMS})
     (OUT / "cyime_s2tw.json").write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     user = json.loads(json.dumps(config))
     user["name"] = "Simplified Chinese to Traditional Chinese (Taiwan everyday forms, CyIME, user phrases)"
@@ -97,9 +138,16 @@ def write_cyime_configs(config: dict) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--build", type=Path, required=True, help="OpenCC CMake build dir with Dictionaries built")
-    parser.add_argument("--occ", type=Path, required=True, help="McBopomofo Source/Data/phrase.occ")
+    parser.add_argument("--build", type=Path, help="OpenCC CMake build dir with Dictionaries built")
+    parser.add_argument("--occ", type=Path, help="McBopomofo Source/Data/phrase.occ")
+    parser.add_argument("--check-mixed-forms", action="store_true", help="verify mixed-form coverage against the bundled sources")
     args = parser.parse_args()
+    if args.check_mixed_forms:
+        if (OUT / MIXED_FORMS).read_text(encoding="utf-8") != mixed_forms_text():
+            raise SystemExit(f"{MIXED_FORMS} is out of date")
+        return
+    if not args.build or not args.occ:
+        parser.error("--build and --occ are required to rebuild all tables")
     table = taiwan_phrases(args.build, args.occ)
     PHRASES.write_text("".join(f"{k}\t{v}\n" for k, v in sorted(table.items())), encoding="utf-8")
     OUT.mkdir(parents=True, exist_ok=True)
@@ -114,6 +162,7 @@ def main() -> None:
     config = json.loads((SOURCE / "s2tw.json").read_text(encoding="utf-8"))
     config["name"] = "Simplified Chinese to Traditional Chinese (Taiwan everyday forms, CyIME)"
     config["conversion_chain"].append({"dict": {"type": "ocd2", "file": "CyimeTWPhrases.ocd2"}})
+    (OUT / MIXED_FORMS).write_text(mixed_forms_text(), encoding="utf-8")
     write_cyime_configs(config)
     print(f"{len(table)} Taiwan forms, {len(needed) + 1} tables in {OUT}")
 

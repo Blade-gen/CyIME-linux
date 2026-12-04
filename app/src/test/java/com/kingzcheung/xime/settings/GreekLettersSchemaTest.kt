@@ -32,7 +32,7 @@ class GreekLettersSchemaTest {
             assertFilterPlaced(name, File(chinese, "$name.schema.yaml").readText())
         }
         val gradle = File("build-logic/tasks-chinese.gradle.kts").readText()
-        assertTrue(gradle.contains("withGreekLetters(withSymbolNames(withDatetimeHints(it)))"))
+        assertTrue(gradle.contains("withGreekLetters(withChemicalFormulas(withSymbolNames(withDatetimeHints(it))))"))
     }
 
     @Test fun fullPinyinAndDoublePinyinGetTheFilterAtBuild() {

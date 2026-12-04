@@ -3,6 +3,7 @@ package com.kingzcheung.xime.ui.keyboard
 import com.kingzcheung.xime.ui.theme.KeyShapes
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 
 import android.annotation.SuppressLint
@@ -82,7 +83,7 @@ import com.kingzcheung.xime.R
 import com.kingzcheung.xime.rime.T9InputController
 import com.kingzcheung.xime.service.CandidateState
 import com.kingzcheung.xime.service.usesT9CandidateNavigation
-import com.kingzcheung.xime.service.highlightedT9Syllable
+import com.kingzcheung.xime.service.highlightedT9Option
 import com.kingzcheung.xime.ui.theme.KeyboardThemes
 import com.kingzcheung.xime.util.PermissionHelper
 import com.kingzcheung.xime.util.SubcharHelper
@@ -100,7 +101,7 @@ import kotlinx.coroutines.launch
  *   第2行：GHI(4) | JKL(5) | MNO(6) | 重输
  *   第3行：PQRS(7) | TUV(8) | WXYZ(9) | 0
  *   第4行：符 | 123 | 空格(显示方案名) | 中/En(地球图标) | 发送
- * - 按住左下角 !@# 当 Ctrl（同 26 键，用户 11-03）：1 关闭 2 刷新 3 重做 4 全选 5 剪切 6 查找 7 撤销 8 复制 9 粘贴，
+ * - 按住 !@# 当 Ctrl（同 26 键，用户 11-03）：1 关闭 2 刷新 3 重做 4 全选 5 剪切 6 查找 7 撤销 8 复制 9 粘贴，
  *   回车 = Ctrl+回车（发送）。数字键对应的字母见 [com.kingzcheung.xime.keyboard.CtrlShortcuts.t9Letter]。
  */
 @Composable
@@ -414,7 +415,7 @@ private fun T9KeyboardSwipeOverlay(
 
 @SuppressLint("SuspiciousIndentation")
 /**
- * 九键左下第一格：平常是模式键（slot 1）；统一辅助码（语言与方案 › 辅助码，默认关）开着、正在打拼音时换成「辅」，
+ * 九键左下第一格：平常按「123 和 !@# 对调」显示模式键；统一辅助码（语言与方案 › 辅助码，默认关）开着、正在打拼音时换成「辅」，
  * 点了键区换成笔画 + 声调小键盘（AuxCodePad），补码时显示「辅✓」并高亮。
  */
 @Composable
@@ -452,7 +453,8 @@ private fun T9ModeOrAuxKey(
             shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
         )
     } else KeyboardModeKey(
-        slot = 1, onKeyPress = onKeyPress,
+        slot = com.kingzcheung.xime.keyboard.modeSlotOrder(LocalKeyboardInputPreferences.current.swapModeKeys)[0],
+        onKeyPress = onKeyPress,
         backgroundColor = backgroundColor, textColor = textColor,
         modifier = modifier, onKeyPressDown = onKeyPressDown,
         shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
@@ -586,9 +588,11 @@ private fun T9KeyboardContent(
                     .background(frostedKeyColor(keyBackgroundColor, keyTextColor, frostedGlass))
             ) {
                 val showCandidates = controller.leftPanelState != T9InputController.LeftPanelState.IDLE
-                // 左栏只关心高亮候选的第一个音节：只读这一项，候选换了但音节没变（多数按键）时左栏不跟着重组。
-                val highlightedSyllable by remember(candidateState, uiState.inputProfile) {
-                    androidx.compose.runtime.derivedStateOf { candidateState.value.highlightedT9Syllable(uiState.inputProfile) }
+                // 同一个音节可能有多个切分，左栏只在对应的选项变化时重组。
+                val highlightedOption by remember(candidateState, uiState.inputProfile, controller) {
+                    androidx.compose.runtime.derivedStateOf {
+                        candidateState.value.highlightedT9Option(uiState.inputProfile, controller.firstOptions, controller.inputBuffer)
+                    }
                 }
                 val currentFirstOptions = controller.firstOptions
                 // 空闲态符号列表来自 xime.yaml keyboard.t9.side_symbols（可自定义，>4 滚动）
@@ -629,7 +633,7 @@ private fun T9KeyboardContent(
                         val explicitSelection = controller.leftPanelState == T9InputController.LeftPanelState.SELECTION &&
                             controller.isSelectedOptionInCurrentCandidates()
                         val isSelected = option != null && if (explicitSelection) controller.selectedOption == option
-                            else option.pinyin == highlightedSyllable
+                            else option == highlightedOption
                         T9CandidateItem(
                             text = item,
                             preserveWidth = !showCandidates && customSymbols != null,
@@ -653,6 +657,7 @@ private fun T9KeyboardContent(
                             fitTo = if (showCandidates) displayItems else emptyList(),
                             modifier = Modifier.fillMaxWidth().height(metrics.rowHeightDp.dp)
                                 .testTag("t9-pinyin-option:$index")
+                                .semantics { if (option != null) selected = isSelected }
                         )
                     }
                     if (!showCandidates) item(key = "edit") {
@@ -688,7 +693,10 @@ private fun T9KeyboardContent(
                     digit = "1", letters = "分词", flickDigitLongPress = true,
                     ctrlShortcutLetter = com.kingzcheung.xime.keyboard.CtrlShortcuts.t9Letter('1'),
                     onSwipeStateChange = onSwipeStateChange,
-                    onClick = { if (callbacks.onPreeditKeyInput?.invoke("1") != true) controller.onDigitPressed("1") },
+                    onClick = {
+                        if (callbacks.onPreeditKeyInput?.invoke("1") != true)
+                            controller.onDigitPressed("1", callbacks.onT9CommitIdleOne)
+                    },
                     backgroundColor = keyBackgroundColor, textColor = keyTextColor,
                     modifier = Modifier.weight(1f),
                     onPress = { onKeyPressDown?.invoke("1") },
@@ -802,7 +810,8 @@ private fun T9KeyboardContent(
             }
             Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
                 KeyboardModeKey(
-                    slot = 2, onKeyPress = onKeyPress,
+                    slot = com.kingzcheung.xime.keyboard.modeSlotOrder(LocalKeyboardInputPreferences.current.swapModeKeys)[1],
+                    onKeyPress = onKeyPress,
                     backgroundColor = specialKeyBackgroundColor, textColor = specialKeyTextColor,
                     modifier = Modifier.weight(NineGridFrame.BOTTOM_MODE), onKeyPressDown = onKeyPressDown,
                     shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
@@ -956,6 +965,10 @@ private fun T9KeyboardContent(
             }
             val enterText = heldEnterText(uiState.enterKeyText, ctrlTargets.ctrlFaces)
             val onEnter = { if (!ctrlTargets.ctrlEnter()) onKeyPress("enter") }
+            // 普通回车和合并回车都只在「回车发送」时长按换行（#169、#801）。
+            val onEnterHold = enterLongPressNewline(uiState.enterKeyText, onGestureAction?.let { action ->
+                { if (!ctrlTargets.ctrlEnter()) action(GestureAction.COMMAND, com.kingzcheung.xime.keyboard.CtrlShortcuts.SHIFT_ENTER_COMMAND) }
+            })
             val enterModifier = Modifier.weight(if (mergeZero) 2f else 1f).testTag("t9-enter-key")
                 .onGloballyPositioned {
                     enterBounds = dragSpace.bounds(it)
@@ -963,6 +976,7 @@ private fun T9KeyboardContent(
                 }
             if (mergeZero) T9MergedEnterKey(
                 text = enterText, onClick = onEnter,
+                onLongClick = onEnterHold,
                 // 没在选候选时（原来 0 键点一下打 0 的时候）往角标方向滑打 0，方向和 1~9 的数字一样；
                 // 关了「上下滑输入符号」就不接（同其他数字角标），0 只在数字键盘里有。
                 onZero = if (!nextCandidate && LocalKeyboardInputPreferences.current.cornerSymbolInput) ({ commitDirect("0") }) else null,
@@ -983,10 +997,7 @@ private fun T9KeyboardContent(
                 shadowEnabled = shadowEnabled,
                 shadowElevation = shadowElevation,
                 shadowShapeRadius = shadowShapeRadius,
-                // 「回车发送」时长按换行（#169），和 26 键同一条 Shift+回车。
-                onLongClick = enterLongPressNewline(uiState.enterKeyText, onGestureAction?.let { action ->
-                    { if (!ctrlTargets.ctrlEnter()) action(GestureAction.COMMAND, com.kingzcheung.xime.keyboard.CtrlShortcuts.SHIFT_ENTER_COMMAND) }
-                }),
+                onLongClick = onEnterHold,
             )
         }
     }
@@ -1000,6 +1011,7 @@ private fun T9KeyboardContent(
 internal fun T9MergedEnterKey(
     text: String,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
     onZero: (() -> Unit)?,
     showZeroHint: Boolean,
     backgroundColor: Color,
@@ -1015,6 +1027,7 @@ internal fun T9MergedEnterKey(
     SwipeableIconKeyButton(
         icon = rememberVectorPainter(actionKeyIcon(text)),
         onClick = onClick,
+        onLongPressOnce = onLongClick,
         backgroundColor = enter?.background ?: backgroundColor,
         iconColor = enter?.foreground ?: textColor,
         modifier = modifier.semantics { contentDescription = text },

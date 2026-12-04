@@ -11,6 +11,6 @@ import com.kingzcheung.xime.settings.HardwareKeyboardPreferences
  */
 internal fun markConnectedKeyboardsTyped(context: Context) {
     val input = context.getSystemService(InputManager::class.java)
-    input.inputDeviceIds.mapNotNull(input::getInputDevice).filter(::isTextKeyboardCandidate)
+    input.inputDeviceIds.asSequence().mapNotNull(input::getInputDevice).filter(::isTextKeyboardCandidate)
         .mapNotNull { it.descriptor }.forEach { HardwareKeyboardPreferences.noteTypedKeyboard(context, it) }
 }

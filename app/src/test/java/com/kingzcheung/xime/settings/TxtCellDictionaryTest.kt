@@ -5,9 +5,65 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import kotlinx.serialization.json.Json
 
 class TxtCellDictionaryTest {
     private fun code(line: String) = TxtCellDictionary.parseLine(line)?.let { it.word + "|" + it.code }
+
+    // Rows from frost_dict_for_fcitx5.txt, including Python's scientific notation and literal zero.
+    private val frost = """
+        啊啊 a'a 3.398253139827843e-05
+        啊啊啊 a'a'a 0.00011742413465722953
+        阿爸 a'ba 4.346602853268172e-06
+        行长 hang'zhang 8.219030849816179e-05
+        吹塑机 chui'su'ji 6.585761898891168e-08
+        起锚机 qi'mao'ji 0.0
+    """.trimIndent() + "\n"
+
+    @Test fun frostFcitxRestoresLinearWeightsAndNeverReannotatesValidReadings() {
+        val entries = mutableListOf<DictEntry>()
+        val text = frost + "行长 hang'zhang 0.0\n行长 xing'zhang 1.9757285696673506e-07\n"
+        val summary = TxtCellDictionary.read({ text.byteInputStream() },
+            annotator = TxtCellDictionary.Annotator { error("valid pinyin must not be guessed again") }) { entries += it }
+        assertEquals(7, summary.count)
+        assertEquals(0, summary.skipped)
+        assertEquals(listOf(516, 1783, 66, 1248, 1, 0, 3), entries.map { it.weight })
+        assertEquals(listOf("hang zhang", "xing zhang"), entries.filter { it.word == "行长" }.map { it.code })
+        assertTrue(ScelDictionary.toRime("frost", entries).contains("起锚机\tqi mao ji\t0\n"))
+    }
+
+    @Test fun otherFcitxScoresAndOrdinaryTextRemainUnscaled() {
+        val other = "示例 shi'li 0.1\n文本 wen'ben -0.1\n你好 ni'hao 0.0\n世界 shi'jie 1.0\n行长 hang'zhang 1e-07\n"
+        val entries = TxtCellDictionary.parse(other.toByteArray()).entries
+        assertEquals(listOf("shi li", "wen ben", "ni hao", "shi jie", "hang zhang"), entries.map { it.code })
+        assertTrue(entries.all { it.weight == 100 })
+        val ordinary = TxtCellDictionary.parse("你好 ni'hao 0.5\n世界 shi'jie 0.25\n测试 ce'shi 0.125\n".toByteArray())
+        assertTrue(ordinary.entries.all { it.weight == 100 })
+    }
+
+    @Test fun reimportingFrostReplacesVersionTwoConversionAndKeepsSelection() {
+        val dir = kotlin.io.path.createTempDirectory("frost-reimport").toFile()
+        try {
+            val store = CellDictionaryStore(dir)
+            val entry = store.installFile(frost.byteInputStream())
+            val ids = setOf(entry.id)
+            store.select(entry.id, true)
+            store.markApplied(ids)
+            val file = store.dictionaryFile(entry.id)
+            val expected = file.readText()
+            assertTrue(expected.contains("行长\thang zhang\t1248\n"))
+            file.writeText(expected.replace("\t1248\n", "\t100\n"))
+            val old = store.read().copy(installed = listOf(entry.copy(weightFormat = 2)))
+            File(dir, "state.json").writeText(Json.encodeToString(CellDictionaryState.serializer(), old))
+            assertEquals(entry.id, store.installFile(frost.byteInputStream()).id)
+            assertEquals(expected, file.readText())
+            assertEquals(ids, store.read().selected)
+            assertTrue(store.read().pending)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 
     @Test
     fun `common line layouts`() {

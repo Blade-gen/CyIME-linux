@@ -16,6 +16,7 @@ object AssociationManager {
     private var fusionEngine: NgramFusionEngine? = null
     private val mutex = Mutex()
     private val generation = java.util.concurrent.atomic.AtomicLong()
+    internal val learningGeneration: Long get() = generation.get()
     
     private var learningCache: UserNgramCache? = null
     private fun learningCache(ctx: Context): UserNgramCache = synchronized(this) {
@@ -109,6 +110,31 @@ object AssociationManager {
         cache.importData(data, merge)
     }
     
+    /**
+     * 导入文字时切词用的内置词表（[WordContinuationTable.lexicon]）：联想开着就用已经读进来的那份，没开时临时读一份，
+     * 读不到时返回 null（只学字的搭配）。
+     */
+    suspend fun importLexicon(ctx: Context): ((String) -> Boolean)? = withContext(Dispatchers.IO) {
+        val engine = fusionEngine
+        val table = engine?.wordTable() ?: try {
+            NgramFusionEngine.openTextAsset(ctx.applicationContext, WordContinuationTable.ASSET).use(WordContinuationTable::read)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
+        } catch (e: Exception) {
+            Log.e(TAG, "Word continuation table failed to load for text import", e)
+            null
+        }
+        // prepareWordAssociations 会跳过基础表已有的二字上文。少了它们，「明天开会」会被切成「明天开 / 会」。
+        val knownPair = engine?.baseWordLookup() ?: try {
+            NgramFusionEngine.openTextAsset(ctx.applicationContext, BaseAssociationModel.ASSET)
+                .use(BaseAssociationModel::readTwoCharacterContexts)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
+        } catch (e: Exception) {
+            Log.e(TAG, "Base contexts failed to load for text import", e)
+            null
+        }
+        table?.lexicon(knownPair) ?: knownPair
+    }
+
     fun getCacheSize(): Int = fusionEngine?.getCacheSize() ?: 0
     
     fun isInitialized(): Boolean = fusionEngine != null

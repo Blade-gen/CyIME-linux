@@ -23,6 +23,15 @@ class GlideAlternativesTest {
         assertEquals("dg", result.actions[1].glideInput)
     }
 
+    @Test fun selectedPrefixInvalidatesTheWholeStrokeEvenIfRawInputDidNotChange() {
+        for (prefix in listOf("我", "𠀀")) {
+            val h = holder()
+            h.inject(null, "dh", engine, true, "double_pinyin_flypy", 7L, "d'h")
+            assertNull(h.inject(null, "dh", engine, true, "double_pinyin_flypy", 7L, prefix + "h"))
+            assertNull(h.choose("dg", "当"))
+        }
+    }
+
     @Test fun partialInputsOfTheSameStrokeKeepTheChoicesUntilTheStrokeIsTyped() {
         val holder = holder()
         // 这一笔还在逐键打（d），不作废。

@@ -17,6 +17,11 @@ import json
 from pathlib import Path
 import sys
 
+if __package__:
+    from .rank_score import RANK_CUTOFF, RANK_DECAY, rank_score, summarize_ranks
+else:
+    from rank_score import RANK_CUTOFF, RANK_DECAY, rank_score, summarize_ranks
+
 
 DEFAULT_FIXTURE = Path(__file__).parent / "fixtures" / "daily_chat_20261003.json"
 EVENT_STAGES = {"key_immediate", "syllable_settled", "clause_settled", "pinyin_locked"}
@@ -143,10 +148,27 @@ def expected_events(cases, variant, mode):
 
 def metrics(rows):
     result = {"count": len(rows)}
-    for limit in (1, 5, 100):
-        count = sum(0 < row["rank"] <= limit for row in rows)
+    # Keep the original hit-rate denominators and execution gates intact.
+    for limit in (1, 3, 5, 100):
+        count = sum(row["rank"] is not None and 0 < row["rank"] <= limit for row in rows)
         result[f"top{limit}"] = count
         result[f"top{limit}_percent"] = round(100 * count / len(rows), 2) if rows else None
+    # An execution failure (e.g. settle timeout) is not evidence of a miss.
+    # Direct callers of scoped_metrics may also pass validated ranks alone.
+    ranked = summarize_ranks(row["rank"] for row in rows
+                             if row["rank"] is not None and ("rank_score" not in row or row["rank_score"] is not None))
+    result.update(scored=ranked["scored"], unknown=len(rows) - ranked["scored"],
+                  rank_counts=ranked["rank_counts"], weighted_score=ranked["weighted_score"])
+    return result
+
+
+def scoped_metrics(phase, rows):
+    body = [row for row in rows if row["is_body"]]
+    result = {"all": metrics(rows), "body": metrics(body)}
+    if phase in ("immediate_clauses", "settled_clauses"):
+        # Only completed messages count. A long heading or the prefixes of a
+        # single long message must not inflate the conversational sample.
+        result["body_10plus"] = metrics([row for row in body if len(row["target"]) >= 10])
     return result
 
 
@@ -171,6 +193,7 @@ def summarize(fixture, records, passes):
         require(actual == expected, f"{pass_name}: replay snapshots are out of fixture/key order")
         checked, execution_issues = [], []
         for row in selected:
+            issue_count = len(execution_issues)
             case = by_id[row["id"]]
             position = len(row["keys"])
             prefix_lengths = []
@@ -230,6 +253,7 @@ def summarize(fixture, records, passes):
                             "key_index": position, "character": case["text"][row["active_char"] - 1],
                             "pinyin": case["pinyin"][row["active_char"] - 1],
                             "rank": rank, "first": texts[0] if texts else "",
+                            "rank_score": rank_score(rank) if boundary and len(execution_issues) == issue_count else None,
                             "target_mismatch": boundary and rank != 1,
                             "language_quality": "not_assessed"})
         groups = {
@@ -250,12 +274,14 @@ def summarize(fixture, records, passes):
                          "total_snapshots": len(checked)},
             "settled_characters_scope": "all_characters" if mode == "paused" else "clause_endpoints_only",
             "execution_issues": execution_issues,
-            "metrics": {name: {"all": metrics(rows), "body": metrics([row for row in rows if row["is_body"]])}
-                        for name, rows in groups.items()},
+            "metrics": {name: scoped_metrics(name, rows) for name, rows in groups.items()},
         }
         snapshots.extend(checked)
     return {"fixture_id": fixture.get("id"), "expected_counts": expected_counts, "passes": summary,
             "physical_acceptance": "未验收", "language_quality": "not_automatically_assessed",
+            "rank_scoring": {"decay": RANK_DECAY, "cutoff": RANK_CUTOFF,
+                             "points": [rank_score(i) for i in range(1, RANK_CUTOFF + 1)],
+                             "miss": 0, "unknown": None},
             "metric_definition": "At a complete pinyin syllable boundary, exact full Chinese prefix equality; rank is 1-based, -1 means absent from captured candidates. Top100 counts only ranks 1–100.",
             "limitations": [
                 "目标文字不一致不等于非正常语言；语言自然度须结合原始首选、输入进度和语境人工审阅。",
@@ -271,7 +297,8 @@ def write_tsv(path, rows):
     fields = ["pass", "id", "role", "stage", "key_index", "keys", "sent_keys", "char_count", "active_char",
               "character", "pinyin", "syllable_boundary", "clause_endpoint", "target", "expected_prefix",
               "first", "rank", "target_mismatch", "language_quality", "process_ms", "inspect_ms", "wait_ms",
-              "state_before_inspect", "state", "input", "remaining_digits", "source_file", "source_line", "raw_candidates"]
+              "state_before_inspect", "state", "input", "remaining_digits", "source_file", "source_line", "raw_candidates",
+              "rank_score"]
     with path.open("w", encoding="utf-8-sig", newline="") as stream:
         writer = csv.DictWriter(stream, fields, delimiter="\t", extrasaction="ignore")
         writer.writeheader()
@@ -279,16 +306,35 @@ def write_tsv(path, rows):
             writer.writerow({**row, "raw_candidates": json.dumps(row["rows"], ensure_ascii=False, separators=(",", ":"))})
 
 
-def render_html(report, snapshots):
-    # Escape '<' before putting JSON in a script element, including candidate text.
-    payload = json.dumps({"report": report, "snapshots": snapshots}, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+def render_metrics(report, *, clauses_only=False):
+    """The short replay index and the full report use exactly the same scores."""
     metrics_rows = []
     for pass_name, result in report["passes"].items():
         for phase, scopes in result["metrics"].items():
             for scope, value in scopes.items():
-                cells = [pass_name, phase, scope, str(value["count"])]
-                cells.extend(f"{value[f'top{limit}']} / {value['count']} ({value[f'top{limit}_percent']}%)" for limit in (1, 5, 100))
+                if clauses_only and (not phase.endswith("_clauses") or scope != "all"):
+                    continue
+                cells = [pass_name, phase, "正文 ≥10 字" if scope == "body_10plus" else scope, str(value["count"])]
+                cells.extend(f"{value[f'top{limit}']} / {value['count']} ({value[f'top{limit}_percent']}%)"
+                             if value["count"] else "—" for limit in (1, 3, 5, 100))
+                counts = value["rank_counts"]
+                cells.extend([f"{value['weighted_score']:.2f}" if value["scored"] else "—",
+                              " / ".join(str(counts[k]) for k in ("1", "2", "3", "4", "5", "6+", "miss")),
+                              str(value["unknown"])])
                 metrics_rows.append("<tr>" + "".join(f"<td>{html.escape(cell)}</td>" for cell in cells) + "</tr>")
+    return (
+        f"<p>第 1 名计 100 分，第 2 至 {RANK_CUTOFF} 名每后移一位乘 {RANK_DECAY}，"
+        "第 6 名起和完整回放未命中计 0 分。名次分布与加权均分排除执行异常，原命中率和门禁口径不变。</p>"
+        "<div style='overflow:auto'><table><thead><tr><th>轮次</th><th>阶段</th><th>范围</th><th>样本数</th>"
+        "<th>首选 Top1</th><th>前三 Top3</th><th>前五 Top5</th><th>Top100</th><th>加权均分</th>"
+        "<th>名次分布（1 / 2 / 3 / 4 / 5 / 6+ / 未命中）</th><th>未计分</th></tr></thead><tbody>"
+        + "".join(metrics_rows) + "</tbody></table></div>"
+    )
+
+
+def render_html(report, snapshots):
+    # Escape '<' before putting JSON in a script element, including candidate text.
+    payload = json.dumps({"report": report, "snapshots": snapshots}, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     issues = sum(len(result["execution_issues"]) for result in report["passes"].values())
     status = f"覆盖验证通过；执行异常 {issues} 项。" if issues else "请求的各轮回放均已通过完整性验证。"
     shell = r'''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
@@ -304,7 +350,7 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;max-height:450px;o
 “目标不一致”只表示当前首选不等于预期原文，不能据此判为“非正常语言”。本页保留每个按键和每个字的原始候选供人工审查。</p>
 <p>每个字的指标按该字完整拼音输入结束时的<strong>完整目标前缀</strong>精确匹配计算。中途未完成的拼音不评分；连续模式的等待后前缀只有片段末采样。</p>
 <details><summary>测试适用范围与限制</summary><ul>__LIMITATIONS__</ul></details>
-<h2>精确命中率</h2><div class="scroll"><table><thead><tr><th>轮次</th><th>阶段</th><th>范围</th><th>样本数</th><th>Top1</th><th>Top5</th><th>Top100</th></tr></thead><tbody>__METRICS__</tbody></table></div>
+<h2>精确命中率与名次得分</h2>__METRICS__
 <h2>逐键与逐字审查</h2><div class="filters">
 <label>轮次 <select id="pass"><option value="">全部</option></select></label>
 <label>类别 <select id="role"><option value="">全部</option><option>body</option><option>speaker</option><option>heading</option><option>introduction</option></select></label>
@@ -337,7 +383,7 @@ $('prev').onclick=()=>{page--;render()};$('next').onclick=()=>{page++;render()};
 </script></html>'''
     return shell.replace("__STATUS__", html.escape(status)).replace("__LIMITATIONS__", "".join(
         "<li>" + html.escape(item) + "</li>" for item in report["limitations"])).replace(
-        "__METRICS__", "".join(metrics_rows)).replace("__PAYLOAD__", payload)
+        "__METRICS__", render_metrics(report)).replace("__PAYLOAD__", payload)
 
 
 def export_report(output_dir, report, snapshots):

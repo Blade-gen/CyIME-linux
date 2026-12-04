@@ -190,6 +190,8 @@ engine:
     - simplifier@emoji
     # 打符号名出符号（设置 › 语言与方案 › 中文输出，默认关）：加号后面多出 +。
     - simplifier@cyime_symbols
+    # 化学式（设置 › 语言与方案 › 中文输入，默认关）：硫酸亚铁后面多出 FeSO₄。
+    - simplifier@cyime_chemistry
     # 打希腊字母名出希腊字母（设置 › 语言与方案 › 中文输出，默认关）：xita 第 3 个候选是 θ Θ，见 lua/cyime_greek_letters.lua。
     - lua_filter@*cyime_greek_letters
     - simplifier@traditionalize
@@ -308,6 +310,13 @@ emoji:
 cyime_symbols:
   option_name: cyime_symbol_names
   opencc_config: cyime_symbols.json
+  inherit_comment: false
+
+# 化学式（默认关）：打「硫酸亚铁」「高锰酸钾」时词后面多出 FeSO₄、KMnO₄；词本身位置不变。
+# 表与 26 键共用 opencc/cyime_chemistry.json；输入法按键前按设置写 cyime_chemical_formulas 选项。
+cyime_chemistry:
+  option_name: cyime_chemical_formulas
+  opencc_config: cyime_chemistry.json
   inherit_comment: false
 
 traditionalize:

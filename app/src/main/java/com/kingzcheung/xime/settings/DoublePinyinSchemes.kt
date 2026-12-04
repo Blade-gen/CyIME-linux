@@ -20,6 +20,15 @@ object DoublePinyinSchemes {
         !id.endsWith(DoublePinyinScheme.T9_SUFFIX) && !id.endsWith(DoublePinyinScheme.K14_SUFFIX) &&
         DoublePinyinScheme.splitLayoutVariant(id) == null
     private fun isBuiltin(id: String) = DoublePinyinScheme.ALL_BUILTINS.any { it.id == id }
+
+    /** 使用小鹤 26 键模板的原方案，字母表含 A–Z，挂有 melt_eng。导入方案和合并键变体不套用。 */
+    internal fun acceptsEnglishCapitals(profile: InputProfile): Boolean {
+        if (profile.scheme != InputScheme.DOUBLE_PINYIN || profile.language != InputLanguage.CHINESE ||
+            profile.layout.kind != LayoutKind.ALPHABETIC || profile.mode != InputMode.KEYBOARD) return false
+        val id = (profile.engineProfile as? EngineProfile.Rime)?.schemaId ?: return false
+        return DoublePinyinScheme.BUILTINS.any { it.id == id } || isCustom(id)
+    }
+
     /** 双拼方案的九键版本（每个内置和自定义方案各一个，默认不启用）。 */
     fun isT9(id: String) = id.endsWith(DoublePinyinScheme.T9_SUFFIX) && id.removeSuffix(DoublePinyinScheme.T9_SUFFIX).let {
         isBuiltin(it) || isCustom(it)

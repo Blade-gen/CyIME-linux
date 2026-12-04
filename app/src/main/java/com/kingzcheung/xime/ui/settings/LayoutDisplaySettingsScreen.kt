@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.twotone.Dialpad
 import androidx.compose.material.icons.twotone.Gesture
 import androidx.compose.material.icons.twotone.FormatListNumbered
+import androidx.compose.material.icons.twotone.FormatBold
 import androidx.compose.material.icons.twotone.FormatColorFill
 import androidx.compose.material.icons.twotone.AspectRatio
 import androidx.compose.material.icons.twotone.DataObject
@@ -167,6 +168,13 @@ private fun LayoutDisplayPage(
                         "输入左括号、左引号时自动补上右半边",
                         checked = pairedSymbols, onCheckedChange = {
                             pairedSymbols = it; SettingsPreferences.setPairedSymbolsEnabled(context, it)
+                        })
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    var digitSmartPunctuation by remember { mutableStateOf(SettingsPreferences.isDigitSmartPunctuationEnabled(context)) }
+                    SettingsToggleItem(Icons.TwoTone.Dialpad, "数字后标点自动半角",
+                        "数字后输入「。」「，」「、」先上半角，后续非数字再转全角；关闭则原样上屏，退格一次可转半角",
+                        checked = digitSmartPunctuation, onCheckedChange = {
+                            digitSmartPunctuation = it; SettingsPreferences.setDigitSmartPunctuationEnabled(context, it)
                         })
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     var symbolReturn by remember { mutableStateOf(SettingsPreferences.isSymbolReturnAfterPickEnabled(context)) }
@@ -564,6 +572,10 @@ private fun LayoutDisplayPage(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                     )
 
+                    CandidateWeightSetting()
+                    HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
                     var wideCandidateSpacing by remember {
                         mutableStateOf(SettingsPreferences.isWideCandidateSpacing(context))
                     }
@@ -684,9 +696,44 @@ private fun LayoutDisplayPage(
                     // 锁住时说清是谁锁的，「」里点一下跳到上面那张卡并高亮（11-24 他：找不着在哪改、也跳不过去）。
                     }, lockMessage = if (rightKey != com.kingzcheung.xime.settings.CandidateRightKey.EXPAND)
                         "选了「${candidateRightKeyName(rightKey)}」时只能靠滑展开候选，所以一直开着；点「${candidateRightKeyName(rightKey)}」去改回「默认」就能关" else null)
+                    if (swipeExpand) {
+                        var pullThreshold by remember { mutableStateOf(SettingsPreferences.candidatePullThresholdDp(context)) }
+                        val defaultPullDp = SettingsPreferences.DEFAULT_CANDIDATE_PULL_THRESHOLD_DP
+                        Column(Modifier.settingsSearchAnchor("左右滑展开距离").fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("左右滑展开距离", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                Spacer(Modifier.width(12.dp))
+                                Text("${pullThreshold.toInt()} dp", style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.testTag("candidate-pull-threshold-value"))
+                                if (pullThreshold == defaultPullDp) {
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("默认", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Spacer(Modifier.weight(1f))
+                                TextButton(
+                                    onClick = {
+                                        pullThreshold = defaultPullDp
+                                        SettingsPreferences.setCandidatePullThresholdDp(context, defaultPullDp)
+                                    },
+                                    enabled = pullThreshold != defaultPullDp,
+                                    modifier = Modifier.testTag("candidate-pull-threshold-reset"),
+                                ) { Text("恢复默认") }
+                            }
+                            Text("拉出这么远松手就展开或收起，越小越灵敏，越大越不易误触",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Slider(
+                                value = pullThreshold,
+                                onValueChange = { pullThreshold = SettingsPreferences.normalizeCandidatePullThresholdDp(it) },
+                                onValueChangeFinished = { SettingsPreferences.setCandidatePullThresholdDp(context, pullThreshold) },
+                                valueRange = SettingsPreferences.MIN_CANDIDATE_PULL_THRESHOLD_DP..SettingsPreferences.MAX_CANDIDATE_PULL_THRESHOLD_DP,
+                                steps = ((SettingsPreferences.MAX_CANDIDATE_PULL_THRESHOLD_DP - SettingsPreferences.MIN_CANDIDATE_PULL_THRESHOLD_DP) / 4f).toInt() - 1,
+                                modifier = Modifier.testTag("candidate-pull-threshold-slider"),
+                            )
+                        }
+                    }
                     // 首选上拖选改局部（11-24 他：默认打开，只给长句；11-26 门槛从超过 6 个字放到 5 个字）；按住不拖、关着时长按首选照旧出固定、删除的卡片。
                     var sentenceDragEdit by remember { mutableStateOf(SettingsPreferences.isSentenceDragEdit(context)) }
-                    CandidateSwitchRow("长句拖选改局部", "首选有 5 个字以上时，按住拖过一段就只改这一段；按住不拖照旧出固定、删除",
+                    CandidateSwitchRow("长句拖选改局部", "首选满 5 字时长按，横拖选一段，不动可固定或删除。全拼或双拼用 26 键、内置 14 键、自建单字母布局时，可上拖后左右滑改单字。九键全拼完整输入时可上拖换同音字，点整句确认，退格取消",
                         sentenceDragEdit, {
                             sentenceDragEdit = it
                             SettingsPreferences.setSentenceDragEdit(context, it)
@@ -1151,4 +1198,13 @@ internal fun candidateRightKeyName(mode: com.kingzcheung.xime.settings.Candidate
     com.kingzcheung.xime.settings.CandidateRightKey.EXPAND -> "默认"
     com.kingzcheung.xime.settings.CandidateRightKey.HIDE -> "右侧收起"
     com.kingzcheung.xime.settings.CandidateRightKey.CLOSE -> "经典"
+}
+
+@Composable
+internal fun CandidateWeightSetting() {
+    val context = LocalContext.current
+    SettingsToggleItem(Icons.TwoTone.FormatBold, "突出显示选中词",
+        "关闭后只用底色标出选中词",
+        checked = com.kingzcheung.xime.ui.theme.LocalSelectedCandidateWeight.current == FontWeight.Medium,
+        onCheckedChange = { SettingsPreferences.setEmphasizeSelectedCandidate(context, it) })
 }

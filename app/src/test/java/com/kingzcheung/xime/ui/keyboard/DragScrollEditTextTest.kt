@@ -7,6 +7,23 @@ import org.junit.Test
 
 /** 翻译栏一行输入框：横着拖是滚字（不拖光标），滚动范围不超出这一行字。 */
 class DragScrollEditTextTest {
+    @Test fun hidingAndRestoringFocusedPanelStopsAndRestartsBlink() {
+        fun blink(visible: Boolean) = shouldBlinkPanelCursor(visible, true, true, 3, 3)
+        assertTrue(blink(true))
+        assertFalse(blink(false))
+        assertTrue(blink(true))
+        assertFalse(shouldBlinkPanelCursor(true, false, true, 3, 3))
+        assertFalse(shouldBlinkPanelCursor(true, true, false, 3, 3))
+    }
+
+    @Test fun blinkOnlyRunsForAnInsertionPoint() {
+        assertFalse(shouldBlinkPanelCursor(true, true, true, -1, -1))
+        assertFalse(shouldBlinkPanelCursor(true, true, true, 0, 3))
+        assertFalse(shouldBlinkPanelCursor(true, true, true, 3, 0))
+        assertTrue(shouldBlinkPanelCursor(true, true, true, 0, 0))
+        assertTrue(shouldBlinkPanelCursor(true, true, true, 3, 3))
+    }
+
     @Test fun horizontalDragPastSlopStartsScrolling() {
         assertTrue(isHorizontalDrag(dx = 30f, dy = 4f, touchSlop = 16))
         assertTrue(isHorizontalDrag(dx = -30f, dy = 10f, touchSlop = 16))

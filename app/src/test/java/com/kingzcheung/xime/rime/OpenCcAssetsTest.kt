@@ -45,6 +45,21 @@ class OpenCcAssetsTest {
         assertEquals("了解", forms["瞭解"])
     }
 
+    @Test fun bothConvertersMatchPartlyConvertedNamesBeforeSingleCharacters() {
+        val forms = File(opencc, "CyimeMixedForms.txt").readLines().associate {
+            it.substringBefore('\t') to it.substringAfter('\t')
+        }
+        for (name in listOf("杰倫", "李連杰", "周杰倫", "杰威爾"))
+            assertEquals(name, forms[name])
+        assertEquals("杰威爾", forms["杰威尔"])
+        assertTrue("generic 傑 must remain available", "杰" !in forms)
+        for (config in listOf("cyime_s2tw.json", "cyime_s2tw_user.json")) {
+            val groups = File(opencc, config).readText().split("\"conversion_chain\"")
+            assertTrue(groups.first().contains("CyimeMixedForms.txt"))
+            assertTrue(groups.last().indexOf("CyimeMixedForms.txt") in 0 until groups.last().indexOf("STCharacters.ocd2"))
+        }
+    }
+
     // 繁体输出时用户写进「我的短语」的词（user_table）不经通用表，改走 cyime_s2tw_user.json：
     // 余宛如这类姓「余」的名字照原样出；其余候选仍走 traditionalize，「其余」「十余年」照旧转「餘」。
     @Test fun userPhrasesKeepSurnameForms() {

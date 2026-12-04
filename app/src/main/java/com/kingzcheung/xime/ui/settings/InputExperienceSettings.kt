@@ -261,7 +261,7 @@ internal fun InputExperienceSettings(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("删字后给同音字", style = MaterialTheme.typography.titleSmall)
-                        Text("删字后在候选栏给出删掉的字和同音字",
+                        Text("单删汉字时短暂显示其他同音字，连删不显示",
                             style = MaterialTheme.typography.bodySmall)
                         PerformanceCostNote(com.kingzcheung.xime.settings.PerformanceCosts.Item.DELETE_RECOVERY)
                     }

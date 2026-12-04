@@ -217,8 +217,8 @@ fun HandwritingKeyboardLayout(
     var templateCount by remember(templateScript) {
         mutableIntStateOf(templateScript?.let { HandwritingTemplates.count(context, it) } ?: 0)
     }
-    // 只在后台读样本那一会儿显示“正在读取”；读完仍没有模板就直接说缺什么，不一直转圈。
-    var importingTemplates by remember(templateScript) { mutableStateOf(templateScript != null) }
+    // 已有模板时后台静默补齐，不再每次切英文/日语手写都闪一下「正在准备（只在第一次较慢）…」（#775）。
+    var importingTemplates by remember(templateScript) { mutableStateOf(templateScript != null && templateCount == 0) }
     LaunchedEffect(templateScript) {
         val script = templateScript ?: return@LaunchedEffect
         try {
@@ -289,7 +289,7 @@ fun HandwritingKeyboardLayout(
                         // 英文（内置模型里的字母）也按并排书写切分；中文保持叠写习惯
                         val points = strokes.map { stroke -> stroke.map { it.x to it.y } }
                         val startsWord = recognitionLanguage == InputLanguage.ENGLISH && wordSpacing.next(points).startsWord
-                        spaced((if (recognitionLanguage == InputLanguage.CHINESE) OverlappedHandwritingRecognizer()
+                        val recognized = (if (recognitionLanguage == InputLanguage.CHINESE) OverlappedHandwritingRecognizer()
                             else OverlappedHandwritingRecognizer(maxSegments = SIDE_BY_SIDE_MAX_CHARS, sideBySide = true,
                                 maxStrokesPerSegment = if (recognitionLanguage == InputLanguage.ENGLISH) 4
                                     else OverlappedHandwritingRecognizer.DEFAULT_MAX_STROKES_PER_SEGMENT,
@@ -305,7 +305,11 @@ fun HandwritingKeyboardLayout(
                                     com.kingzcheung.xime.settings.CharacterSwitchLists.withoutHidden(context, candidates) { it.char }
                                 else candidates
                             },
-                        ).segments, startsWord)
+                        ).segments
+                        val withParts = if (recognitionLanguage == InputLanguage.CHINESE)
+                            com.kingzcheung.xime.handwriting.HandwritingParts.suggest(context, recognized)
+                        else recognized
+                        spaced(withParts, startsWord)
                     }
                 }
             }

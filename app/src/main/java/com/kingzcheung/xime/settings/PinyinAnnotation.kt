@@ -12,10 +12,24 @@ object PinyinAnnotation {
     /** 拆词时一段最多几个字。 */
     private const val MAX_PIECE = 6
 
+    // 下标仍是 substring 使用的 UTF-16 偏移。每次前进一个完整汉字，六字上限也按字算。
+    private inline fun forEachPiece(word: String, visit: (Int, Int) -> Unit) {
+        var start = 0
+        while (start < word.length) {
+            var end = start
+            for (n in 1..MAX_PIECE) {
+                end += Character.charCount(word.codePointAt(end))
+                visit(start, end)
+                if (end == word.length) break
+            }
+            start += Character.charCount(word.codePointAt(start))
+        }
+    }
+
     /** 要查的：每个词和它所有不超过 [MAX_PIECE] 个字的片段（单字也在里面）。 */
     fun wanted(words: Collection<String>): Set<String> {
         val out = HashSet<String>()
-        for (word in words) for (i in word.indices) for (j in i + 1..minOf(word.length, i + MAX_PIECE)) out += word.substring(i, j)
+        for (word in words) forEachPiece(word) { i, j -> out += word.substring(i, j) }
         return out
     }
 
@@ -35,7 +49,7 @@ object PinyinAnnotation {
                 if (text !in wanted) continue
                 val parts = line.split('\t')
                 val code = parts.getOrNull(1)?.trim().orEmpty()
-                if (code.isEmpty() || code.split(' ').size != text.length) continue
+                if (code.isEmpty() || code.split(' ').size != text.codePointLength()) continue
                 val weight = parts.getOrNull(2)?.trim()?.toLongOrNull() ?: 0L
                 val old = best[text]
                 if (old == null || weight > old.second) best[text] = code to weight
@@ -45,17 +59,16 @@ object PinyinAnnotation {
     }
 
     /** [word] 的拼音（音节用空格隔开）：拆成 [readings] 里有的最少几段；拆不出来是 null。 */
-    fun annotate(word: String, readings: Map<String, String>): String? {
+    fun annotate(word: String, readings: Map<String, String>, rare: Map<String, String> = emptyMap()): String? {
         val n = word.length
         val best = arrayOfNulls<List<String>>(n + 1)
         best[0] = emptyList()
-        for (i in 0 until n) {
-            val head = best[i] ?: continue
-            for (j in i + 1..minOf(n, i + MAX_PIECE)) {
-                val code = readings[word.substring(i, j)] ?: continue
-                val pieces = head + code
-                if (best[j].let { it == null || pieces.size < it.size }) best[j] = pieces
-            }
+        forEachPiece(word) { i, j ->
+            val head = best[i] ?: return@forEachPiece
+            val piece = word.substring(i, j)
+            val code = readings[piece] ?: rare[piece] ?: return@forEachPiece
+            val pieces = head + code
+            if (best[j].let { it == null || pieces.size < it.size }) best[j] = pieces
         }
         return best[n]?.joinToString(" ")
     }
@@ -64,6 +77,24 @@ object PinyinAnnotation {
     fun fromRimeDir(rimeDir: File): TxtCellDictionary.Annotator? {
         val tables = DictionaryLookup.builtInTables(rimeDir)
         if (tables.isEmpty()) return null
-        return TxtCellDictionary.Annotator { wanted -> readings(tables.map { file -> { file.inputStream() } }, wanted) }
+        return object : TxtCellDictionary.Annotator {
+            override fun readings(wanted: Set<String>) =
+                PinyinAnnotation.readings(tables.map { file -> { file.inputStream() } }, wanted)
+
+            // 大字表没有字频。仅用读音唯一的中文生僻字，不猜多音字，不读取其他语言的表。
+            override fun rareReadings(missing: Set<String>): Map<String, String> {
+                val table = File(rimeDir, "cyime_rare.txt")
+                if (!table.isFile) return emptyMap()
+                val codes = HashMap<String, String>()
+                table.forEachLine { line ->
+                    val text = line.substringBefore('\t')
+                    if (text !in missing) return@forEachLine
+                    val code = line.substringAfter('\t', "")
+                    val previous = codes.putIfAbsent(text, code)
+                    if (previous != null && previous != code) codes[text] = ""
+                }
+                return codes.filterValues { it.isNotEmpty() }
+            }
+        }
     }
 }

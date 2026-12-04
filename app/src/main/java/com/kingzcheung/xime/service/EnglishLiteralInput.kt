@@ -1,6 +1,7 @@
 package com.kingzcheung.xime.service
 
 import android.content.Context
+import android.text.InputType
 import android.text.TextUtils
 import android.view.inputmethod.InputConnection
 import com.kingzcheung.xime.settings.SettingsPreferences
@@ -45,12 +46,12 @@ internal fun commitEnglishLetter(
     replaceSupported: () -> Boolean,
     /** 光标紧跟刚滑行上屏的词：这个字母开始新词，前面补空格。 */
     afterGlide: Boolean = false,
-    /** 「智能联想」开着：打的词给补全；关着时候选栏什么都不放，见 [showsTypedEnglishWord]。 */
+    /** 「英文补全建议」开着：打的词给补全；关着时候选栏什么都不放，见 [showsTypedEnglishWord]。 */
     completionOn: Boolean = true,
     commit: (String) -> Boolean,
 ): CandidateState? {
     // 撇号、马来语的连字符（[markJoinsWord]）也像字母一样接进当前词，补全按整个词找。
-    require(key.length == 1 && (key[0].isLetter() || key == WORD_APOSTROPHE || key == WORD_HYPHEN))
+    require(key.length == 1 && (key[0].isLetter() || key[0] in '0'..'9' || key == WORD_APOSTROPHE || key == WORD_HYPHEN))
     // ß 没有单个大写字母（uppercase 是 SS）：Shift 时照旧打 ß。
     val text = if (shifted) key.uppercase().takeIf { it.length == 1 } ?: key else key.lowercase()
     if (!commit(if (afterGlide) " $text" else text)) return null
@@ -66,6 +67,7 @@ internal fun commitEnglishLetter(
             state.associationCandidates.filter { it.startsWith(pending, ignoreCase = true) } else emptyList(),
         englishReplaceSupported = supportsCompletion,
         englishCompletionOff = !completionOn,
+        englishCapitalIFirst = false,
         hasNextPage = false, hasPrevPage = false, isShowingRecentClipboard = false,
     )
 }
@@ -96,7 +98,10 @@ internal const val ENGLISH_SENTENCE_CAPS = "english_sentence_caps"
  * Ask the editor about the real insertion point, including text the user moved into or selected.
  * [wordStart]：光标前不是正在打的词，才再看一眼光标前是不是 ¿ ¡ « „ 这些句首开头符号（打到词中间不多读输入框）。
  */
-internal fun englishSentenceStart(context: Context, connection: InputConnection?, wordStart: Boolean = false): Boolean {
+internal fun englishSentenceStart(context: Context, connection: InputConnection?, inputType: Int, wordStart: Boolean = false): Boolean {
+    // getCursorCapsMode answers where the cursor is, even for a field that never requested caps.
+    if (inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT ||
+        inputType and InputType.TYPE_TEXT_FLAG_CAP_SENTENCES == 0) return false
     if (!SettingsPreferences.getPrefsPublic(context).getBoolean(ENGLISH_SENTENCE_CAPS, false)) return false
     val sentences = TextUtils.CAP_MODE_SENTENCES
     return try {

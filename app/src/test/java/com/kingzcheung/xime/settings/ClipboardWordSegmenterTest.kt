@@ -4,6 +4,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ClipboardWordSegmenterTest {
+    @Test fun linkSegmentsKeepHanWordsLettersAndNumbersIndependentlySelectable() {
+        val text = "https://abc123中文45xyz网站.test/a𠀀B９９"
+        val tokens = ClipboardWordSegmenter.segment(text, mapOf("中文" to 100.0, "网站" to 80.0), 1000.0)
+        assertEquals(listOf("https", ":", "/", "/", "abc", "123", "中文", "45", "xyz", "网站", ".",
+            "test", "/", "a", "𠀀", "B", "９９"), tokens)
+        assertEquals(text, tokens.joinToString(""))
+    }
+
     @Test fun installedDictionaryCommentsDoNotHideImportTables() {
         assertEquals(listOf("cn_dicts/8105", "cn_dicts/base", "cn_dicts/ext"), ClipboardWordSegmenter.imports("""
             import_tables:

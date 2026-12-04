@@ -38,7 +38,6 @@ object DictionaryExport {
     /** CyIME JSON 和电脑版导入最多 25 万个词。 */
     const val MAX_JSON_WORDS = 250_000
 
-    private val han = Regex("[㐀-䶿一-鿿]{2,32}")
     private val pinyin = Regex("[a-z]{1,8}( [a-z]{1,8})*")
     private val gbk: Charset by lazy { Charset.forName("GBK") }
 
@@ -60,7 +59,7 @@ object DictionaryExport {
                 continue
             }
             val code = entry.code.trim().replace(Regex(" +"), " ")
-            val ok = han.matches(entry.word) && pinyin.matches(code) && code.count { it == ' ' } + 1 == entry.word.length &&
+            val ok = entry.word.isDictionaryHanWord() && pinyin.matches(code) && code.count { it == ' ' } + 1 == entry.word.codePointLength() &&
                 (format != Format.SOGOU || gbk.newEncoder().canEncode(entry.word))
             if (!ok) { skipped++; continue }
             val key = entry.word to code

@@ -68,7 +68,10 @@ class XimeApplication : Application(), ImageLoaderFactory {
         // Model services run in separate processes. They must not copy/deploy the
         // same Rime directory or load the keyboard/plugin runtime a second time.
         val processName = getProcessName()
-        if (processName != packageName) return
+        if (processName != packageName) {
+            com.kingzcheung.xime.service.CpuUsageLog.registerChild(this, processName)
+            return
+        }
         SettingsPreferences.initializeIncognitoForVersion(this, BuildConfig.VERSION_CODE)
         // 上次为什么结束（被划掉、被清理、崩溃）写进日志，见 LastProcessExit。问系统要走一次跨进程调用，放后台。
         if (com.kingzcheung.xime.platform.AndroidPlatform.processExitReasons) applicationScope.launch {

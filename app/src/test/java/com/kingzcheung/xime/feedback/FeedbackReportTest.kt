@@ -7,6 +7,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FeedbackReportTest {
+    @Test fun recordingCapsStopManualAndContinuousSamplingSeparately() {
+        val manual = FeedbackRecorder.Live("abcdef123456", Recording.Mode.MANUAL, 100)
+        val ring = manual.copy(mode = Recording.Mode.ALWAYS)
+        assertFalse(manual.atLimit(100, 0))
+        assertTrue(manual.atLimit(100, 8L * 1024 * 1024))
+        assertTrue(manual.atLimit(100 + FeedbackRecorder.MAX_MANUAL_MS, 0))
+        assertFalse(ring.atLimit(100 + FeedbackRecorder.MAX_MANUAL_MS, 8L * 1024 * 1024))
+        assertTrue(ring.atLimit(100 + FeedbackRecorder.MAX_ALWAYS_MS, 0))
+        assertTrue(manual.copy(mode = Recording.Mode.CRASH).atLimit(100, 0))
+    }
+
     private val part = FeedbackReport.Part("abcdef123456", Recording.Mode.MANUAL, 1_764_000_000_000, 1_764_000_060_000, "",
         "2026-11-26 17:05:01.123 I/InputLifecycle: start app=com.tencent.mm\n")
     private val report = FeedbackReport("K3F9QX", "微信里九键打着打着候选栏不见了", "", listOf("机型" to "samsung SM-S9180"),

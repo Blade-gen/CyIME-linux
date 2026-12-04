@@ -54,10 +54,10 @@ internal class ClipboardImagePreviewState(lastCopyKey: String?) {
     }
 
     @Synchronized
-    fun prepared(key: String, image: ClipboardImage, now: Long) {
+    fun prepared(key: String, image: ClipboardImage, now: Long, kept: Boolean = false) {
         // 读取文件期间可能已收起键盘，或复制了另一张图片；旧结果不能重新弹出。
         if (pendingKey != key) return
-        if (image.timestamp <= 0 || now - image.timestamp >= MAX_AGE_MS) {
+        if (kept || image.timestamp <= 0 || now - image.timestamp >= MAX_AGE_MS) {
             dismiss()
         } else {
             _preview.value = image
@@ -83,7 +83,11 @@ internal class ClipboardImagePreviewState(lastCopyKey: String?) {
     fun failed(key: String) { if (pendingKey == key) { pendingKey = null; _preview.value = null } }
 
     @Synchronized
-    fun expire(now: Long) {
-        if (_preview.value?.let { now - it.timestamp >= currentMaxAge } == true) dismiss()
+    fun expire(now: Long): Long? {
+        val image = _preview.value ?: return null
+        val age = now - image.timestamp
+        if (age < currentMaxAge) return currentMaxAge - age.coerceAtLeast(0)
+        dismiss()
+        return null
     }
 }

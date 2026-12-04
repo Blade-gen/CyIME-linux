@@ -1,0 +1,19 @@
+{
+  "source": "LCCC-base train; MIT. See LCCC-LICENSE-and-source.md. No private or device data.",
+  "format": "WordContinuationTable v1; ordered top 4 count/(total+16) only at complete word boundaries",
+  "builder": "tools/ime_lab/ngram/next_words.cc",
+  "exclusion": "LCCC-base valid, match by entire Han run ignoring segmentation spaces before counting",
+  "counts": {
+    "train_lines": 31281196,
+    "valid_lines": 89870,
+    "valid_unique": 75497,
+    "valid_unique_after_train_exclusion": 75497,
+    "train_rows_matching_valid": 6430602,
+    "unknown_tokens": 29027,
+    "events": 47552693,
+    "unique_pairs": 16167607,
+    "emitted_contexts": 117012,
+    "emitted_rows": 307108
+  },
+  "sha256": "60396cbc7f398153fceb2666b8b6a3a568aa0c5aa526357fc400de55c2782fbd"
+}

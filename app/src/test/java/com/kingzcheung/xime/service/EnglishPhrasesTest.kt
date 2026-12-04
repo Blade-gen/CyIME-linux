@@ -34,11 +34,17 @@ class EnglishPhrasesTest {
     }
 
     @Test
-    fun keepsOnlyLetterCodesFromThePhraseFile() {
+    fun mixedCodeRemainsSelectableAfterTypingTheDigit() {
         val file = File.createTempFile("custom_phrase", ".txt")
         try {
-            file.writeText("我的邮箱\tyx\t5\n13800138000\t138\n混合\ta1\n第一行\u2028第二行\tdz\n")
-            assertEquals(listOf("yx"), EnglishPhrases.phrases(file).map { it.code })
+            file.writeText("我的邮箱\tyx\t5\n13800138000\t138\n项目A2\tOK2\n第一行\u2028第二行\tdz\n")
+            val entries = EnglishPhrases.phrases(file)
+            assertEquals(listOf("yx", "OK2"), entries.map { it.code })
+            assertEquals(true, EnglishPhrases.hasPrefix("ok2", entries))
+            assertEquals(false, EnglishPhrases.hasPrefix("ok3", entries))
+            assertEquals(false, EnglishPhrases.hasPrefix("2", entries))
+            val typed = commitEnglishLetter(CandidateState(pendingEnglishText = "Ok"), "2", false, { true }) { true }!!
+            assertEquals(listOf("项目A2"), EnglishPhrases.matching(typed.pendingEnglishText, entries))
         } finally {
             file.delete()
         }

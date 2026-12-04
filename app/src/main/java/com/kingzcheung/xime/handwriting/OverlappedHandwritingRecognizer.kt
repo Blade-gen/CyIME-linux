@@ -50,6 +50,8 @@ class OverlappedHandwritingRecognizer(
         val candidates: List<HandwritingCandidate>,
         /** 公式模式：整段笔迹重新识别的结果，替换掉之前未上屏的候选，而不是接在后面。 */
         val replacesPending: Boolean = false,
+        /** 中文叠写仅末段携带，供用户用一个字替换本次识别的全部切分段。 */
+        val wholeCandidates: List<HandwritingCandidate> = emptyList(),
     )
 
     /**
@@ -177,6 +179,7 @@ class OverlappedHandwritingRecognizer(
         // 无显著停顿时按单字处理（合并段识别），输入框始终只显示一个字；
         // 连笔写多字词时合并段分数必然极低（跨字笔迹不成字），仍尊重 DP 切分。
         // 并排书写（日语、英文）不走这条：靠上面的位置判断（空隙、偏窄、压回前字）切分。
+        var wholeCandidates = emptyList<HandwritingCandidate>()
         if (bestK >= 2 && !hasPauseBoundary(gaps) && layout == null) {
             val merged = segmentCandidates(0, n, bounded, predictFn)
             val mergedScore = merged.firstOrNull()?.score ?: 0f
@@ -199,13 +202,16 @@ class OverlappedHandwritingRecognizer(
                 )
                 return Result(listOf(Segment(0, n, merged)), mergedScore, mergedScore)
             }
+            // 例如「炤」的两个部件都能独立成字。复用已按语言和字表过滤的整字结果，保留原切分首选。
+            if (n <= maxStrokesPerSegment) wholeCandidates = merged
         }
 
         val segments = mutableListOf<Segment>()
         var i = n
         for (k in bestK downTo 1) {
             val j = back[k][i]
-            segments.add(0, Segment(j, i - j, letterDots(layout, j, i, segmentCandidates(j, i, bounded, predictFn))))
+            val candidates = letterDots(layout, j, i, segmentCandidates(j, i, bounded, predictFn))
+            segments.add(0, Segment(j, i - j, candidates, wholeCandidates = if (i == n) wholeCandidates else emptyList()))
             i = j
         }
         if (lettersApart && layout != null && segments.size >= 2) {

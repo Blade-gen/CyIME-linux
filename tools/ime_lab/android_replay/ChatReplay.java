@@ -62,7 +62,7 @@ public final class ChatReplay {
         File corpusFile = new File(required(flags, "corpus")).getCanonicalFile();
         File outputFile = new File(required(flags, "output")).getCanonicalFile();
         if (outputFile.exists()) throw new IOException("Refusing to overwrite output: " + outputFile);
-        keyDelayMs = integer(flags, "key-delay-ms", 35, 0, 1000);
+        keyDelayMs = integer(flags, "key-delay-ms", 50, 0, 1000);
         rowLimit = integer(flags, "limit", 20, 1, 500);
         boundaryLimit = integer(flags, "boundary-limit", 100, rowLimit, 500);
         settleTimeoutMs = integer(flags, "settle-timeout-ms", 5000, 1, 60000);
@@ -172,7 +172,7 @@ public final class ChatReplay {
                 .put("corpus_sha256", corpusHash).put("resource_reuse", flags.containsKey("reuse"))
                 .put("selected_ids", new JSONArray(Arrays.asList(ids.isEmpty() ? new String[0] : ids.split(","))))
                 .put("root", root.getPath()).put("assets", assets).put("variant", variant)
-                .put("key_delay_ms", keyDelayMs).put("row_limit", rowLimit)
+                .put("key_delay_ms", keyDelayMs).put("key_timing", "from_key_start_including_separator_and_lock").put("row_limit", rowLimit)
                 .put("boundary_limit", boundaryLimit).put("settle_timeout_ms", settleTimeoutMs)
                 .put("modes", new JSONArray(Arrays.asList(modes)))
                 .put("user_dict_sha256", userDict == null ? JSONObject.NULL : sha256(userDict))
@@ -293,17 +293,22 @@ public final class ChatReplay {
         if (variant.startsWith("letters")) engine.nativeSetInput("");  // 26-key schemas have no T9 processor
         StringBuilder typed = new StringBuilder();
         StringBuilder sentKeys = new StringBuilder();
+        long previousKeyStart = 0;
         for (int syllable = 0; syllable < syllables.length; syllable++) {
             if (syllable > 0 && variant.equals("separated")) {
+                previousKeyStart = System.nanoTime();
                 engine.nativeProcessKey('\'', 0);
                 engine.nativeT9FlushRimeInput();
                 sentKeys.append('\'');
+                RimeEngine.waitForKeyInterval(previousKeyStart, keyDelayMs);
             }
             for (int pos = 0; pos < digits[syllable].length(); pos++) {
                 char digit = digits[syllable].charAt(pos);
                 long[] earlier = takeWork();  // Composition resets etc. are not this key's work.
                 if (earlier != null) for (int k = 0; k < earlier.length; k++) unattributedWork[k] += earlier[k];
                 long begin = System.nanoTime();
+                long gapUs = previousKeyStart == 0 ? -1 : (begin - previousKeyStart) / 1000;
+                previousKeyStart = begin;
                 boolean accepted = engine.nativeProcessKey(digit, 0);
                 engine.nativeT9FlushRimeInput();
                 long elapsed = System.nanoTime() - begin;
@@ -317,22 +322,26 @@ public final class ChatReplay {
                 if (!mode.equals("endpoints") || endpoint) {
                     snapshot(id, mode, "key_immediate", text, typed.toString(), sentKeys.toString(),
                         completed, syllable + 1, boundary, endpoint, accepted, processMs, null,
-                        elapsed / 1000, keyWork);
+                        elapsed / 1000, gapUs, keyWork);
                 }
-                if (keyDelayMs > 0) Thread.sleep(keyDelayMs);
+                // Candidate collection is part of this key's interval. A slow key must not
+                // receive an additional full interval or make subsequent keys fire in a burst.
+                RimeEngine.waitForKeyInterval(begin, keyDelayMs);
             }
             if (variant.equals("locked")) {
+                previousKeyStart = System.nanoTime();
                 boolean locked = engine.nativeT9SelectPinyinDirect(syllables[syllable], digits[syllable].length());
                 engine.nativeT9FlushRimeInput();
                 snapshot(id, mode, "pinyin_locked", text, typed.toString(), sentKeys.toString(),
-                    syllable + 1, syllable + 1, true, syllable == syllables.length - 1, locked, 0, null, 0, takeWork());
+                    syllable + 1, syllable + 1, true, syllable == syllables.length - 1, locked, 0, null, 0, -1, takeWork());
+                RimeEngine.waitForKeyInterval(previousKeyStart, keyDelayMs);
             }
             boolean endpoint = syllable == syllables.length - 1;
             if (mode.equals("paused") || endpoint) {
                 JSONObject wait = settle();
                 snapshot(id, mode, endpoint ? "clause_settled" : "syllable_settled", text,
                     typed.toString(), sentKeys.toString(), syllable + 1, syllable + 1,
-                    true, endpoint, true, 0, wait, 0, takeWork());
+                    true, endpoint, true, 0, wait, 0, -1, takeWork());
             }
         }
         // "commit": "space" picks the first candidate as the user would, so later cases see what was learned.
@@ -360,7 +369,7 @@ public final class ChatReplay {
 
     private void snapshot(String id, String mode, String stage, String target, String keys, String sentKeys,
                           int completed, int active, boolean boundary, boolean endpoint, boolean accepted,
-                          long processMs, JSONObject wait, long processUs, long[] work) throws Exception {
+                          long processMs, JSONObject wait, long processUs, long gapUs, long[] work) throws Exception {
         String prefix = target.substring(0, target.offsetByCodePoints(0, completed));
         int stateBeforeInspect = engine.nativeT9RefinementState();
         long inspectStart = System.nanoTime();
@@ -388,7 +397,10 @@ public final class ChatReplay {
             .put("input", engine.nativeGetInput()).put("remaining_digits", engine.nativeT9GetRemainingDigits())
             .put("wait_ms", wait == null ? 0 : wait.getLong("wait_ms"));
         if (wait != null) record.put("settle", wait);
-        if (stage.equals("key_immediate")) record.put("process_us", processUs);
+        if (stage.equals("key_immediate")) {
+            record.put("process_us", processUs);
+            record.put("since_previous_key_us", gapUs < 0 ? JSONObject.NULL : gapUs);
+        }
         if (work != null) record.put("work", workObject(work)).put("inspect_work", workObject(inspectWork));
         emit(record);
     }

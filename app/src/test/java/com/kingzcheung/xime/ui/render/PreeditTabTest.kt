@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -34,9 +35,12 @@ import com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences
 import com.kingzcheung.xime.ui.keyboard.LocalKeyboardInputPreferences
 import com.kingzcheung.xime.ui.keyboard.LocalPreeditLineCorrections
 import com.kingzcheung.xime.ui.keyboard.LocalPreeditStripRow
+import com.kingzcheung.xime.ui.keyboard.LocalSplitKeyboardGap
+import com.kingzcheung.xime.ui.keyboard.SplitKeyboardGap
 import com.kingzcheung.xime.ui.keyboard.PREEDIT_STRIP_ROW_DP
 import com.kingzcheung.xime.ui.keyboard.preeditStripRowDp
 import com.kingzcheung.xime.ui.keyboard.PreeditPopupBoundsKey
+import com.kingzcheung.xime.ui.keyboard.PreeditBubbleHost
 import androidx.compose.ui.unit.toRect
 import com.kingzcheung.xime.ui.keyboard.LocalPreeditToneData
 import com.kingzcheung.xime.ui.theme.KeyboardThemes
@@ -61,6 +65,54 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PreeditTabTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
+
+    @Test fun bubbleReusesWindowAcrossQuickWordsAndReleasesItWhenIdle() {
+        val composing = mutableStateOf(false)
+        var opened = 0
+        var released = 0
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            Box(Modifier.fillMaxWidth().height(44.dp).testTag("bar")) {
+                PreeditBubbleHost(composing.value) { hidden ->
+                    DisposableEffect(Unit) {
+                        opened++
+                        onDispose { released++ }
+                    }
+                    Box(Modifier.width(80.dp).height(32.dp).testTag(if (hidden) "hidden" else "visible"))
+                }
+            }
+        }
+        rule.mainClock.advanceTimeByFrame()
+        rule.onNodeWithTag("bar", true).assertExists()
+        fun show(value: Boolean) {
+            rule.runOnUiThread {
+                composing.value = value
+                androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            }
+            rule.mainClock.advanceTimeBy(48)
+            rule.waitForIdle()
+        }
+        assertEquals(0, opened)
+        show(true)
+        assertEquals(1, opened)
+        rule.onNodeWithTag("visible", true).assertExists()
+        show(false)
+        assertEquals(0, released)
+        rule.onNodeWithTag("hidden", true).assertExists()
+        rule.mainClock.advanceTimeBy(250)
+        show(true)
+        rule.mainClock.advanceTimeBy(600)
+        rule.onNodeWithTag("visible", true).assertExists()
+        assertEquals(1, opened)
+        assertEquals(0, released)
+        show(false)
+        rule.mainClock.advanceTimeBy(600)
+        rule.onNodeWithTag("hidden", true).assertDoesNotExist()
+        assertEquals(1, released)
+        show(true)
+        rule.onNodeWithTag("visible", true).assertExists()
+        assertEquals(2, opened)
+    }
     private val context get() = ApplicationProvider.getApplicationContext<Context>()
     private val typing = CandidateBarState.ChineseCandidates(listOf("我们是好朋友", "我们", "我"),
         inputText = "womenshihaopengyou", preeditText = "wo men shi hao peng you", hasMore = true)
@@ -264,6 +316,55 @@ class PreeditTabTest {
     /** 气泡多行时会在 ' 后插零宽空格方便折行（U+200B），比的是去掉它之后的显示串。 */
     private fun hasShown(expected: String) = SemanticsMatcher("显示 $expected（去掉 U+200B）") { node ->
         node.config.getOrNull(SemanticsProperties.Text)?.any { it.text.replace("\u200B", "") == expected } == true
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h400dp-land-hdpi")
+    fun centeredStripSurvivesLandscapeSplitGap() {
+        KeyboardThemes.initFromConfig(context)
+        val gap = SplitKeyboardGap()
+        val px = { dp: Int -> with(rule.density) { dp.dp.toPx() } }
+        gap.reportRow(0, androidx.compose.ui.geometry.Rect(px(280), px(160), px(520), px(230)))
+        var edits = 0
+        rule.setContent {
+            val palette = resolveKeyboardPalette("soft_blue", false)
+            Box(Modifier.fillMaxWidth().background(Color.White)) {
+                CompositionLocalProvider(LocalKeyboardPalette provides palette,
+                    LocalSplitKeyboardGap provides gap,
+                    LocalKeyboardInputPreferences provides KeyboardInputPreferences(
+                        preeditStyle = SettingsPreferences.PREEDIT_STYLE_STRIP,
+                        preeditAlign = SettingsPreferences.PREEDIT_ALIGN_CENTER),
+                    LocalPreeditStripRow provides PREEDIT_STRIP_ROW_DP.dp) {
+                    CandidateBar(state = CandidateBarState.ChineseCandidates(listOf("你"), inputText = "ni", preeditText = "ni", hasMore = false),
+                        visuals = CandidateBarVisuals(Color.White, Color.Black, Color.Gray, palette.accent, palette.selectedText),
+                        callbacks = CandidateBarCallbacks(onCandidateSelect = {}, onCancelInput = {}, onShowMoreCandidates = {}),
+                        onEditPreedit = { edits++ }, modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+        val strip = rule.onNodeWithTag("preedit-strip-row", true).fetchSemanticsNode().boundsInWindow
+        val text = rule.onNodeWithTag("preedit-tab-text", true).fetchSemanticsNode().boundsInWindow
+        assertEquals(strip.center.x, text.center.x, 2f)
+        assertTrue(text.left > px(280) && text.right < px(520))
+        assertEquals("中缝只从拼音行下面开始让出触摸", strip.bottom, gap.touchHole(px(300))!!.top, 1f)
+        for (filled in listOf(false, true)) {
+            rule.runOnIdle { gap.updateFilled(filled) }
+            rule.waitForIdle()
+            val root = rule.activity.window.decorView
+            val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+            rule.runOnIdle { root.draw(android.graphics.Canvas(bitmap)) }
+            val ink = (text.top.toInt() until text.bottom.toInt()).any { y ->
+                (text.left.toInt() until text.right.toInt()).any { x ->
+                    val pixel = bitmap.getPixel(x, y)
+                    android.graphics.Color.alpha(pixel) > 128 && android.graphics.Color.red(pixel) < 128
+                }
+            }
+            bitmap.recycle()
+            render(if (filled) "preedit-strip-split-filled.png" else "preedit-strip-split-open.png")
+            assertTrue("居中短拼音应有可见笔画，filled=$filled", ink)
+        }
+        rule.onNodeWithTag("preedit-strip").performClick()
+        rule.runOnIdle { assertEquals(1, edits) }
     }
 
     private fun render(name: String) {

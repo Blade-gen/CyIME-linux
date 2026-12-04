@@ -17,8 +17,11 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.rime.T9InputController
 import com.kingzcheung.xime.service.CandidateState
+import com.kingzcheung.xime.service.advanceT9Candidate
 import com.kingzcheung.xime.settings.DoublePinyinScheme
+import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.settings.NineKeyFuzzyReadings
+import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.settings.SpellingPatches
 import com.kingzcheung.xime.ui.keyboard.*
 import com.kingzcheung.xime.ui.settings.FuzzyPinyinSection
@@ -39,17 +42,78 @@ class NineFuzzyRailTest {
 
     /** 模糊音 11-01 起只放在「语言与方案」一处，九键也用这一份。 */
     @Test fun nineKeySettingsCanEnableAReadingGroup() {
+        SettingsPreferences.setCurrentSchema(rule.activity, "t9_pinyin")
         rule.setContent {
             Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) { FuzzyPinyinSection() }
         }
         rule.onNodeWithText("模糊音", useUnmergedTree = true).performScrollTo()
+        val hint = rule.onNodeWithTag("fuzzy-nine-key-hint", useUnmergedTree = true)
+        hint.assertDoesNotExist()
         rule.onNodeWithText("z 和 zh", useUnmergedTree = true).performScrollTo().performTouchInput { click() }
         rule.runOnIdle { org.junit.Assert.assertTrue(SpellingPatches.Fuzzy.Z in SpellingPatches.fuzzy(rule.activity)) }
+        hint.performScrollTo().assertIsDisplayed()
         System.getenv("CYIME_RENDER_OUT")?.let {
             val root = rule.activity.window.decorView
             val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
             rule.runOnIdle { root.draw(Canvas(bitmap)) }
             File(it, "nine-fuzzy-settings.png").outputStream().use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
+        }
+        rule.onNodeWithText("九键按数字也模糊", useUnmergedTree = true).performScrollTo().performTouchInput { click() }
+        hint.assertDoesNotExist()
+    }
+
+    @Test fun doublePinyinOffShowsOnlyTheRelevantHint() {
+        SettingsPreferences.setCurrentSchema(rule.activity, DoublePinyinScheme.t9Id(DoublePinyinScheme.FLYPY.id))
+        SpellingPatches.setFuzzy(rule.activity, SpellingPatches.Fuzzy.IN, true)
+        SpellingPatches.setFuzzyDoublePinyin(rule.activity, false)
+        rule.setContent {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) { FuzzyPinyinSection() }
+        }
+        rule.onNodeWithTag("fuzzy-nine-key-hint", true).assertDoesNotExist()
+        rule.onNodeWithTag("fuzzy-double-pinyin-hint", true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("模糊音也用于双拼", useUnmergedTree = true).performScrollTo().performTouchInput { click() }
+        rule.onNodeWithTag("fuzzy-nine-key-hint", true).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun sameReadingAtTwoBoundariesHasOnlyOneHighlightAndBothStaySelectable() {
+        KeysConfigHelper.loadConfig(rule.activity.application)
+        AppFonts.initialize(rule.activity.application)
+        val ui = KeyboardUiState(currentSchemaId = "t9_pinyin")
+        val options = listOf(T9InputController.SyllableOption("xing", 4),
+            T9InputController.SyllableOption("xin", 4, near = true),
+            T9InputController.SyllableOption("xin", 3),
+            T9InputController.SyllableOption("xing", 3, near = true))
+        val controller = mock<T9InputController> {
+            on { leftPanelState } doReturn T9InputController.LeftPanelState.INPUT
+            on { firstOptions } doReturn options
+            on { inputBuffer } doReturn "946426"
+        }
+        val state = mutableStateOf(CandidateState(inputText = "yi'nian", candidates = listOf("一年", "信号", "型号"),
+            candidateComments = listOf("yi nian", "xin hao", "xing hao"), isComposing = true).advanceT9Candidate(ui.inputProfile))
+        rule.setContent {
+            T9KeyboardLayout({}, KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {}),
+                ui, controller, Color.DarkGray, Color.White, Color.Gray,
+                modifier = Modifier.width(384.dp).height(260.dp).testTag("keyboard"), candidateState = state)
+        }
+        fun item(index: Int) = rule.onNodeWithTag("t9-pinyin-option:$index", true)
+        item(1).assertIsNotSelected()
+        item(2).assertIsSelected()
+        rule.runOnIdle { state.value = state.value.advanceT9Candidate(ui.inputProfile) }
+        item(0).assertIsNotSelected()
+        item(3).assertIsSelected()
+        System.getenv("CYIME_RENDER_OUT")?.let {
+            val root = rule.activity.window.decorView
+            val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+            val bounds = rule.onNodeWithTag("keyboard").fetchSemanticsNode().boundsInWindow
+            rule.runOnIdle { root.draw(Canvas(bitmap)) }
+            File(it, "nine-fuzzy-boundaries.png").outputStream().use { out ->
+                Bitmap.createBitmap(bitmap, bounds.left.toInt(), bounds.top.toInt(), bounds.width.toInt(), bounds.height.toInt())
+                    .compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        }
+        for (index in options.indices) {
+            item(index).performTouchInput { click() }
+            verify(controller).onChoiceSelected(options[index])
         }
     }
 

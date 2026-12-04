@@ -2118,7 +2118,7 @@ index 56d4eef1..4fa85592 100644
  
    uint32_t dict_file_checksum() const;
 diff --git a/src/rime/dict/user_dictionary.cc b/src/rime/dict/user_dictionary.cc
-index 953c59cf..92ecb7a3 100644
+index 953c59cf..6a1ba900 100644
 --- a/src/rime/dict/user_dictionary.cc
 +++ b/src/rime/dict/user_dictionary.cc
 @@ -7,9 +7,11 @@
@@ -2186,7 +2186,7 @@ index 953c59cf..92ecb7a3 100644
    if (index == syll_graph.indices.end()) {
      return;
    }
-@@ -235,12 +242,38 @@ void UserDictionary::DfsLookup(const SyllableGraph& syll_graph,
+@@ -235,12 +242,51 @@ void UserDictionary::DfsLookup(const SyllableGraph& syll_graph,
        state->code.pop_back();
      }
      BOOST_SCOPE_EXIT_END
@@ -2208,11 +2208,24 @@ index 953c59cf..92ecb7a3 100644
 +    prefix.assign(current_prefix);
 +    prefix += syllable;
 +    prefix += ' ';
-+    const bool present = known == kPrefixPresent || MayHavePrefix(prefix);
-+    if (known == kPrefixUnknown)
++    // On a cold lookup, reuse the first edge's seek. Loading a scheme must not
++    // enumerate the whole user database before it can show the first candidate.
++    if (known == kPrefixUnknown) {
++      if (missing_prefixes_.count(prefix)) {
++        RememberPrefix(state->code, false);
++        continue;
++      }
++      const bool present = state->ForwardScan(prefix) && state->IsPrefixMatch(prefix);
 +      RememberPrefix(state->code, present);
-+    if (!present)
-+      continue;
++      if (!present) {
++        // Short misses are also kept here so a local write can invalidate just
++        // the new word's prefixes even when the syllable-id tables are cleared.
++        if (missing_prefixes_.size() >= 65536)
++          missing_prefixes_.clear();
++        missing_prefixes_.insert(prefix);
++        continue;
++      }
++    }
 +    bool typed_taken = false;
      for (size_t i = 0; i < spelling.second.size(); ++i) {
        auto props = spelling.second[i];
@@ -2227,17 +2240,19 @@ index 953c59cf..92ecb7a3 100644
        state->credibility.push_back(state->credibility.back() +
                                     props->credibility);
        size_t end_pos = props->end_pos;
-@@ -256,6 +289,9 @@ void UserDictionary::DfsLookup(const SyllableGraph& syll_graph,
+@@ -256,7 +302,10 @@ void UserDictionary::DfsLookup(const SyllableGraph& syll_graph,
        }
        BOOST_SCOPE_EXIT_END
        DLOG(INFO) << "edge: [" << current_pos << ", " << end_pos << ")";
+-      if (prefix != state->key) {  // 'a b c |d ' > 'a b c \tabracadabra'
 +      // CyIME: an abbreviated edge stands for dozens of syllables; seeking the database for each one
 +      // that no entry starts with made sentence making with a few thousand learned words several
 +      // times slower. Skipping them finds the same entries (checked above, once for the syllable).
-       if (prefix != state->key) {  // 'a b c |d ' > 'a b c \tabracadabra'
++      if ((known != kPrefixUnknown || i != 0) && prefix != state->key) {  // 'a b c |d ' > 'a b c \tabracadabra'
          DLOG(INFO) << "forward scanning for '" << prefix << "'.";
          if (!state->ForwardScan(prefix))  // reached the end of db
-@@ -268,6 +304,7 @@ void UserDictionary::DfsLookup(const SyllableGraph& syll_graph,
+           continue;
+@@ -268,6 +317,7 @@ void UserDictionary::DfsLookup(const SyllableGraph& syll_graph,
          if (!state->NextEntry())  // reached the end of db
            break;
        }
@@ -2245,7 +2260,7 @@ index 953c59cf..92ecb7a3 100644
        auto next_index = syll_graph.indices.find(end_pos);
        if (next_index == syll_graph.indices.end()) {
          // reached the end of input, predict word if requested
-@@ -308,6 +345,82 @@ void UserDictionary::DfsLookup(const SyllableGraph& syll_graph,
+@@ -308,6 +358,64 @@ void UserDictionary::DfsLookup(const SyllableGraph& syll_graph,
    }
  }
  
@@ -2271,8 +2286,6 @@ index 953c59cf..92ecb7a3 100644
 +}
 +
 +int UserDictionary::CachedPrefix(const Code& code) const {
-+  if (!code_prefixes_ready_ || code_prefixes_tick_ != tick_)
-+    return kPrefixUnknown;  // the set itself is out of date: MayHavePrefix reads it again
 +  if (code.size() == 1) {
 +    const SyllableId id = code[0];
 +    return id >= 0 && static_cast<size_t>(id) < first_syllables_.size() ? first_syllables_[id] : kPrefixUnknown;
@@ -2288,7 +2301,6 @@ index 953c59cf..92ecb7a3 100644
 +}
 +
 +void UserDictionary::RememberPrefix(const Code& code, bool present) {
-+  // After MayHavePrefix, so the set is the current one.
 +  const uint8_t answer = present ? kPrefixPresent : kPrefixAbsent;
 +  if (code.size() == 1 && code[0] >= 0) {
 +    const size_t id = static_cast<size_t>(code[0]);
@@ -2304,31 +2316,16 @@ index 953c59cf..92ecb7a3 100644
 +  }
 +}
 +
-+bool UserDictionary::MayHavePrefix(const string& prefix) {
-+  if (!code_prefixes_ready_ || code_prefixes_tick_ != tick_) {
-+    code_prefixes_.clear();
-+    first_syllables_.clear();
-+    two_syllables_.clear();
-+    auto accessor = db_->Query("");
-+    accessor->Jump(" ");  // skip metadata
-+    string key, value;
-+    while (accessor->GetNextRecord(&key, &value)) {
-+      const size_t tab = key.find('\t');
-+      for (size_t i = 0; i < tab && i < key.size(); ++i) {
-+        if (key[i] == ' ')
-+          code_prefixes_.insert(key.substr(0, i + 1));
-+      }
-+    }
-+    code_prefixes_tick_ = tick_;
-+    code_prefixes_ready_ = true;
-+  }
-+  return code_prefixes_.count(prefix) > 0;
++// Sharing a user DB with another translator also permits zero-commit updates
++// and restoring a different snapshot with the same tick. Both change the keys.
++static uint32_t PrefixRevision() {
++  return static_cast<uint32_t>(T9UserDictionaryRevision().load(std::memory_order_relaxed));
 +}
 +
  static an<UserDictEntryCollector> collect(
      hash_map<int, DictEntryList>* source) {
    auto result = New<UserDictEntryCollector>();
-@@ -317,6 +430,21 @@ static an<UserDictEntryCollector> collect(
+@@ -317,6 +425,21 @@ static an<UserDictEntryCollector> collect(
    return result;
  }
  
@@ -2350,7 +2347,7 @@ index 953c59cf..92ecb7a3 100644
  an<UserDictEntryCollector> UserDictionary::Lookup(
      const SyllableGraph& syll_graph,
      size_t start_pos,
-@@ -327,16 +455,24 @@ an<UserDictEntryCollector> UserDictionary::Lookup(
+@@ -327,16 +450,36 @@ an<UserDictEntryCollector> UserDictionary::Lookup(
    if (!table_ || !prism_ || !loaded() ||
        start_pos >= syll_graph.interpreted_length)
      return nullptr;
@@ -2374,12 +2371,24 @@ index 953c59cf..92ecb7a3 100644
 +    state.accessor = batch_accessor_;
 +  } else {
 +    state.accessor = db_->Query("");
-+    state.accessor->Jump(" ");  // skip metadata
++  }
++  if (!code_prefixes_ready_ || code_prefixes_tick_ != tick_ ||
++      code_prefixes_revision_ != PrefixRevision()) {
++    // A different dictionary can learn through the same database. A freshly
++    // populated or restored dictionary must not inherit any previous misses.
++    missing_prefixes_.clear();
++    first_syllables_.clear();
++    two_syllables_.clear();
++    if (!state.ForwardScan(" "))  // no non-metadata entries
++      return nullptr;
++    code_prefixes_tick_ = tick_;
++    code_prefixes_revision_ = PrefixRevision();
++    code_prefixes_ready_ = true;
 +  }
    string prefix;
    DfsLookup(syll_graph, start_pos, prefix, &state);
    if (state.query_result.empty())
-@@ -368,6 +504,9 @@ size_t UserDictionary::LookupWords(UserDictEntryIterator* result,
+@@ -368,6 +511,9 @@ size_t UserDictionary::LookupWords(UserDictEntryIterator* result,
                                     bool predictive,
                                     size_t limit,
                                     string* resume_key) {
@@ -2389,7 +2398,7 @@ index 953c59cf..92ecb7a3 100644
    TickCount present_tick = tick_ + 1;
    size_t len = input.length();
    size_t start = result->cache_size();
-@@ -430,13 +569,160 @@ bool UserDictionary::UpdateEntry(const DictEntry& entry, int commits) {
+@@ -430,9 +576,158 @@ bool UserDictionary::UpdateEntry(const DictEntry& entry, int commits) {
    return UpdateEntry(entry, commits, "");
  }
  
@@ -2492,8 +2501,10 @@ index 953c59cf..92ecb7a3 100644
 +    db_->MetaUpdate("/tick", tick);
 +    tick_ = std::stoull(tick);
 +  }
-+  if (changed)
++  if (changed) {
++    code_prefixes_ready_ = false;  // restoring can replace keys without changing the tick
 +    T9InvalidateUserDictionary();
++  }
 +  return changed;
 +}
 +
@@ -2540,17 +2551,13 @@ index 953c59cf..92ecb7a3 100644
  bool UserDictionary::UpdateEntry(const DictEntry& entry,
                                   int commits,
                                   const string& new_entry_prefix) {
++  const bool prefixes_in_sync = code_prefixes_ready_ && code_prefixes_tick_ == tick_ &&
++                                code_prefixes_revision_ == PrefixRevision();
 +  T9InvalidateUserDictionary();
    string code_str(entry.custom_code);
    if (code_str.empty() && !TranslateCodeToString(entry.code, &code_str))
      return false;
-   string key(code_str + '\t' + entry.text);
-+  // Kept current by this update rather than rebuilt from the database on the next key.
-+  const bool prefixes_in_sync = code_prefixes_ready_ && code_prefixes_tick_ == tick_;
-   string value;
-   UserDbValue v;
-   if (db_->Fetch(key, &value)) {
-@@ -461,10 +747,23 @@ bool UserDictionary::UpdateEntry(const DictEntry& entry,
+@@ -461,10 +756,24 @@ bool UserDictionary::UpdateEntry(const DictEntry& entry,
      v.dee = algo::formula_d(0.0, (double)tick_, v.dee, (double)v.tick);
    }
    v.tick = tick_;
@@ -2563,9 +2570,10 @@ index 953c59cf..92ecb7a3 100644
 +    const size_t tab = key.find('\t');
 +    for (size_t i = 0; i < tab && i < key.size(); ++i) {
 +      if (key[i] == ' ')
-+        code_prefixes_.insert(key.substr(0, i + 1));
++        missing_prefixes_.erase(key.substr(0, i + 1));
 +    }
 +    code_prefixes_tick_ = tick_;
++    code_prefixes_revision_ = PrefixRevision();
 +  }
 +  return true;
  }
@@ -2575,15 +2583,16 @@ index 953c59cf..92ecb7a3 100644
    tick_ += increment;
    try {
      return db_->MetaUpdate("/tick", std::to_string(tick_));
-@@ -506,6 +805,7 @@ bool UserDictionary::RevertRecentTransaction() {
+@@ -506,6 +815,8 @@ bool UserDictionary::RevertRecentTransaction() {
      return false;
    if (time(NULL) - transaction_time_ > 3 /*seconds*/)
      return false;
 +  T9InvalidateUserDictionary();
++  code_prefixes_ready_ = false;
    return db->AbortTransaction();
  }
  
-@@ -522,10 +822,7 @@ bool UserDictionary::TranslateCodeToString(const Code& code, string* result) {
+@@ -522,10 +833,7 @@ bool UserDictionary::TranslateCodeToString(const Code& code, string* result) {
      return false;
    result->clear();
    for (const SyllableId& syllable_id : code) {
@@ -2596,7 +2605,7 @@ index 953c59cf..92ecb7a3 100644
        LOG(ERROR) << "Error translating syllable_id '" << syllable_id << "'.";
        result->clear();
 diff --git a/src/rime/dict/user_dictionary.h b/src/rime/dict/user_dictionary.h
-index 7886e494..fd95b787 100644
+index 7886e494..c75a0ef8 100644
 --- a/src/rime/dict/user_dictionary.h
 +++ b/src/rime/dict/user_dictionary.h
 @@ -51,6 +51,16 @@ class UserDictionary : public Class<UserDictionary, const Ticket&> {
@@ -2638,31 +2647,29 @@ index 7886e494..fd95b787 100644
    bool UpdateTickCount(TickCount increment);
  
    bool NewTransaction();
-@@ -95,6 +120,16 @@ class UserDictionary : public Class<UserDictionary, const Ticket&> {
+@@ -95,6 +120,12 @@ class UserDictionary : public Class<UserDictionary, const Ticket&> {
                   size_t current_pos,
                   const string& current_prefix,
                   DfsState* state);
-+  // CyIME: whether any entry's code starts with these whole syllables ("shu ju "), from an in-memory
-+  // set rebuilt when the tick changes or the dictionary is loaded again.
-+  bool MayHavePrefix(const string& prefix);
 +  // The spelling of a syllable, kept after the first time it is asked.
 +  const string& SyllableSpelling(SyllableId syllable_id);
-+  // What MayHavePrefix said of a code of one or two syllables, by their ids, for as long as the prefix set stays
-+  // the same.
++  // Cache the first two syllables by id. Longer misses use the bounded set below.
 +  enum : uint8_t { kPrefixUnknown = 0, kPrefixPresent = 1, kPrefixAbsent = 2 };
 +  int CachedPrefix(const Code& code) const;
 +  void RememberPrefix(const Code& code, bool present);
  
   private:
    string name_;
-@@ -105,6 +140,13 @@ class UserDictionary : public Class<UserDictionary, const Ticket&> {
+@@ -105,6 +136,15 @@ class UserDictionary : public Class<UserDictionary, const Ticket&> {
    hash_map<SyllableId, string> rev_syllabary_;
    TickCount tick_ = 0;
    time_t transaction_time_ = 0;
-+  hash_set<string> code_prefixes_;
++  // Learn missing prefixes from ordinary lookups, not a scan of the entire user database.
++  hash_set<string> missing_prefixes_;
 +  TickCount code_prefixes_tick_ = 0;
 +  bool code_prefixes_ready_ = false;
 +  bool batch_ = false;
++  uint32_t code_prefixes_revision_ = 0;  // shared writes that did not advance tick_
 +  an<DbAccessor> batch_accessor_;
 +  vector<uint8_t> first_syllables_;             // by syllable id: kPrefixUnknown, kPrefixPresent, kPrefixAbsent
 +  vector<uint32_t> two_syllables_;              // the same for two syllables: slots of key and answer, or empty

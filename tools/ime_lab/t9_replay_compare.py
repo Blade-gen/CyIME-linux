@@ -104,6 +104,8 @@ def validate_fingerprints(directory, manifest, metadata, protocol):
         audit.require(matches, f"{directory}: metadata.runtime differs from protocol_settings.runtime")
     elif isinstance(runtime, str) and (runtime == "host" or runtime.startswith("host-")):
         raise audit.EvidenceError(f"{directory}: host protocol requires runner metadata.runtime")
+    audit.require(protocol.get("key_timing") == metadata.get("key_timing"),
+                  f"{directory}: replay metadata differs from protocol_settings.key_timing")
     # Strategies introduced by a host runner must agree when both layers record
     # them. The complete protocol object (including extra keys) is compared later.
     for field in protocol.keys() - set(PROTOCOL_FIELDS) - {"runtime"}:
@@ -168,21 +170,30 @@ def _load_run(directory):
             "snapshots": snapshots, "execution_issues": issues}
 
 
+def matches_reviewed_fixture(path, reviewed_sha256, fixture_sha256):
+    """Only the bundled review may follow the bundled fixture across Git LF/CRLF checkouts."""
+    if reviewed_sha256 == fixture_sha256:
+        return True
+    fixture = DEFAULT_ASSERTIONS.with_name("daily_chat_20261003.json")
+    if Path(path).resolve() != DEFAULT_ASSERTIONS.resolve() or not fixture.is_file():
+        return False
+    lf = fixture.read_bytes().replace(b"\r\n", b"\n")
+    variants = {hashlib.sha256(data).hexdigest() for data in (lf, lf.replace(b"\n", b"\r\n"))}
+    return reviewed_sha256 in variants and fixture_sha256 in variants
+
+
 def load_assertions(path, fixture_sha256):
     """Load context-bound reviewed judgments; never use a global text blacklist."""
-    if path is None:
-        if not DEFAULT_ASSERTIONS.is_file():
-            return None
-        assertions = audit.read_json(DEFAULT_ASSERTIONS)
-        audit.require(isinstance(assertions, dict), "Known-bad assertions must be an object")
-        if assertions.get("fixture_sha256") != fixture_sha256:
-            return None
-    else:
-        assertions = audit.read_json(Path(path))
+    source = DEFAULT_ASSERTIONS if path is None else Path(path)
+    if path is None and not source.is_file():
+        return None
+    assertions = audit.read_json(source)
     audit.require(isinstance(assertions, dict), "Known-bad assertions must be an object")
+    matches = matches_reviewed_fixture(source, assertions.get("fixture_sha256"), fixture_sha256)
+    if path is None and not matches:
+        return None
     audit.require(assertions.get("format_version") == 1, "Unsupported known-bad assertion format")
-    audit.require(assertions.get("fixture_sha256") == fixture_sha256,
-                  "Known-bad assertions belong to a different fixture hash")
+    audit.require(matches, "Known-bad assertions belong to a different fixture hash")
     audit.require(isinstance(assertions.get("assertions"), list), "Missing known-bad assertions")
     return assertions
 
@@ -215,6 +226,27 @@ def evaluate_known_bad(run_dir, assertions_path=None):
     run = load_run(run_dir)
     assertions = load_assertions(assertions_path, run["manifest"]["fixture_sha256"])
     return check_assertions(run["snapshots"], assertions)
+
+
+def paired_clause_scores(before, after):
+    """Compare identical sentence endpoints only. Do not mix modes or waiting stages."""
+    groups = {}
+    for key, old in before.items():
+        if not old["clause_endpoint"] or old["stage"] not in ("key_immediate", "clause_settled"):
+            continue
+        bucket = groups.setdefault(old["pass"], {}).setdefault(old["stage"], [])
+        bucket.append((old["rank_score"], after[key]["rank_score"]))
+    result = {}
+    for name, stages in groups.items():
+        result[name] = {}
+        for stage, scores in stages.items():
+            # Either side may have timed out or rejected the key. Both means must use the same rows.
+            valid = [(a, b) for a, b in scores if a is not None and b is not None]
+            start = sum(a for a, _ in valid) / len(valid) if valid else None
+            end = sum(b for _, b in valid) / len(valid) if valid else None
+            result[name][stage] = {"paired": len(valid), "excluded": len(scores) - len(valid),
+                                   "before": start, "after": end, "delta": end - start if valid else None}
+    return result
 
 
 def compare_snapshots(baseline, candidate):
@@ -263,7 +295,7 @@ def compare_snapshots(baseline, candidate):
             improvements.append({**detail, "reasons": better})
     return {"event_count": len(after), "regressions": regressions, "improvements": improvements,
             "top_changes": top_changes, "candidate_list_changes": candidate_changes,
-            "changed_first_review_pending": pending}
+            "changed_first_review_pending": pending, "paired_clause_scores": paired_clause_scores(before, after)}
 
 
 def require_compatible(baseline, other):
@@ -402,6 +434,17 @@ def write_comparison(output_dir, result):
                  f"首选变化 {counts['top_changes']} 项，其中 {counts['changed_first_review_pending']} 项需语言质量审阅。", "",
                  "基线只是对照记录，不代表质量合格。未出现已知坏首选，也不代表新候选自然或原文直出。", "",
                  "完整差异、原始候选和判定原因见 comparison.json。"]
+        if result.get("paired_clause_scores"):
+            lines += ["", "## 整句前五加权均分", "",
+                      f"每退一名乘 {audit.RANK_DECAY}，满分 100。任一侧执行异常时两侧都排除该事件，原有门禁照常判定。", "",
+                      "| 输入 | 时点 | 配对句数 | 排除句数 | 基线 | 本轮 | 分差 |",
+                      "|---|---|---:|---:|---:|---:|---:|"]
+            for name, stages in result["paired_clause_scores"].items():
+                for stage, score in stages.items():
+                    phase = "即时" if stage == "key_immediate" else "停顿后"
+                    values = (f"{score['before']:.2f} | {score['after']:.2f} | {score['delta']:+.2f}"
+                              if score["paired"] else "— | — | —")
+                    lines.append(f"| {name} | {phase} | {score['paired']} | {score['excluded']} | {values} |")
         if "speed" in result:
             lines += speed.markdown(result["speed"])
     (output_dir / "comparison.md").write_text("\n".join(lines) + "\n", encoding="utf-8")

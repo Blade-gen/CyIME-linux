@@ -17,6 +17,18 @@ class RimeDictWeightTest {
         TxtCellDictionary.read({ text.byteInputStream() }) { rimeLine(it) }
     }
 
+    @Test fun rimeHeaderToleratesTrailingWhitespaceAndCommentsBetweenColumns() {
+        val rows = "测试\tce shi\t5000\n低权\tdi quan\t3\n缺省\tque sheng\n"
+        val expected = "测试\tce shi\t5000\n低权\tdi quan\t3\n缺省\tque sheng\t100\n"
+        val header = "---\nname: test\nversion: \"1\"\n"
+        assertEquals(expected, converted(header + "... \t \r\n" + rows))
+        assertEquals(expected, converted(header +
+            "columns:\n  - text\n  - code\n\n  # 列间的注释不是列表结尾\n  - weight\t# 词频\n...\n" + rows))
+        assertEquals("测试\tce shi\t0\n低权\tdi quan\t100\n", converted(header +
+            "columns:\n  - weight\n# 空行和注释也不改变列顺序\n\n  - text\n  - code\n...\n" +
+            "0\t测试\tce shi\n-42\t低权\tdi quan\n"))
+    }
+
     @Test fun withAWeightColumnEachWordKeepsItsOwnWeight() {
         // issue 里的例子：表头写了 columns: text, code, weight。
         val text = "---\nname: test\nversion: \"1\"\nsort: by_weight\ncolumns:\n  - text\n  - code\n  - weight\n...\n" +

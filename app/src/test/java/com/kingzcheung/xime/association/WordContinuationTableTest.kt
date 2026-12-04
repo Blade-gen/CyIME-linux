@@ -9,6 +9,19 @@ class WordContinuationTableTest {
     private fun table() = WordContinuationTable.read((header +
         "厄尔尼诺\t现象\t1248\t1400\n厄尔尼诺\t事件\t83\t1400\n尼诺\t曼\t10\t100\n诺贝尔\t奖\t50\t100\n").reader())
 
+    /** 导入文字切词用的词表：上文和两个字以上的接续都算词，单字接续不算。 */
+    @Test fun lexiconKnowsContextsAndLongerContinuations() {
+        val isWord = table().lexicon()
+        assertTrue(isWord("厄尔尼诺"))
+        assertTrue(isWord("尼诺"))
+        assertTrue(isWord("现象"))
+        assertTrue(isWord("事件"))
+        assertFalse(isWord("曼"))
+        assertFalse(isWord("厄尔"))
+        assertFalse(isWord("现象事件"))
+        assertFalse(isWord(""))
+    }
+
     /** 用户反馈（11-16）：打完「厄尔尼诺」联想只跟「诺」字（曼、斯），不跟整词（现象）。 */
     @Test fun theLongestWordTheContextEndsWithIsUsed() {
         val table = table()
@@ -83,6 +96,13 @@ class WordContinuationTableTest {
         val base = gz(java.io.File(dir, "lccc-base-v1.bin")).use { table ->
             BaseAssociationModel.readWithWordCompletions(table,
                 gz(java.io.File(dir, "lccc-base-v1.completions.gz")).use(BaseAssociationModel::readWordCompletions))
+        }
+        // 真实资源里「开会」在基础表，不在生成的接续表。联想开、关两条导入路径都应学到完整的词。
+        val cold = gz(java.io.File(dir, BaseAssociationModel.ASSET.substringAfterLast('/')))
+            .use(BaseAssociationModel::readTwoCharacterContexts)
+        for (pairs in listOf(base::hasTwoCharacterContext, cold)) {
+            val data = PersonalLearningData.fromText("明天开会。明天开会", words.lexicon(pairs))
+            assertEquals(listOf(PersonalContinuation("明天", "开会", 2)), data.continuations)
         }
         fun top(context: String, afterWholeWord: Boolean): List<String> {
             val scores = mutableMapOf<String, Float>()

@@ -40,22 +40,29 @@ class RareCharacterDictionaryTest {
         assertTrue(generated.contains("\ncyime_rare_merged_keys: true\n"))
     }
 
-    @Test fun onlyMissingBmpCharactersWithKnownReadings() {
+    @Test fun optionalCharactersIncludeExtensionsAfterExistingCandidates() {
         val common = File(root, "cn_dicts/8105.dict.yaml").readLines().dropWhile { it.trimEnd() != "..." }.drop(1)
             .filter { it.isNotBlank() && !it.startsWith("#") }.map { it.split('\t') }
         val commonText = common.map { it[0] }.toSet()
         val commonCodes = common.map { it[1] }.toSet()
         val rare = File(root, "cyime_rare.txt").readLines().filter { it.isNotEmpty() }.map { it.split('\t') }
         assertTrue(listOf("瀺", "chan") in rare)
+        assertTrue(listOf("黁", "nun") in rare)
+        assertTrue(listOf("𪚥", "zhe") in rare)
+        assertTrue(listOf("𲰹", "nia") in rare)
+        val ext = rare.dropWhile { it[0].length == 1 }
+        assertTrue(ext.all { it[0].length == 2 })
+        assertTrue(ext.map { it[0] }.toSet().size >= 14262)
         // 吔、蚵 went into the main dictionary 2026-11-12; the rare list no longer repeats them.
         // 槻、榎、塁 (and 沢) are Japanese: 11-20 they are in cyime_japanese.txt, neither here nor in the main dictionary.
         listOf("槻", "吔", "蚵", "榎", "塁", "沢").forEach { ch -> assertFalse(ch, rare.any { it[0] == ch }) }
         rare.forEach { row ->
             assertEquals(row.toString(), 2, row.size)
-            assertEquals(row.toString(), 1, row[0].length)
-            assertTrue(row.toString(), Character.isIdeographic(row[0][0].code))
+            assertEquals(row.toString(), 1, row[0].codePointCount(0, row[0].length))
+            val cp = row[0].codePointAt(0)
+            assertTrue(row.toString(), Character.isIdeographic(cp) || cp in 0x20000..0x3ffff)
             assertFalse(row.toString(), row[0] in commonText)
-            assertTrue(row.toString(), row[1] in commonCodes)
+            assertTrue(row.toString(), row[1] in commonCodes || row[1] == "nun" || row[1] == "nia")
         }
     }
 
@@ -72,9 +79,11 @@ class RareCharacterDictionaryTest {
         listOf("沢" to "ze", "槻" to "gui", "榎" to "jia", "塁" to "lei", "県" to "xian")
             .forEach { (ch, code) -> assertTrue(ch, listOf(ch, code) in japanese) }
         assertTrue(listOf("榎本武扬", "jia ben wu yang") in japanese)
+        assertTrue(listOf("𠮟", "chi") in japanese)
         assertTrue(listOf("四糸乃", "si si nai") in japanese)
         assertTrue(listOf("乫", "jia") in korean)
         assertTrue(listOf("佢", "qu") in cantonese)
+        assertTrue(listOf("暃", "fei") in rows("cyime_rare.txt"))
         for (list in listOf(japanese, korean, cantonese)) list.forEach { row ->
             assertEquals(row.toString(), 2, row.size)
             assertFalse(row.toString(), row[0] in rare)

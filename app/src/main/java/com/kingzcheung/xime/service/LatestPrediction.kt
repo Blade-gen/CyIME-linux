@@ -56,6 +56,8 @@ internal class LatestPrediction(
 
     /** Marks a request that will be submitted after a post; [invalidate] reports it as pending. */
     @Synchronized fun reserve(): Long {
+        // A newer accepted commit owns its own token, even before its Main post runs.
+        invalidate()
         reservation = generation
         transition.value = true
         return generation

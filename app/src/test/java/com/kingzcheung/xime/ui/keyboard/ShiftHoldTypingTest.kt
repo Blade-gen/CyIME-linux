@@ -135,6 +135,27 @@ class ShiftHoldTypingTest {
 
     @Test fun pinyin26() { show(); typeCyLM() }
 
+    @Test fun singleShiftOnFlypyCapitalizesJustOneLetterInsideAWord() {
+        show(schema = "double_pinyin_flypy")
+        val shift = center("shift-key")
+        val events = "woGitHub".map { it to point(it.lowercaseChar()) }
+        rule.onRoot().performTouchInput {
+            fun press(at: Offset) {
+                down(at)
+                advanceEventTime(24)
+                up()
+                advanceEventTime(26)
+            }
+            for ((letter, at) in events) {
+                if (letter.isUpperCase()) press(shift)
+                press(at)
+            }
+        }
+        rule.waitForIdle()
+        assertEquals("woGitHub", typed.toString())
+        assertEquals(ShiftMode.OFF, vm.shiftMode.value)
+    }
+
     @Test fun english26() { show(ascii = true); typeCyLM() }
 
     @Test fun english26WithGlide() { show(ascii = true, prefs = KeyboardInputPreferences(glideTyping = true)); typeCyLM() }

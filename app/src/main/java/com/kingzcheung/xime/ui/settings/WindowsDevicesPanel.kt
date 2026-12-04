@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import com.kingzcheung.xime.clipboard.sync.WindowsDevices
 import com.kingzcheung.xime.clipboard.sync.WindowsPeer
 import com.kingzcheung.xime.clipboard.sync.WindowsPairingConfirmation
@@ -31,13 +32,16 @@ fun WindowsDevicesPanel() {
     fun isEnabled() = SettingsPreferences.isClipboardSyncEnabled(context) &&
         SettingsPreferences.getClipboardSyncPluginId(context) == WindowsDevices.ID
     var enabled by remember { mutableStateOf(isEnabled()) }
-    DisposableEffect(context) {
+    LifecycleStartEffect(context) {
         WindowsDevices.initialize(context)
         WindowsDevices.enterSettings()
+        onStopOrDispose { WindowsDevices.leaveSettings() }
+    }
+    DisposableEffect(context) {
         val prefs = SettingsPreferences.getPrefsPublic(context)
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> enabled = isEnabled() }
         prefs.registerOnSharedPreferenceChangeListener(listener)
-        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener); WindowsDevices.leaveSettings() }
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     if (scanning) WindowsPairingScanner(onDismiss = { scanning = false }) { code ->
         scanning = false; error = null

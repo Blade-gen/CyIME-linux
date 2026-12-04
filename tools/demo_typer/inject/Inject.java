@@ -21,12 +21,14 @@ public final class Inject {
         Method inject = injector();
         Object manager = inject.getDeclaringClass().getMethod("getInstance").invoke(null);
         long downTime = 0;
+        long deadline = 0;
         boolean data = false;
         try (BufferedReader in = new BufferedReader(new FileReader(args[0]))) {
             for (String line; (line = in.readLine()) != null; ) {
                 line = line.trim();
                 if (!data) {
                     data = line.startsWith("start data");
+                    if (data) deadline = SystemClock.uptimeMillis();
                     continue;
                 }
                 if (line.isEmpty()) continue;
@@ -34,7 +36,13 @@ public final class Inject {
                 String name = line.substring(0, open);
                 String[] a = line.substring(open + 1, close).split(",");
                 if (name.equals("UserWait")) {
-                    SystemClock.sleep(Long.parseLong(a[0].trim()));
+                    long delay = Long.parseLong(a[0].trim());
+                    if (delay < 0) throw new IllegalArgumentException("negative wait");
+                    long now = SystemClock.uptimeMillis();
+                    // Budget the input dispatch inside the gap. After a missed deadline, do not burst.
+                    if (deadline + delay < now) deadline = now;
+                    deadline += delay;
+                    if (deadline > now) SystemClock.sleep(deadline - now);
                 } else if (name.equals("DispatchPointer")) {
                     int action = Integer.parseInt(a[2].trim());
                     long now = SystemClock.uptimeMillis();

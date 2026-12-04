@@ -971,6 +971,8 @@ zh、ch、sh 需要三个不同的键	zh, ch and sh need three different keys
 剪贴板历史	Clipboard history
 段首	Start of paragraph
 段尾	End of paragraph
+移到段首，已在段首时移到全文开头	Move to the start of the paragraph, or the start of the document if already there
+移到段尾，已在段尾时移到全文末尾	Move to the end of the paragraph, or the end of the document if already there
 左滑	Swipe left
 右滑	Swipe right
 上滑	Swipe up
@@ -1001,6 +1003,8 @@ AI 模型	AI models
 中英混输	Mixed Chinese–English
 时间日期候选	Date and time candidates
 打符号名出符号	Type symbol names for symbols
+化学式	Chemical formulas
+打物质名时给出化学式，如 硫酸亚铁 FeSO₄	Suggest chemical formulas after compound names, e.g. 硫酸亚铁 FeSO₄
 希腊字母	Greek letters
 每键 +{0} ms(慢 {1}%)	+{0} ms per key ({1}% slower)
 慢键 +{0} ms	Slow keys +{0} ms
@@ -1622,6 +1626,15 @@ CyIME 自己的格式，拼音按字用空格隔开：	CyIME's own format, with 
 也显示相册照片	Also show photos
 先打开「最近截图」	Turn on “Recent screenshots” first
 上屏后自动关闭剪贴板	Close clipboard after pasting
+未分类	Ungrouped
+更多操作	More actions
+我的	Mine
+从剪贴板添加	Add from clipboard
+暂无自定义颜文字	No personal kaomoji yet
+请先复制一枚单行颜文字	Copy a single-line kaomoji first
+无痕输入时不能添加颜文字	You can’t add kaomoji during private input
+已添加过这枚颜文字	This kaomoji is already saved
+移除颜文字	Remove kaomoji
 粘贴后移到最前	Move to top after pasting
 点一条记录上屏后，这条排到最前面	A record you tap to paste moves to the top
 同步	Sync
@@ -2203,6 +2216,8 @@ settings-fold:语言键切换方式	=
 横竖屏分开记布局	Separate layouts for portrait and landscape
 标点上屏首选	Commit top candidate on punctuation
 输入成对符号	Type paired symbols
+数字后标点自动半角	Half-width punctuation after digits
+数字后输入「。」「，」「、」先上半角，后续非数字再转全角；关闭则原样上屏，退格一次可转半角	Commit half-width . or , after digits and convert to full-width before non-digits; when off, commit as-is and one Backspace converts to half-width
 回车发送	Enter sends
 分体与键宽	Split & key width
 分体键盘	Split keyboard
@@ -2224,6 +2239,8 @@ settings-fold:语言键切换方式	=
 联想常用数字	Suggest frequent numbers
 候选样式	Candidate style
 候选字大小	Candidate text size
+突出显示选中词	Emphasize selected candidate
+关闭后只用底色标出选中词	Turn off to highlight with the background only
 候选词间距加宽	Wider candidate spacing
 每页候选词数	Candidates per page
 候选栏按钮	Candidate bar buttons
@@ -3657,7 +3674,8 @@ Shift、Ctrl、空格、删除键的小技巧	Tips for Shift, Ctrl, Space and De
 九键、全拼和双拼按整句常用说法组词，长句更准。推荐。	Builds whole sentences from common phrasing on 9-key, Pinyin and Shuangpin for better long input. Recommended.
 九键停顿后给出纠正的多少	How many corrections 9-key offers after a pause
 九键按数字时也用下面开着的模糊音，开得越多越慢	Use the fuzzy pinyin below while typing digits on T9; the more you turn on, the slower it gets
-九键点左侧读音时，颜色浅的是相近读音。14 键双拼不适用。	On T9, lighter readings in the left column are similar sounds. Not for 14-key double pinyin.
+九键左栏中，近音带下划线。同名读音占用的按键数不同。	On T9, similar sounds are underlined. Repeated readings use different numbers of keys.
+现在只在左栏选近音。打开后，按数字也能直接出近音。	Tap a reading on the left for similar sounds. Turn this on to get them as you type digits.
 九键长按出数字。	On 9-key, long-press types the digit.
 也显示相册里最新的照片	Also show your latest photos
 五笔等常用方案在「扩展 › 方案」里获取。	Get common schemes like Wubi in “Extensions › Schemes”.
@@ -3691,7 +3709,7 @@ Shift、Ctrl、空格、删除键的小技巧	Tips for Shift, Ctrl, Space and De
 切换大小写、中英、语言和符号页时整块键盘的光效	Whole-keyboard light when switching case, Chinese/English, language or the symbols page
 切换或删除手写模型	Switch or delete handwriting models
 刚上屏就删掉的词不记进词库	Words deleted right after entering aren't learned
-删字后在候选栏给出删掉的字和同音字	After deleting, suggest the deleted character and its homophones
+单删汉字时短暂显示其他同音字，连删不显示	Briefly suggest other homophones after a single deletion, never while deleting repeatedly
 删掉前一个词，同 Ctrl+删除。	Deletes the previous word, same as Ctrl+Delete.
 删的是解压出来的副本，以后要用可直接从安装包取回。	This removes the unpacked copy; it can be restored from the app package any time.
 删除以前的日志？今天的会保留。	Delete old logs? Today's are kept.
@@ -3893,8 +3911,12 @@ Shift、Ctrl、空格、删除键的小技巧	Tips for Shift, Ctrl, Space and De
 英文打 , . ? ! 后自动加一个空格	Add a space after , . ? ! in English
 英文打出短语编码时，候选里给出「我的短语」	Typing a phrase code in English suggests the entry from “My phrases”
 英文选词后自动加一个空格	Add a space after picking an English word
-英文下一词	Next-word suggestions
-英文打完一个词按空格后，候选栏给出常跟在后面的词	After you type an English word and a space, suggest words that often come next
+中文上屏联想	Chinese next-word suggestions
+上屏后提示常接的中文词语	Suggest words after Chinese input
+英文补全建议	Complete English words
+按已打字母补全英文等单词	Complete words as you type
+英文下一词	English next-word suggestions
+按空格后提示下一个英文单词	Suggest the next word after a space
 补全词表还没下载(约 {0})，暂时没有单词补全。	The completion word list isn't downloaded yet (about {0}), so there's no word completion.
 角标、删除键、空格、光标	Corner symbols, Delete, Space, cursor
 角标的输入方式见「按键与手势 › 按键角标的符号和数字」	How hints are typed: see “Keys & gestures › Key hint symbols and digits”
@@ -4082,6 +4104,8 @@ Rime 官方五笔86，支持拼音反查。	Official Rime Wubi 86 with pinyin lo
 经典	Classic
 右侧收起	Hide on right
 左右滑展开候选	Swipe to expand candidates
+左右滑展开距离	Swipe-to-expand distance
+拉出这么远松手就展开或收起，越小越灵敏，越大越不易误触	Pull distance to expand or collapse; smaller is more sensitive, larger avoids accidental triggers
 适合全面屏手势	Suits gesture navigation
 适合三键导航	Suits 3-button navigation
 适合全面屏，随时收键盘	Suits gestures; hide any time
@@ -4113,7 +4137,7 @@ Rime 官方五笔86，支持拼音反查。	Official Rime Wubi 86 with pinyin lo
 上下滑输入符号的距离：{0} dp	Swipe distance for symbols: {0} dp
 上下滑输入符号的距离	Swipe distance for symbols
 长句拖选改局部	Drag to edit long sentences
-首选有 5 个字以上时，按住拖过一段就只改这一段；按住不拖照旧出固定、删除	When the first candidate has 5 or more characters, hold and drag across part of it to change only that part; holding without dragging still opens pin and delete
+首选满 5 字时长按，横拖选一段，不动可固定或删除。全拼或双拼用 26 键、内置 14 键、自建单字母布局时，可上拖后左右滑改单字	Hold a first candidate of at least 5 characters. Drag across to edit a range or hold still to pin or delete. For Pinyin or Shuangpin on 26-key, built-in 14-key or custom single-letter layouts, drag up and then sideways to edit one character.
 # 语音起不来的原因（SpeechStartProblems，11-25）
 {0}语音模型还没下载（或没下载完），下载好才能说话。点这里去设置	The {0} voice model isn't downloaded (or is incomplete). Download it to use voice. Tap here for settings
 语音模型还没下载（或没下载完），下载好才能说话。点这里去设置	The voice model isn't downloaded (or is incomplete). Download it to use voice. Tap here for settings
@@ -4128,7 +4152,6 @@ Rime 官方五笔86，支持拼音反查。	Official Rime Wubi 86 with pinyin lo
 语音没能准备好：本地语音模型还没下载好，或在线语音没配置。点这里去设置	Voice isn't ready: the local voice model isn't downloaded yet, or online voice isn't set up. Tap here for settings
 语音引擎没能启动，再按一次试试；还不行请到语音设置里检查模型是否下载完整。点这里去设置	The voice engine couldn't start. Try again; if it still fails, check in voice settings that the model is fully downloaded. Tap here for settings
 无法切换到{0}语音，请检查该语言模型。点这里去设置	Can't switch to {0} voice; please check that language's model. Tap here for settings
-你现在用九键：打开上面的开关，按数字时才按模糊音出字；不开只在左侧读音里多给近音	You are on the nine-key layout: turn on the switch above so fuzzy pinyin applies to the digits you type; otherwise it only adds similar readings to the left column
 # WebDAV 同步与备份（11-25）
 云端	Cloud
 WebDAV 云端备份	WebDAV cloud backup
@@ -4204,7 +4227,8 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 打错了	Typo
 记下	Record
 自动记下打错的句子	Record typos automatically
-删了重打的、首选不对的句子记在这里。只存在这台手机上，点上传才发出去	Sentences you deleted and retyped, or where the first candidate was wrong, are kept here. They stay on this phone until you tap Upload
+删了重打或首选不对的句子保存在本机，勾选后可分享	Sentences you retyped or whose first suggestion was wrong stay on this device. Select which ones to share.
+删了重打或首选不对的句子保存在本机，勾选后可上传或分享	Sentences you retyped or whose first suggestion was wrong stay on this device. Select which ones to upload or share.
 打字时候选里没有想要的，点键盘菜单里的「打错了」，这一句就记下来。密码框、无痕时不记；像电话、验证码、网址的句子不记。	When the candidates don't have what you want, tap “Typo” in the keyboard menu to record it. Nothing is recorded in password fields or incognito, or for sentences that look like phone numbers, codes or links.
 还没有记下的句子	Nothing recorded yet
 已选 {0} / {1} 条	{0} / {1} selected
@@ -4230,19 +4254,20 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 删掉 {0} 段	Delete {0}
 填写问题（不带日志）	Describe the problem (no logs)
 填写问题，带上 {0} 段日志	Describe the problem with {0} logs
-只记键盘自己的运行情况：用到哪些功能、出了什么错、在哪个应用里用的。你打的字在记下来之前就换成了「〔3字〕」这样的记号；无痕和密码框里不记。录下的只存在这台手机上，点上传才发出去。	Only the keyboard's own activity is logged: which features were used, what went wrong and which app it was used in. What you type is replaced by placeholders like “〔3字〕” before it is written; nothing is logged in incognito or password fields. Logs stay on this phone until you tap Upload.
+只记键盘自己的运行情况：用到哪些功能、出了什么错、在哪个应用里用的。你打的字在记下来之前就换成了「〔3字〕」这样的记号；无痕和密码框里不记。日志保存在本机，发送前可查看内容。	The log records which keyboard features you used, what went wrong and in which app. It replaces typed text with placeholders like “〔3字〕” before saving it. Nothing is logged in incognito mode or password fields. Logs stay on this device and you can review them before sending.
 还没有录下的日志	No logs yet
 录下的日志（已选 {0} / {1} 段）	Logs ({0} / {1} selected)
 删掉选中的 {0} 段日志？	Delete the {0} selected logs?
 只删这台手机上的，删了找不回来。	They are only deleted from this phone, and can't be recovered.
 删掉	Delete
 遇到问题？录下来发给作者	Ran into a problem? Record it for the author
-1. 点「开始记录」\n2. 去把问题弄出来一次\n3. 回到这里点「结束」，写一句出了什么问题，点上传	1. Tap “Start logging”\n2. Make the problem happen once\n3. Come back, tap “Stop”, write what went wrong and upload
+1. 点「开始记录」\n2. 重现问题\n3. 回来点「结束，填写问题」，写好后点「分享」，选择发送方式	1. Tap “Start logging”\n2. Reproduce the problem\n3. Return and tap “Stop and describe the problem”. Write what happened, tap “Share” and choose how to send it.
+1. 点「开始记录」\n2. 重现问题\n3. 回来点「结束，填写问题」，写好后点「上传」或「分享」	1. Tap “Start logging”\n2. Reproduce the problem\n3. Return and tap “Stop and describe the problem”. Write what happened and tap “Upload” or “Share”.
 也可以在键盘菜单里点「录日志」开始、结束。	You can also start and stop with “Log” in the keyboard menu.
 开始记录	Start logging
 问题偶尔才出？一直记着	Only happens now and then? Keep logging
 正在记录 · {0}	Logging · {0}
-去把问题弄出来一次，再回来点「结束」。	Make the problem happen once, then come back and tap “Stop”.
+重现问题后，回来点「结束，填写问题」。	Reproduce the problem, then return and tap “Stop and describe the problem”.
 结束，填写问题	Stop and describe the problem
 一直记着 · 已开 {0}	Keep logging · on for {0}
 只留最近一段。问题出现后回到这里点「存下刚才这段」；闪退、卡死时会自动存一段。{0}后自动关。	Only the most recent part is kept. When the problem happens, come back and tap “Save what just happened”; a part is also saved automatically after a crash or freeze. Turns off by itself in {0}.

@@ -149,8 +149,8 @@ internal class ImeTextCommit(private val service: XimeInputMethodService) {
         // 标记为已消费：候选栏/剪贴板点选上屏后不再重复出现在候选栏
         service.clipboardManager.markConsumed(source)
         if (com.kingzcheung.xime.ui.menubar.clipboardMovesPastedToTop(service)) service.clipboardManager.moveToTop(source)
-        if (com.kingzcheung.xime.clipboard.clipboardPasteMode(source, service.clipboardManager.quickSendItems.value +
-                service.clipboardManager.clipboardItems.value.filter { it.sensitive || it.grouped }) ==
+        if (com.kingzcheung.xime.clipboard.clipboardPasteMode(source, service.clipboardManager.quickSendItems.value,
+                service.clipboardManager.clipboardItems.value) ==
             com.kingzcheung.xime.clipboard.ClipboardPasteMode.PRIVATE) {
             // 固定内容多是账号、密码等个人信息，记下的密码更是；分组里的和固定的一样是收藏（用户 12-01：不让别的东西读到）：
             // 照常上屏，但不发给插件提交事件，也不进联想上下文和学习。
@@ -249,8 +249,8 @@ internal class ImeTextCommit(private val service: XimeInputMethodService) {
             if (service.keyRouter.englishAutoSpace.isArmed && service.keyRouter.consumeEnglishAutoSpace(literal)) return@literal
             // 角标、长按、标点键打的撇号：正在打英文（西、德、法、意、马来）词时接进这个词（what's、l'eau），补全接着出；
             // 马来语的连字符同样接进词里（kanak-kanak）。
-            if (!hardware && !emailDomain && (literal == WORD_APOSTROPHE || literal == WORD_HYPHEN) &&
-                service.keyRouter.commitWordApostrophe(literal)) return@literal
+            if (!hardware && !emailDomain && (literal == WORD_APOSTROPHE || literal == WORD_HYPHEN || isComposingDigit(literal)) &&
+                service.keyRouter.commitWordContinuation(literal)) return@literal
             // 英文标点后自动加空格（默认关）：只管屏幕键盘，成对符号不在其中。
             if (!hardware && !emailDomain && paired == literal && service.keyRouter.commitEnglishPunctuationSpace(literal)) return@literal
             val engine = service.rimeEngine
@@ -260,11 +260,11 @@ internal class ImeTextCommit(private val service: XimeInputMethodService) {
                 withContext(Dispatchers.Main) { Unit }
             }
             // 只打了大写字母（N、AGENTS）时点数字行，连同大写原样上屏（N1），同实体键盘 #528，不先上屏首选英文词。
-            // 只在雾凇 26 键：14 键的合并键在引擎里是大写代表字母（di 送进去是 DU），不能当成打了大写（11-22 审查）。
+            // 只在 26 键全拼和双拼：14 键的合并键在引擎里是大写代表字母（di 送进去是 DU），不能当成打了大写。
             // 接着打「我的短语」里带数字的编码（打了 dz、有 dz1 这条短语）：数字进编码，不先上屏候选（用户 11-24：数字短语打不出）。
             if (!hardware && isComposingDigit(literal) && service.keyRouter.typePhraseCodeDigit(literal)) return@literal
             val capitalsDigit = isComposingDigit(literal) &&
-                screenDigitKeepsCapitals(service.uiState.value.currentSchemaId, engine.getInput())
+                screenDigitKeepsCapitals(service.uiState.value.inputProfile, engine.getInput())
             if (candidateFirst && !capitalsDigit && !emailDomain && owner == service.uiState.value.inputSessionId &&
                 commitCandidateAndPunctuation(paired, caret)) {
                 // 打着 Abc 点数字行：首选上屏接数字，这串字母加数字记进英文记忆（下面直接上屏数字的路同样记）。
@@ -272,17 +272,27 @@ internal class ImeTextCommit(private val service: XimeInputMethodService) {
                 return@literal
             }
             if (owner != service.uiState.value.inputSessionId) return@literal
-            // 数字后面点中文键盘的「。」「，」：先上半角（3.14、1,000），接着打的不是数字时再改成全角（11-25，见 DigitSeparatorGuess）。
-            val digitHalf = if (!hardware && !emailDomain && paired == literal &&
+            // 数字后面点全角标点「。」「，」（日语含「、」）：开着开关时先上半角（3.14、1,000），接着打非数字再转全角；
+            // 关着开关时原样上屏全角，同时记下一次退格可转半角（见 DigitSeparatorGuess）。
+            val digitSpec = if (!hardware && !emailDomain && paired == literal &&
                 engine.getInput().isEmpty() && service.t9PartialSegments.isEmpty())
-                DigitSeparatorGuess.halfFor(literal)?.takeIf { digitSeparatorAllowed() } else null
-            val half = digitHalf?.takeIf {
-                withContext(Dispatchers.Main) {
-                    DigitSeparatorGuess.digitBefore(runCatching { service.currentInputConnection?.getTextBeforeCursor(1, 0) }.getOrNull())
+                DigitSeparatorGuess.specFor(literal, isJapaneseProfile())?.takeIf { digitSeparatorContextAllowed() } else null
+            val digitEditor = if (digitSpec != null) withContext(Dispatchers.Main) {
+                service.currentInputConnection?.takeIf { ic ->
+                    DigitSeparatorGuess.digitBefore(runCatching { ic.getTextBeforeCursor(1, 0) }.getOrNull())
                 }
+            } else null
+            val smartHalf = if (digitEditor != null && com.kingzcheung.xime.settings.SettingsPreferences.isDigitSmartPunctuationEnabled(service))
+                digitSpec else null
+            val directCaret = if (digitEditor != null && smartHalf == null) withContext(Dispatchers.Main) {
+                DigitSeparatorGuess.collapsedCaret(digitEditor)
+            } else null
+            val committed = commitCompositionAndLiteral(smartHalf?.half?.toString() ?: output, asTyped = true, caret = caret)
+            if (committed && digitEditor != null && digitSpec != null) withContext(Dispatchers.Main) {
+                if (service.currentInputConnection !== digitEditor || service.uiState.value.inputSessionId != owner) return@withContext
+                if (smartHalf != null) service.digitSeparatorGuess.arm(digitSpec.half, digitSpec.full)
+                else service.digitSeparatorGuess.armDirectFullWidth(digitEditor, directCaret, digitSpec.full, digitSpec.half, android.os.SystemClock.uptimeMillis())
             }
-            val committed = commitCompositionAndLiteral(half?.toString() ?: output, asTyped = true, caret = caret)
-            if (committed && half != null) withContext(Dispatchers.Main) { service.digitSeparatorGuess.arm(half) }
             // 打 @（中文符号面板是全角 ＠）时给邮箱后缀（默认开），给着后缀时接着打的点、数字重新筛；
             // 邮箱框走上面的直接上屏，在那里给。
             if (committed && (literal == "@" || literal == "＠" ||
@@ -297,12 +307,17 @@ internal class ImeTextCommit(private val service: XimeInputMethodService) {
         return submit
     }
 
-    /** 数字后的句号、逗号先半角再看下一个字（[DigitSeparatorGuess]）：只在中文、应用的输入框里。 */
-    internal fun digitSeparatorAllowed(): Boolean {
+    /** 当前输入上下文是否适用数字后全角标点规则（中文、日语及其他非直接出字母的全角标点语言，且在普通应用输入框里）。 */
+    internal fun digitSeparatorContextAllowed(): Boolean {
         val ui = service.uiState.value
-        return !ui.isAsciiMode && ui.inputProfile.language == com.kingzcheung.xime.settings.InputLanguage.CHINESE &&
+        return !ui.isAsciiMode && !ui.inputProfile.language.typesLettersDirectly &&
             !ui.inputTarget.isInternal && !service.keyRouter.usesDirectFieldInput && !service.isTerminalEditor()
     }
+
+    /** 数字后的句号、逗号先半角再看下一个字（[DigitSeparatorGuess]）。 */
+    internal fun digitSeparatorAllowed(): Boolean =
+        digitSeparatorContextAllowed() &&
+            com.kingzcheung.xime.settings.SettingsPreferences.isDigitSmartPunctuationEnabled(service)
 
     /** 屏幕键盘打出的一个数字（半角或全角），见 [literalSubmission] 里的 candidateFirst。 */
     private fun isComposingDigit(literal: String): Boolean =

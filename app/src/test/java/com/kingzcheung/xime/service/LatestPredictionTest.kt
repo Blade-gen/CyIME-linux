@@ -8,6 +8,25 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LatestPredictionTest {
+    @Test fun newerCommitReservationCancelsOldInferenceBeforeItsPostRuns() = runTest {
+        val output = mutableListOf<String>()
+        val worker = LatestPrediction(backgroundScope, { withContext(NonCancellable) { delay(50) }; listOf(it) },
+            { output += it }, { testScheduler.currentTime })
+        worker.submit("旧词")
+        runCurrent()
+        val first = worker.reserve()
+        val latest = worker.reserve()
+        assertTrue(first != latest)
+        worker.release(first)
+        assertTrue(worker.transitionPending.value)
+        advanceTimeBy(100); runCurrent()
+        assertTrue(output.isEmpty())
+        if (worker.revision == latest) worker.submit("新词")
+        worker.release(latest)
+        advanceTimeBy(300); runCurrent()
+        assertEquals(listOf("新词"), output)
+    }
+
     @Test fun invalidationAlsoExpiresARequestPostedBeforeInferenceStarted() = runTest {
         val output = mutableListOf<String>()
         val worker = LatestPrediction(backgroundScope, { listOf(it) }, { output += it })

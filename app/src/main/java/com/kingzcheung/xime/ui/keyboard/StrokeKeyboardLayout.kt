@@ -505,7 +505,8 @@ private fun StrokeKeyboardContent(
                 }
             }
             KeyboardModeKey(
-                slot = 1, onKeyPress = onKeyPress,
+                slot = com.kingzcheung.xime.keyboard.modeSlotOrder(LocalKeyboardInputPreferences.current.swapModeKeys)[0],
+                onKeyPress = onKeyPress,
                 backgroundColor = specialKeyBackgroundColor, textColor = specialKeyTextColor,
                 modifier = Modifier.fillMaxWidth().weight(1f), onKeyPressDown = onKeyPressDown,
                 shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
@@ -570,7 +571,8 @@ private fun StrokeKeyboardContent(
                 modifier = Modifier.fillMaxWidth().weight(1f),
             ) {
                 KeyboardModeKey(
-                    slot = 2, onKeyPress = onKeyPress,
+                    slot = com.kingzcheung.xime.keyboard.modeSlotOrder(LocalKeyboardInputPreferences.current.swapModeKeys)[1],
+                    onKeyPress = onKeyPress,
                     backgroundColor = specialKeyBackgroundColor, textColor = specialKeyTextColor,
                     modifier = Modifier.weight(NineGridFrame.BOTTOM_MODE), onKeyPressDown = onKeyPressDown,
                     shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
@@ -677,8 +679,13 @@ private fun StrokeKeyboardContent(
                 shadowShapeRadius = shadowShapeRadius,
             )
             val cornerSymbolInput = LocalKeyboardInputPreferences.current.cornerSymbolInput
+            // 和九键共用合并回车，普通、合并两种模式都保留长按换行（#418、#801）。
+            val onEnterHold = enterLongPressNewline(enterKeyText, onGestureAction?.let { action ->
+                { action(GestureAction.COMMAND, com.kingzcheung.xime.keyboard.CtrlShortcuts.SHIFT_ENTER_COMMAND) }
+            })
             if (mergeZero) T9MergedEnterKey(
                 text = "确定", onClick = { onKeyPress("enter") },
+                onLongClick = onEnterHold,
                 // 往角标方向滑打 0，和 1～9 的上滑数字同一条路；关了「上下滑输入符号」就不接，键上也不画 0。
                 // 和九键一样，打着笔画时不接（那时原来的 0 键是「下一项」）。
                 onZero = if (cornerSymbolInput && !nextCandidate) ({ onKeyPress("0") }) else null,
@@ -691,10 +698,7 @@ private fun StrokeKeyboardContent(
             ) else ActionKeyButton(
                 text = "确定",
                 onClick = { onKeyPress("enter") },
-                // 「回车发送」开着、回车会发送时，长按回车换行，和 26 键、九键一样（#418 笔画用户在微信里换不了行）。
-                onLongClick = enterLongPressNewline(enterKeyText) {
-                    onGestureAction?.invoke(GestureAction.COMMAND, com.kingzcheung.xime.keyboard.CtrlShortcuts.SHIFT_ENTER_COMMAND)
-                },
+                onLongClick = onEnterHold,
                 backgroundColor = specialKeyBackgroundColor,
                 textColor = specialKeyTextColor,
                 modifier = Modifier.weight(1f).testTag("stroke-enter-key"),

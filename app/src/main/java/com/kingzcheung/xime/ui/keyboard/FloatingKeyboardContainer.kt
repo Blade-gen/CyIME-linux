@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -159,6 +160,7 @@ internal fun FloatingKeyboardContainer(
     onCornerHandlesPositioned: (List<android.graphics.Rect>) -> Unit = {},
     /** 「填满留空处」：固定卡片两侧铺了键盘背景，卡片和两侧拼成一整条（全屏手写时两侧不铺）。 */
     sidesFilled: Boolean = false,
+    fixedCutout: WindowInsets = WindowInsets.displayCutout,
     keyboardContent: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -179,6 +181,7 @@ internal fun FloatingKeyboardContainer(
     // Read here so pointer updates remeasure the card without recomposing KeyboardView.
     // Keys, toolbar and the resize frame now use the same geometry before release.
     val previewRect = previewRectState?.value
+    val splitJoin = if (previewRect != null) LocalSplitJoinMotion.current else null
     val geometryLocked = isFloatingMode && rememberFloatingGeometryLocked()
     val lockedNow by rememberUpdatedState(geometryLocked)
     val hideDragBar = previewRect != null && LocalKeyboardResizeOpacityEditing.current?.value == true
@@ -199,6 +202,17 @@ internal fun FloatingKeyboardContainer(
     // 调节模式下固定键盘也放进稳定的全屏宿主里，previewRect 直接决定它的真实区域。
     // 这样控制面板可以放在键盘外面，边框也不会因为宿主高度变化而漂移。
     if (!isFloatingMode) {
+        // #556、#645：预览和实际键盘只避开卡片压到的挖孔区域，背景仍铺满卡片。
+        val direction = LocalLayoutDirection.current
+        val leftInset = with(density) { fixedCutout.getLeft(density, direction).toDp().value }
+        val rightInset = with(density) { fixedCutout.getRight(density, direction).toDp().value }
+        @Composable
+        fun SafeContent(leftEdgeDp: Float, rightEdgeDp: Float, content: @Composable () -> Unit) {
+            val left = fixedCardCutoutOverlapDp(leftInset, leftEdgeDp).dp
+            val right = fixedCardCutoutOverlapDp(rightInset, rightEdgeDp).dp
+            if (left > 0.dp || right > 0.dp) Box(Modifier.fillMaxSize().keyboardPanelBackground(backgroundColor))
+            Box(Modifier.fillMaxSize().absolutePadding(left = left, right = right)) { content() }
+        }
         if (previewRect == null) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 // 宽度按整 dp 存，屏幕宽多半不是整 dp（1080px / 2.625 = 411.43dp → 411dp = 1079px）：
@@ -211,17 +225,7 @@ internal fun FloatingKeyboardContainer(
                 val shift = fixedOffsetX.toFloat().coerceIn(-travel, travel)
                 val touchesLeft = shift <= -travel + 0.5f
                 val touchesRight = shift >= travel - 0.5f
-                // 横屏时前置摄像头的挖孔在左右两边（输入法窗口画进挖孔区，背景才铺满）：
-                // 卡片压到挖孔那一条时按键、候选往里让开，那一条只铺键盘底色（#556 Redmi K50 横屏 Q 和第一个候选被挡）。
-                // 竖屏挖孔在顶上，左右为 0，不变。
-                val cutout = WindowInsets.displayCutout
-                val direction = LocalLayoutDirection.current
                 val cardLeft = travel + shift
-                val cutoutStart = fixedCardCutoutOverlapDp(
-                    with(density) { cutout.getLeft(density, direction).toDp() }.value, cardLeft).dp
-                val cutoutEnd = fixedCardCutoutOverlapDp(
-                    with(density) { cutout.getRight(density, direction).toDp() }.value,
-                    maxWidth.value - cardLeft - width.value).dp
                 val undockPull = remember { UndockPullState() }
                 Box(Modifier.align(Alignment.TopCenter)
                     .absoluteOffset(x = shift.dp)
@@ -233,8 +237,7 @@ internal fun FloatingKeyboardContainer(
                         onCardPositioned(pos.x.roundToInt(), pos.y.roundToInt(),
                             (pos.x + coords.size.width).roundToInt(), (pos.y + coords.size.height).roundToInt())
                     }) {
-                    if (cutoutStart > 0.dp || cutoutEnd > 0.dp) Box(Modifier.fillMaxSize().keyboardPanelBackground(backgroundColor))
-                    Box(Modifier.fillMaxSize().padding(start = cutoutStart, end = cutoutEnd)) {
+                    SafeContent(cardLeft, travel - shift) {
                         CompositionLocalProvider(LocalKeyboardCardTopCorner provides cardTopCorner(touchesLeft, touchesRight)) {
                             LanguageMenuPanel { keyboardContent() }
                         }
@@ -249,11 +252,15 @@ internal fun FloatingKeyboardContainer(
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val touchesLeft = previewRect.left <= 0.5f
                 val touchesRight = previewRect.right >= constraints.maxWidth - 0.5f
+                val leftEdge = with(density) { previewRect.left.toDp().value }
+                val rightEdge = with(density) { (constraints.maxWidth - previewRect.right).toDp().value }
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .absoluteOffset { IntOffset(previewRect.left.roundToInt(), previewRect.top.roundToInt()) }
                         .size(previewWidth, previewHeight)
+                        .graphicsLayer { translationX = splitJoin?.active?.offsetX ?: 0f }
+                        .splitJoinCard(splitJoin)
                         .clip(cardShape(touchesLeft, touchesRight))
                         .testTag("fixed-keyboard-resize-preview")
                         .onGloballyPositioned { coords ->
@@ -268,7 +275,9 @@ internal fun FloatingKeyboardContainer(
                         }
                 ) {
                     // Resize controls own input; keep the menu host out of the live preview.
-                    CompositionLocalProvider(LocalKeyboardCardTopCorner provides cardTopCorner(touchesLeft, touchesRight)) { keyboardContent() }
+                    SafeContent(leftEdge, rightEdge) {
+                        CompositionLocalProvider(LocalKeyboardCardTopCorner provides cardTopCorner(touchesLeft, touchesRight)) { keyboardContent() }
+                    }
                 }
             }
         }
@@ -418,7 +427,11 @@ internal fun FloatingKeyboardContainer(
                     )
                 }
                 // 绕卡片中心转；调节界面的角度只在图层里读。
-                .graphicsLayer { rotationZ = previewRotationState?.value ?: restingRotation }
+                .graphicsLayer {
+                    translationX = splitJoin?.active?.offsetX ?: 0f
+                    rotationZ = previewRotationState?.value ?: restingRotation
+                }
+                .splitJoinCard(splitJoin)
                 .clip(FloatingKeyboardCardShape)
                 // 边框和长按进度画在透明度图层外面：键盘调得再透明，进度也看得清。
                 .floatingLockOutline(geometryLocked, lockSweep, highlightColor, lockNudge)

@@ -267,7 +267,12 @@ local function cleanOutput(out, src)
   return out
 end
 
--- 目标语言没填：原文以中文为主就译成英文，否则译成简体中文
+local function isKana(cp)
+  return (cp >= 0x3041 and cp <= 0x309F) or (cp >= 0x30A1 and cp <= 0x30FA)
+      or (cp >= 0xFF66 and cp <= 0xFF9F)
+end
+
+-- 目标语言没填：有假名的日文译成简体中文，原文以中文为主就译成英文。
 local function targetLanguage(text)
   local lang = trim(host.config.get(KEY_TARGET_LANG) or "")
   if lang ~= "" then return lang end
@@ -277,6 +282,7 @@ local function targetLanguage(text)
       if ch:match("%a") then latin = latin + 1 end
     else
       local cp = codepoint(ch)
+      if isKana(cp) then return "简体中文" end
       if (cp >= 0x4E00 and cp <= 0x9FFF) or (cp >= 0x3400 and cp <= 0x4DBF) then cjk = cjk + 1 end
     end
   end
@@ -627,7 +633,7 @@ local generating = false
 local awaitingRefresh = false  -- 动作之后宿主会用空串刷新一次；其他时候空串表示“这次没有字”
 
 -- ================= 本地翻译（12-01） =================
--- 「翻译」先用手机上的离线模型（中英互译，不联网，不用 API）；离线不行再用接口。
+-- 「翻译」先用手机上的离线模型，离线不行再用接口。
 -- 剪贴板长按「翻译」走的就是这里（他 12-01「本地翻译不行吗，优先用本地」）。
 -- 宿主 1.16 起才有 host.translate.runWait；旧宿主没有，照旧只走接口。
 local OFFLINE_WAIT_MS = 20000
@@ -636,23 +642,25 @@ local function canOffline()
   return host.translate ~= nil and host.translate.runWait ~= nil
 end
 
--- 离线能翻的方向：原文有汉字 = zh，没有汉字、有拉丁字母 = en；有假名、谚文的不算（离线只有中英）
+-- 有假名时优先识别为日文，纯汉字仍默认中文。
 local function offlinePair(mode, text)
   if not mode.translate or not canOffline() then return nil end
-  local han, latin = false, false
+  local han, latin, kana = false, false, false
   for ch in (text or ""):gmatch(UTF8_CHAR) do
     if #ch == 1 then
       if ch:match("%a") then latin = true end
     else
       local cp = codepoint(ch)
-      if (cp >= 0x3040 and cp <= 0x30FF) or (cp >= 0xAC00 and cp <= 0xD7A3) or (cp >= 0x1100 and cp <= 0x11FF) then return nil end
+      if (cp >= 0xAC00 and cp <= 0xD7A3) or (cp >= 0x1100 and cp <= 0x11FF) then return nil end
+      if isKana(cp) then kana = true end
       if (cp >= 0x4E00 and cp <= 0x9FFF) or (cp >= 0x3400 and cp <= 0x4DBF) then han = true end
     end
   end
-  local from = han and "zh" or (latin and "en" or nil)
+  local from = kana and "ja" or (han and "zh" or (latin and "en" or nil))
   local lang = targetLanguage(text)
   local to = nil
   if contains(lang, "英") then to = "en"
+  elseif contains(lang, "日文") or contains(lang, "日语") or lang == "日本語" then to = "ja"
   elseif (contains(lang, "中文") or contains(lang, "汉语")) and not contains(lang, "繁") then to = "zh" end
   if from == nil or to == nil or from == to then return nil end
   return from, to
@@ -662,13 +670,17 @@ end
 local function translateLocally(mode, text)
   local from, to = offlinePair(mode, text)
   if from == nil then
-    if canOffline() and mode.translate then return nil, "本地翻译只有中英互译；别的语言要在「设置」里填 API" end
+    if canOffline() and mode.translate then return nil, "本地翻译支持中英、中日和英日互译，其他语言请在「设置」里填 API" end
     return nil, nil
   end
   local state, progress, size = host.translate.status(from, to)
   if state == "unsupported" then return nil, "这台手机不支持本地翻译，要在「设置」里填 API" end
   if state == "missing" then
-    return nil, "本地翻译要先下载模型（约 " .. tostring(size) .. " MB）：在「扩展 › 模型」下载中译英、英译中"
+    local labels = { zh = "中", en = "英", ja = "日" }
+    local models = labels[from] .. "译" .. labels[to]
+    if from == "zh" and to == "ja" then models = "中译英、英译日"
+    elseif from == "ja" and to == "zh" then models = "日译英、英译中" end
+    return nil, "本地翻译要先下载模型（约 " .. tostring(size) .. " MB）：在「扩展 › 模型」补齐" .. models
   end
   if state == "downloading" then return nil, "本地翻译模型下载中 " .. tostring(progress) .. "%，下完就能翻" end
   local ok, out, err = pcall(host.translate.runWait, text, from, to, OFFLINE_WAIT_MS)
@@ -728,7 +740,7 @@ local function buildUi()
     ui[#ui + 1] = { type = "text", value = "点下面的结果替换原文；不满意可以换一种改法。", style = "caption" }
   end
   if localOnly then
-    ui[#ui + 1] = { type = "text", value = "没填 API：只能用本地翻译（中英互译，不联网）。润色、改错字这些要点「设置」填 API。", style = "caption" }
+    ui[#ui + 1] = { type = "text", value = "没填 API：只能用本地翻译（中英、中日、英日互译，不联网）。润色、改错字这些要点「设置」填 API。", style = "caption" }
   end
   ui[#ui + 1] = { type = "divider" }
   local modes = availableModes()

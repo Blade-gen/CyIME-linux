@@ -20,7 +20,7 @@ public final class ChaosInputProbe {
   static int steps;
 
   public static void main(String[] args) throws Exception {
-    System.load(new File(args[0], "librime_jni.so").getAbsolutePath());
+    RimeEngine.loadReplayLibrary(args[0]);
     File user = new File(args[1]);
     long seed = Long.parseLong(args[2]);
     int rounds = Integer.parseInt(args[3]);
@@ -66,9 +66,9 @@ public final class ChaosInputProbe {
         else if (pick < 58) key(e, schema, "BS", 0xff08);
         else if (pick < 70) choose(e, schema, r);
         else if (pick < 76) key(e, schema, "SEP", t9(schema) ? '1' : '\'');
-        else if (pick < 82) { log("SPACE"); e.nativeProcessKey(' ', 0); flush(e, schema); }
-        else if (pick < 90) { appClear(e, schema); freshAfterClear(e, schema, r, round); }
-        else if (pick < 95) { log("ENTER(app: raw commit, then clear)"); appClear(e, schema); freshAfterClear(e, schema, r, round); }
+        else if (pick < 82) key(e, schema, "SPACE", ' ');
+        else if (pick < 90) { e.beginReplayKey(); appClear(e, schema); freshAfterClear(e, schema, r, round); }
+        else if (pick < 95) { e.beginReplayKey(); log("ENTER(app: raw commit, then clear)"); appClear(e, schema); freshAfterClear(e, schema, r, round); }
         else drain(e, schema, round);
       } catch (Throwable t) {
         violation(schema, round, "threw " + t);
@@ -91,6 +91,11 @@ public final class ChaosInputProbe {
 
   static void key(RimeEngine e, String schema, String name, int code) {
     log(name);
+    press(e, schema, code);
+  }
+
+  static void press(RimeEngine e, String schema, int code) {
+    e.beginReplayKey();
     e.nativeProcessKey(code, 0);
     flush(e, schema);
   }
@@ -99,6 +104,7 @@ public final class ChaosInputProbe {
 
   /** Choose a candidate, as the app does: T9 consumes the reading itself, others select in Rime. */
   static void choose(RimeEngine e, String schema, Random r) {
+    e.beginReplayKey();
     String[][] rows = e.nativeInspectCandidates(12);
     if (rows.length == 0) { log("CHOOSE(none)"); return; }
     int index = r.nextInt(rows.length);
@@ -134,7 +140,7 @@ public final class ChaosInputProbe {
   /** Backspace must always be able to empty the code. */
   static void drain(RimeEngine e, String schema, int round) {
     int limit = e.nativeGetInput().length() * 3 + 12;
-    for (int i = 0; i < limit && !e.nativeGetInput().isEmpty(); i++) { e.nativeProcessKey(0xff08, 0); flush(e, schema); }
+    for (int i = 0; i < limit && !e.nativeGetInput().isEmpty(); i++) press(e, schema, 0xff08);
     log("DRAIN");
     String left = e.nativeGetInput();
     if (!left.isEmpty()) violation(schema, round, "backspace could not empty the code: '" + left + "'");

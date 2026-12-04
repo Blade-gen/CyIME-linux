@@ -1,6 +1,9 @@
 package com.kingzcheung.xime.settings
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import com.kingzcheung.xime.BuildConfig
 import com.kingzcheung.xime.rime.RimeEngine
 import java.io.File
 import java.io.IOException
@@ -10,21 +13,41 @@ import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
 object CellDictionaryManager {
+    internal const val NETWORK_UNAVAILABLE = "此版本无法联网更新词库，可从本地导入"
+    private class NetworkDenied(cause: Throwable? = null) : IOException(NETWORK_UNAVAILABLE, cause)
+
+    fun canDownload(context: Context): Boolean =
+        BuildConfig.BUILD_TYPE != "offline" &&
+            context.checkSelfPermission(Manifest.permission.INTERNET) == PackageManager.PERMISSION_GRANTED
+
+    // OkHttp executes asynchronous calls on its own dispatcher thread.
+    internal val permissionGuard = Interceptor { chain ->
+        try {
+            chain.proceed(chain.request())
+        } catch (denied: SecurityException) {
+            throw NetworkDenied(denied)
+        }
+    }
+
     private val client by lazy {
-        OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
+        OkHttpClient.Builder().addInterceptor(permissionGuard)
+            .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
             .callTimeout(60, TimeUnit.SECONDS).followSslRedirects(false).build()
     }
 
     fun store(context: Context) = CellDictionaryStore(File(context.filesDir, "cell-dictionaries"))
 
-    suspend fun download(offer: CellDictionaryOffer): ByteArray = downloadBytes(Request.Builder()
-        .url(offer.downloadUrl).header("Referer", offer.sourceUrl).build(), ScelDictionary.MAX_BYTES,
-        "搜狗暂时无法下载，可从来源页下载后导入")
+    suspend fun download(context: Context, offer: CellDictionaryOffer): ByteArray {
+        if (!canDownload(context)) throw NetworkDenied()
+        return downloadBytes(Request.Builder().url(offer.downloadUrl).header("Referer", offer.sourceUrl).build(),
+            ScelDictionary.MAX_BYTES, "搜狗暂时无法下载，可从来源页下载后导入")
+    }
 
     private suspend fun downloadBytes(request: Request, limit: Int, failure: String): ByteArray = suspendCancellableCoroutine { continuation ->
         val call = client.newCall(request)
@@ -55,6 +78,7 @@ object CellDictionaryManager {
 
     /** Runs only when requested in settings. A failed check leaves the active dictionary alone. */
     suspend fun checkWordUpdates(context: Context): Boolean {
+        if (!canDownload(context)) throw NetworkDenied()
         val bundled = bundledUpdates(context)
         var lastError: IOException? = null
         for (base in CYIME_STORE_BASE_URLS) {
@@ -63,6 +87,7 @@ object CellDictionaryManager {
                 val bytes = downloadBytes(Request.Builder().url(url).build(), CellWordUpdates.MAX_BYTES, "词库更新源暂不可用")
                 return store(context).stageWordUpdates(bytes, bundled)
             } catch (e: CancellationException) { throw e }
+            catch (e: NetworkDenied) { throw e }
             catch (e: IOException) { lastError = e }
         }
         throw lastError ?: IOException("词库更新源暂不可用")

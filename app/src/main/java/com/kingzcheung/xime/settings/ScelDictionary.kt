@@ -116,7 +116,7 @@ object ScelDictionary {
             // SCEL's extra field is not a calibrated Rime weight. Keep supplemental terms modest.
             if (word == null || code == null || word.isBlank() || word.length > 128 || word.startsWith('#') ||
                 word.any { it.isISOControl() } || word.contains('�') ||
-                (needsHan && word.none { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN })) {
+                (needsHan && word.codePoints().noneMatch { isDictionaryHan(it) || Character.UnicodeScript.of(it) == Character.UnicodeScript.HAN })) {
                 skipped++
             } else {
                 entries.putIfAbsent(word to code, DictEntry(word, code, 100))

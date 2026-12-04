@@ -57,6 +57,7 @@ engine:
     - cyime_datetime
     - simplifier@emoji
     - simplifier@cyime_symbols
+    - simplifier@cyime_chemistry
     - simplifier@zh_tw
     - lua_filter@*cyime_zhuyin_tone
     - simplifier@zhuyin_simplified
@@ -162,6 +163,11 @@ emoji:
 cyime_symbols:
   option_name: cyime_symbol_names
   opencc_config: cyime_symbols.json
+  inherit_comment: false
+
+cyime_chemistry:
+  option_name: cyime_chemical_formulas
+  opencc_config: cyime_chemistry.json
   inherit_comment: false
 
 menu:

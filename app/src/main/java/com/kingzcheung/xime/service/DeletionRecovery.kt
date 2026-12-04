@@ -6,31 +6,27 @@ import java.text.Normalizer
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
-/**
- * 删字后给同音字（用户反馈 10-31，别人的需求，默认关）：退格删掉刚才的字后，候选栏先放回删掉的字，后面跟它的同音字，
- * 删错了点第一个补回来，打错了同音字（在/再）直接点对的那个。
- *
- * 候选栏上的这一组只是显示：不挡退格（接着删照常删字，删掉的字接到前面）、不被空格上屏、不进九键选词，
- * 打字、移动光标、上屏后自然换掉。是不是这一组按 [CandidateState.isDeletionRecovery] 判断。
- */
-internal object DeletionRecovery {
-    /** 连着删超过这么多个字就不再给（按住退格删一大段时不是“删错一个字”）。 */
-    const val MAX_RUN = 32
-    const val HOMOPHONE_LIMIT = 12
+/** 一次点按退格只建议其它同音字。连删期间即使上一排已收起，也不能隔一个字又弹出来。 */
+internal class DeletionRecovery {
+    private var session = -1L
+    private var lastDelete = 0L
 
-    /**
-     * 这一下退格删掉 [deleted] 之后要放回的那一段：接着上一次（[previousRun]，上一次删的还在候选栏上时）往前接。
-     * 删的是空白、换行，或者连着删得太长，返回 null（不给）。
-     */
-    fun nextRun(previousRun: String?, deleted: String): String? {
-        if (deleted.isEmpty() || deleted.any { it.isWhitespace() || it.isISOControl() }) return null
-        val run = deleted + previousRun.orEmpty()
-        return run.takeIf { it.codePointCount(0, it.length) <= MAX_RUN }
+    fun shouldOffer(owner: Long, now: Long, holding: Boolean, showing: Boolean): Boolean {
+        val consecutive = session == owner && now - lastDelete in 0..REPEAT_GAP_MS
+        session = owner
+        lastDelete = now
+        return !holding && !showing && !consecutive
     }
 
-    /** 放回删掉的那一段排第一，后面是刚删的那个字的同音字。 */
-    fun words(run: String, homophones: List<String>): List<String> =
-        (listOf(run) + homophones).filter { it.isNotEmpty() }.distinct()
+    companion object {
+        const val REPEAT_GAP_MS = 800L
+        const val VISIBLE_MS = 2500L
+        const val HOMOPHONE_LIMIT = 12
+
+        fun eligible(deleted: String, remaining: String): Boolean =
+            remaining.isNotBlank() && deleted.codePointCount(0, deleted.length) == 1 &&
+                Character.UnicodeScript.of(deleted.codePointAt(0)) == Character.UnicodeScript.HAN
+    }
 }
 
 /**
@@ -95,13 +91,19 @@ internal class HomophoneIndex(
     }
 }
 
-/** 只在开关打开后第一次删字时后台读表，读好之前只放回删掉的字。 */
+/** 仅在开启后异步预热。未就绪时保持工具栏，不回显错字，也不在加载完成后补发过期候选。 */
 internal object DeletionHomophones {
     @Volatile private var index: HomophoneIndex? = null
     private val loading = AtomicBoolean(false)
 
     fun homophones(context: Context, text: String): List<String> {
         index?.let { return it.homophones(text) }
+        warmUp(context)
+        return emptyList()
+    }
+
+    fun warmUp(context: Context) {
+        if (index != null) return
         if (loading.compareAndSet(false, true)) {
             val assets = context.applicationContext.assets
             thread(name = "deletion-homophones", isDaemon = true) {
@@ -117,6 +119,5 @@ internal object DeletionHomophones {
                 }
             }
         }
-        return emptyList()
     }
 }

@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.Dp
 internal object SplitKeyboardGeometry {
     const val MIDLINE_UNITS = 5f
     const val MIN_GAP_FRACTION = 0.05f
+    /** 调节中向内拉到这里开始吸合，留给动画一段可见的行程。旧设置仍按原来的范围读取。 */
+    const val JOIN_GAP_FRACTION = 0.08f
     const val MAX_GAP_FRACTION = 0.6f
     /** 自动缝宽的范围：窄屏仍留出两拇指之间的空隙，宽屏不把两半挤成两小块。 */
     const val AUTO_MIN_GAP_FRACTION = 0.12f
@@ -201,6 +203,10 @@ internal class SplitKeyboardGap {
         if (next == null) rows.remove(row) else rows[row] = next
         onChanged?.invoke()
     }
+
+    /** 只在吸合起点取一次，之后图层移动不会反过来改变这次的裁切范围。 */
+    fun joinRows(origin: Offset): List<Rect> =
+        rows.values.sortedBy { it.top }.map { it.translate(-origin) }
 
     fun reportBarTop(top: Float?) {
         val next = top ?: Float.NaN
@@ -377,6 +383,7 @@ internal fun rememberCalibratedKeyPitchDp(): Float? {
 internal fun Modifier.clipSplitGapColumn(
     gapWindowX: Pair<Float, Float>?,
     gap: SplitKeyboardGap? = null,
+    topInsetPx: Float = 0f,
     origin: () -> Offset,
 ): Modifier =
     if (gapWindowX == null) this else drawWithContent {
@@ -385,7 +392,7 @@ internal fun Modifier.clipSplitGapColumn(
         if (cutout != null) {
             cutout.translate(Offset(-o.x, -o.y))
             clipPath(cutout, ClipOp.Difference) { this@drawWithContent.drawContent() }
-        } else clipRect(gapWindowX.first - o.x, 0f, gapWindowX.second - o.x, size.height, ClipOp.Difference) {
+        } else clipRect(gapWindowX.first - o.x, topInsetPx, gapWindowX.second - o.x, size.height, ClipOp.Difference) {
             this@drawWithContent.drawContent()
         }
     }

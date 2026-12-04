@@ -30,6 +30,8 @@ internal data class RepeatingKeyActions(
     val repeatIntervalMs: Long = 30L,
     /** 上下滑松手生效的距离；删除键按「清空滑动距离」，其他键 80dp。 */
     val actionDistanceDp: Float = 80f,
+    /** 单次长按独占本次手势，触发后不再连发、点按或滑动。 */
+    val onLongPressOnce: (() -> Unit)? = null,
 )
 
 /** A single owner for hold and swipe: touch slop must not cancel repeated deletion. */
@@ -76,14 +78,20 @@ internal suspend fun PointerInputScope.detectRepeatingKeyGestures(
                 actions.onPreview(SwipeState())
             }
         }
-        val timer = actions.onRepeat?.let { onRepeat -> scope.launch {
+        val timer = (actions.onLongPressOnce ?: actions.onRepeat)?.let { onHold -> scope.launch {
             delay(viewConfiguration.longPressTimeoutMillis)
             if (settled) return@launch
             repeated = true
             KeyPressOrder.settleOlderThan(press)
+            if (actions.onLongPressOnce != null) {
+                settled = true
+                onHold()
+                actions.onPreview(SwipeState())
+                return@launch
+            }
             while (repeat.isActive) {
                 actions.onPress()
-                repeat.dispatch(onRepeat)
+                repeat.dispatch(onHold)
                 delay(actions.repeatIntervalMs)
             }
         } }

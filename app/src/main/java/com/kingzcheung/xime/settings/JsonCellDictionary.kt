@@ -6,13 +6,12 @@ import kotlinx.serialization.json.Json
 @Serializable
 internal data class CellPinyinWord(val word: String, val code: String) {
     fun validate() {
-        require(words.matches(word) && codes.matches(code) && code.count { it == ' ' } + 1 == word.length) {
+        require(word.isDictionaryHanWord() && codes.matches(code) && code.count { it == ' ' } + 1 == word.codePointLength()) {
             "词条文字或拼音格式有误"
         }
     }
 
     companion object {
-        private val words = Regex("[\u3400-\u4dbf\u4e00-\u9fff]{2,32}")
         private val codes = Regex("[a-z]{1,8}( [a-z]{1,8})*")
     }
 }

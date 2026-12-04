@@ -51,7 +51,7 @@ internal class DragScrollEditText(context: Context) : EditText(context) {
     private var blinkOn = true
     private val blink = object : Runnable {
         override fun run() {
-            if (!cursorWanted || !isFocused) return
+            if (!canBlink()) return
             blinkOn = !blinkOn
             invalidate()
             postDelayed(this, BLINK_MS)
@@ -91,13 +91,18 @@ internal class DragScrollEditText(context: Context) : EditText(context) {
         if (isCursorVisible != show) isCursorVisible = show
     }
 
+    private fun canBlink() = shouldBlinkPanelCursor(
+        visible = isAttachedToWindow && windowVisibility == android.view.View.VISIBLE && isShown,
+        focused = isFocused, wanted = cursorWanted, start = selectionStart, end = selectionEnd,
+    )
+
     /** 打字、挪光标后光标先常亮，停下来再闪，和系统光标一样。 */
     private fun restartBlink() {
         if (!ready || !ownCursor) return
         removeCallbacks(blink)
         blinkOn = true
         invalidate()
-        if (isAttachedToWindow && isFocused && cursorWanted) postDelayed(blink, BLINK_MS)
+        if (canBlink()) postDelayed(blink, BLINK_MS)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -149,6 +154,13 @@ internal class DragScrollEditText(context: Context) : EditText(context) {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         restartBlink()
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        // 收起键盘时窗口可能仍附着且输入框保有焦点。再次显示时从常亮开始。
+        if (!ready || !ownCursor) return
+        if (isVisible) restartBlink() else removeCallbacks(blink)
     }
 
     override fun onDetachedFromWindow() {
@@ -220,6 +232,11 @@ internal class DragScrollEditText(context: Context) : EditText(context) {
 
 /** 光标亮、灭各多久（和系统光标一样 500 ms）。 */
 private const val BLINK_MS = 500L
+
+/** 隐藏或正在选字时没有可画的插入光标，不为它定时重绘。 */
+internal fun shouldBlinkPanelCursor(
+    visible: Boolean, focused: Boolean, wanted: Boolean, start: Int, end: Int,
+): Boolean = visible && focused && wanted && start >= 0 && start == end
 
 /** 光标的横坐标（这一行字里的位置）在不在框里看得到的范围外；留 2 像素，贴着框边的不算。 */
 internal fun cursorOutsideView(x: Float, scrollX: Int, visibleWidth: Int): Boolean =

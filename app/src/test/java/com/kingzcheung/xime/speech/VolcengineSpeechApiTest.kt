@@ -15,6 +15,33 @@ class VolcengineSpeechApiTest {
 
     private fun hex(s: String) = ByteArray(s.length / 2) { s.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
 
+    @Test fun twoPassIsLimitedToTheOfficialAsyncRoute() {
+        val official = "openspeech.bytedance.com"
+        val path = "/api/v3/sauc/bigmodel_async"
+        val request = api.requestJson(api.endpoint("https://$official:443$path/?test=1")).getJSONObject("request")
+        assertTrue(request.getBoolean("enable_nonstream"))
+        assertEquals(800, request.getInt("end_window_size"))
+        assertTrue(request.getBoolean("show_utterances"))
+        assertFalse(request.has("enable_ddc"))
+        assertTrue(request.getBoolean("enable_itn"))
+        assertTrue(request.getBoolean("enable_punc"))
+        assertFalse(request.has("corpus"))
+        for (url in listOf(official, "https://$official/api/v3/sauc/bigmodel",
+            "https://$official/api/v3/auc/bigmodel/recognize/flash", "wss://relay.example$path",
+            "wss://$official.relay.example$path", "ws://$official$path", "wss://$official:444$path")) {
+            val other = api.requestJson(api.endpoint(url)).getJSONObject("request")
+            for (field in listOf("enable_nonstream", "end_window_size", "show_utterances"))
+                assertFalse("$url $field", other.has(field))
+        }
+    }
+
+    @Test fun utterancesPreserveEnglishBoundariesAndNeverReplaceACompleteTranscript() {
+        val result = JSONObject("""{"result":{"text":null,"utterances":[{"text":"  发给 Alice"},{"text":null},{"text":" Smith，明天见。 "}]}}""")
+        assertEquals("发给 Alice Smith，明天见。", api.resultText(result))
+        result.getJSONObject("result").put("text", "  发给 Alice，周五见。 ")
+        assertEquals("发给 Alice，周五见。", api.resultText(result))
+    }
+
     @Test fun `火山引擎地址按 wss 或域名认出来，其他接口不受影响`() {
         assertTrue(api.isVolcengine("wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async"))
         assertTrue(api.isVolcengine("https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash"))

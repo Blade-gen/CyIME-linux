@@ -118,6 +118,7 @@ class CellWordUpdatesTest {
         assertTrue(CellWordAutoUpdate.due(5L, 10L))
         val ready = CellDictionaryState(downloadedWordRevision = 3, appliedWordRevision = 2)
         assertTrue(CellWordAutoUpdate.shouldApply(ready))
+        assertFalse(CellWordAutoUpdate.shouldApply(ready.copy(reimportPending = true)))
         assertFalse(CellWordAutoUpdate.shouldApply(ready.copy(appliedWordRevision = 3)))
         assertFalse(CellWordAutoUpdate.shouldApply(ready.copy(selected = setOf("builtin_arknights"))))
         assertFalse(CellWordAutoUpdate.shouldApply(ready.copy(selectedEnglish = true)))

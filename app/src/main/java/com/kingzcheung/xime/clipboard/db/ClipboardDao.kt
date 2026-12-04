@@ -181,7 +181,7 @@ interface ClipboardDao {
 
     /**
      * A copy already in history (ends' whitespace ignored) moves to the top, taking the new copy's exact
-     * text; a fixed record keeps its text. A new one is added. One record per text remains. True when added.
+     * text; fixed and grouped records keep their text. A new one is added. One record per text remains. True when added.
      */
     @Transaction
     suspend fun upsert(text: String, now: Long, searchKey: String = "", fromDevice: Boolean = false,
@@ -190,15 +190,15 @@ interface ClipboardDao {
         val keep = when {
             existing == null -> insert(ClipboardEntry(text = text, timestamp = now, searchKey = searchKey,
                 fromDevice = fromDevice, sensitive = sensitive))
-            !existing.isPinned && existing.text != text -> existing.id.also { replaceCopiedText(it, text, searchKey, now) }
+            !existing.isPinned && !existing.grouped && existing.text != text -> existing.id.also { replaceCopiedText(it, text, searchKey, now) }
             else -> existing.id.also { refreshCopiedItem(it, now) }
         }
         // Copied here again: a received record becomes this device's own. A received copy of text
         // already here only moves it up.
         if (existing != null && existing.fromDevice && !fromDevice) setFromDevice(keep, false)
         // The latest copy decides: copied as a password, the record is hidden (and expires); copied
-        // again from an ordinary place, an unfixed one is ordinary again. A fixed one stays hidden.
-        if (existing != null && existing.sensitive != sensitive && (sensitive || !existing.isPinned)) {
+        // again from an ordinary place, a history item is ordinary again. Fixed and grouped ones stay hidden.
+        if (existing != null && existing.sensitive != sensitive && (sensitive || (!existing.isPinned && !existing.grouped))) {
             setSensitive(keep, sensitive)
             if (sensitive) setSearchKey(keep, "")
         }
@@ -293,11 +293,12 @@ interface ClipboardDao {
         insert(ClipboardEntry(text = text, code = code, timestamp = now, isPinned = true, searchKey = searchKey))
 
     /**
-     * Text added from a group's tab: the record holding this text (fixed or not) moves up, otherwise a
-     * new one; it is not fixed. The caller puts it into the group. Returns its id.
+     * A group normally keeps the existing pin state. For 收藏, apply the same text/code
+     * deduplication as 新增固定 and save both flags in this transaction.
      */
     @Transaction
-    suspend fun addToGroup(text: String, code: String, now: Long, searchKey: String = ""): Long {
+    suspend fun addToGroup(text: String, code: String, now: Long, searchKey: String = "", pin: Boolean = false): Long {
+        if (pin) return addPinned(text, code, now, searchKey).also { setGrouped(listOf(it), true) }
         val existing = findSameText(text)
         val id = existing?.id?.also { refreshCopiedItem(it, now) }
             ?: insert(ClipboardEntry(text = text, code = code, timestamp = now, searchKey = searchKey, grouped = true))

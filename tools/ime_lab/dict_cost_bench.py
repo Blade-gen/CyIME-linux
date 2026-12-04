@@ -119,7 +119,7 @@ def main():
     parser.add_argument("--words", default=bench.WORDS)
     parser.add_argument("--scheme", default="pinyin", choices=["pinyin", "flypy"])
     parser.add_argument("--rounds", type=int, default=3)
-    parser.add_argument("--interval", type=int, default=110)
+    parser.add_argument("--interval", type=int, default=50)
     parser.add_argument("--hold", type=int, default=25)
     parser.add_argument("--cool", type=int, default=20)
     parser.add_argument("--dex", default="D:/CyIME-Data/demo-video/cyime-inject.dex")

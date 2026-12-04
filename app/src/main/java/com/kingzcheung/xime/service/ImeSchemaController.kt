@@ -113,6 +113,8 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
                 ?: return false
         }
         val changesSchema = targetSchema != currentSchema
+        val englishSource = if (target == InputLanguage.ENGLISH && englishTarget?.asciiMode == false)
+            service.uiState.value.nativeKeyboardLayout() else null
         if (changesSchema && service.japaneseInputController.commit() && service.keyRouter.hasPendingCandidateCommit) return false
         val candState = service.candidateState.value
         val pendingEnglish = candState.pendingEnglishText
@@ -181,6 +183,7 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
             val ascii = service.rimeEngine.isAsciiMode()
             FileLogger.i(XimeInputMethodService.TAG, "switchInputMethod: rime ascii=$ascii, ui before=${service.uiState.value.isAsciiMode}")
             service.uiState.value = service.uiState.value.copy(isAsciiMode = ascii,
+                englishWordSourceLayout = englishSource,
                 currentSchemaId = service.rimeEngine.getCurrentSchema(),
                 schemaName = switchedName ?: service.uiState.value.schemaName)
             val keepHandwriting = changesSchema && handwritingOpen()
@@ -209,7 +212,11 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
             )
             reopenHandwriting(keepHandwriting, target)
         }
-        if (changesSchema) service.japaneseInputController.cancel()
+        if (changesSchema) {
+            // Rime 切方案会重置 emoji 等开关。九键按数字走独立队列，不能等字母键再同步。
+            service.sessionController.applyCandidateOptions()
+            service.japaneseInputController.cancel()
+        }
         return true
     }
     
@@ -401,7 +408,24 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
             withContext(Dispatchers.Main) {
                 if (service.currentInputConnection !== original || service.uiState.value.inputSessionId != inputSession ||
                     service.uiState.value.currentSchemaId != profileId) return@withContext
-                if (committed.isNotEmpty()) service.commitText(committed.toString())
+                if (committed.isNotEmpty()) {
+                    val text = committed.toString()
+                    val digitSpec = if (before.isEmpty() && service.textCommit.digitSeparatorContextAllowed())
+                        DigitSeparatorGuess.specFor(text, japanese = true)?.takeIf {
+                            DigitSeparatorGuess.digitBefore(runCatching { original.getTextBeforeCursor(1, 0) }.getOrNull())
+                        } else null
+                    if (digitSpec != null && SettingsPreferences.isDigitSmartPunctuationEnabled(service)) {
+                        service.commitText(digitSpec.half.toString())
+                        service.digitSeparatorGuess.arm(digitSpec.half, digitSpec.full)
+                    } else {
+                        val directCaret = if (digitSpec != null) DigitSeparatorGuess.collapsedCaret(original) else null
+                        service.commitText(text)
+                        if (digitSpec != null) {
+                            service.digitSeparatorGuess.armDirectFullWidth(
+                                original, directCaret, digitSpec.full, digitSpec.half, SystemClock.uptimeMillis())
+                        }
+                    }
+                }
                 service.sessionController.updateUIWithResult(
                     transformed?.let { finalResult.copy(candidates = it.candidates.toTypedArray()) } ?: finalResult,
                     transformed?.actions ?: emptyList(),
@@ -554,6 +578,7 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
      * 剪切能用、复制没反应，用户 11-09 转述 MT 管理器）时，键盘把选中的字写进系统剪贴板。
      */
     private fun copySelection(connection: InputConnection) {
+        if (!com.kingzcheung.xime.settings.IncognitoState.passwordField && connection.hasEmptySelection()) return
         if (connection.performContextMenuAction(android.R.id.copy)) return
         // 密码框不让复制是应用有意的，键盘不替它复制。
         if (com.kingzcheung.xime.settings.IncognitoState.passwordField) return
@@ -568,6 +593,7 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
      * 编辑面板的「剪切」。先交给应用；应用不接剪切菜单时，键盘把选中的字写进系统剪贴板再删掉（和 [copySelection] 同一规则）。
      */
     private fun cutSelection(connection: InputConnection) {
+        if (!com.kingzcheung.xime.settings.IncognitoState.passwordField && connection.hasEmptySelection()) return
         if (connection.performContextMenuAction(android.R.id.cut)) return
         if (com.kingzcheung.xime.settings.IncognitoState.passwordField) return
         val selected = connection.getSelectedText(InputConnection.GET_TEXT_WITH_STYLES)?.takeIf { it.isNotEmpty() } ?: return
@@ -785,6 +811,8 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
             try {
                 val targetLanguage = InputModes.languageOf(schemaId, service.uiState.value.schemas)
                 if (targetLanguage !in LanguagePreferences.enabled(service)) return@postRimeJob
+                val englishSource = if (targetLanguage == InputLanguage.ENGLISH)
+                    service.uiState.value.nativeKeyboardLayout() else null
                 applyPageSizeSetting(schemaId)
                 if (!service.rimeEngine.switchSchema(schemaId)) {
                     // 刚打开的方案还在部署（引擎在编译）：不是失败，记下来，好了自动换上。
@@ -821,6 +849,7 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
                         com.kingzcheung.xime.settings.InputModes.selectProfile(service, it)
                     }
                     service.uiState.value = service.uiState.value.copy(isAsciiMode = false, currentSchemaId = schemaId,
+                        englishWordSourceLayout = englishSource,
                         schemaName = switchedName)
                     model.switchMain(com.kingzcheung.xime.keyboard.MainType.FULL)
                     model.dispatch(com.kingzcheung.xime.ui.keyboard.KeyboardDispatchAction.AsciiModeChanged(false, schemaId))
@@ -832,6 +861,7 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
                 // 显示状态同步后再回写标点宽度：此处 uiState 可能还残留英文态，
                 // 显式 asciiMode=false，保证中文/日文方案按用户选择输出标点。
                 service.sessionController.applyPunctuationWidth(asciiMode = false)
+                service.sessionController.applyCandidateOptions()
             } catch (e: Exception) {
                 FileLogger.e(XimeInputMethodService.TAG, "Failed to switch schema", e)
             }

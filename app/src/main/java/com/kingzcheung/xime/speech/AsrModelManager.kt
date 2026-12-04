@@ -141,7 +141,14 @@ class AsrModelManager(private val context: Context) {
     /** Called on the speech worker: model file checks/migration never enter the key path. */
     fun selectionForLanguage(language: InputLanguage): Selection {
         val mode = getSelectedModelId(language)
-        return selection(mode, language).also { check(it.ready) { SpeechStartProblems.modelMissing(language.displayName) } }
+        val chosen = selection(mode, language)
+        if (chosen.ready) return chosen
+        if (language == InputLanguage.JAPANESE) {
+            // 语言页手选的模型不可用时不偷偷换模型，也别让已下载另一版的用户再去下载。
+            val installed = SpeechLanguages.japaneseModels.firstOrNull { it != mode && selection(it, language).ready }
+            if (installed != null) error("选中的日语模型未下载完整，可切换到已安装的${SpeechModelSelection.displayName(installed)}。${SpeechStartProblems.OPEN_SETTINGS}")
+        }
+        error(SpeechStartProblems.modelMissing(language.displayName))
     }
 
     private val preferences get() = context.getSharedPreferences("asr_model", Context.MODE_PRIVATE)
@@ -166,11 +173,17 @@ class AsrModelManager(private val context: Context) {
             return mode
         }
         val legacy = getSelectedModelId()
+        if (language == InputLanguage.JAPANESE) {
+            // 没有按语言手选时，设备默认的 SenseVoice 或中文双模型的二遍不能盖过已下载的日语专用模型。
+            // 保留可用的旧版手选。旧模型缺文件时只在本次借用已安装的识别器，不改偏好。
+            val saved = legacy.takeIf { preferences.contains("selected_model") && SpeechLanguages.supports(it, language) }
+            return (listOfNotNull(saved) + SpeechLanguages.japaneseModels).distinct()
+                .firstOrNull { selection(it, language).ready }
+                ?: saved ?: SpeechModelCatalog.ZIPFORMER_JA_INT8
+        }
         if (SpeechLanguages.supports(legacy, language)) return withDefaultCorrection(legacy, language)
         return runCatching { SpeechLanguages.select(language, legacy) { selection(it, language).ready } }.getOrElse {
             when (language) {
-                // 一个日语模型都没下载时：指向 153 MB 的轻量版（和自动选择、开箱引导的先后一致），不是 586 MB 的原版。
-                InputLanguage.JAPANESE -> SpeechModelCatalog.ZIPFORMER_JA_INT8
                 InputLanguage.ENGLISH -> SpeechModelCatalog.PARAFORMER
                 in InputLanguage.senseVoiceOnly -> SpeechModelCatalog.SENSEVOICE
                 else -> com.kingzcheung.xime.model.DeviceDefaults.voiceModel(context)

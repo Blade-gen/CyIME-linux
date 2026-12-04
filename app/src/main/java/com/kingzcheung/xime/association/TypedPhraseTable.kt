@@ -51,8 +51,40 @@ class TypedPhraseTable {
     }
 
     companion object {
-        /** 前后两个词各自最长几个字；整句一次上屏的不算词组接续（字的接续照样学）。 */
+        /** 两次分别上屏的词各自最多几个字。整句内的切词另受联想词表长度限制。 */
         const val MAX_LENGTH = 8
+
+        /**
+         * 一次上屏也可能包含多个词。复用导入语料的切词规则，只收相邻的两个已知词。
+         * 单字边界没有明确的选词动作，避免把「联想」错误拆成「联」和另一个词。
+         * 上屏运行在主线程，长文本保留原先的字级学习，不在此处切整篇文章。
+         */
+        internal fun withinCommit(
+            text: String,
+            isWord: (String) -> Boolean,
+            inDictionary: (String) -> Boolean = { false },
+        ): List<Pair<String, String>> {
+            if (text.length !in 4..96) return emptyList()
+            val pairs = mutableListOf<Pair<String, String>>()
+            for (run in PersonalLearningData.hanRuns(text)) {
+                if (run.length < 4) continue
+                val words = PersonalLearningData.segmentWords(run, WordContinuationTable.MAX_CONTEXT_LENGTH, isWord)
+                // 整词已收录时，分词器不会再拆它。仅当两半各自是打字词库里的词时，
+                // 才同时学习词内接续，外面的词仍然和完整词相连。单凭聊天相邻两字不拆词。
+                for (word in words) {
+                    if (word.length != 4) continue
+                    val left = word.take(2)
+                    val right = word.drop(2)
+                    if (inDictionary(left) && inDictionary(right)) pairs += left to right
+                }
+                for (i in 1 until words.size) {
+                    val left = words[i - 1]
+                    val right = words[i]
+                    if (left.codePointCount(0, left.length) >= 2 && learns(left, right)) pairs += left to right
+                }
+            }
+            return pairs
+        }
 
         fun learns(previous: String, text: String): Boolean =
             isHanWord(previous, 1) && isHanWord(text, 2)

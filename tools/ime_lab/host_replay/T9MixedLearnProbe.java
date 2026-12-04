@@ -7,7 +7,7 @@ import java.util.List;
 /**
  * 英文词、中英混合词能不能打出来；打一遍（分段选词）后再打同样的键，这个词排第几。九键、14 键、26 键跑同一批例子。
  * Arguments: library_dir, a disposable user directory (deployed on first use), mode (recall | learn | learn2 |
- * decay | reopen | all), schemas (default t9_pinyin,pinyin_14jian,rime_ice), optional preset *.userdb.txt and,
+ * decay | reopen | reopen2 | all), schemas (default t9_pinyin,pinyin_14jian,rime_ice), optional preset *.userdb.txt and,
  * for decay, how many other words to commit before checking again. Exit status 1 when any case fails.
  * Nine-key goes through the app's own path: nativeT9SelectCandidate per segment, refresh the remaining digits
  * after a partial choice, nativeT9Memorize(fullText, "") after the accepted full commit, then
@@ -20,7 +20,7 @@ public final class T9MixedLearnProbe {
   static int failures = 0;
 
   public static void main(String[] args) throws Exception {
-    System.load(new File(args[0], "librime_jni.so").getAbsolutePath());
+    RimeEngine.loadReplayLibrary(args[0]);
     File logs = new File(args[1], "logs");
     logs.mkdirs();
     RimeEngine e = new RimeEngine();
@@ -48,6 +48,7 @@ public final class T9MixedLearnProbe {
         if (mode.equals("all") || mode.equals("recall")) recall(e);
         if (mode.equals("all") || mode.equals("learn")) learn(e);
         if (mode.equals("reopen")) reopen(e);
+        if (mode.equals("reopen2")) recheck(e);
         if (mode.equals("learn2")) learn2(e);
         if (mode.equals("decay")) { learn2(e); filler(e, args.length > 5 ? Integer.parseInt(args[5]) : 300); recheck(e); }
       }
@@ -75,8 +76,10 @@ public final class T9MixedLearnProbe {
     if (t9()) { e.nativeT9ClearComposition(1); e.nativeT9FlushRimeInput(); }
     else e.nativeSetInput("");
     for (char c : keys.toCharArray()) {
+      long start = System.nanoTime();
       if (!e.nativeProcessKey(c, 0)) throw new Exception("unhandled key " + c);
       if (t9()) e.nativeT9FlushRimeInput();
+      RimeEngine.waitForKeyInterval(start, 50);
     }
   }
 
@@ -120,15 +123,17 @@ public final class T9MixedLearnProbe {
     type(e, keys);
     String done = "";
     for (int step = 0; step < 8; step++) {
-      String[][] r = rows(e);
       String rest = target.substring(done.length());
+      // Selection can use the expanded candidate list. The separate rank measurements
+      // still report the first 200. For 沈一默 the next 一 occurs at 206 after selecting 沈.
+      String[][] r = e.nativeInspectCandidates(500);
       int best = -1;
       for (int i = 0; i < r.length; i++) {
         String t = r[i][0];
         if (t.isEmpty() || !rest.startsWith(t)) continue;
         if (best < 0 || t.length() > r[best][0].length()) best = i;
       }
-      if (best < 0) { System.out.println("     no segment for '" + rest + "' in " + head(r, 12)); return false; }
+      if (best < 0) { System.out.println("     no segment for '" + rest + "' in first " + r.length + "; head " + head(r, 12)); return false; }
       String t = r[best][0];
       boolean full;
       if (t9()) {
@@ -217,6 +222,7 @@ public final class T9MixedLearnProbe {
       type(e, longKeys);
       String[][] la = rows(e);
       check(la.length > 0 && la[0][0].contains(c[0]), "learn2 inside '" + c[2] + "' top " + head(la, 3));
+      check(la.length > 0 && la[0][0].equals(c[2]), "learn2 whole sentence '" + c[2] + "' top " + head(la, 3));
     }
   }
 
@@ -267,6 +273,7 @@ public final class T9MixedLearnProbe {
       type(e, digits(c[3]));
       String[][] l = rows(e);
       check(l.length > 0 && l[0][0].contains(c[0]), "later inside '" + c[2] + "' top " + head(l, 3));
+      check(l.length > 0 && l[0][0].equals(c[2]), "later whole sentence '" + c[2] + "' top " + head(l, 3));
     }
   }
 

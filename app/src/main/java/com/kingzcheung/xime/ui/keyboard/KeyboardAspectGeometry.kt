@@ -41,9 +41,15 @@ internal fun protectKeyboardSize(
     limits: KeyboardAspectLimits,
     customSize: Boolean = false,
     letterDefaults: LetterKeyboardDefaults? = null,
+    keepT9Height: Boolean = false,
 ): ProtectedKeyboardSize {
     if (!customSize && letterDefaults != null) {
-        return defaultLetterKeyboardSize(availableWidth, requestedWidth, letterDefaults)
+        val letters = defaultLetterKeyboardSize(availableWidth, requestedWidth, letterDefaults)
+        if (!keepT9Height) return letters
+        // A language switch must not resize the editor. Keep the native keypad's
+        // height, with the English width and the same safety bounds as a saved size.
+        val keypadHeight = requestedHeight.coerceAtMost(KeyboardAspectLimits.T9.maxHeight(availableWidth.toFloat()).toInt())
+        return protectKeyboardSize(availableWidth, letters.width, keypadHeight, 0, limits, customSize = true)
     }
     val bounds = if (customSize) limits.extremes else limits
     val available = availableWidth.coerceAtLeast(1)

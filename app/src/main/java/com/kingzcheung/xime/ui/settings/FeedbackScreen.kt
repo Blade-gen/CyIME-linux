@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.kingzcheung.xime.BuildConfig
 import com.kingzcheung.xime.feedback.FeedbackDevice
+import androidx.lifecycle.repeatOnLifecycle
 import com.kingzcheung.xime.feedback.FeedbackReport
 import com.kingzcheung.xime.feedback.Feedbacks
 import com.kingzcheung.xime.feedback.FeedbackRecorder
@@ -106,7 +107,12 @@ fun FeedbackScreen(onBack: () -> Unit) {
     var viewing by remember { mutableStateOf<Recording?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(live) { while (live != null) { now = System.currentTimeMillis(); delay(1000) } }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, live) {
+        if (live != null) lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            while (true) { now = System.currentTimeMillis(); delay(1000) }
+        }
+    }
 
     fun say(message: String) { scope.launch { snackbar.showSnackbar(UiTexts.text(context, message)) } }
 
@@ -186,7 +192,7 @@ fun FeedbackScreen(onBack: () -> Unit) {
                     onSaveRecent = { saveRecent() },
                     onStopAlways = { Feedbacks.stopAlways(app) })
                 SettingsNote("只记键盘自己的运行情况：用到哪些功能、出了什么错、在哪个应用里用的。" +
-                    "你打的字在记下来之前就换成了「〔3字〕」这样的记号；无痕和密码框里不记。录下的只存在这台手机上，点上传才发出去。")
+                    "你打的字在记下来之前就换成了「〔3字〕」这样的记号；无痕和密码框里不记。日志保存在本机，发送前可查看内容。")
             }
             if (recordings.isEmpty()) item { DictionaryEmptyLine("还没有录下的日志") }
             else item { SettingsGroupTitle("录下的日志（已选 ${selected.size} / ${recordings.size} 段）") }
@@ -232,7 +238,10 @@ private fun RecordCard(
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (live == null) {
                 Text("遇到问题？录下来发给作者", style = MaterialTheme.typography.titleMedium)
-                Text("1. 点「开始记录」\n2. 去把问题弄出来一次\n3. 回到这里点「结束」，写一句出了什么问题，点上传",
+                Text(if (ContribUpload.available())
+                    "1. 点「开始记录」\n2. 重现问题\n3. 回来点「结束，填写问题」，写好后点「上传」或「分享」"
+                else
+                    "1. 点「开始记录」\n2. 重现问题\n3. 回来点「结束，填写问题」，写好后点「分享」，选择发送方式",
                     style = MaterialTheme.typography.bodyMedium)
                 Text("也可以在键盘菜单里点「录日志」开始、结束。", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -241,7 +250,7 @@ private fun RecordCard(
             } else when (live.mode) {
                 Recording.Mode.MANUAL -> {
                     RecordingDot("正在记录 · ${durationLabel(now - live.startedAt)}")
-                    Text("去把问题弄出来一次，再回来点「结束」。", style = MaterialTheme.typography.bodyMedium)
+                    Text("重现问题后，回来点「结束，填写问题」。", style = MaterialTheme.typography.bodyMedium)
                     Button(enabled = !busy, onClick = onFinish, modifier = Modifier.fillMaxWidth()) {
                         Text(if (busy) "正在整理…" else "结束，填写问题")
                     }

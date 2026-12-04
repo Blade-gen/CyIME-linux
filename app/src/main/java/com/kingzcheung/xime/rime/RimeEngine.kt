@@ -312,11 +312,8 @@ class RimeEngine {
             if (!nativeHasSession() || nativeIsMaintaining() || nativeIsAsciiMode() ||
                 nativeGetCurrentSchema() != schemaId || reselectCaret >= 0 ||
                 !nativeT9GetRemainingDigits().isNullOrEmpty() || nativeHasPrevPage()) return@locked false
-            val snapshot = nativePinyinEditSnapshot()
-            val input = snapshot.getOrNull(0) ?: return@locked false
-            // 光标在末尾、没有已选定的段、没手动选过音节：这时去掉最后一个字母就回到按下前，撤得干净。
-            if (snapshot.getOrNull(1)?.toIntOrNull() != input.length || snapshot.getOrNull(2) != "0") return@locked false
-            if (input.isNotEmpty() && nativePinyinSyllablesChosen() != 0) return@locked false
+            // 重设编码会清除候选页内的手动高亮；绑定为选词、上屏等操作的字母也只能在抬手时执行。
+            if (!nativeCanSpeculatePinyinKey(keycode) || nativePinyinSyllablesChosen() != 0) return@locked false
             nativeSetNeighborMap(neighbors)
             appliedNeighbors = neighbors
             keySpeculation.begin(keycode, neighbors)
@@ -393,6 +390,20 @@ class RimeEngine {
             }
         }
         return result.copy(preeditText = formatted)
+    }
+
+    private external fun nativeEditedReadings(): Array<String>
+
+    internal fun editedPairs(revision: Long, before: String, start: Int, end: Int): EditedPairs? = locked {
+        if (learningOff || candidateRevision.get() != revision || !isInitialized || !nativeHasSession()) return@locked null
+        val data = nativeEditedReadings()
+        if (data.isEmpty()) null else EditedPairs.of(before, data[0], start, end, data.drop(1))
+    }
+
+    internal fun learnEditedPairs(pairs: EditedPairs, schema: String) = locked {
+        if (!learningOff && isInitialized && nativeHasSession() && !nativeIsMaintaining() && nativeGetCurrentSchema() == schema) {
+            if (nativeLearn(pairs.rows.joinToString("\n")) == pairs.rows.size) rejectedCommit.rememberPairs(pairs)
+        }
     }
 
     private external fun nativeSentenceEditSnapshot(): Array<String>
@@ -1118,6 +1129,7 @@ class RimeEngine {
 
     private external fun nativeT9ReplaceEditableSuffix(input: String): Boolean
 
+    private external fun nativeCanSpeculatePinyinKey(keycode: Int): Boolean
     private external fun nativePinyinEditSnapshot(): Array<String>
     private external fun nativePinyinSyllableOptions(): Array<String>
     private external fun nativeSelectPinyinSyllable(expectedInput: String, expectedSchema: String,
@@ -1604,8 +1616,13 @@ class RimeEngine {
     fun t9Memorize(text: String, pinyin: String): Boolean = t9DictOp(text, pinyin, true)
 
     /** Learn exactly the selected native syllable codes; never infer them from display comments. */
-    fun t9MemorizeSelection(text: String): Boolean = tryMutating(false) {
-        nativeT9Memorize(text, "")
+    fun t9MemorizeSelection(text: String): Boolean {
+        // 九键由编辑器确认后才写词库，不经过普通上屏回调。先作废上一次，
+        // 以免锁忙或写入失败后误撤销同名旧词。
+        rejectedCommit.clear()
+        return tryMutating(false) {
+            nativeT9Memorize(text, "").also { if (it) noteCommit(text) }
+        }
     }
 
     /** 用户词典调频回滚（undo 联动）：撤销 right commit 段时调用，commits=-1。 */
@@ -1800,6 +1817,13 @@ class RimeEngine {
         tryMutating(Unit) {
             nativeT9ClearComposition(mode)
         }
+    }
+
+    /** 排在前面的退格已生效，左栏快照可能仍未刷新。只在确知没有组合时允许字面输入。 */
+    @androidx.annotation.WorkerThread
+    internal fun queuedT9IsIdle(): Boolean = locked {
+        isInitialized && nativeHasSession() && !nativeIsMaintaining() &&
+            nativeGetInput().isNullOrEmpty() && nativeT9GetRemainingDigits().isNullOrEmpty()
     }
 
     /** A queued T9 key must wait for readers and flush as one transaction, never drop a key on tryLock. */

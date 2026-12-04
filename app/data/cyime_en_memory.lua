@@ -11,7 +11,7 @@
   这里把它挪到最新。
   打了大写、前四个候选里有和所打一模一样的（打 Abc，词库是 ABC、Abc）：第一次打也把它放第一位，空格、数字上屏不再变成 ABC。
   长按删除过的词库英文词（cyime_en_demoted.txt，小写一行一个，见 EnglishWordMemory.kt；2026-11-13 删不掉的英文首选）：
-  只打小写时排到前四个候选之后；打了大写照常。再选它上屏就从文件里去掉，回到原位。
+  只打小写时排到前四个候选之后；打了大写照常。非无痕时再选它上屏就从文件里去掉，回到原位。
 --]]
 local FILE = "/cyime_en_memory.txt"
 local DEMOTED_FILE = "/cyime_en_demoted.txt"
@@ -139,10 +139,10 @@ end
 
 local function init(env)
     env.commit_connection = env.engine.context.commit_notifier:connect(function(ctx)
-        local text, input = ctx:get_commit_text(), ctx.input
-        -- 删过的词再选它就回到原位，无痕时也一样：只是从文件里拿掉，不记下打了什么。
-        if text:match("^%a+$") then undemote(text) end
+        -- 无痕上屏也不能撤销用户此前对英文词的降权。
         if ctx:get_option("_cyime_incognito") then return end
+        local text, input = ctx:get_commit_text(), ctx.input
+        if text:match("^%a+$") then undemote(text) end
         if #text >= 2 and #text <= 40 and text:match("^%a+$") and text:find("%u") and text:lower() == input:lower() then
             remember(text)
         elseif #text <= 52 and text:match("^%a+%d+$") and text:lower():sub(1, #input) == input:lower() then

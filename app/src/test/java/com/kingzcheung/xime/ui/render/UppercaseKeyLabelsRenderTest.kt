@@ -69,6 +69,7 @@ class UppercaseKeyLabelsRenderTest {
     private val passes = linkedMapOf(
         "26" to ("rime_ice" to listOf(Variant("中文", false, false), Variant("英文", true, false), Variant("英文 Shift", true, true))),
         "14" to ("pinyin_14jian" to listOf(Variant("中文", false, false), Variant("中文 Shift", false, true))),
+        "ko" to ("korean" to listOf(Variant("韩语", false, false), Variant("韩语 Shift", false, true))),
     )
     private val columns = listOf("默认（小写）" to false, "字母键显示大写" to true)
 
@@ -156,6 +157,9 @@ class UppercaseKeyLabelsRenderTest {
             if (p == "26") {
                 assertTrue("显示大写列和 Shift 行有大写 Q", shown("Q") == 4)
                 assertTrue("默认列不按 Shift 的两行仍是小写 q", shown("q") == 2)
+            }
+            if (p == "ko") {
+                assertTrue("两列均按真实 Shift 显示 ㄷ 和 ㄸ", shown("ㄷ") == 2 && shown("ㄸ") == 2)
             }
             for (hints in listOf(true, false)) {
                 SettingsPreferences.setSwipeUpHintsEnabled(app, hints)

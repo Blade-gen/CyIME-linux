@@ -65,6 +65,65 @@ class ExpandedCandidateLoaderTest {
         // 单字关着：读满 500 就停，和以前一样。
         assertEquals(ExpandedCandidateLoader.MAX_CANDIDATES, ExpandedCandidateLoader.readLimit(read, singleCharacters = false))
     }
+    @Test fun browsingBeyondThirtyCharactersFindsRareCharactersWithoutRestartingAtZero() = runTest {
+        val offsets = mutableListOf<Int>()
+        val source = List(721) { i ->
+            RimeCandidate(when (i) {
+                720 -> "𠮷"
+                in 0..79, in 500..563 -> "字"
+                else -> "词组"
+            }, "")
+        }
+        val loader = ExpandedCandidateLoader(this, StandardTestDispatcher(testScheduler)) { _, offset, count ->
+            offsets += offset
+            source.drop(offset).take(count)
+        }
+        var page = emptyList<RimeCandidate>()
+        fun load() = loader.load(7, { true }, singleCharacters = { true }, initial = page) { page = it }
+        load()
+        advanceUntilIdle()
+        assertEquals(500, page.size) // 首屏已有足够的单字，不主动扫到末尾。
+        assertTrue(loader.canContinueSingleCharacters(page.size))
+        load()
+        assertFalse(loader.canContinueSingleCharacters(page.size))
+        advanceUntilIdle()
+        assertEquals(564, page.size)
+        assertTrue(loader.canContinueSingleCharacters(page.size))
+        load()
+        advanceUntilIdle()
+        assertEquals(listOf(500, 564, 628, 692), offsets.filter { it >= 500 })
+        assertEquals(source, page)
+        assertEquals(720, ExpandedCandidatePager.filterIndices(page, true).last())
+        assertFalse(loader.canContinueSingleCharacters(page.size)) // 已读完，不重复探空。
+    }
+
+    @Test fun exactEndIsProbedOnceAndTheNextRevisionCanContinue() = runTest {
+        val loader = ExpandedCandidateLoader(this, StandardTestDispatcher(testScheduler)) { _, _, _ -> emptyList() }
+        val page = List(500) { RimeCandidate("字", "") }
+        loader.load(7, { true }, singleCharacters = { true }, initial = page) { assertEquals(page, it) }
+        advanceUntilIdle()
+        assertFalse(loader.canContinueSingleCharacters(page.size))
+        loader.cancel()
+        assertTrue(loader.canContinueSingleCharacters(page.size))
+        assertFalse(loader.canContinueSingleCharacters(499))
+        assertFalse(loader.canContinueSingleCharacters(ExpandedCandidateLoader.SINGLE_CHARACTER_SEARCH_LIMIT))
+    }
+
+    @Test fun leavingSingleCharacterModeDropsInFlightDeepBatch() = runTest {
+        val page = List(500) { RimeCandidate("字", "") }
+        var active = true
+        var calls = 0
+        val loader = ExpandedCandidateLoader(this, StandardTestDispatcher(testScheduler)) { _, offset, count ->
+            assertEquals(500, offset)
+            calls++
+            active = false
+            List(count) { RimeCandidate("后", "") }
+        }
+        loader.load(7, { true }, singleCharacters = { active }, initial = page) { fail("已关闭筛选") }
+        advanceUntilIdle()
+        assertEquals(1, calls)
+    }
+
     @Test fun staleEngineSnapshotIsNotPublishedAsEmptyCandidates() = runTest {
         var published = false
         val loader = ExpandedCandidateLoader(this, StandardTestDispatcher(testScheduler)) { _, _, _ -> null }

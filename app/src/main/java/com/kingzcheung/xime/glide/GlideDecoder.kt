@@ -85,6 +85,50 @@ class GlideDecoder(
         endY = FloatArray(templates.size) { templates[it].ys[SAMPLES - 1] }
     }
 
+    // Filter by both endpoints before visiting individual templates. Resampling can
+    // move the last point slightly, so cover the actual bounds for each key.
+    private class KeyGroup(size: Int) {
+        val members = java.util.BitSet(size)
+        var minX = Float.POSITIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+
+        fun add(i: Int, x: Float, y: Float) {
+            members.set(i)
+            minX = min(minX, x)
+            minY = min(minY, y)
+            maxX = max(maxX, x)
+            maxY = max(maxY, y)
+        }
+
+        fun near(x: Float, y: Float, bound: Float): Boolean {
+            val dx = x - x.coerceIn(minX, maxX)
+            val dy = y - y.coerceIn(minY, maxY)
+            return dx * dx + dy * dy <= bound
+        }
+    }
+
+    private fun groupKeys(first: Boolean): Collection<KeyGroup> {
+        val groups = HashMap<Char, KeyGroup>()
+        for (i in templates.indices) {
+            val word = templates[i].word
+            val key = if (first) word.first() else word.last()
+            val group = groups.getOrPut(key) { KeyGroup(templates.size) }
+            if (first) group.add(i, startX[i], startY[i]) else group.add(i, endX[i], endY[i])
+        }
+        return groups.values
+    }
+
+    private val starts = if (syllableGlide != null) groupKeys(true) else null
+    private val ends = if (syllableGlide != null) groupKeys(false) else null
+
+    private fun matching(groups: Collection<KeyGroup>, x: Float, y: Float, bound: Float): java.util.BitSet {
+        val bits = java.util.BitSet(templates.size)
+        for (group in groups) if (group.near(x, y, bound)) bits.or(group.members)
+        return bits
+    }
+
     val size: Int get() = templates.size
 
     /** 合并相邻重复字母后的写法 → 这样写的词（按词频）；九键同一条线的词形状完全一样。 */
@@ -100,7 +144,7 @@ class GlideDecoder(
 
     /** [xs]/[ys] 为与键中心同一坐标系的轨迹点；轨迹过短或没有足够接近的词时返回空表。 */
     fun decode(xs: FloatArray, ys: FloatArray, limit: Int = 6): List<GlideCandidate> {
-        if (xs.size < 2 || xs.size != ys.size) return emptyList()
+        if (limit <= 0 || xs.size < 2 || xs.size != ys.size) return emptyList()
         val unit = keyboard.keyUnit
         val qx = FloatArray(xs.size) { xs[it] / unit }
         val qy = FloatArray(ys.size) { ys[it] / unit }
@@ -111,7 +155,13 @@ class GlideDecoder(
         // 先比平方（略放宽）筛掉远的词，留下的再照原样开方比较，结果与直接开方一样。
         val near = maxEndpoint * maxEndpoint * 1.001f
         val reachable = ArrayList<Reachable>()
-        for (index in templates.indices) {
+        val matches = if (starts == null || ends == null) null else
+            matching(starts, sx[0], sy[0], near).apply { and(matching(ends, sx[last], sy[last], near)) }
+        // Iterate in original dictionary order so equal costs stay stable.
+        var next = matches?.nextSetBit(0) ?: 0
+        while (next >= 0 && next < templates.size) {
+            val index = next
+            next = matches?.nextSetBit(index + 1) ?: (index + 1)
             val ax = sx[0] - startX[index]; val ay = sy[0] - startY[index]
             if (ax * ax + ay * ay > near) continue
             val bx = sx[last] - endX[index]; val by = sy[last] - endY[index]
@@ -150,7 +200,7 @@ class GlideDecoder(
         // 直线路过的键加不加，形状几乎一样，按音节识别自己的名次（[SYLLABLE_RANK_COST]）分先后。
         var longGeometry: Float? = null
         syllableGlide?.decode(xs, ys)?.forEachIndexed { rank, code ->
-            if (code in known || code.length > MAX_WORD) return@forEachIndexed
+            if (code in known || code.length > MAX_SENTENCE_KEYS) return@forEachIndexed
             val shape = collapseRepeats(code)
             // 末尾多按几下同一个键（naer / naerrr）划出来一模一样，只留名次靠前的那串。
             if (results.any { collapseRepeats(it.word) == shape }) return@forEachIndexed
@@ -175,6 +225,8 @@ class GlideDecoder(
     companion object {
         const val SAMPLES = 32
         const val MAX_WORD = 40
+        // 连划多个词的中文编码可以比单个词表模板更长。
+        const val MAX_SENTENCE_KEYS = 72
         const val MIN_PATH_KEYS = 0.75f
         const val MAX_ENDPOINT = 1.0f
         const val MAX_SHAPE = 1.0f

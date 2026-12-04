@@ -56,6 +56,17 @@ internal fun isMediaImageUri(uri: String): Boolean = uri.startsWith("content://m
 internal fun canonicalMediaUri(uri: String): String =
     uri.replaceFirst("content://media/external_primary/", "content://media/external/")
 
+/** 收藏的截图和它的本地副本都不自动提示。普通应用的同一 URI 可能对应不同图片。 */
+internal fun ClipboardImage.isKeptImage(keptKeys: Set<String>, history: List<ClipboardImage>): Boolean {
+    if (keptKeys.isEmpty()) return false
+    if ("image:$uri" in keptKeys) return true
+    val media = if (isMediaImageUri(uri)) uri else history.firstOrNull { it.uri == uri }?.source ?: source
+    if (media == null || !isMediaImageUri(media)) return false
+    val target = canonicalMediaUri(media)
+    return keptKeys.any { it.startsWith("image:content://media/") && canonicalMediaUri(it.removePrefix("image:")) == target } ||
+        history.any { "image:${it.uri}" in keptKeys && it.source?.let(::canonicalMediaUri) == target }
+}
+
 /** One source per copy: a gallery/screenshot source is kept, because the feed hides it by that URI. */
 internal fun preferredImageSource(existing: String?, incoming: String): String =
     listOfNotNull(existing, incoming).firstOrNull(::isMediaImageUri) ?: existing ?: incoming

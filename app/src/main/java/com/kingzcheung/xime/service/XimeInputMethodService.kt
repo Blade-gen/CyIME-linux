@@ -319,7 +319,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                     "correctionAdmission=${observation.proposal.voiceCorrection.proposed}/${observation.proposal.voiceCorrection.reasons}")
             }
         }
-        runtimeObserver?.start()
+        // 观察结果只写详细日志。日常输入不订阅电量、温度，也不每 10 秒检查各语言的语音模型。
+        runtimeObserver?.start(enabled = FileLogger.isVerboseLoggingEnabled())
     }
     @Volatile private var keyProcessingThread: Thread? = null
     private var inputStallWatchdog: InputStallWatchdog? = null
@@ -482,11 +483,18 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private val backgroundMotionWindowShown = mutableStateOf(false)
     /** Between onWindowShown and onWindowHidden; the stall watchdog runs only then. */
     private var imeWindowShown = false
-    /** 游戏直通生效中：键盘不显示，实体按键不经过 CyIME（见 [HardwareGamePassthrough]）。 */
-    private val hardwareGamePassthrough: Boolean get() = HardwareGamePassthrough.active(
-        uiState.value.hardwareOptions.gamePassthrough, hasHardwareKeyboard,
-        hardwareGamePackages.isGame(currentInputEditorInfo?.packageName),
-        listed = currentInputEditorInfo?.packageName in uiState.value.hardwareOptions.passthroughApps) && !gameShowExplicit
+    /** 游戏直通生效中：键盘不显示，实体按键不经过 CyIME（见 [HardwareGamePassthrough]）。
+     *  先判实体键盘和开关再查包名（#783），没接实体键盘时不调用 PackageManager.getApplicationInfo，避免系统报频繁读取应用列表。 */
+    private val hardwareGamePassthrough: Boolean get() {
+        if (gameShowExplicit) return false
+        val options = uiState.value.hardwareOptions
+        val pkg = currentInputEditorInfo?.packageName
+        return HardwareGamePassthrough.active(
+            enabled = options.gamePassthrough,
+            hardwareKeyboard = hasHardwareKeyboard,
+            listed = pkg in options.passthroughApps,
+        ) { hardwareGamePackages.isGame(pkg) }
+    }
     /** 最近记下的实体键盘打字应用；换了应用才写一次设置（见 [com.kingzcheung.xime.settings.HardwareKeyboardPreferences.noteLastApp]）。 */
     private var hardwareLastNotedPackage: String? = null
     /**
@@ -855,11 +863,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if (!candidateState.value.expandedCandidatesLoaded) loadExpandedCandidates()
     }
 
-    /** 打开「单字」：已读的候选里单字不够（长编码的单字排在几百个词后面）就从已读处接着往后读。 */
+    /** 展开页的「单字」快翻到底时才续读，日常候选栏不触发。 */
     internal fun loadSingleCharacterCandidates() {
         val snapshot = candidateState.value
-        if (!keyboardViewModel.singleCharFilter.value || !snapshot.expandedCandidatesLoaded) return
-        if (snapshot.expandedCandidates.size >= ExpandedCandidateLoader.readLimit(snapshot.expandedCandidates, true)) return
+        if (!keyboardViewModel.candidatePageExpanded.value || !keyboardViewModel.singleCharFilter.value ||
+            !snapshot.expandedCandidatesLoaded || !expandedCandidateLoader.canContinueSingleCharacters(snapshot.expandedCandidates.size)) return
         loadExpandedCandidates(initial = snapshot.expandedCandidates)
     }
 
@@ -888,15 +896,18 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     internal val predictionManager: PredictionManager = PredictionManager(
         context = this,
         serviceScope = serviceScope,
-        onPredictionResult = { candidates ->
-            candidateState.value = candidateState.value.copy(
-                associationCandidates = if (isChineseMode && !candidateState.value.isComposing &&
-                    candidateState.value.inputText.isEmpty() && canPredictAfter(predictionManager.lastCommittedText)) candidates else emptyList()
-            )
-        },
+        onPredictionResult = ::applyPredictionResult,
         completionLanguage = { uiState.value.let { if (it.isAsciiMode) com.kingzcheung.xime.settings.InputLanguage.ENGLISH else it.inputProfile.language } },
         traditionalBridge = { if (traditionalChineseOutput()) traditionalScriptBridge else null },
     )
+    internal fun applyPredictionResult(candidates: List<String>) {
+        // LatestPrediction 已按请求代际排除新按键/换框后的旧结果。上屏与清组词 UI 分两次交给 Main，
+        // 联想先回来时先保存；候选栏在组词结束前仍显示组词候选，不能把有效结果永久丢掉。
+        candidateState.value = candidateState.value.copy(
+            associationCandidates = if (isChineseMode && canPredictAfter(predictionManager.lastCommittedText))
+                candidates else emptyList()
+        )
+    }
     private val traditionalScriptBridge by lazy {
         PredictionManager.ScriptBridge(toSimplified = rimeEngine::toSimplified, toTraditional = rimeEngine::toTraditional)
     }
@@ -1015,7 +1026,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
     
     private var sharedPrefsListener: android.content.SharedPreferences.OnSharedPreferenceChangeListener? = null
-    private var clipboardCollectorJob: kotlinx.coroutines.Job? = null
+    private val clipboardBarObserver = ClipboardBarObserver(serviceScope, ::collectClipboardSuggestions)
     
     internal val feedbackManager = FeedbackManager(this)
 
@@ -1115,6 +1126,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         rimeEngine.doublePinyinKeysPreedit = com.kingzcheung.xime.settings.SpellingPatches.doublePinyinRawPreedit(this)
         rimeEngine.strokeGlyphPreedit = com.kingzcheung.xime.settings.SpellingPatches.strokeGlyphPreedit(this)
         sharedPrefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == SettingsPreferences.KEY_DELETE_RECOVERY || key == null) {
+                if (!SettingsPreferences.isDeleteRecovery(this)) keyRouter.dismissDeletionRecovery()
+                else if (isInputViewShown) DeletionHomophones.warmUp(this)
+            }
             if (key?.startsWith(com.kingzcheung.xime.settings.HardwareKeyboardPreferences.PREFIX) == true) {
                 uiState.value = uiState.value.copy(hardwareOptions = com.kingzcheung.xime.settings.HardwareKeyboardPreferences.read(this))
                 com.kingzcheung.xime.ui.keyboard.GamepadFocus.enabled = uiState.value.hardwareOptions.gamepad
@@ -1174,6 +1189,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.CANDIDATE_EMOJI_KEY,
                 com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.DATETIME_CANDIDATES_KEY,
                 com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.SYMBOL_NAMES_KEY,
+                com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.CHEMICAL_FORMULAS_KEY,
                 com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.GREEK_LETTERS_KEY,
                 com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.CYLM_LONG_ALTERNATIVE_KEY,
                 com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.RARE_CHARACTERS_KEY,
@@ -1209,7 +1225,14 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                         menuButtons = SettingsPreferences.getMenuButtons(this@XimeInputMethodService),
                         bottomButtons = SettingsPreferences.getBottomButtons(this@XimeInputMethodService))
                 }
-                SettingsPreferences.KEY_SMART_PREDICTION_ENABLED -> onPredictionSettingChanged()
+                SettingsPreferences.KEY_CHINESE_PREDICTION -> onPredictionSettingChanged()
+                SettingsPreferences.KEY_DIRECT_COMPLETION, EnglishPhrases.PREF_KEY,
+                com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.ENGLISH_CAPITAL_I_KEY,
+                com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.ENGLISH_TYPO_CORRECTION_KEY -> keyRouter.refreshDirectWordCompletion()
+                SettingsPreferences.KEY_SMART_PREDICTION_ENABLED -> {
+                    onPredictionSettingChanged()
+                    keyRouter.refreshDirectWordCompletion()
+                }
                 SettingsPreferences.KEY_CLIPBOARD_SYNC_ENABLED -> updateClipboardSync()
                 SettingsPreferences.KEY_CLIPBOARD_SYNC_PLUGIN_ID -> {
                     stopClipboardSync()
@@ -1326,6 +1349,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         
         loadDarkModePreference()
         registerSharedPrefsListener()
+        serviceScope.launch {
+            com.kingzcheung.xime.feedback.Feedbacks.live.collect {
+                if (imeWindowShown && currentInputStarted && isInputViewShown) startRuntimeObservation()
+            }
+        }
         
         serviceScope.launch {
             SchemaManager.enabledSchemasChanged.collect {
@@ -2150,11 +2178,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         toolPanelSelection?.let { (start, end) ->
             runCatching { ic.setSelection(start, end) }
         }
-        ic.commitText(text, 1)
-        if (isChineseMode) {
-            predictionManager.appendCommittedText(text)
-            predictionManager.recordInput(text)
-        }
+        // Generated or pasted panel text is not a typing sample. Break the
+        // learning chain on replacement as well as insertion.
+        if (ic.commitText(text, 1)) predictionManager.clearCommittedText()
         closeToolPanel()
     }
 
@@ -2342,7 +2368,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 }
             },
             allowPreviewTouch = ::allowSettingsPreviewTouch,
-            onFingerDown = { gamepadInput.onFingerDown() },
+            onFingerDown = {
+                inputStallWatchdog?.onInput()
+                gamepadInput.onFingerDown()
+            },
             uiStateProvider = { uiState.value },
             onUiStateChanged = { newState -> uiState.value = newState },
             onPerformVibration = { view -> feedbackManager.hapticFeedback(view) },
@@ -3109,7 +3138,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                      // 而不是让按钮整个消失（用户无法判断是禁用还是坏了）。
                                      splitKeyboardSupported = com.kingzcheung.xime.ui.keyboard.supportsSplitKeyboard(state.currentSchemaId, state.isAsciiMode) &&
                                          com.kingzcheung.xime.ui.keyboard.SplitKeyboardGeometry.fitsScreen(resources.configuration.screenWidthDp),
-                                     onSplitKeyboardChange = { enabled -> SettingsPreferences.setSplitKeyboardEnabled(this@XimeInputMethodService, enabled) },
+                                     onSplitKeyboardChange = { enabled ->
+                                         // 返回已撤销调节时，旧面板的最后一帧不能再改写分体开关。
+                                         if (uiState.value.showKeyboardResize)
+                                             SettingsPreferences.setSplitKeyboardEnabled(this@XimeInputMethodService, enabled)
+                                     },
                                      onPositionDrag = { dx, dy -> callbacks.onFloatingKeyboardDrag?.invoke(dx, dy) },
                                      onPositionDragEnd = { callbacks.onFloatingKeyboardDragEnd?.invoke() },
                                      onSnapFeedback = { feedbackManager.hapticFeedback(hapticView) },
@@ -3414,10 +3447,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         val savedWidth = if (reset) 0 else if (floating)
             (state.resizePreviewWidthDp.takeIf { preview && it > 0 } ?: state.floatingWidthDp)
             else state.fixedWidthDp
+        val activeProfile = state.inputProfile
         val width = savedWidth.takeIf { it > 0 } ?: if (floating)
             com.kingzcheung.xime.ui.keyboard.resolvedFloatingWidth(
                 availableWidthDp, config.screenHeightDp, height, maxOf(config.screenWidthDp, config.screenHeightDp),
-                state.inputProfile.layout.kind in setOf(com.kingzcheung.xime.settings.LayoutKind.ALPHABETIC,
+                activeProfile.layout.kind in setOf(com.kingzcheung.xime.settings.LayoutKind.ALPHABETIC,
                     com.kingzcheung.xime.settings.LayoutKind.MERGED), 0,
             ) else availableWidthDp
         // Fixed mode's configuration height already describes its usable viewport.
@@ -3435,12 +3469,14 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         val protected = protectKeyboardSize(
             availableWidthDp, if (split) availableWidthDp else width, requestedHeight,
             if (reset) 0 else if (floating) state.floatingOffsetX else state.fixedOffsetX,
-            KeyboardAspectLimits.forLayout(state.inputProfile.layout.kind, split, splitGap),
+            KeyboardAspectLimits.forLayout(activeProfile.layout.kind, split, splitGap),
             customSize = !reset && (preview || savedWidth > 0 || KeyboardHeightProfiles.hasSavedHeight(this, floating, landscape)),
-            letterDefaults = letterKeyboardDefaults(state.inputProfile, availableHeight, state.isAsciiMode, floating,
+            letterDefaults = letterKeyboardDefaults(activeProfile, availableHeight, state.isAsciiMode, floating,
                 split = split,
                 physicalMetrics = physicalMetrics,
                 maximumHeightDp = maximumHeight),
+            keepT9Height = !split && activeProfile.language == com.kingzcheung.xime.settings.InputLanguage.ENGLISH &&
+                state.nativeKeyboardLayout() == com.kingzcheung.xime.settings.LayoutKind.T9,
         )
         // 分体两半贴住左右边：宽度占满、无水平偏移；保存的非分体宽度不受影响。
         return if (split) protected.copy(width = availableWidthDp, offsetX = 0) else protected
@@ -3819,6 +3855,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        inputStallWatchdog?.onInput()
         mouseSideButtonAction(keyCode, event)?.let { action ->
             mouseSideButtonKeys += keyCode
             // 按住后退键连删，和按住删除键一样；前进键只算一下，免得按住连上屏。
@@ -4233,6 +4270,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         endGlidePreview()
         super.onStartInput(attribute, restarting)
+        keyRouter.selectedEnglishCompletion.clear()
         digitSeparatorGuess.reset()
         editorStartedAt = android.os.SystemClock.uptimeMillis()
         val preview = KeyboardPanelLaunch.isPreview(attribute, packageName)
@@ -4252,6 +4290,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         // 宿主在打拼音时重启了同一个输入框（QQ 留言板等每改一次字就重设文字）：编码原样还在就接着打。
         val resumingAfterLock = lockCompositionSuspended
         if (resumeCompositionAfterRestart(attribute, restarting, resumingAfterLock)) {
+            clipboardBarObserver.update(imeWindowShown, ::clipboardManager.isInitialized)
             lockCompositionSuspended = false
             if (resumingAfterLock) {
                 setInputLifecycleResumed(true)
@@ -4292,7 +4331,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if (detachedComposition == null) inlineComposition.selectionReported(attribute?.initialSelStart ?: -1, attribute?.initialSelEnd ?: -1, -1, -1)
         englishEditorReadCapability.clear()
         if (inputStallWatchdog == null) inputStallWatchdog = InputStallWatchdog(serviceScope, mainHandler) { keyProcessingThread }
-        // 卡顿记录只在键盘显示时跑：输入框有焦点但键盘收着（聊天页翻消息）时不再每 0.25 秒唤醒两条线程。
+        // 窗口显示时才接收卡顿检查事件，空闲时不轮询。
         if (imeWindowShown) inputStallWatchdog?.start()
         hardwareLanguageShortcuts.reset()
         clipboardKeyboard.reset()
@@ -4419,49 +4458,56 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             FileLogger.e(TAG, "Failed to get recent clipboard items", e)
         }
 
-        // 监听clipboardItems变化，更新候选栏
-        clipboardCollectorJob?.cancel()
-        clipboardCollectorJob = serviceScope.launch {
-            combine(clipboardManager.clipboardItems, clipboardManager.verificationCode, clipboardManager.images.preview) { _, _, _ -> Unit }.collect {
-                val showCopied = com.kingzcheung.xime.clipboard.clipboardShowsInCandidateBar(this@XimeInputMethodService)
-                val items = clipboardManager.getRecentItems(30, includeCopied = showCopied)
-                if (!canShowClipboardSuggestions(candidateState.value.isComposing,
-                        candidateState.value.pendingEnglishText, inputCommands.hasPendingCommands)) return@collect
-                recentClipboardItemsState.value = items
-                val image = clipboardManager.images.preview.value?.takeIf { showCopied && it.timestamp >= (items.maxOfOrNull { item -> item.timestamp } ?: 0) }
-                if (items.isNotEmpty() || image != null) {
-                    // 清空Rime联想词等
-                    rimeEngine.clearComposition()
-                    candidateState.value = candidateState.value.copy(
-                        candidates = clipboardBarTexts(items),
-                        clipboardExtractedCount = com.kingzcheung.xime.clipboard.ClipboardLinkChoices.extractedCount(items),
-                        clipboardImage = image,
-                        smsVerificationCode = clipboardManager.verificationCode.value?.text,
-                        candidateComments = emptyList(),
-                        inputText = "",
-                        isComposing = false,
-                        associationCandidates = emptyList(),
-                        isShowingRecentClipboard = true
-                    )
-                } else if (candidateState.value.isShowingRecentClipboard) {
-                    // 如果没有recent items，清空候选栏
-                    candidateState.value = candidateState.value.copy(
-                        candidates = emptyList(),
-                        clipboardImage = null,
-                        candidateComments = emptyList(),
-                        isShowingRecentClipboard = false,
-                        candidateActions = emptyList()
-                    )
-                }
-            }
-        }
+        clipboardBarObserver.update(imeWindowShown, ::clipboardManager.isInitialized)
 
         EditorInputPreparation(this).schedule(keyboardRestart, EditorInfoClassifier.isNumberEditor(attribute))
         attribute?.let { updateEnterKeyText(it) }
     }
+
+    private suspend fun collectClipboardSuggestions() {
+        combine(clipboardManager.clipboardItems, clipboardManager.verificationCode, clipboardManager.images.preview) { _, _, _ -> Unit }.collect {
+            val showCopied = com.kingzcheung.xime.clipboard.clipboardShowsInCandidateBar(this@XimeInputMethodService)
+            val items = clipboardManager.getRecentItems(30, includeCopied = showCopied)
+            if (!canShowClipboardSuggestions(candidateState.value.isComposing,
+                    candidateState.value.pendingEnglishText, inputCommands.hasPendingCommands)) return@collect
+            val image = clipboardManager.images.preview.value?.takeIf { showCopied && it.timestamp >= (items.maxOfOrNull { item -> item.timestamp } ?: 0) }
+            // combine 首次订阅会重放当前值，输入框初始化已经显示过同一条时不再清引擎。
+            val state = candidateState.value
+            if (state.isShowingRecentClipboard && recentClipboardItemsState.value == items &&
+                state.clipboardImage == image && state.smsVerificationCode == clipboardManager.verificationCode.value?.text) return@collect
+            recentClipboardItemsState.value = items
+            if (items.isNotEmpty() || image != null) {
+                // 清空Rime联想词等
+                rimeEngine.clearComposition()
+                candidateState.value = candidateState.value.copy(
+                    candidates = clipboardBarTexts(items),
+                    clipboardExtractedCount = com.kingzcheung.xime.clipboard.ClipboardLinkChoices.extractedCount(items),
+                    clipboardImage = image,
+                    smsVerificationCode = clipboardManager.verificationCode.value?.text,
+                    candidateComments = emptyList(),
+                    inputText = "",
+                    isComposing = false,
+                    associationCandidates = emptyList(),
+                    isShowingRecentClipboard = true
+                )
+            } else if (candidateState.value.isShowingRecentClipboard) {
+                // 最后一条被收藏或过期后，连同提取信息一起撤下。
+                candidateState.value = candidateState.value.copy(
+                    candidates = emptyList(),
+                    clipboardExtractedCount = 0,
+                    smsVerificationCode = null,
+                    clipboardImage = null,
+                    candidateComments = emptyList(),
+                    isShowingRecentClipboard = false,
+                    candidateActions = emptyList()
+                )
+            }
+        }
+    }
     
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        if (SettingsPreferences.isDeleteRecovery(this) && !isEditorRestricted()) DeletionHomophones.warmUp(this)
         // #404「打开键盘时退出英文」：每次弹出都查（收起再打开、回到应用时系统不一定再调 onStartInput）。
         EditorInputPreparation(this).leaveEnglishOnShow(restarting)
         // 收起后很快又弹出（游戏里一句一句发）：手写模型不卸载；已经卸载了而手写板开着，就趁弹出先在后台加载，
@@ -4481,7 +4527,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         backgroundMotionGame.value = com.kingzcheung.xime.settings.BackgroundMotionPreferences.read(this).enabled &&
             hardwareGamePackages.isGame(info?.packageName)
         KeyLatencyProbe.refresh(window.window)
-        startRuntimeObservation()
+        if (imeWindowShown) startRuntimeObservation()
         DictionaryPrefetch.onShow(this, serviceScope, rimeEngine)
         info?.let { updateEnterKeyText(it) }
         updateHardwareKeyboardConnection()
@@ -4603,9 +4649,14 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
         candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        digitSeparatorGuess.selectionChanged(newSelStart, newSelEnd)
         // 先对上回执，下面再问光标前文字时才知道记住的那份还算不算数。
         (currentInputConnection as? TrackedInputConnection)?.memory
             ?.selectionReported(newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        keyRouter.selectedEnglishCompletion.onSelection(newSelStart, newSelEnd) {
+            if (isSecretEditor() || com.kingzcheung.xime.settings.IncognitoState.active) null
+            else SelectedEnglishCompletion.caret(currentInputConnection)
+        }
         inlineComposition.selectionReported(newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         val restored = if (candidateState.value.isComposing && !uiState.value.inputTarget.isInternal &&
             !uiState.value.isVoiceMode && !isSecretEditor())
@@ -4666,10 +4717,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             val unreadable = before != null && before.isEmpty() && newSelStart > 0
             val contextChanged = before != null && !unreadable && if (current.pendingEnglishText.isNotEmpty())
                 !before.endsWith(current.pendingEnglishText) else !predictionManager.matchesCommittedContext(before)
-            if (newSelStart != newSelEnd || contextChanged) {
+            if (newSelStart != newSelEnd || contextChanged || (current.isDeletionRecovery && (before == null || unreadable))) {
                 predictionManager.invalidatePendingPredictions()
                 before?.let(predictionManager::replaceCommittedText)
-                candidateState.value = current.copy(associationCandidates = emptyList(), pendingEnglishText = "")
+                candidateState.value = current.copy(associationCandidates = emptyList(), pendingEnglishText = "", deletionRecovery = emptyList())
+                if (current.isDeletionRecovery) maybeCollapseCandidatePage()
                 keyRouter.resetHardwareCandidateSelection()
             }
         }
@@ -5038,6 +5090,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         EnterKeyAction.label(editorInfo.imeOptions, appSend = SettingsPreferences.isEnterSendsEnabled(this))
 
     override fun onFinishInput() {
+        clipboardBarObserver.stop()
+        keyRouter.selectedEnglishCompletion.clear()
         gameShowExplicit = false
         suspendCompositionForScreenOff()
         endGlidePreview()
@@ -5090,6 +5144,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        keyRouter.dismissDeletionRecovery()
         gameShowExplicit = false
         gamepadInput.reset()
         suspendCompositionForScreenOff()
@@ -5141,6 +5196,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         com.kingzcheung.xime.runtime.adaptation.CpuBenchmarkRunner.keyboardShown = false
         backgroundMotionWindowShown.value = false
         imeWindowShown = false
+        clipboardBarObserver.stop()
         inputStallWatchdog?.stop()
         HeapReclaim.onKeyboardHidden()
         CpuUsageLog.onKeyboardHidden(this)
@@ -5195,6 +5251,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         com.kingzcheung.xime.runtime.adaptation.CpuBenchmarkRunner.keyboardShown = true
         backgroundMotionWindowShown.value = true
         imeWindowShown = true
+        // 同一个框收起再弹出时，可能没有新的 onStartInput。
+        clipboardBarObserver.update(imeWindowShown, currentInputStarted && ::clipboardManager.isInitialized)
         // 切换输入法回来后第一次弹出，键盘直接贴到最底、压在导航栏上，「留出导航按钮」也不管用，收起再弹出才对（11-30 群友，
         // 机型和导航方式还没拿到）。这份推断是：那一次只拿到还没算上导航栏的 insets，之后系统不再派发。弹出后的下一帧按当时的
         // insets 重算一次底部，并请系统重新派发一次；底部怎么留（决策表 classifyBottomNav）一点不改。

@@ -123,6 +123,8 @@ internal class JapaneseInputController(private val service: XimeInputMethodServi
     suspend fun cancel() { conversion = null; show() }
     /** 只挪了光标、没转换时没有转换预览（预览里有光标竖线，不能上屏）。 */
     fun conversionPreview(): String? = current()?.takeIf { it.converted }?.preview
+    /** 拖动退格只编辑普通读音末尾，转换预览和句中光标有各自的分段状态。 */
+    fun canDragReading(): Boolean = available() && current() == null
     suspend fun commit(index: Int? = null): Boolean {
         flushPending()
         val active = current() ?: return false

@@ -48,6 +48,7 @@ object PerformanceCosts {
         DATETIME("datetime_candidates", "时间日期候选"),
         EMOJI("candidate_emoji", "候选里显示表情"),
         SYMBOL_NAMES("symbol_names", "打符号名出符号"),
+        CHEMICAL_FORMULAS("chemical_formulas", "化学式"),
         GREEK_LETTERS("greek_letters", "希腊字母"),
         PREDICTION("smart_prediction", "智能联想"),
         GLASS("glass", "玻璃效果"),
@@ -187,6 +188,7 @@ object PerformanceCosts {
             Item.DATETIME -> input.datetimeCandidates
             Item.EMOJI -> input.candidateEmoji
             Item.SYMBOL_NAMES -> input.symbolNames
+            Item.CHEMICAL_FORMULAS -> input.chemicalFormulas
             Item.GREEK_LETTERS -> input.greekLetters
             Item.PREDICTION -> SettingsPreferences.isSmartPredictionEnabled(context)
             Item.GLASS -> FrostedGlassPreferences.readProfiles(context).dark.enabled
@@ -266,6 +268,7 @@ object PerformanceCosts {
             Item.DATETIME -> input.copy(datetimeCandidates = on).save(context)
             Item.EMOJI -> input.copy(candidateEmoji = on).save(context)
             Item.SYMBOL_NAMES -> input.copy(symbolNames = on).save(context)
+            Item.CHEMICAL_FORMULAS -> input.copy(chemicalFormulas = on).save(context)
             Item.GREEK_LETTERS -> input.copy(greekLetters = on).save(context)
             Item.PREDICTION -> SettingsPreferences.setSmartPredictionEnabled(context, on)
             Item.GLASS -> FrostedGlassPreferences.saveProfiles(context, FrostedGlassPreferences.readProfiles(context).withEnabled(on))

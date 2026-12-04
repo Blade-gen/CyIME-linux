@@ -108,8 +108,6 @@ internal fun ConnectedClipboardBoard(
     val room by manager.room.collectAsState()
     // 手动开的无痕（不含密码框、剪贴板搜索自动生效的那种）：面板顶上说明新复制的为什么没进来。
     val incognito = com.kingzcheung.xime.ui.keyboard.rememberQuickToggleStates().incognito
-    // Older history is read page by page while open; closing returns to the first page.
-    DisposableEffect(manager) { onDispose { manager.resetHistoryWindow() } }
     val cardMaxLines = remember(prefs) { clipboardCardMaxLines(prefs.getInt(CLIPBOARD_CARD_MAX_LINES_KEY, 4)) }
     val cardTextPercent = remember(prefs) { clipboardCardTextPercent(prefs.getInt(CLIPBOARD_CARD_TEXT_SIZE_KEY, 100)) }
     val imageHeight = remember(prefs) { clipboardImageHeight(prefs.getString(CLIPBOARD_IMAGE_HEIGHT_KEY, null)) }
@@ -119,6 +117,15 @@ internal fun ConnectedClipboardBoard(
     var closeAfterPaste by remember(prefs) { mutableStateOf(clipboardClosesAfterPaste(prefs)) }
     // A search submitted from the keyboard search bar shows only its matches (fixed records too).
     val boardQuery by manager.boardQuery.collectAsState()
+    // 常用语、图片、表单返回和搜索都有明确的打开位置，不能被上次普通浏览覆盖。
+    val normalBoard = liveQuery == null && boardQuery.isBlank() && !initialImages && !incognito
+    val resume = remember(manager) {
+        manager.boardPosition?.takeIf { normalBoard && returnTab == null && clipboardTabs(groups).any { tab -> tab.key == it.tabKey } }
+    }
+    DisposableEffect(manager) {
+        if (resume != null) manager.restoreHistoryWindow(resume.historySize)
+        onDispose { manager.resetHistoryWindow() }
+    }
     var searchResults by remember { mutableStateOf<List<ClipboardItem>?>(null) }
     LaunchedEffect(boardQuery, liveQuery, textItems) {
         if (liveQuery != null) {
@@ -206,6 +213,8 @@ internal fun ConnectedClipboardBoard(
             prefs.edit().putBoolean(CLIPBOARD_CLOSE_AFTER_PASTE_KEY, value).apply()
         },
         groups = groups, initialTabKey = returnTab,
+        initialPosition = resume,
+        onRememberPosition = if (normalBoard) manager::rememberBoardPosition else null,
         // Source changes must not reuse grid animation state from the text-only board.
         galleryPhotosEnabled = galleryPhotosEnabled,
         onAssignGroup = groupStore::assign,
@@ -347,6 +356,8 @@ internal fun ClipboardBoardView(
     groups: ClipboardGroupState = ClipboardGroupState(),
     /** Tab key to open on instead of 全部 / 图片 (back from the add / edit form). */
     initialTabKey: String? = null,
+    initialPosition: ClipboardBoardPosition? = null,
+    onRememberPosition: ((ClipboardBoardPosition) -> Unit)? = null,
     /** Puts records into a group (null: out of their group); they are not fixed. */
     onAssignGroup: (Set<String>, String?) -> Unit = { _, _ -> },
     /**
@@ -371,7 +382,7 @@ internal fun ClipboardBoardView(
     val appContext = LocalContext.current.applicationContext
     val tabs = remember(groups) { clipboardTabs(groups) }
     var chosenTab by remember(initialImages) { mutableStateOf<ClipboardTab>(
-        tabs.firstOrNull { it.key == initialTabKey }
+        tabs.firstOrNull { it.key == (initialTabKey ?: initialPosition?.tabKey) }
             ?: ClipboardTab.Category(if (initialImages) ClipboardFilter.IMAGE else ClipboardFilter.ALL)) }
     // A renamed group keeps its tab; a deleted group or hidden category falls back to 全部.
     val tab = tabs.resolve(chosenTab)
@@ -395,7 +406,7 @@ internal fun ClipboardBoardView(
     LaunchedEffect(selecting) { if (!selecting) sortingPins = false }
     // Kept passwords the user chose to see (#95); hidden again when the board closes.
     var revealed by remember { mutableStateOf(emptySet<String>()) }
-    var pinsExpanded by remember(initialImages) { mutableStateOf(false) }
+    var pinsExpanded by remember(initialImages) { mutableStateOf(initialPosition?.pinsExpanded == true) }
     var itemMenu by remember { mutableStateOf<ClipboardItemMenuAnchor?>(null) }
     // The 分组 choice opened from a record's menu, in the same place.
     var groupMenu by remember { mutableStateOf<ClipboardItemMenuAnchor?>(null) }
@@ -449,7 +460,6 @@ internal fun ClipboardBoardView(
         }
         return ClipboardMenuAnchor(anchorInRoot.translate(-boardOrigin), visible, preferSide)
     }
-    LaunchedEffect(tab.key) { gridState.scrollToItem(0) }
     fun changePinsExpansion(value: Boolean) {
         scope.launch {
             // Reset the scroll anchor before changing the keyed rows. A scrollToItem
@@ -514,6 +524,36 @@ internal fun ClipboardBoardView(
                     addAll(strip.before.map { it.key })
                     if (strip.images.isNotEmpty()) add(CLIPBOARD_IMAGE_STRIP_KEY)
                     addAll(strip.after.map { it.key })
+                }
+            }
+        }
+        // 换分类本身就会新建 gridState。只在第一次打开时按记录而非旧序号定位，避免新复制的内容顶走原位。
+        var pending by remember { mutableStateOf(initialPosition) }
+        LaunchedEffect(gridState, gridKeys, unpinnedTextTotal, textItems.size, keyboard?.active) {
+            val saved = pending ?: return@LaunchedEffect
+            if (saved.tabKey != tab.key || keyboard?.active == true || searchQuery != null || gridState.isScrollInProgress) {
+                pending = null
+                return@LaunchedEffect
+            }
+            if (saved.anchor != null && saved.anchor !in gridKeys &&
+                textItems.count { !it.isPinned && !it.grouped } < minOf(saved.historySize, unpinnedTextTotal)) return@LaunchedEffect
+            val index = saved.indexIn(gridKeys)
+            if (index >= 0 && (index > 0 || saved.offset > 0)) gridState.scrollToItem(index, saved.offset)
+            pending = null
+        }
+        val savePosition by rememberUpdatedState(onRememberPosition)
+        val expandedPins by rememberUpdatedState(pinsExpanded)
+        val currentItems by rememberUpdatedState(textItems)
+        DisposableEffect(gridState) {
+            onDispose {
+                val save = savePosition
+                if (save != null && pending == null) {
+                    val index = gridState.firstVisibleItemIndex
+                    val offset = gridState.firstVisibleItemScrollOffset
+                    val anchor = if (index == 0 && offset == 0) null else
+                        gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.key as? String
+                    save(ClipboardBoardPosition(tab.key, expandedPins, anchor, index, offset,
+                        if (anchor == null) 0 else currentItems.count { !it.isPinned && !it.grouped }))
                 }
             }
         }
@@ -904,7 +944,7 @@ internal fun ClipboardBoardView(
                 add(CompactActionMenuEntry(Icons.Default.DoneAll, "多选", enabled = cards.isNotEmpty(), tag = "clipboard-select") {
                     selecting = true; selected = emptySet()
                 })
-                // Same words as the + button: on a group's tab the new record goes into the group, not fixed.
+                // Same destination as the + button.
                 addPinned?.let { action -> add(CompactActionMenuEntry(Icons.Default.Edit,
                     (tab as? ClipboardTab.Group)?.let { group -> "新增到「${group.label}」" } ?: "新增固定内容",
                     tag = "clipboard-add-text", onClick = action)) }
@@ -973,7 +1013,13 @@ private fun CompactClipboardFilter(label: String, isSelected: Boolean, onClick: 
     val colors = MaterialTheme.colorScheme
     val glass = LocalKeyboardInputPreferences.current.frostedGlass
     val bringIntoView = remember { BringIntoViewRequester() }
-    LaunchedEffect(isSelected) { if (isSelected) bringIntoView.bringIntoView() }
+    LaunchedEffect(isSelected) {
+        if (isSelected) {
+            // 重新打开时分类栏可能尚未测量，等首帧后再让靠右的当前分组露出来。
+            withFrameNanos { }
+            bringIntoView.bringIntoView()
+        }
+    }
     Box(modifier.bringIntoViewRequester(bringIntoView).heightIn(min = PanelCategoryHeight).clip(RoundedCornerShape(6.dp))
         .background(if (isSelected) frostedKeyColor(colors.secondaryContainer, colors.onSurface, glass) else Color.Transparent)
         .semantics { selected = isSelected }
@@ -1027,8 +1073,9 @@ private fun ClipboardRecordCard(
                 Modifier.align(Alignment.CenterStart).fillMaxWidth()
                     .heightIn(min = if (previewHeight == null) ClipboardPinnedRowHeight else 0.dp)
                     .wrapContentHeight(Alignment.CenterVertically)
-                    .padding(start = if (selecting) 28.dp else 8.dp,
-                        end = if (pinned) 26.dp else 8.dp, top = if (oneLine) 0.dp else 8.dp, bottom = if (oneLine) 0.dp else 8.dp),
+                    .padding(start = if (selecting || pinned) 28.dp else 8.dp,
+                        end = if (!selecting) 36.dp else if (pinned) 26.dp else 8.dp,
+                        top = if (oneLine) 0.dp else 8.dp, bottom = if (oneLine) 0.dp else 8.dp),
                 color = if (highlighted) colors.onSecondaryContainer else colors.onSurface,
                 fontSize = 16.sp, lineHeight = 23.sp,
                 maxLines = if (oneLine) 1 else if (previewHeight != null) 3 else maxLines,
@@ -1073,8 +1120,19 @@ private fun ClipboardRecordCard(
                 }
             }
         }
-        if (pinned) ClipboardCardBadge(Icons.Default.Lock, "已固定",
-            Modifier.align(if (oneLine) Alignment.CenterEnd else Alignment.TopEnd).padding(4.dp), "clipboard-pin:${card.key}")
+        if (pinned) {
+            val atStart = !selecting && card is ClipboardCard.Text
+            val corner = if (atStart) Alignment.CenterStart else if (oneLine) Alignment.CenterEnd else Alignment.TopEnd
+            ClipboardCardBadge(Icons.Default.Lock, "已固定",
+                Modifier.align(corner).padding(4.dp), "clipboard-pin:${card.key}")
+        }
+        if (!selecting && card is ClipboardCard.Text) {
+            Box(Modifier.align(Alignment.BottomEnd).size(36.dp, 40.dp)
+                .testTag("clipboard-card-more:${card.key}")
+                .clickable(role = Role.Button, onClick = onLongClick), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.MoreVert, "更多操作", Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+            }
+        }
         if (selecting) {
             ClipboardCardBadge(if (chosen) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
                 if (chosen) "已选" else "未选", Modifier.align(Alignment.TopStart).padding(4.dp)

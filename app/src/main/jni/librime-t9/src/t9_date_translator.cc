@@ -493,6 +493,10 @@ int T9DateTranslation::Compare(an<Translation> other,
                                 const CandidateList& candidates) {
   if (exhausted())
     return 1;
+  // Filters can prefetch the ordinary words before the menu publishes its first item.
+  // Never yield to an absent translator: that would exhaust the merge and lose these candidates.
+  if (!other || other->exhausted())
+    return -1;
   // idx 控制：已选候选数 < idx-1 时，让其他翻译器优先
   if (static_cast<int>(candidates.size()) < idx_ - 1) {
     return 1;  // 让位
@@ -605,8 +609,6 @@ string T9DateTranslator::FormatCompactDate(time_t t) {
 
 an<Translation> T9DateTranslator::GenerateDateCandidates(
     const Segment& segment, const string& type, const string& preedit) {
-  if (type == "timestamp" && engine_->context()->get_option("_cyime_datetime_off"))
-    return nullptr;
   auto result = New<T9DateTranslation>(idx_);
   time_t now = time(nullptr);
 
@@ -676,7 +678,9 @@ an<Translation> T9DateTranslator::GenerateLunarCandidates(
 
 an<Translation> T9DateTranslator::Query(const string& input,
                                         const Segment& segment) {
-  if (!enabled_ || input.empty()) {
+  // The setting covers every date/time source, including shortcuts and lunar dates.
+  if (!enabled_ || input.empty() ||
+      engine_->context()->get_option("_cyime_datetime_off")) {
     return nullptr;
   }
 

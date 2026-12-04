@@ -321,33 +321,53 @@ internal class EditorCursor(private val clock: () -> Long = { System.nanoTime() 
         bind(ic)
         if (!selecting) resetSelection()
         val extracted = snapshot(ic)
+        var documentShortcut = false
         if (extracted != null) {
             if (selecting) syncSelection(extracted)
             val position = if (selecting) active!! - extracted.startOffset else extracted.selectionEnd
             val target = paragraphBoundary(extracted.text, position, toEnd)
             val knownBoundary = if (toEnd) target < extracted.text.length else target > 0 || extracted.startOffset == 0
-            val absoluteTarget = if (knownBoundary) extracted.startOffset + target
+            val paragraph = if (knownBoundary) TextBoundary(extracted.startOffset + target)
                 else extendedParagraphBoundary(ic, extracted, toEnd)
-            if (absoluteTarget != null && setSelection(ic, absoluteTarget, selecting)) return
+            // 在段内仍按实际换行定位。已经在这一端时再点才跳全文，不设双击时限，也不靠按住连发。
+            val wholeText = paragraph?.offset == extracted.startOffset + position &&
+                (selecting || extracted.selectionStart == extracted.selectionEnd)
+            val boundary = when {
+                !wholeText -> paragraph
+                !toEnd -> TextBoundary(0)
+                else -> extendedParagraphBoundary(ic, extracted, true, wholeText = true)
+            }
+            if (boundary != null && setSelection(ic, boundary.offset, selecting)) {
+                // 有的宿主只返回固定长度的窗口，即使请求更多也会提前截断。只有找不到换行时需要核实。
+                if (!boundary.verifyTail) return
+                val next = runCatching { ic.getTextAfterCursor(1, 0) }.getOrNull()?.firstOrNull() ?: return
+                if (!wholeText && isParagraphSeparator(next)) return
+                documentShortcut = true
+            } else documentShortcut = wholeText
         }
-        // 不提供可读文本的宿主只能委托原生 Home/End；保留 Shift 扩选，不能跳到全文首尾。
-        sendDirection(ic, if (toEnd) KeyEvent.KEYCODE_MOVE_END else KeyEvent.KEYCODE_MOVE_HOME, selecting)
+        // 读不到任何文字时只发普通 Home/End。明确跳全文或确认尾部被截断时才用 Ctrl。
+        sendDirection(ic, if (toEnd) KeyEvent.KEYCODE_MOVE_END else KeyEvent.KEYCODE_MOVE_HOME, selecting,
+            if (documentShortcut) KeyEvent.META_CTRL_ON else 0)
     }
 
-    private fun extendedParagraphBoundary(ic: InputConnection, extracted: ExtractedText, toEnd: Boolean): Int? {
+    private data class TextBoundary(val offset: Int, val verifyTail: Boolean = false)
+
+    private fun extendedParagraphBoundary(ic: InputConnection, extracted: ExtractedText, toEnd: Boolean,
+        wholeText: Boolean = false): TextBoundary? {
         val endpoint = extracted.startOffset + if (toEnd) maxOf(extracted.selectionStart, extracted.selectionEnd)
             else minOf(extracted.selectionStart, extracted.selectionEnd)
-        var requested = 256
+        var requested = if (wholeText) 4096 else 256
         // 逐步查询，避免把 ExtractedText 的片段末尾或软换行当成段落末尾。
         while (requested <= 1_048_576) {
             val surrounding = runCatching {
                 if (toEnd) ic.getTextAfterCursor(requested, 0) else ic.getTextBeforeCursor(requested, 0)
             }.getOrNull() ?: return null
-            val index = if (toEnd) surrounding.indexOfFirst(::isParagraphSeparator)
+            val index = if (wholeText) -1 else if (toEnd) surrounding.indexOfFirst(::isParagraphSeparator)
                 else surrounding.indexOfLast(::isParagraphSeparator)
-            if (index >= 0) return if (toEnd) endpoint + index else endpoint - surrounding.length + index + 1
-            if (surrounding.length < requested) return if (toEnd) endpoint + surrounding.length
-                else (endpoint - surrounding.length).coerceAtLeast(0)
+            if (index >= 0) return TextBoundary(if (toEnd) endpoint + index else endpoint - surrounding.length + index + 1)
+            if (surrounding.length < requested) return if (toEnd)
+                TextBoundary(maxOf(endpoint + surrounding.length, extracted.startOffset + extracted.text.length), verifyTail = true)
+                else TextBoundary(0)
             requested *= 2
         }
         return null

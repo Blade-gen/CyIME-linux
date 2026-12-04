@@ -11,7 +11,7 @@ import java.io.File
 object StrokeCellDictionary {
     const val NAME = "stroke_cells"
     /** 分词打词最多查四个字的词（cyime_stroke_phrase.lua 的 MAX_WORD_PHRASE）。 */
-    private val word = Regex("[㐀-䶿一-鿿]{2,4}")
+    private const val MAX_WORD_PHRASE = 4
     /** 个别字有两种笔顺，一个词最多记 4 种首笔编码。 */
     private const val MAX_CODES = 4
     /** 内置词表最低词频 1000；导入的词排在内置词后面。 */
@@ -90,7 +90,7 @@ object StrokeCellDictionary {
                 for (line in lines) {
                     if (!body) { body = line == "..."; continue }
                     val text = line.substringBefore('\t')
-                    if (!word.matches(text) || !seen.add(key(text))) continue
+                    if (!text.isDictionaryHanWord(max = MAX_WORD_PHRASE) || !seen.add(key(text))) continue
                     val codes = codes(text, firsts)
                     if (codes.isEmpty()) continue
                     codes.forEach { out.append(text).append('\t').append(it).append('\t').append(WEIGHT.toString()).append('\n') }

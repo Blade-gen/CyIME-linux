@@ -39,7 +39,7 @@
     <string name="item_dictionary_title">Dictionaries</string>
     <string name="item_dictionary_summary">My phrases, imported dictionaries, removed candidates, word lookup</string>
     <string name="item_prediction_title">Smart prediction</string>
-    <string name="item_prediction_summary">Basic prediction, personal learning and optional model boost</string>
+    <string name="item_prediction_summary">Chinese predictions, English completions and next-word suggestions</string>
     <string name="item_speech_title">Voice to text</string>
     <string name="item_speech_summary">Models, online voice, punctuation, corrections</string>
     <string name="item_handwriting_title">Handwriting</string>

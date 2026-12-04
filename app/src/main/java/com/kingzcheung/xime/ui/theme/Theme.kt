@@ -1,6 +1,7 @@
 package com.kingzcheung.xime.ui.theme
 
 import android.content.SharedPreferences
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +23,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.settings.SettingsPreferences
+
+internal val LocalSelectedCandidateWeight = androidx.compose.runtime.compositionLocalOf { FontWeight.Medium }
 
 private fun hclColor(hue: Float, chroma: Float, lightness: Float): Color {
     val s = (chroma / 100f).coerceIn(0f, 1f)
@@ -133,12 +136,16 @@ fun XimeTheme(
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
+    var emphasizeCandidate by remember(context) { mutableStateOf(SettingsPreferences.emphasizeSelectedCandidate(context)) }
     var currentThemeId by remember { mutableStateOf(themeId ?: SettingsPreferences.getKeyboardTheme(context)) }
     var configDarkThemeId by remember { mutableStateOf(KeysConfigHelper.loadThemeIdForMode(context, true)) }
 
     DisposableEffect(context, themeId) {
         val prefs = SettingsPreferences.getPrefsPublic(context)
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key == SettingsPreferences.KEY_EMPHASIZE_SELECTED_CANDIDATE) {
+                emphasizeCandidate = SettingsPreferences.emphasizeSelectedCandidate(context)
+            }
             if (key == "keyboard_theme" && themeId == null) {
                 currentThemeId = SettingsPreferences.getKeyboardTheme(context)
             }
@@ -173,6 +180,7 @@ fun XimeTheme(
     }
 
     CompositionLocalProvider(
+        LocalSelectedCandidateWeight provides (if (emphasizeCandidate) FontWeight.Medium else FontWeight.Normal),
         LocalKeyboardPalette provides resolveKeyboardPalette(effectiveThemeId, darkTheme),
         LocalDensity provides Density(
             density = LocalDensity.current.density,

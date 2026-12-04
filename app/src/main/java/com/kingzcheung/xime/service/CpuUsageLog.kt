@@ -1,6 +1,5 @@
 package com.kingzcheung.xime.service
 
-import android.app.ActivityManager
 import android.content.Context
 import android.os.Process
 import android.os.SystemClock
@@ -129,21 +128,42 @@ internal object CpuUsageLog {
         runCatching { Os.sysconf(OsConstants._SC_CLK_TCK) }.getOrDefault(100L).takeIf { it > 0 } ?: 100L
     }
 
+    private val childNames = listOf(":asr", ":inference", ":ocr")
+
+    private fun pidFile(context: Context, suffix: String) =
+        File(context.cacheDir, "cpu-" + suffix.drop(1) + ".pid")
+
+    fun registerChild(context: Context, processName: String) {
+        val suffix = childNames.firstOrNull { processName == context.packageName + it } ?: return
+        runCatching { pidFile(context, suffix).writeText(Process.myPid().toString()) }
+    }
+
+    /** Verify the registered PID still belongs to the same process before using its counters. */
+    internal fun childTicks(pid: Int, expectedName: String, read: (Int, String) -> String): Long? {
+        if (pid <= 0) return null
+        return runCatching {
+            if (read(pid, "cmdline").substringBefore('\u0000') == expectedName) {
+                parseStat(read(pid, "stat"))?.ticks
+            } else null
+        }.getOrNull()
+    }
+
     private fun snapshot(context: Context): Snapshot {
         val threads = HashMap<Int, ThreadTicks>()
         File("/proc/self/task").listFiles()?.forEach { dir ->
             val tid = dir.name.toIntOrNull() ?: return@forEach
             runCatching { parseStat(File(dir, "stat").readText()) }.getOrNull()?.let { threads[tid] = it }
         }
-        val myPid = Process.myPid()
         val others = HashMap<String, Pair<Int, Long>>()
-        runCatching {
-            context.getSystemService(ActivityManager::class.java)?.runningAppProcesses?.forEach { proc ->
-                if (proc.pid == myPid) return@forEach
-                val ticks = runCatching { parseStat(File("/proc/${proc.pid}/stat").readText())?.ticks }.getOrNull()
-                    ?: return@forEach
-                others[proc.processName.substringAfter(context.packageName).ifEmpty { proc.processName }] = proc.pid to ticks
-            }
+        for (suffix in childNames) {
+            val marker = pidFile(context, suffix)
+            if (!marker.exists()) continue
+            val pid = runCatching { marker.readText().toIntOrNull() }.getOrNull() ?: continue
+            if (runCatching { Os.stat("/proc/$pid").st_uid }.getOrNull() != Process.myUid()) continue
+            val ticks = childTicks(pid, context.packageName + suffix) { id, entry ->
+                File("/proc/$id/$entry").readText()
+            } ?: continue
+            others[suffix] = pid to ticks
         }
         return Snapshot(SystemClock.elapsedRealtime(), Process.getElapsedCpuTime(), threads, others)
     }

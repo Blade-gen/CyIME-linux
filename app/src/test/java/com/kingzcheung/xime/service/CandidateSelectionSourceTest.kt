@@ -5,6 +5,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CandidateSelectionSourceTest {
+    @Test fun supplementaryCharactersConsumeOneSyllableInT9() {
+        assertEquals(0, null.t9CandidateLength())
+        assertEquals(1, "𪚥".t9CandidateLength())
+        assertEquals(2, "𬜯村".t9CandidateLength())
+        assertEquals(2, "卡箍".t9CandidateLength())
+    }
+
     @Test fun tappingTheSameItemSurvivesUnrelatedCandidateUpdatesOnlyInTheSameRevision() {
         val before = CandidateState(candidates = listOf("你", "泥"), candidateComments = listOf("ni", "ni"),
             inputText = "ni", engineRevision = 7)

@@ -30,6 +30,7 @@
         "datetime_candidates": {"keyMs": 0.2, "memoryMb": 0, "estimated": true},
         "candidate_emoji": {"keyMs": 0.5, "memoryMb": 2, "estimated": true},
         "symbol_names": {"keyMs": 0.3, "memoryMb": 1, "estimated": true},
+        "chemical_formulas": {"keyMs": 0.1, "memoryMb": 0, "estimated": true},
         "greek_letters": {"keyMs": 0.2, "memoryMb": 0, "estimated": true},
         "smart_prediction": {"keyMs": 0.3, "memoryMb": 60, "estimated": true},
         "glass": {"keyMs": 2.0, "memoryMb": 12, "estimated": true, "idleCpuSecPerMin": 0.0},

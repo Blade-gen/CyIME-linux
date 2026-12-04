@@ -74,19 +74,30 @@ def slow_keys(rows, threshold_us=50_000):
     return len(slow), len(waited), len(faulted)
 
 
-def check_smoke(rows, words, rounds, layout, max_key_ms):
+def check_smoke(rows, words, rounds, layout, max_key_ms, interval_ms=None):
     """0 = within budget, 1 = observed stall, 2 = incomplete or mismatched capture."""
     expected = [length for word in words for length in range(1, len(word) + 1)] * rounds
     if len(rows) != len(expected):
         return 2, f"captured {len(rows)} of {len(expected)} expected keys"
     ordered = sorted(rows, key=lambda row: row["at"])
     previous_at = 0
+    gaps = []
     for index, (row, length) in enumerate(zip(ordered, expected), 1):
         if (row["layout"] != layout or row["len"] != length or row["trigger"] != "up"
                 or row["at"] <= previous_at or row.get("total", -1) <= 0
                 or row["dropped"] < 0 or row["dropped"] != ordered[0]["dropped"]):
             return 2, f"capture does not match the touch protocol at key {index} (expected {layout}, len={length})"
+        if length > 1:
+            gaps.append(row["at"] - previous_at)
         previous_at = row["at"]
+    if interval_ms is not None and gaps:
+        # The device reports whole milliseconds. Exclude pauses between distinct inputs.
+        actual = sum(gaps) / len(gaps)
+        off_pace = sum(abs(gap - interval_ms) > 1 for gap in gaps)
+        if off_pace:
+            return 2, (f"expected {interval_ms} ms between keys, measured mean={actual:.2f} "
+                       f"median={percentile(gaps, 50)} range={min(gaps)}..{max(gaps)} ms; "
+                       f"{off_pace}/{len(gaps)} intervals outside the 1 ms timestamp tolerance")
     times = [row["total"] for row in ordered]
     worst = max(times)
     index = times.index(worst)
@@ -102,12 +113,13 @@ def main():
     parser.add_argument("--json")
     parser.add_argument("--smoke-words", help="comma-separated key sequences as supplied to key_latency_drive.py")
     parser.add_argument("--rounds", type=int)
+    parser.add_argument("--interval", type=int, default=50, help="expected device key interval for a smoke run, in ms")
     parser.add_argument("--layout", help="expected layout ID in the probe, e.g. qwerty or t9")
     parser.add_argument("--max-key-ms", type=int, help="maximum touch-to-frame time for any key in this capture")
     args = parser.parse_args()
     smoke = any(x is not None for x in (args.smoke_words, args.rounds, args.layout, args.max_key_ms))
     if smoke and (not args.smoke_words or not all(args.smoke_words.split(",")) or not args.layout
-                  or not args.rounds or args.rounds < 1 or not args.max_key_ms or args.max_key_ms < 1):
+                  or not args.rounds or args.rounds < 1 or not args.max_key_ms or args.max_key_ms < 1 or args.interval < 1):
         parser.error("smoke requires --smoke-words, --layout and positive --rounds and --max-key-ms")
     try:
         rows = parse(args.log)
@@ -140,7 +152,7 @@ def main():
         with open(args.json, "w", encoding="utf-8") as out:
             json.dump(summary, out, ensure_ascii=False, indent=2)
     if smoke:
-        code, reason = check_smoke(rows, args.smoke_words.split(","), args.rounds, args.layout, args.max_key_ms)
+        code, reason = check_smoke(rows, args.smoke_words.split(","), args.rounds, args.layout, args.max_key_ms, args.interval)
         print(f"smoke={('within_budget', 'stall', 'invalid_capture')[code]} {reason}")
         return code
 

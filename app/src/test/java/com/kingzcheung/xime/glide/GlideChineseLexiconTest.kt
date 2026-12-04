@@ -81,6 +81,32 @@ class GlideChineseLexiconTest {
         assertTrue("too slow: $perWordMs ms", perWordMs < 50.0)
     }
 
+    @Test fun microsoftGlideUsesTheSemicolonKeyWithoutChangingLetterNeighbors() {
+        var neighbors = ""
+        val geometry = com.kingzcheung.xime.ui.keyboard.LetterGeometry({ neighbors = it }, glideSemicolon = true)
+        val ordinary = com.kingzcheung.xime.ui.keyboard.LetterGeometry({})
+        listOf("qwertyuiop", "asdfghjkl;", "zxcvbnm").forEachIndexed { row, letters ->
+            letters.forEachIndexed { col, c ->
+                val left = (col + (10 - letters.length) / 2f) * unit
+                val rect = androidx.compose.ui.geometry.Rect(left, row * height, left + unit, (row + 1) * height)
+                val label = if (c == ';') "；" else c.toString()
+                val before = neighbors
+                geometry.place(label, rect, c.toString())
+                ordinary.place(label, rect, c.toString())
+                if (c == ';') assertEquals(before, neighbors)
+            }
+        }
+        assertTrue(';' !in ordinary.snapshot())
+        val keyboard = GlideLexicon.keyboard(geometry.snapshot())
+        val decoder = GlideDecoder(keyboard, pinyinCodes(entries, DoublePinyinScheme.MICROSOFT),
+            syllables = glideSyllables(entries, DoublePinyinScheme.MICROSOFT))
+        for (code in listOf("j;ih", "q;kd")) {
+            val points = code.map { keyboard.centers.getValue(it) }
+            val result = decoder.decode(points.map { it.first }.toFloatArray(), points.map { it.second }.toFloatArray())
+            assertTrue(code in result.map { it.word })
+        }
+    }
+
     @Test fun commonDoublePinyinWordsComeFirst() {
         val decoder = GlideDecoder(GlideLexicon.keyboard(keys), pinyinCodes(entries, flypy))
         val missed = misses(decoder, words.map { word -> word.split(' ').joinToString("") { flypy.code(it)!! } })

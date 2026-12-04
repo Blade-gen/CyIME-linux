@@ -69,6 +69,37 @@ class SpeechLanguagesTest {
         assertNull(stored["selected_model_ja"])
     }
 
+    @Test fun installedJapaneseModelIsUsableEvenWhenLegacySenseVoiceIsMissing() {
+        val context = mock<Context>()
+        val prefs = mock<SharedPreferences>()
+        val stored = mutableMapOf("selected_model" to SpeechModelCatalog.SENSEVOICE)
+        whenever(context.filesDir).thenReturn(files.root)
+        whenever(context.getSharedPreferences(any(), any())).thenReturn(prefs)
+        whenever(prefs.contains(any())).thenAnswer { stored.containsKey(it.getArgument<String>(0)) }
+        whenever(prefs.getString(any(), anyOrNull())).thenAnswer { stored[it.getArgument<String>(0)] ?: it.getArgument<String?>(1) }
+        val manager = AsrModelManager(context)
+        val ja = InputLanguage.JAPANESE
+        fun install(id: String) {
+            val dir = File(files.root, "models/$id").apply { mkdirs() }
+            SpeechModelCatalog.models.single { it.id == id }.files.forEach { File(dir, it.name).writeText("fixture") }
+        }
+        install(SpeechModelCatalog.ZIPFORMER_JA)
+        assertEquals(SpeechModelCatalog.ZIPFORMER_JA, manager.selectionForLanguage(ja).mode)
+        install(SpeechModelCatalog.SENSEVOICE)
+        assertEquals(SpeechModelCatalog.SENSEVOICE, manager.selectionForLanguage(ja).mode)
+        stored["selected_model"] = SpeechModelCatalog.TWO_PASS
+        assertEquals(SpeechModelCatalog.ZIPFORMER_JA, manager.selectionForLanguage(ja).mode)
+        install(SpeechModelCatalog.ZIPFORMER_JA_INT8)
+        assertEquals(SpeechModelCatalog.ZIPFORMER_JA_INT8, manager.selectionForLanguage(ja).mode)
+        stored["selected_model_ja"] = SpeechModelCatalog.ZIPFORMER_JA
+        assertEquals(SpeechModelCatalog.ZIPFORMER_JA, manager.selectionForLanguage(ja).mode)
+        File(files.root, "models/${SpeechModelCatalog.ZIPFORMER_JA}/tokens.txt").writeText("")
+        val problem = assertThrows(IllegalStateException::class.java) { manager.selectionForLanguage(ja) }
+        assertTrue(problem.message!!.contains("日语轻量"))
+        assertTrue(SpeechStartProblems.opensSettings(problem.message!!))
+        verify(prefs, never()).edit()
+    }
+
     @Test fun primaryAndCorrectionMustBothSupportTheLanguage() {
         assertTrue(SpeechLanguages.supports(SpeechModelCatalog.ZIPFORMER_TWO_PASS, InputLanguage.CHINESE))
         assertFalse(SpeechLanguages.supports(SpeechModelCatalog.ZIPFORMER_TWO_PASS, InputLanguage.ENGLISH))

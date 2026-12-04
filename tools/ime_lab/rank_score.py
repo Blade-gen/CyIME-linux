@@ -1,4 +1,8 @@
-"""Rank-weighted candidate score shared by every candidate-quality evaluation.
+"""Rank-weighted candidate scores.
+
+For the fixed T9 replay and new model comparisons, use rank_score() and
+summarize_ranks() below (0–100, five ranks, decay 0.75). The historical CLI
+and evaluation board still use score() with their original parameters.
 
 A test item scores RATIO ** (rank - 1) when its target is the rank-th candidate and 0 beyond CUTOFF:
 with the default 0.5 / 4 that is 1, 0.5, 0.25, 0.125 for ranks 1-4 and 0 from rank 5 or when the target
@@ -16,12 +20,55 @@ Inputs (detected per file):
   rank_score.py compare BASE NEW [...]   paired per-group deltas and rank transitions; --list prints the
                                          ids whose rank changed (add --show-text only for public sets).
 """
+from __future__ import annotations
 
 import argparse
 import json
 import math
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from pathlib import Path
+
+
+RANK_DECAY = 0.75
+RANK_CUTOFF = 5
+
+
+def rank_score(rank: int | None, *, complete: bool = True) -> float | None:
+    """Score an observed 1-based rank. A missing rank is None or -1.
+
+    Use complete=False for partial captures such as a cropped candidate bar.
+    A known rank is usable, but absence from such a capture is unknown.
+    Only full top-five evidence (including an exhausted native list) proves a miss.
+    """
+    if rank is not None and (type(rank) is not int or rank == 0 or rank < -1):
+        raise ValueError("expected a positive 1-based rank, -1 or None")
+    if rank is None or rank == -1:
+        return 0.0 if complete else None
+    return 100.0 * RANK_DECAY ** (rank - 1) if rank <= RANK_CUTOFF else 0.0
+
+
+def summarize_ranks(ranks: Iterable[int | None], *, complete: bool = True) -> dict:
+    """Count exact ranks and cumulative hits. The mean excludes unknowns."""
+    counts = {str(i): 0 for i in range(1, RANK_CUTOFF + 1)}
+    counts.update({"6+": 0, "miss": 0})
+    total = 0.0
+    unknown = 0
+    for rank in ranks:
+        points = rank_score(rank, complete=complete)
+        if points is None:
+            unknown += 1
+            continue
+        bucket = "miss" if rank in (None, -1) else "6+" if rank > RANK_CUTOFF else str(rank)
+        counts[bucket] += 1
+        total += points
+    scored = sum(counts.values())
+    return {
+        "count": scored + unknown, "scored": scored, "unknown": unknown,
+        "top1": counts["1"], "top3": counts["1"] + counts["2"] + counts["3"],
+        "top5": scored - counts["6+"] - counts["miss"], "rank_counts": counts,
+        "weighted_score": total / scored if scored else None,
+    }
 
 
 SKIP_EMOJI = False  # --skip-emoji: rank among text candidates only (emoji filter output dropped)

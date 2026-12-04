@@ -315,8 +315,8 @@ def play(serial, text, host_window, ime_package):
     guard = (f"dumpsys window | grep mCurrentFocus | grep -q {host_window} && "
              f"settings get secure default_input_method | grep -q {ime_package} && "
              "dumpsys input_method | grep -q mInputShown=true || { echo NOGUARD; exit 0; }; ")
-    out = adb(serial, "shell", f"{guard}CLASSPATH={pcb.INJECT_DEX} app_process / Inject {pcb.REMOTE_SCRIPT} >/dev/null; "
-                               f"rm -f {pcb.REMOTE_SCRIPT}")
+    out = adb(serial, "shell", f"trap 'rm -f {pcb.REMOTE_SCRIPT}' EXIT; "
+                               f"{guard}CLASSPATH={pcb.INJECT_DEX} app_process / Inject {pcb.REMOTE_SCRIPT}")
     if "NOGUARD" in out:
         raise SystemExit(f"stopped: {host_window} is not in front with the keyboard under test up")
 
@@ -386,7 +386,7 @@ def main():
     parser.add_argument("--words", default=pcb.WORDS)
     parser.add_argument("--scheme", default="pinyin", choices=["pinyin", "flypy"])
     parser.add_argument("--rounds", type=int, default=6, help="typing rounds (6 ≈ 900 keys)")
-    parser.add_argument("--interval", type=int, default=160, help="ms between key downs (about 6 keys/s)")
+    parser.add_argument("--interval", type=int, default=50, help="ms between key downs")
     parser.add_argument("--hold", type=int, default=40)
     parser.add_argument("--idle", type=int, default=60, help="seconds for idle_shown and hidden_focused")
     parser.add_argument("--screen-off", type=int, default=0, help="seconds for screen_off (0 = skip)")

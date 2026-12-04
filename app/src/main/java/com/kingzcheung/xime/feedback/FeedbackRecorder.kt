@@ -35,6 +35,12 @@ object FeedbackRecorder {
     private const val TAG = "FeedbackRecorder"
 
     data class Live(val id: String, val mode: Recording.Mode, val startedAt: Long) {
+        fun atLimit(now: Long, bytes: Long): Boolean = when (mode) {
+            Recording.Mode.MANUAL -> bytes >= MANUAL_CAP || now - startedAt >= MAX_MANUAL_MS
+            Recording.Mode.ALWAYS -> now - startedAt >= MAX_ALWAYS_MS
+            Recording.Mode.CRASH -> true // 闪退快照不是可持续采样的录制。
+        }
+
         fun toJson(): String = JSONObject().put("id", id).put("mode", mode.id).put("start", startedAt).toString()
 
         companion object {
@@ -46,8 +52,9 @@ object FeedbackRecorder {
         }
     }
 
-    /** FileLogger 在热路径上只看这个。 */
-    @JvmField @Volatile var capturing: Boolean = false
+    /** 到上限仍保留本段供用户保存，但不再为它采样、脱敏或排队。新录制有独立 id。 */
+    @Volatile private var cappedId: String? = null
+    val capturing: Boolean get() = live?.let { it.id != cappedId } == true
 
     @Volatile var live: Live? = null
         private set
@@ -71,7 +78,6 @@ object FeedbackRecorder {
     private var out: BufferedWriter? = null
     private var outId: String? = null
     private var outBytes = 0L
-    private var capped = false
 
     fun liveDir(filesDir: File): File = File(filesDir, "feedback/live")
 
@@ -105,7 +111,6 @@ object FeedbackRecorder {
         val next = runCatching { File(d, MARKER).takeIf { it.isFile }?.readText() }.getOrNull()?.let(Live::parse)
         val was = live
         live = next
-        capturing = next != null
         if (next != null && !writerStarted) startWriter()
         if (next != null && next.id != was?.id) {
             enqueue(stamp(now) + " I/$TAG: 开始记录（${next.mode.label}） 进程=${processName()}\n")
@@ -115,7 +120,7 @@ object FeedbackRecorder {
 
     /** FileLogger 每一行都调（只在 [capturing] 时）。 */
     fun offer(level: Char, tag: String, message: String) {
-        if (live == null) return
+        if (!capturing) return
         val verbose = level == 'V' || level == 'D' || level == 'I'
         if (verbose && IncognitoState.active) {
             if (!sensitiveNoted) {
@@ -202,12 +207,14 @@ object FeedbackRecorder {
         if (outId != l.id || out == null) open(d, l)
         val w = out ?: return
         val now = System.currentTimeMillis()
-        if (l.mode == Recording.Mode.MANUAL) {
-            if (!capped && (outBytes > MANUAL_CAP || now - l.startedAt > MAX_MANUAL_MS)) {
-                capped = true
+        if (cappedId == l.id) return
+        if (l.atLimit(now, outBytes)) {
+            cappedId = l.id
+            if (l.mode == Recording.Mode.MANUAL) {
                 w.write(stamp(now) + " I/$TAG: 已经记满（2 小时或 8 MB），后面的不记了，回「问题反馈」点结束\n")
+                w.flush()
             }
-            if (capped) { w.flush(); return }
+            return
         }
         if (dropped > 0) { w.write(stamp(now) + " W/$TAG: 太快了，丢了 $dropped 行\n"); dropped = 0 }
         for (line in batch) { w.write(line); outBytes += line.length }
@@ -221,7 +228,6 @@ object FeedbackRecorder {
         out = BufferedWriter(OutputStreamWriter(FileOutputStream(f, true), Charsets.UTF_8))
         outId = l.id
         outBytes = f.length()
-        capped = false
     }
 
     private fun rotate(d: File, l: Live) {

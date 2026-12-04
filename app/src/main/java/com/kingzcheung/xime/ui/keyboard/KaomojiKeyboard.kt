@@ -44,15 +44,18 @@ internal fun KaomojiKeyboard(onSelect: (String) -> Unit, modifier: Modifier = Mo
 ) {
     val context = LocalContext.current
     var recent by remember { mutableStateOf(RecentUsageStore.get(context, RecentUsageStore.KEY_RECENT_KAOMOJI)) }
-    // Same as the emoji panel: page 0 is 最近, page i + 1 is category i, in tab order;
-    // swiping the grid left/right moves between categories and the tab strip follows.
+    // 「我的」放在「最近」左边，保留「最近」和所有内置分类之间原来的滑动顺序及默认页。
+    val personalPage = 0
+    val recentPage = 1
+    val firstCategory = 2
     val categories = KaomojiData.categories
     // 打开时回到上次看的那一页（11-29，和表情面板一样）；没记过时有记录就停在「最近」，没有记录才去第一个分类。
-    val pageKeys = remember(categories) { listOf(ExpressionPanelMemory.KAOMOJI_RECENT) + categories.map { it.name } }
+    val pageKeys = remember(categories) { listOf("personal", ExpressionPanelMemory.KAOMOJI_RECENT) + categories.map { it.name } }
     val initialPage = remember {
-        ExpressionPanelMemory.indexOf(pageKeys, ExpressionPanelMemory.kaomojiPage(context)) ?: if (recent.isEmpty()) 1 else 0
+        ExpressionPanelMemory.indexOf(pageKeys, ExpressionPanelMemory.kaomojiPage(context))
+            ?: if (recent.isEmpty()) firstCategory else recentPage
     }
-    val pager = rememberPagerState(initialPage = initialPage, pageCount = { categories.size + 1 })
+    val pager = rememberPagerState(initialPage = initialPage, pageCount = { pageKeys.size })
     LaunchedEffect(pager.settledPage) {
         pageKeys.getOrNull(pager.settledPage)?.let { ExpressionPanelMemory.setKaomojiPage(context, it) }
     }
@@ -65,7 +68,14 @@ internal fun KaomojiKeyboard(onSelect: (String) -> Unit, modifier: Modifier = Mo
     }
     // 在「最近」页上点时不立刻重排，离开这一页再刷新（和表情面板一样）。
     LaunchedEffect(pager.settledPage) {
-        if (pager.settledPage != 0) recent = RecentUsageStore.get(context, RecentUsageStore.KEY_RECENT_KAOMOJI)
+        if (pager.settledPage != recentPage) recent = RecentUsageStore.get(context, RecentUsageStore.KEY_RECENT_KAOMOJI)
+    }
+    val pick: (String) -> Unit = { face ->
+        val updated = RecentUsageStore.record(context, RecentUsageStore.KEY_RECENT_KAOMOJI, face)
+        if (pager.settledPage != recentPage) recent = updated
+        if (picked.size >= 32) picked.removeFirst()
+        picked.addLast(face)
+        onSelect(face)
     }
     Column(modifier.fillMaxSize()) {
         ExpressionPanelBar(textColor, { picked.clear(); onSelect("delete") }, leadingTabs,
@@ -77,19 +87,30 @@ internal fun KaomojiKeyboard(onSelect: (String) -> Unit, modifier: Modifier = Mo
             LazyRow(Modifier.weight(1f).wheelPages(pager).testTag("kaomoji-categories"), state = tabs,
                 horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 item {
-                    ExpressionTab("最近", pager.currentPage == 0, textColor, accentColor, Modifier.testTag("kaomoji-recent")) {
-                        onCategoryFeedback?.invoke(); scope.launch { pager.animateScrollToPage(0) }
+                    ExpressionTab("我的", pager.currentPage == personalPage, textColor, accentColor, Modifier.testTag("kaomoji-personal")) {
+                        onCategoryFeedback?.invoke(); scope.launch { pager.animateScrollToPage(personalPage) }
+                    }
+                }
+                item {
+                    ExpressionTab("最近", pager.currentPage == recentPage, textColor, accentColor, Modifier.testTag("kaomoji-recent")) {
+                        onCategoryFeedback?.invoke(); scope.launch { pager.animateScrollToPage(recentPage) }
                     }
                 }
                 itemsIndexed(categories) { index, item ->
-                    ExpressionTab(item.name, pager.currentPage == index + 1, textColor, accentColor, Modifier.testTag("kaomoji-category:$index")) {
-                        onCategoryFeedback?.invoke(); scope.launch { pager.animateScrollToPage(index + 1) }
+                    ExpressionTab(item.name, pager.currentPage == index + firstCategory, textColor, accentColor, Modifier.testTag("kaomoji-category:$index")) {
+                        onCategoryFeedback?.invoke(); scope.launch { pager.animateScrollToPage(index + firstCategory) }
                     }
                 }
             }
         }
         HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth().testTag("kaomoji-pages")) { page ->
-        val faces = if (page == 0) recent else categories[page - 1].faces
+        if (page == personalPage) {
+            PersonalKaomojiPage(textColor, accentColor, pick, onCategoryFeedback) {
+                recent = RecentUsageStore.get(context, RecentUsageStore.KEY_RECENT_KAOMOJI)
+            }
+            return@HorizontalPager
+        }
+        val faces = if (page == recentPage) recent else categories[page - firstCategory].faces
         if (faces.isEmpty()) PanelEmptyHint("暂无颜文字记录", textColor, Modifier.fillMaxSize())
         else BoxWithConstraints(Modifier.fillMaxSize()) {
             // Long faces span several cells instead of wrapping onto a second line.
@@ -112,11 +133,7 @@ internal fun KaomojiKeyboard(onSelect: (String) -> Unit, modifier: Modifier = Mo
             }) { face ->
                 Box(Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(RoundedCornerShape(KeyShapes.current.radius(8.dp)))
                     .background(textColor.copy(alpha = .08f)).testTag("kaomoji:$face").clickable {
-                        val updated = RecentUsageStore.record(context, RecentUsageStore.KEY_RECENT_KAOMOJI, face)
-                        if (pager.settledPage != 0) recent = updated
-                        if (picked.size >= 32) picked.removeFirst()
-                        picked.addLast(face)
-                        onSelect(face)
+                        pick(face)
                     }.padding(horizontal = 6.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
                     Text(face, color = textColor, fontSize = 16.sp, lineHeight = 22.sp, textAlign = TextAlign.Center)
                 }

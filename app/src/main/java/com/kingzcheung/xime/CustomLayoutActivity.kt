@@ -26,6 +26,12 @@ import com.kingzcheung.xime.ui.i18n.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import com.kingzcheung.xime.ui.keyboard.ShiftKeyIcons
+import androidx.compose.material.icons.automirrored.filled.Backspace
+import com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences
+import com.kingzcheung.xime.ui.keyboard.letterKeySpan
+import com.kingzcheung.xime.ui.keyboard.letterKeyboardFrame
+import com.kingzcheung.xime.ui.keyboard.resolvedQwertyStagger
 import androidx.compose.material.icons.filled.MoreVert
 import com.kingzcheung.xime.ui.settings.DictionaryEmptyLine
 import com.kingzcheung.xime.ui.settings.SettingsListRow
@@ -115,6 +121,8 @@ internal fun CustomLayoutManager(themeId: String, dark: Boolean, createNew: Bool
     var deleteId by remember { mutableStateOf<String?>(null) }
     var discard by remember { mutableStateOf(false) }
     var symbols by rememberSaveable { mutableStateOf(editSymbols) }
+    // 首次读取期间旋转也要继续新建。恢复已有草稿时，不能再用空白布局覆盖它。
+    var pendingCreate by rememberSaveable { mutableStateOf(createNew) }
     if (symbols) {
         com.kingzcheung.xime.ui.settings.QwertySymbolEditor(
             onBack = { if (editSymbols) close() else symbols = false }, initialTarget = symbolTarget)
@@ -135,7 +143,12 @@ internal fun CustomLayoutManager(themeId: String, dark: Boolean, createNew: Bool
     BackHandler { back() }
     LaunchedEffect(Unit) {
         runCatching { withContext(Dispatchers.IO) { CustomKeyboardLayouts.load(context) } }
-            .onSuccess { layouts = it; if (createNew) edit(CustomKeyboardLayout.fresh()) }.onFailure { message = "无法读取布局：${it.message}" }
+            .onSuccess {
+                layouts = it
+                if (pendingCreate && id == null) edit(CustomKeyboardLayout.fresh())
+                pendingCreate = false
+            }
+            .onFailure { message = "无法读取布局：${it.message}" }
     }
     DisposableEffect(context) {
         val prefs = SettingsPreferences.getPrefsPublic(context)
@@ -184,7 +197,7 @@ internal fun CustomLayoutManager(themeId: String, dark: Boolean, createNew: Bool
                         onDelete = { deleteId = layout.id })
                 }
             }
-            SettingsNote("按键布局：调整字母排列，保留词库和功能键；中文启用的字母布局，英文和日文罗马字也能选。")
+            SettingsNote("可调整字母排列和键宽，保留原词库。中文启用的字母布局也能用于英文和日文罗马字。")
             if (message.isNotBlank()) SettingsNote(message)
         }
     } else {
@@ -197,12 +210,20 @@ internal fun CustomLayoutManager(themeId: String, dark: Boolean, createNew: Bool
             val layout = draft()
             SettingsSection(title = "按键排列") {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("长按0.3秒，拖到另一按键后松手交换。点选一个单键，可与右侧单键合并；合并键可拆回。", style = MaterialTheme.typography.bodySmall)
+            Text("长按字母键 0.3 秒后拖动换位。点按可调宽、合并或拆分。", style = MaterialTheme.typography.bodySmall)
             if (layout.mergedGroups.isNotEmpty()) Text("左滑输入合并键的前一个字母，右滑输入后一个字母，可在「按键与手势」里关闭。",
                 style = MaterialTheme.typography.bodySmall)
-            Text("点选按键后可以调整宽度。单字母键默认为 1 格，合并键默认为 2 格，调宽后同排其他按键会相应缩窄。",
+            Text("调宽后，同排其他键会缩窄。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            CustomLayoutGrid(layout, selected, !busy, themeId, dark, { selected = it }, { from, to ->
+            val prefs = rememberKeyboardInputPreferences()
+            var autoShift by remember { mutableFloatStateOf(1.5f) }
+            var autoDelete by remember { mutableFloatStateOf(1.5f) }
+            if (!layout.honeycomb) Text("Shift 和退格可单独调宽，默认跟随方案和屏宽。",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            CustomLayoutGrid(layout, selected, !busy, themeId, dark, prefs, { shift, delete ->
+                autoShift = shift
+                autoDelete = delete
+            }, { selected = it }, { from, to ->
                 val changed = layout.swap(from, to)
                 if (changed == layout && from != to) message = "跨行交换需要相同宽度；请先拆分合并键。"
                 update(changed)
@@ -219,23 +240,30 @@ internal fun CustomLayoutManager(themeId: String, dark: Boolean, createNew: Bool
                     enabled = !busy && selected?.length == 2) { Text("拆分") }
                 TextButton(onClick = { update(layout.copy(rows = listOf("qwertyuiop", "asdfghjkl_", "zxcvbnm").map { it.map(Char::toString) }, widths = emptyMap())); selected = null }, enabled = !busy) { Text("恢复原位") }
             }
-            val adjusting = selected?.takeIf { key -> key != CustomKeyboardLayout.EMPTY_SLOT && layout.rows.any { key in it } }
+            val adjusting = selected?.takeIf { key -> key != CustomKeyboardLayout.EMPTY_SLOT && (layout.supportsSideKey(key) || layout.rows.any { key in it }) }
             if (adjusting != null) {
+                val side = layout.supportsSideKey(adjusting)
+                val min = if (side) CustomKeyboardLayout.MIN_SIDE_WIDTH else CustomKeyboardLayout.MIN_WIDTH
+                val value = layout.widths[adjusting] ?: when (adjusting) {
+                    CustomKeyboardLayout.SHIFT -> autoShift
+                    CustomKeyboardLayout.DELETE -> autoDelete
+                    else -> adjusting.length.toFloat()
+                }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("「${adjusting.uppercase()}」键宽", modifier = Modifier.weight(1f))
-                    Text("${"%.1f".format(layout.widthOf(adjusting))} 格", style = MaterialTheme.typography.labelLarge)
+                    Text("「${layoutKeyName(adjusting)}」键宽", modifier = Modifier.weight(1f))
+                    Text(if (side && adjusting !in layout.widths) "自动" else "${"%.1f".format(value)} 格", style = MaterialTheme.typography.labelLarge)
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("窄", style = MaterialTheme.typography.labelSmall)
                     Slider(
-                        value = layout.widthOf(adjusting).coerceIn(CustomKeyboardLayout.MIN_WIDTH, CustomKeyboardLayout.MAX_WIDTH),
+                        value = value.coerceIn(min, CustomKeyboardLayout.MAX_WIDTH),
                         onValueChange = { update(layout.withWidth(adjusting, it)) },
-                        valueRange = CustomKeyboardLayout.MIN_WIDTH..CustomKeyboardLayout.MAX_WIDTH,
-                        steps = 24, enabled = !busy,
+                        valueRange = min..CustomKeyboardLayout.MAX_WIDTH,
+                        steps = ((CustomKeyboardLayout.MAX_WIDTH - min) * 10).roundToInt() - 1, enabled = !busy,
                         modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
                     Text("宽", style = MaterialTheme.typography.labelSmall)
-                    TextButton(onClick = { update(layout.withWidth(adjusting, adjusting.length.toFloat())) },
-                        enabled = !busy && layout.widthOf(adjusting) != adjusting.length.toFloat()) { Text("默认") }
+                    TextButton(onClick = { update(layout.copy(widths = layout.widths - adjusting)) },
+                        enabled = !busy && adjusting in layout.widths) { Text("默认") }
                 }
             }
             }
@@ -301,10 +329,17 @@ private fun CustomLayoutRow(layout: CustomKeyboardLayout, enabled: Boolean,
 }
 
 // 编辑器里一个按键的位置和实际宽度；单独调过宽度的键在网格里也是那个宽窄。
+private fun layoutKeyName(key: String) = when (key) {
+    CustomKeyboardLayout.SHIFT -> "Shift"
+    CustomKeyboardLayout.DELETE -> "退格"
+    else -> key.uppercase()
+}
+
 private data class LayoutKeyPlacement(val key: String, val x: Dp, val y: Dp, val width: Dp)
 
 @Composable
 private fun CustomLayoutGrid(layout: CustomKeyboardLayout, selected: String?, enabled: Boolean, theme: String, dark: Boolean,
+    prefs: com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences, onDefaults: (Float, Float) -> Unit,
     onSelect: (String) -> Unit, onSwap: (String, String) -> Unit) {
     val accent = com.kingzcheung.xime.ui.theme.KeyboardThemes.getPrimaryColor(theme, dark)
     val keyBackground = com.kingzcheung.xime.ui.theme.KeyboardThemes.getKeyBackgroundColor(theme, dark)
@@ -323,19 +358,36 @@ private fun CustomLayoutGrid(layout: CustomKeyboardLayout, selected: String?, en
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             BoxWithConstraints(Modifier.fillMaxWidth().height(186.dp).onGloballyPositioned { origin = it.boundsInRoot().topLeft }) {
                 val slot = (maxWidth - 27.dp) / 10
+                val pitch = slot + 3.dp
+                val frame = letterKeyboardFrame(layout.typingRows())
+                val stagger = resolvedQwertyStagger(prefs.qwertyStagger, prefs.qwertyStaggerCustom, pitch.value, null)
+                val geometry = frame?.geometry(pitch.value, stagger)
+                if (geometry != null) SideEffect { onDefaults(geometry.outerKeyWeight, geometry.deleteKeyWeight) }
                 val positions = layout.rows.flatMapIndexed { rowIndex, row ->
-                    val widths = layout.rowWidths(row)
-                    var column = (10 - row.sumOf { it.length }) / 2f
-                    row.mapIndexed { index, key ->
-                        val x = (slot + 3.dp) * column
-                        column += widths[index]
-                        LayoutKeyPlacement(key, x, 64.dp * rowIndex,
-                            slot * widths[index] + 3.dp * (key.length - 1))
+                    val bottom = geometry?.takeIf { rowIndex == 2 }
+                    val shift = bottom?.let { layout.sideWidth(CustomKeyboardLayout.SHIFT) ?: it.outerKeyWeight } ?: 0f
+                    val delete = bottom?.let { layout.sideWidth(CustomKeyboardLayout.DELETE) ?: it.deleteKeyWeight } ?: 0f
+                    val letters = bottom?.bottomLetterWeight ?: row.sumOf { it.length }.toFloat()
+                    val scale = if (bottom != null) 10f / (shift + letters + delete) else 1f
+                    val spans = row.map { layout.widths[it] ?: letterKeySpan(it, true, prefs.evenMergedKeys) }
+                    val perSpan = letters / spans.sum().coerceAtLeast(.001f)
+                    var column = if (bottom == null) (10 - letters) / 2f else 0f
+                    buildList<LayoutKeyPlacement> {
+                        fun place(key: String, units: Float) {
+                            val width = units * scale
+                            add(LayoutKeyPlacement(key, pitch * column, 64.dp * rowIndex,
+                                (pitch * width - 3.dp).coerceAtLeast(1.dp)))
+                            column += width
+                        }
+                        if (bottom != null) place(CustomKeyboardLayout.SHIFT, shift)
+                        row.forEachIndexed { index, key -> place(key, spans[index] * perSpan) }
+                        if (bottom != null) place(CustomKeyboardLayout.DELETE, delete)
                     }
                 }
                 positions.forEach { placement ->
                     val letter = placement.key
                     key(letter) {
+                        val side = layout.supportsSideKey(letter)
                         val isDragging = dragging == letter
                         val position by animateOffsetAsState(
                             if (isDragging) pointer - origin - anchor else with(density) { Offset(placement.x.toPx(), placement.y.toPx()) },
@@ -356,11 +408,11 @@ private fun CustomLayoutGrid(layout: CustomKeyboardLayout, selected: String?, en
                                 }
                                 .width(placement.width).height(58.dp)
                                 .zIndex(if (isDragging) 1f else 0f).graphicsLayer { scaleX = scale; scaleY = scale }
-                                .semantics { contentDescription = if (letter == CustomKeyboardLayout.EMPTY_SLOT) "备用空位，长按拖动" else "按键${letter.uppercase()}，长按拖动" }
+                                .semantics { contentDescription = if (side) "${layoutKeyName(letter)}，点按调宽" else if (letter == CustomKeyboardLayout.EMPTY_SLOT) "备用空位，长按拖动" else "按键${letter.uppercase()}，长按拖动" }
                                 .onGloballyPositioned { bounds[letter] = it.boundsInRoot() }
                                 .clickable(enabled) { onSelect(letter) }
                                 .pointerInput(letter, enabled, layout.rows) {
-                                    if (enabled) detectDragGesturesAfterLongPress(
+                                    if (enabled && !side) detectDragGesturesAfterLongPress(
                                         onDragStart = { local -> anchor = local; pointer = (bounds[letter]?.topLeft ?: Offset.Zero) + local; dragging = letter },
                                         onDragEnd = { target?.let { currentSwap(letter, it) }; dragging = null; target = null },
                                         onDragCancel = { dragging = null; target = null },
@@ -368,8 +420,10 @@ private fun CustomLayoutGrid(layout: CustomKeyboardLayout, selected: String?, en
                                             target = bounds.entries.firstOrNull { it.key != letter && it.key in layout.rows.flatten() && it.value.contains(pointer) }?.key })
                                 }) {
                             Box(contentAlignment = Alignment.Center) {
-                                Text(com.kingzcheung.xime.ui.keyboard.customLayoutLabel(layout, if (letter == CustomKeyboardLayout.EMPTY_SLOT) "空位" else letter.uppercase(), colors.first, accent, keyForeground),
-                                    fontSize = if (letter.length == 1) 19.sp else 17.sp, modifier = Modifier.padding(2.dp), maxLines = 1)
+                                if (side) Icon(
+                                    if (letter == CustomKeyboardLayout.SHIFT) ShiftKeyIcons.Off else Icons.AutoMirrored.Filled.Backspace,
+                                    contentDescription = null, modifier = Modifier.padding(3.dp).size(20.dp), tint = keyForeground)
+                                else LayoutKeyLabel(layout, letter, placement.width, colors, accent, keyForeground)
                             }
                         }
                     }
@@ -380,12 +434,33 @@ private fun CustomLayoutGrid(layout: CustomKeyboardLayout, selected: String?, en
     }
 }
 
+@Composable
+private fun LayoutKeyLabel(layout: CustomKeyboardLayout, letter: String, width: Dp,
+    colors: Pair<androidx.compose.ui.graphics.Color, androidx.compose.ui.graphics.Color>,
+    accent: androidx.compose.ui.graphics.Color, keyForeground: androidx.compose.ui.graphics.Color) {
+    val density = LocalDensity.current
+    val label = if (letter == CustomKeyboardLayout.EMPTY_SLOT) "空位" else letter.uppercase()
+    // 单字符被裁也不会换行，直接按键帽内宽设字号；双字符按排版结果缩小。
+    val fontSize = if (label.length == 1) with(density) {
+        (width - 3.dp).toSp().value.coerceIn(3f, 19f).sp
+    } else 17.sp
+    androidx.compose.foundation.text.BasicText(
+        com.kingzcheung.xime.ui.keyboard.customLayoutLabel(layout, label, colors.first, accent, keyForeground),
+        style = LocalTextStyle.current.copy(color = colors.second, fontSize = fontSize),
+        autoSize = if (label.length == 1) null else androidx.compose.foundation.text.TextAutoSize.StepBased(
+            minFontSize = 3.sp, maxFontSize = 17.sp, stepSize = 1.sp),
+        modifier = Modifier.padding(horizontal = 1.dp), maxLines = 1)
+}
+
 /** 编辑器里的键宽明细：以 `键=格数` 用分号连接，能直接放进 rememberSaveable。 */
 private fun encodeWidths(widths: Map<String, Float>): String =
     widths.entries.joinToString(";") { "${it.key}=${it.value}" }
 
+// 旧草稿中「;=1.5」的分号是键名，只有后面不跟等号的分号才分隔条目。
+private val widthEntrySeparator = Regex(";(?!=)")
+
 private fun decodeWidths(text: String): Map<String, Float> = buildMap {
-    text.split(';').forEach { entry ->
+    text.split(widthEntrySeparator).forEach { entry ->
         val at = entry.indexOf('=')
         if (at <= 0) return@forEach
         entry.substring(at + 1).toFloatOrNull()?.let { put(entry.substring(0, at), it) }

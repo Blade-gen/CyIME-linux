@@ -5,7 +5,7 @@ package com.kingzcheung.xime.plugin.core.lua
  *
  * 权限门禁：仅当插件 manifest 声明 `capabilities.offline_translate: true` 时注入，未声明 `host.translate` 不存在。
  * 宿主只提供「查状态、下载模型、翻一段字」原语；什么时候用离线、什么时候用接口由插件决定。
- * 语言用两个字母的代码（zh、en）；没有的方向 [status] 返回 [STATE_UNSUPPORTED]。
+ * 语言用两个字母的代码（zh、en、ja）；没有的方向 [status] 返回 [STATE_UNSUPPORTED]。
  */
 interface OfflineTranslateHostApi {
 

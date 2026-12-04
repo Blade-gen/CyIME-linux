@@ -193,6 +193,17 @@ class KeyboardInputPreferencesTest {
         assertEquals(false, KeyboardInputPreferences.read(context).greekLetters)
     }
 
+    @Test fun `chemical formula candidates are off by default and persist`() {
+        assertEquals(false, KeyboardInputPreferences().chemicalFormulas)
+        assertEquals(false, KeyboardInputPreferences.read(context).chemicalFormulas)
+        KeyboardInputPreferences.read(context).copy(chemicalFormulas = true).save(context)
+        assertEquals(true, values[KeyboardInputPreferences.CHEMICAL_FORMULAS_KEY])
+        assertEquals(true, KeyboardInputPreferences.read(context).chemicalFormulas)
+        KeyboardInputPreferences.read(context).copy(chemicalFormulas = false).save(context)
+        assertEquals(false, KeyboardInputPreferences.read(context).chemicalFormulas)
+        assertTrue(KeyboardInputPreferences.CHEMICAL_FORMULAS_KEY in KeyboardInputPreferences.watchedKeys)
+    }
+
     @Test fun `bottom lift cursor is off by default and persists without touching the cursor gesture choice`() {
         val before = KeyboardInputPreferences.read(context)
         assertEquals(false, before.bottomLiftCursor)

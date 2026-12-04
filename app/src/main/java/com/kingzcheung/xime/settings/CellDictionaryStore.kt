@@ -27,6 +27,8 @@ data class InstalledCellDictionary(
     val readingsChecked: Boolean = false,
     /** 导入时留了 Rime 词典自己的权重（#773）。之前导入的同一个文件再导入一次会重新转换，不再用权重全是 100 的旧结果。 */
     val weightsKept: Boolean = false,
+    /** 旧转换器即使标了 weightsKept，也可能把带注释或尾空格的 Rime 表头误读为普通文本。 */
+    val weightFormat: Int = 0,
 )
 
 @Serializable
@@ -40,14 +42,18 @@ data class CellDictionaryState(
     val appliedEnglish: Boolean = false,
     val downloadedWordRevision: Int = 0,
     val appliedWordRevision: Int = 0,
+    /** 原文件的哈希不变，重新转换后的词频已经变了。保留已应用的 ID，等待显式部署。 */
+    val reimportPending: Boolean = false,
 ) {
-    val pending: Boolean get() = selected != applied || selectedEnglish != appliedEnglish ||
+    val pending: Boolean get() = reimportPending || selected != applied || selectedEnglish != appliedEnglish ||
         downloadedWordRevision != appliedWordRevision
 }
 
 /** Downloaded data stays outside Rime until explicitly applied. Never edits learned user dictionaries. */
 class CellDictionaryStore(val directory: File) {
     companion object {
+        // v3 restores Frost Fcitx5 frequencies and readings previously lost to scientific notation.
+        private const val WEIGHT_FORMAT = 3
         private val lock = Any()
         @Volatile private var englishIndex: Pair<File, List<String>>? = null
         private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
@@ -138,13 +144,13 @@ class CellDictionaryStore(val directory: File) {
     fun englishWords(id: String): List<String> = englishFile(id).takeIf { it.isFile }?.readLines()
         ?.filter { it.isNotBlank() }.orEmpty()
 
-    /** Only applied dictionaries feed the independent English keyboard. Sort once, then binary-search per key. */
+    /** Only applied dictionaries feed the independent English keyboard (not gated by the Chinese-keyboard English switch). Sort once, then binary-search per key. */
     fun englishCompletions(prefix: String, limit: Int): List<String> {
         if (prefix.isEmpty() || limit <= 0) return emptyList()
         val words = englishIndex?.takeIf { it.first == directory }?.second ?: synchronized(lock) {
             englishIndex?.takeIf { it.first == directory }?.second ?: read().let { state ->
-                val active = if (state.appliedEnglish) state.applied.sorted().flatMap(::englishWords)
-                    .distinctBy { it.lowercase() }.sortedWith(String.CASE_INSENSITIVE_ORDER) else emptyList()
+                val active = state.applied.sorted().flatMap(::englishWords)
+                    .distinctBy { it.lowercase() }.sortedWith(String.CASE_INSENSITIVE_ORDER)
                 englishIndex = directory to active
                 active
             }
@@ -244,7 +250,8 @@ class CellDictionaryStore(val directory: File) {
         val id = "local_${hash.take(24)}"
         // 1.15 导入时跳过了没写拼音的行：现在能注音了，同一个文件再导入就重新转换一次。
         fun reusable(it: InstalledCellDictionary) = dictionaryFile(id).isFile &&
-            it.weightsKept && (annotator == null || it.readingsChecked || it.skipped == 0)
+            it.weightsKept && it.weightFormat >= WEIGHT_FORMAT &&
+            (annotator == null || it.readingsChecked || it.skipped == 0)
         read().installed.firstOrNull { it.id == id }?.let { if (reusable(it)) return it }
         val converted = File.createTempFile(".import-", ".tmp", directory)
         val strokeWords = File.createTempFile(".import-", ".tmp", directory)
@@ -260,7 +267,10 @@ class CellDictionaryStore(val directory: File) {
                 old.installed.firstOrNull { it.id == id }?.let { if (reusable(it)) return@synchronized it }
                 val entry = InstalledCellDictionary(id, "本地词库", "本地导入", summary.count, summary.skipped, "", hash,
                     summary.english.size, summary.stroke, summary.annotated, summary.known, annotator != null,
-                    weightsKept = true)
+                    weightsKept = true, weightFormat = WEIGHT_FORMAT)
+                val previous = dictionaryFile(id)
+                val reimportPending = old.reimportPending || (id in old.applied &&
+                    (!previous.isFile || previous.length() != converted.length() || !sameBytes(previous, converted)))
                 Files.move(converted.toPath(), dictionaryFile(id).toPath(), StandardCopyOption.REPLACE_EXISTING,
                     StandardCopyOption.ATOMIC_MOVE)
                 if (summary.stroke == 0) strokeWordsFile(id).delete()
@@ -268,7 +278,8 @@ class CellDictionaryStore(val directory: File) {
                     StandardCopyOption.ATOMIC_MOVE)
                 if (summary.english.isEmpty()) englishFile(id).delete()
                 else writeAtomic(englishFile(id), summary.english.joinToString("\n", postfix = "\n"))
-                save(old.copy(installed = old.installed.filterNot { it.id == id } + entry))
+                save(old.copy(installed = old.installed.filterNot { it.id == id } + entry,
+                    reimportPending = reimportPending))
                 entry
             }
         } finally { converted.delete(); strokeWords.delete() }
@@ -322,7 +333,9 @@ class CellDictionaryStore(val directory: File) {
     fun markApplied(ids: Set<String>, english: Boolean? = null, wordRevision: Int? = null) = synchronized(lock) {
         val old = read()
         require(ids.all { id -> old.installed.any { it.id == id } })
+        // 只有 activate 部署成功会传入词表版本。启动时单独恢复英文开关不能清掉重新导入的标记。
         save(old.copy(applied = ids, appliedEnglish = english ?: old.appliedEnglish,
+            reimportPending = old.reimportPending && wordRevision == null,
             appliedWordRevision = wordRevision ?: old.appliedWordRevision)) // preserve any newer user selection
     }
 

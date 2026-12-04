@@ -11,14 +11,32 @@ package com.kingzcheung.xime.rime
 internal class RejectedCommit {
     private var pending: String? = null
     private var deleted = 0
+    private var pairs: EditedPairs? = null
+
+    @Synchronized fun rememberPairs(value: EditedPairs) {
+        if (pending == value.sentence) pairs = value
+    }
+
+    @Synchronized fun takePairUndo(word: String): String {
+        val match = pairs
+        pairs = null
+        if (match?.sentence != word) return ""
+        return match.rows.joinToString("") { "\n" + it.substringBefore('\t') + "\t1" }
+    }
 
     /** Rime 刚交出一段上屏文字；[learned] 为 false（无痕）时这次本来就没学，不跟踪。 */
     @Synchronized fun committed(text: String, learned: Boolean) {
+        pairs = null
         pending = text.takeIf { learned && hasHan(it) }
         deleted = 0
     }
 
     @Synchronized fun clear() {
+        pairs = null
+        finishTracking()
+    }
+
+    private fun finishTracking() {
         pending = null
         deleted = 0
     }
@@ -36,7 +54,7 @@ internal class RejectedCommit {
         }
         deleted += Character.charCount(Character.codePointBefore(left, left.length))
         if (deleted < text.length) return null
-        clear()
+        finishTracking()
         return learnedWord(text)
     }
 
@@ -44,8 +62,11 @@ internal class RejectedCommit {
     @Synchronized fun beforeClear(textBeforeCursor: CharSequence?): String? {
         val text = pending ?: return null
         val left = text.substring(0, text.length - deleted)
-        clear()
-        if (textBeforeCursor == null || !textBeforeCursor.endsWith(left)) return null
+        if (textBeforeCursor == null || !textBeforeCursor.endsWith(left)) {
+            clear()
+            return null
+        }
+        finishTracking()
         return learnedWord(text)
     }
 

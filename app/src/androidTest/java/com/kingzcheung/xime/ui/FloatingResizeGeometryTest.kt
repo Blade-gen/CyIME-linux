@@ -82,7 +82,7 @@ class FloatingResizeGeometryTest {
             CompositionLocalProvider(LocalDensity provides Density(1f)) {
                 MaterialTheme {
                     Box(Modifier.size(640.dp, 600.dp).testTag("root")) {
-                        FloatingKeyboardContainer(floating, 0.5f, 1f, 0.5f, x, y, 48, 700, 220, Color.Black,
+                        FloatingKeyboardContainer(floating, 0.5f, 1f, 0.5f, x, y, 48, 700, 220, backgroundColor = Color.Black,
                             onDrag = { a, b -> x += a.toInt(); y += b.toInt(); dx++ }, onDragEnd = {}) {
                             KeyboardResizeOverlay(288, 288, 0, floating,
                                 onHeightChange = {}, onBottomPaddingChange = {}, onOpacityChange = {}, onReset = {},

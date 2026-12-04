@@ -51,10 +51,12 @@ PACKAGE = guarded.PACKAGE
 INJECT_DEX = "/data/local/tmp/cyime-inject.dex"
 REMOTE_SCRIPT = "/data/local/tmp/cyime-perf.txt"
 REMOTE_TABLE = f"/sdcard/Android/data/{PACKAGE}/files/perf-costs.json"
-# 2～30 keys, common syllables, touching every fuzzy pair (z/zh c/ch s/sh n/l f/h r/l an/ang en/eng in/ing ian/iang uan/uang).
+# Short inputs exercise fuzzy pairs. Conversational sentences also exercise the long-composition path.
 # Syllables are space-separated so a double-pinyin scheme can be typed from the same words (--scheme).
 WORDS = ("ni hao,zhong guo,wo men,shen me,xian zai,jin tian tian qi zhen hao,wo zai xue xiao,zhe ge wen ti hen zhong yao,"
-         "da jia hao,ming tian jian,bang wo na gei kuai di,ta ye hui lai de,fang jian li hen liang,chuan shang xin yi fu,ren men lai le")
+         "da jia hao,ming tian jian,bang wo na gei kuai di,ta ye hui lai de,fang jian li hen liang,chuan shang xin yi fu,ren men lai le,"
+         "gang fa de gong zi huan wan xin yong ka he hua bei jiu bu sheng duo shao le,"
+         "wo huai yi wo de shou ji zai tou ting wo shuo hua gang liao wan jiu gei wo tui guang gao")
 
 # 小鹤双拼: initial key + final key per syllable; zero-initial syllables as Flypy types them (a→aa, ang→ah, ai→ai).
 FLYPY_INITIALS = {"zh": "v", "ch": "i", "sh": "u"}
@@ -170,7 +172,8 @@ def play(serial, text, host_window):
     guard = (f"dumpsys window | grep mCurrentFocus | grep -q {host_window} && "
              f"settings get secure default_input_method | grep -q {PACKAGE} && "
              "dumpsys input_method | grep -q mInputShown=true || { echo NOGUARD; exit 0; }; ")
-    out = adb(serial, "shell", f"{guard}CLASSPATH={INJECT_DEX} app_process / Inject {REMOTE_SCRIPT} >/dev/null; rm -f {REMOTE_SCRIPT}")
+    out = adb(serial, "shell", f"trap 'rm -f {REMOTE_SCRIPT}' EXIT; "
+                               f"{guard}CLASSPATH={INJECT_DEX} app_process / Inject {REMOTE_SCRIPT}")
     if "NOGUARD" in out:
         raise SystemExit(f"stopped: {host_window} is not in front with the CyIME keyboard up")
 
@@ -273,7 +276,7 @@ def main():
     parser.add_argument("--scheme", default="pinyin", choices=["pinyin", "flypy"],
                         help="what the keyboard is set to: 全拼, or 小鹤双拼 (syllables converted to Flypy keys)")
     parser.add_argument("--rounds", type=int, default=3)
-    parser.add_argument("--interval", type=int, default=110, help="ms from one key down to the next (normal typing)")
+    parser.add_argument("--interval", type=int, default=50, help="ms from one key down to the next")
     parser.add_argument("--hold", type=int, default=25)
     parser.add_argument("--cool", type=int, default=20, help="seconds between configs so the device does not heat up")
     parser.add_argument("--dex", default="D:/CyIME-Data/demo-video/cyime-inject.dex")

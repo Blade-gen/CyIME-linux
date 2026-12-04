@@ -117,10 +117,12 @@ class SmartPredictionSettingsViewModel(application: Application) : AndroidViewMo
         // 讯飞、搜狗等词库和别的二进制文件读不成文字，指到真正的词库导入入口，不显示报错原文。
         val text = com.kingzcheung.xime.association.PersonalLearningData.textOf(bytes)
             ?: throw IllegalArgumentException("这不是学习文件，也不是文字文件。词库请在「词库」页的「导入词库」导入")
-        val corpus = com.kingzcheung.xime.association.PersonalLearningData.fromText(text)
-        require(corpus.uniqueSequences > 0) { "文件里没有能学的文字" }
+        // 和打字一样：字的搭配之外，按内置词库切出的相邻两个词也记成词组接续（联想整词给出），算进「个人语料方案」。
+        val corpus = com.kingzcheung.xime.association.PersonalLearningData.fromText(text, AssociationManager.importLexicon(context))
+        val learned = corpus.uniqueSequences + corpus.continuations.size
+        require(learned > 0) { "文件里没有能学的文字" }
         AssociationManager.importLearningData(context, corpus, merge = true)
-        operationNote = "已从文字学到 ${corpus.uniqueSequences} 组搭配" + if (merge) "" else "（文字文件只新增，没有替换）"
+        operationNote = "已从文字学到 $learned 组搭配" + if (merge) "" else "（文字文件只新增，没有替换）"
     }
     
     fun setEnabled(enabled: Boolean) {

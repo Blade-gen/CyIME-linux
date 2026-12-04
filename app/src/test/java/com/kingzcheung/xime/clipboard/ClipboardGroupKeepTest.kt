@@ -92,6 +92,46 @@ class ClipboardGroupKeepTest {
         assertEquals(setOf("密码", "别的设备的"), all().mapTo(mutableSetOf()) { it.text })
     }
 
+    @Test fun addFromFavoritesPinsInPlaceAndReopensInTheSameGroup() = runBlocking {
+        val store = ClipboardGroupStore.getInstance(ApplicationProvider.getApplicationContext<Context>())
+        val favorites = requireNotNull(store.idForName("收藏"))
+        val other = requireNotNull(store.idForName("工作收藏"))
+        try {
+            val tab = ClipboardTab.Group(store.state.value.groups.single { it.id == favorites })
+            store.setReturnTab(tab.key)
+            store.setAddTarget(favorites)
+            dao.upsert("历史内容", 100)
+            val original = byText("历史内容").id
+            store.addText(dao, requireNotNull(store.takeAddTarget()), "历史内容", "ls", 200, "")
+            store.addText(dao, favorites, "历史内容", "ls", 300, "")
+            store.addText(dao, favorites, "新收藏", "", 400, "")
+            store.addText(dao, other, "其他分组", "", 500, "")
+            dao.clearUnpinned()
+            val rows = dao.observeWindow(0).first()
+            assertEquals(3, rows.size)
+            assertEquals(original, byText("历史内容").id)
+            assertEquals("ls", byText("历史内容").code)
+            assertTrue(rows.all { it.grouped })
+            assertFalse(byText("其他分组").isPinned)
+            val returnTab = store.takeReturnTab()
+            val reopened = clipboardTabs(store.state.value).single { it.key == returnTab }
+            assertEquals(tab, reopened)
+            val items = rows.map { ClipboardItem(it.id, it.text, timestamp = it.timestamp, isPinned = it.isPinned, grouped = it.grouped) }
+            val pins = clipboardPinnedKeys(items, emptySet())
+            val shown = clipboardCards(items, emptyList(), ClipboardFilter.ALL, pins).filter {
+                clipboardMatches(it, reopened, store.state.value)
+            }
+            val content = clipboardBoardContent(shown, pins, columns = 1, pinsExpanded = false)
+            assertEquals(listOf("新收藏", "历史内容"), content.pinned.map { (it as ClipboardCard.Text).item.text })
+            assertTrue(content.recent.isEmpty())
+        } finally {
+            store.delete(favorites)
+            store.delete(other)
+            store.takeReturnTab()
+            store.takeAddTarget()
+        }
+    }
+
     @Test fun addingToAGroupDoesNotFixTheRecord() = runBlocking {
         val id = dao.addToGroup("新加的常用语", "", 100)
         val added = all().single()

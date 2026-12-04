@@ -15,7 +15,8 @@ import java.text.Normalizer
  * separated by tabs, spaces or commas; pinyin may be written with spaces, apostrophes or run
  * together (nihao). A count column of another input method is ignored: those words get the same weight as SCEL
  * imports. A Rime .dict.yaml keeps its own weight column (#773), read by the `columns:` of its header (default text,
- * code, weight); a line without a weight gets 100.
+ * code, weight); a line without a weight gets 100. The Frost Fcitx5 export uses a recognizable
+ * linear frequency scale. Ordinary Fcitx5 scores and other plain-text counts remain unscaled.
  * Lines without pinyin are skipped and counted, unless an [Annotator] reads them from the built-in dictionary. UTF-8, UTF-16 (with BOM) and GB18030 are read.
  * A line without Chinese characters is an English word (`Ame`, `Team Spirit`, `Ame<TAB>ame<TAB>100`): its text
  * before the first tab, kept as written, goes to the English candidates of every keyboard.
@@ -23,7 +24,6 @@ import java.text.Normalizer
  * list is 49 MB with 1.49 million words (11-03: the old 16 MB in-memory read refused it).
  */
 object TxtCellDictionary {
-    private val word = Regex("[㐀-䶿一-鿿]{2,32}")
     private val letters = Regex("[a-zv' ]+")
 
     const val MAX_BYTES = 128 * 1024 * 1024
@@ -37,9 +37,10 @@ object TxtCellDictionary {
         val annotated: Int = 0, val known: Int = 0)
 
     /** 没写拼音的词按内置词库注音（[PinyinAnnotation]）：给要查的文字，返回它们在词库里的读音。 */
-    fun interface Annotator { fun readings(wanted: Set<String>): Map<String, String> }
-
-    private val chinese = Regex("[㐀-䶿一-鿿]{1,32}")
+    fun interface Annotator {
+        fun readings(wanted: Set<String>): Map<String, String>
+        fun rareReadings(missing: Set<String>): Map<String, String> = emptyMap()
+    }
 
     fun parse(bytes: ByteArray): ScelDictionary.Parsed {
         require(bytes.size <= MAX_BYTES) { "词库超过 128 MB，请拆分后导入" }
@@ -62,10 +63,12 @@ object TxtCellDictionary {
         var header = -1
         val headerLines = ArrayList<String>()
         lines(open, charset, bom) { index, line ->
-            if (header < 0 && index > 0 && line == "...") header = index
+            // librime DictSettings::LoadDictHeader trims the right edge before testing the marker.
+            if (header < 0 && index > 0 && line.startsWith("...") && line.trimEnd() == "...") header = index
             if (header < 0 && headerLines.size < 1000) headerLines += line
         }
         val columns = if (header >= 0) rimeColumns(headerLines) else null
+        val frost = columns == null && isFrostExport(headerLines)
         val seen = LongSet()
         val english = LinkedHashSet<String>()
         val strokeSeen = LongSet()
@@ -81,11 +84,21 @@ object TxtCellDictionary {
             if (trimmed.isEmpty() || trimmed.startsWith("#")) return@lines
             val latin = englishWord(trimmed)
             if (latin != null) { english += latin; return@lines }
-            val row = columns?.let { rimeRow(raw, it) }
+            val row = if (frost) frostRow(trimmed) else columns?.let { rimeRow(raw, it) }
             // Rime 行只看词和拼音两列，权重、stem 等列不混进拼音。
             val line = row?.line ?: trimmed
             val weight = row?.weight ?: DEFAULT_WEIGHT
-            val entry = parseLine(line)?.copy(weight = weight)
+            val entry = if (frost && row != null) {
+                // Avoid splitting all three columns again on the ~1.9 million standard rows.
+                val space = line.indexOf(' ')
+                val text = line.substring(0, space)
+                if (text.isDictionaryHanWord()) {
+                    val code = line.substring(space + 1)
+                    if (code.all { it in 'a'..'z' || it == '\'' })
+                        syllables(code, text.codePointLength())?.let { DictEntry(text, it, weight) }
+                    else parseLine(line, weight)
+                } else null
+            } else parseLine(line, weight)
             if (entry == null) {
                 val strokeWord = strokeWord(line)
                 if (strokeWord != null) {
@@ -96,7 +109,7 @@ object TxtCellDictionary {
                 if (text == null) { skipped++; return@lines }
                 pending += text
                 if (weight != DEFAULT_WEIGHT && text !in pendingWeights) pendingWeights[text] = weight
-                if (text.length == 1) singleCode(line, text)?.let { singleCodes[text] = it }
+                if (text.codePointLength() == 1) singleCode(line, text)?.let { singleCodes[text] = it }
                 require(seen.size + pending.size + english.size + strokeSeen.size <= MAX_ENTRIES) { "词库超过 200 万条词语，请拆分后导入" }
                 return@lines
             }
@@ -106,13 +119,17 @@ object TxtCellDictionary {
         var annotated = 0
         var known = 0
         if (pending.isNotEmpty() && annotator != null) {
-            val readings = annotator.readings(PinyinAnnotation.wanted(pending))
+            val wanted = PinyinAnnotation.wanted(pending)
+            val readings = annotator.readings(wanted)
+            // 只给缺读音的词补单字音。带拼音的单字仍按主词库去重，不误删用户手动补的生僻字。
+            val missing = wanted.filterTo(HashSet()) { it.codePointLength() == 1 && it !in readings }
+            val rare = if (missing.isEmpty()) emptyMap() else annotator.rareReadings(missing)
             for (text in pending) {
                 // 单字：内置词库里有的不再导入一份（导入的权重会把生僻读音、生僻字顶上来）；没有的照文件写的拼音导入。
-                val code = if (text.length == 1) {
+                val code = if (text.codePointLength() == 1) {
                     if (text in readings) { known++; continue }
                     singleCodes[text]
-                } else PinyinAnnotation.annotate(text, readings)?.also { annotated++ }
+                } else PinyinAnnotation.annotate(text, readings, rare)?.also { annotated++ }
                 if (code == null) { skipped++; continue }
                 if (seen.add(key(text, code))) sink(DictEntry(text, code, pendingWeights[text] ?: DEFAULT_WEIGHT))
             }
@@ -125,7 +142,7 @@ object TxtCellDictionary {
 
     /** 行里的中文词（一到 32 个字），没有是 null。 */
     private fun chineseText(line: String): String? =
-        line.split('\t', ' ', ',', '，', '(', ')', '|').firstOrNull { chinese.matches(it) }
+        line.split('\t', ' ', ',', '，', '(', ')', '|').firstOrNull { it.isDictionaryHanWord(min = 1) }
 
     /** 单字行写的拼音（`沢 ze`），读不出一个音节是 null。 */
     private fun singleCode(line: String, text: String): String? {
@@ -167,21 +184,60 @@ object TxtCellDictionary {
     }
 
     /** Columns that are no pinyin: Gboard's language (`zh-CN`), Rime user dictionary stats (`c=3 d=0.9 t=12`). */
-    private val notPinyin = Regex("[a-z]{2,3}[-_][A-Za-z]{2,4}|[a-z]=.*")
+    private val notPinyin = Regex("[a-z]{2,3}[-_][A-Za-z]{2,4}|[a-z]=.*|[+-]?[0-9]+(?:\\.[0-9]+)?[eE][+-]?[0-9]+")
 
-    internal fun parseLine(line: String): DictEntry? {
+    internal fun parseLine(line: String, weight: Int = DEFAULT_WEIGHT): DictEntry? {
         // Baidu mobile writes `你好(ni|hao) 20000`.
         val fields = line.split('\t', ' ', ',', '，', '(', ')', '|').filter { it.isNotEmpty() && !notPinyin.matches(it) }
-        val text = fields.firstOrNull { word.matches(it) } ?: return null
+        val text = fields.firstOrNull { it.isDictionaryHanWord() } ?: return null
         val pinyin = toneless(fields.filter { it != text && it.any(Char::isLetter) }
             .joinToString(" ").lowercase()).replace('ü', 'v').replace("u:", "v")
         if (pinyin.isEmpty() || !letters.matches(pinyin)) return null
-        val code = syllables(pinyin, text.length) ?: return null
-        return DictEntry(text, code, DEFAULT_WEIGHT)
+        val code = syllables(pinyin, text.codePointLength()) ?: return null
+        return DictEntry(text, code, weight)
     }
 
     /** 没写权重的词（别的输入法的词频列不读，SCEL 也一样）。 */
     const val DEFAULT_WEIGHT = 100
+
+    // gaboolic/rime-frost, others/program/release/generate_dict_for_fcitx5.py:
+    // freq / 15184272, not the logarithmic score of generic Fcitx5 dictionaries.
+    private const val FROST_SCALE = 15_184_272
+
+    /** Identify the file from several distinct nontrivial ratios, never from arbitrary decimals or 0/1. */
+    private fun isFrostExport(sample: List<String>): Boolean {
+        val weights = HashSet<Int>()
+        var rows = 0
+        var matching = 0
+        for (raw in sample) {
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith('#')) continue
+            rows++
+            val row = frostRow(line) ?: continue
+            val weight = row.weight ?: continue
+            val space = row.line.indexOf(' ')
+            if (!row.line.substring(0, space).isDictionaryHanWord() ||
+                row.line.indexOf('\'', space + 1) < 0) continue
+            matching++
+            // 0.5, 0.25 and 0.125 also land on integer counts. Require the precision of the export.
+            if (weight in 1 until FROST_SCALE && line.length - row.line.length > 12) weights += weight
+        }
+        return weights.size >= 3 && matching * 10 >= rows * 9
+    }
+
+    private fun frostRow(line: String): RimeRow? {
+        val end = line.lastIndexOf(' ')
+        if (end <= 0 || line.length - end !in 2..33) return null
+        val space = line.indexOf(' ')
+        if (space <= 0 || end <= space + 1 || line.indexOf(' ', space + 1) != end) return null
+        val fraction = line.substring(end + 1)
+        if (fraction.any { it !in '0'..'9' && it != '.' && it != 'e' && it != 'E' && it != '-' && it != '+' }) return null
+        val scaled = (fraction.toDoubleOrNull() ?: return null) * FROST_SCALE
+        if (scaled !in 0.0..FROST_SCALE.toDouble()) return null
+        val weight = (scaled + 0.5).toInt()
+        if (kotlin.math.abs(scaled - weight) > 1e-6) return null
+        return RimeRow(line.substring(0, end), weight)
+    }
 
     /** Rime 词典的列（表头 `columns:`），没写时是 text、code、weight。 */
     internal data class RimeColumns(val text: Int, val code: Int, val weight: Int)
@@ -189,12 +245,13 @@ object TxtCellDictionary {
     internal fun rimeColumns(header: List<String>): RimeColumns {
         var names: List<String>? = null
         for ((i, raw) in header.withIndex()) {
-            val line = raw.substringBefore(" #").trimEnd()
+            val line = raw.substringBefore('#').trimEnd()
             if (!line.startsWith("columns:")) continue
             val inline = line.removePrefix("columns:").trim()
             names = if (inline.startsWith("[")) inline.trim('[', ']').split(',').map { it.trim().trim('"', '\'') }
-            else header.drop(i + 1).map { it.substringBefore(" #").trim() }.takeWhile { it.startsWith("-") }
-                .map { it.removePrefix("-").trim().trim('"', '\'') }
+            else header.asSequence().drop(i + 1).map { it.substringBefore('#').trim() }
+                .filter { it.isNotEmpty() }.takeWhile { it.startsWith("-") }
+                .map { it.removePrefix("-").trim().trim('"', '\'') }.toList()
             break
         }
         val list = names?.takeIf { "text" in it } ?: return RimeColumns(0, 1, 2)
@@ -229,7 +286,7 @@ object TxtCellDictionary {
      */
     internal fun strokeWord(line: String): String? {
         val fields = line.split('\t', ' ', ',', '，').filter { it.isNotEmpty() }
-        val text = fields.firstOrNull { word.matches(it) } ?: return null
+        val text = fields.firstOrNull { it.isDictionaryHanWord() } ?: return null
         val codes = fields.filter { it != text && it.any(Char::isLetter) }
         if (codes.isEmpty() || !codes.all { strokeCode.matches(it.lowercase()) }) return null
         return text

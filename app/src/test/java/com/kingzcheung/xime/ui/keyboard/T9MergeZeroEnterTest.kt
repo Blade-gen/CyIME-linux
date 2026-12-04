@@ -50,7 +50,7 @@ class T9MergeZeroEnterTest {
     }
     private val candidate = mutableStateOf(CandidateState())
 
-    private fun show(prefs: KeyboardInputPreferences) {
+    private fun show(prefs: KeyboardInputPreferences, enterKeyText: String = "发送") {
         AppFonts.initialize(rule.activity.application)
         KeysConfigHelper.loadConfig(rule.activity.application)
         val callbacks = KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {})
@@ -58,7 +58,7 @@ class T9MergeZeroEnterTest {
             CompositionLocalProvider(LocalKeyboardInputPreferences provides prefs) {
                 MaterialTheme {
                     Box(Modifier.requiredSize(360.dp, 260.dp)) {
-                        T9KeyboardLayout({ keys += it }, callbacks, KeyboardUiState(currentSchemaId = "t9_pinyin"),
+                        T9KeyboardLayout({ keys += it }, callbacks, KeyboardUiState(currentSchemaId = "t9_pinyin", enterKeyText = enterKeyText),
                             controller, Color.DarkGray, Color.White, Color.Gray,
                             modifier = Modifier.requiredSize(360.dp, 260.dp), candidateState = candidate,
                             onGestureAction = { action, value -> if (action == GestureAction.COMMAND) commands += value })
@@ -109,6 +109,47 @@ class T9MergeZeroEnterTest {
         keys.clear()
         pullEnter()
         assertEquals("下拉打 0", listOf("0"), keys)
+        assertTrue(commands.isEmpty())
+    }
+
+    @Test fun mergedSendHoldInsertsOneNewlinePerPressWithoutSendingOrTypingZero() {
+        show(KeyboardInputPreferences(t9MergeZeroIntoEnter = true))
+        val enter = rule.onNodeWithTag("t9-enter-key", true)
+        repeat(2) { index ->
+            enter.performTouchInput { down(center) }
+            rule.mainClock.advanceTimeBy(1000)
+            assertEquals(List(index + 1) { CtrlShortcuts.SHIFT_ENTER_COMMAND }, commands)
+            enter.performTouchInput {
+                if (index == 1) moveTo(center + Offset(0f, 96.dp.toPx()))
+                up()
+            }
+            rule.waitForIdle()
+            assertTrue(keys.isEmpty())
+            assertEquals(index + 1, commands.size)
+        }
+    }
+
+    @Test fun mergedEnterSwipeStartedBeforeHoldOnlyTypesZero() {
+        show(KeyboardInputPreferences(t9MergeZeroIntoEnter = true))
+        val enter = rule.onNodeWithTag("t9-enter-key", true)
+        enter.performTouchInput { down(center); moveTo(center + Offset(0f, 96.dp.toPx())) }
+        rule.mainClock.advanceTimeBy(1000)
+        enter.performTouchInput { up() }
+        rule.waitForIdle()
+        assertEquals(listOf("0"), keys)
+        assertTrue(commands.isEmpty())
+    }
+
+    @Test fun mergedSearchHoldKeepsNormalEnterOnRelease() {
+        show(KeyboardInputPreferences(t9MergeZeroIntoEnter = true), enterKeyText = "搜索")
+        val enter = rule.onNodeWithTag("t9-enter-key", true)
+        enter.performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(1000)
+        assertTrue(keys.isEmpty())
+        enter.performTouchInput { up() }
+        rule.waitForIdle()
+        assertEquals(listOf("enter"), keys)
+        assertTrue(commands.isEmpty())
     }
 
     @Test fun reversedDirectionTypesZeroOnPushUp() {

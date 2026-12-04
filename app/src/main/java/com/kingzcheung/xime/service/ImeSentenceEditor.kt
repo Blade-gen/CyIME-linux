@@ -11,6 +11,7 @@ data class SentenceEditSession(
         val snapshot: RimeEngine.SentenceEditSnapshot,
         val start: Int,
         val end: Int,
+        val t9SameReading: Boolean = false,
     ) {
         val originalCode: String get() = snapshot.input.substring(snapshot.boundaries[start], snapshot.boundaries[end])
         val originalWord: String get() = snapshot.sentence.substring(start, end)
@@ -28,6 +29,13 @@ internal fun SentenceEditSession.originalRemainingStart(code: String, confirmedC
             keys(input.substring(bounds[index], bounds[end])) == keys(code)
     }
 }
+
+/** Retyping the original keys restores both the visible word and what Space will accept. */
+internal fun SentenceEditSession.retypedOriginal(code: String, hasPrefix: Boolean, hasReading: Boolean):
+    RimeEngine.SentenceEditCandidate? =
+    if (!hasPrefix && !hasReading && code == originalCode)
+        RimeEngine.SentenceEditCandidate(originalWord, originalCode)
+    else null
 
 /** Map sentence characters to the currently displayed spelling, only when the mapping is reliable. */
 internal fun SentenceEditSession.displaySelection(text: String): IntRange? {
@@ -177,12 +185,19 @@ internal class ImeSentenceEditor(private val service: XimeInputMethodService) {
 
     fun open(start: Int, end: Int, revision: Long, reply: (SentenceEditSession?) -> Unit) {
         val state = service.uiState.value
-        if (state.isAsciiMode || !com.kingzcheung.xime.ui.keyboard.usesSentenceDragEdit(state.inputProfile)) { reply(null); return }
+        val t9 = com.kingzcheung.xime.ui.keyboard.usesT9DragReselect(state.inputProfile)
+        val supported = if (t9) end == start + 1 && !service.traditionalChineseOutput() &&
+            service.t9PartialSegments.isEmpty() && !service.keyRouter.usesDirectFieldInput
+        else com.kingzcheung.xime.ui.keyboard.usesSentenceDragEdit(state.inputProfile)
+        if (state.isAsciiMode || !supported) {
+            reply(null)
+            return
+        }
         service.keyRouter.postRimeJob("sentence_edit_open") {
             val snapshot = service.rimeEngine.sentenceEditSnapshot(revision)
             val owner = snapshot?.takeIf { start >= 0 && start < end && end < it.boundaries.size &&
                 it.sentence == service.candidateState.value.candidates.firstOrNull() }
-                ?.let { SentenceEditSession(state.inputSessionId, state.currentSchemaId, it, start, end) }
+                ?.let { SentenceEditSession(state.inputSessionId, state.currentSchemaId, it, start, end, t9) }
             withContext(Dispatchers.Main) { reply(owner?.takeIf(::current)) }
         }
     }
@@ -200,12 +215,23 @@ internal class ImeSentenceEditor(private val service: XimeInputMethodService) {
 
     fun apply(owner: SentenceEditSession, segments: List<RimeEngine.SentenceEditCandidate>, commit: Boolean, reply: (Boolean) -> Unit) {
         service.keyRouter.postRimeJob("sentence_edit_apply") {
-            val result = if (current(owner)) service.rimeEngine.applySentenceEdit(owner.snapshot,
+            val valid = current(owner) && (!owner.t9SameReading || (commit && segments.size == 1 &&
+                !service.keyRouter.usesDirectFieldInput && !service.keyRouter.hasPendingCandidateCommit &&
+                service.candidateState.value.candidates.firstOrNull() == owner.snapshot.sentence &&
+                service.t9PartialSegments.isEmpty() && !service.traditionalChineseOutput()))
+            val result = if (valid) service.rimeEngine.applySentenceEdit(owner.snapshot,
                 owner.start, owner.end, segments) else null
             if (result != null) withContext(Dispatchers.Main) {
                 if (current(owner)) service.sessionController.updateUIWithResult(result)
             }
-            if (result != null && commit && result.candidates.isNotEmpty() && current(owner)) service.keyRouter.selectCandidateAsync(0)
+            if (result != null && current(owner)) service.keyRouter.rememberLocalEdit(result.engineRevision, owner)
+            if (result != null && commit && result.candidates.isNotEmpty() && current(owner)) {
+                val state = service.candidateState.value
+                if (!owner.t9SameReading || state.engineRevision == result.engineRevision &&
+                    state.candidates.firstOrNull() == owner.sentence(segments.single().text)) {
+                    service.keyRouter.selectCandidateAsync(0, snapshot = state)
+                }
+            }
             withContext(Dispatchers.Main) {
                 reply(result != null)
             }

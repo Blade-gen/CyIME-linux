@@ -23,6 +23,7 @@ data class CandidateState(
     val englishReplaceSupported: Boolean = true,
     /** 英文直接输入打这个词时「智能联想」关着：不补词，原词也不单独放上候选栏，见 [showsTypedEnglishWord]。 */
     val englishCompletionOff: Boolean = false,
+    val englishCapitalIFirst: Boolean = false,
     /** 候选词变换映射（插件 candidate_transform 能力）：与 [candidates] 平行；
      *  空列表 = 纯引擎语义（显示 index 即引擎 index）。见 CandidateAction。 */
     val candidateActions: List<CandidateAction> = emptyList(),
@@ -40,7 +41,7 @@ data class CandidateState(
     val smsVerificationCode: String? = null,
     val clipboardImage: com.kingzcheung.xime.clipboard.ClipboardImage? = null,
     val candidateFocus: CandidateFocus? = null,
-    /** 「删字后给同音字」放上去的那一组（第一项是删掉的那一段）；联想位置换成别的词后自然不再算。见 DeletionRecovery。 */
+    /** 只在同一批临时同音候选仍显示时有效，不把后来内容相同的普通联想误认作同音字。 */
     val deletionRecovery: List<String> = emptyList(),
     /** 「打数字出短语」放上去的那一组；[digitPhraseText] 是光标前那串数字（原样），选了就换掉它。见 DigitPhrases。 */
     val digitPhrases: List<String> = emptyList(),
@@ -69,11 +70,19 @@ data class CandidateState(
  */
 internal val CandidateState.showsTypedEnglishWord: Boolean
     get() = pendingEnglishText.isNotEmpty() && englishReplaceSupported &&
-        !(englishCompletionOff && associationCandidates.isEmpty())
+        !(englishCompletionOff && associationCandidates.isEmpty()) &&
+        !(englishCapitalIFirst && pendingEnglishText == "i" && associationCandidates.firstOrNull() == "I")
 
 /** 候选栏上现在是删字后放回的那一组：不挡退格、不被空格上屏、不进九键选词。 */
 internal val CandidateState.isDeletionRecovery: Boolean
-    get() = deletionRecovery.isNotEmpty() && associationCandidates == deletionRecovery
+    get() = deletionRecovery.isNotEmpty() && associationCandidates === deletionRecovery
+
+/** 过期回调只能收走自己发布的那批，不能误伤下一次同音候选、普通联想或新编码。 */
+internal fun CandidateState.withoutDeletionRecovery(expected: List<String> = deletionRecovery): CandidateState {
+    if (expected.isEmpty() || deletionRecovery !== expected) return this
+    return if (isDeletionRecovery) copy(associationCandidates = emptyList(), deletionRecovery = emptyList(), candidateFocus = null)
+    else copy(deletionRecovery = emptyList())
+}
 
 /** 候选栏上现在是打数字给的短语：不挡退格、不被空格上屏、不进九键选词，选了换掉光标前那串数字。 */
 internal val CandidateState.isDigitPhraseList: Boolean
@@ -97,6 +106,9 @@ internal fun CandidateState.englishForHeldSelection(index: Int, global: Boolean)
     val text = if (global) expandedCandidates.getOrNull(index)?.text else candidates.getOrNull(index)
     return text?.let(com.kingzcheung.xime.gloss.CandidateGlossary::englishFor)
 }
+
+/** T9 consumes one syllable per character. A supplementary Han character occupies two UTF-16 units. */
+internal fun String?.t9CandidateLength(): Int = if (this == null) 0 else codePointCount(0, length)
 
 /** A refreshed row elsewhere in the bar does not invalidate the actual item under the finger. */
 internal fun CandidateState.stillOffers(current: CandidateState, index: Int, expanded: RimeCandidate?): Boolean {

@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.ui.settings
 
+import com.kingzcheung.xime.ui.theme.LocalSelectedCandidateWeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -137,8 +138,8 @@ internal fun CandidateBarSample(left: ImageVector?, right: ImageVector, modifier
                             Modifier.clip(RoundedCornerShape(6.dp))
                                 .background(if (selected) look.accent.copy(alpha = 0.2f) else Color.Transparent)
                                 .padding(horizontal = 8.dp, vertical = 3.dp),
-                            color = if (selected) look.selectedText else look.text, fontSize = 17.sp,
-                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal, maxLines = 1, softWrap = false)
+                            color = if (selected && LocalSelectedCandidateWeight.current != FontWeight.Normal) look.selectedText else look.text, fontSize = 17.sp,
+                            fontWeight = if (selected) LocalSelectedCandidateWeight.current else FontWeight.Normal, maxLines = 1, softWrap = false)
                     }
                 }
             }

@@ -4,6 +4,9 @@ import com.kingzcheung.xime.settings.InputLanguage
 
 /** Explicit capabilities of the shipped recognizers. Unknown models are never assumed Chinese. */
 object SpeechLanguages {
+    internal val japaneseModels = listOf(SpeechModelCatalog.ZIPFORMER_JA_INT8,
+        SpeechModelCatalog.ZIPFORMER_JA, SpeechModelCatalog.SENSEVOICE)
+
     fun supports(mode: String, language: InputLanguage): Boolean = when (SpeechModelSelection.primary(mode)) {
         SpeechModelCatalog.ZIPFORMER -> language == InputLanguage.CHINESE
         SpeechModelCatalog.ZIPFORMER_JA, SpeechModelCatalog.ZIPFORMER_JA_INT8 -> language == InputLanguage.JAPANESE
@@ -23,7 +26,7 @@ object SpeechLanguages {
         val alternatives = when (language) {
             InputLanguage.CHINESE -> listOf(SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.ZIPFORMER, SpeechModelCatalog.SENSEVOICE)
             InputLanguage.ENGLISH -> listOf(SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.SENSEVOICE)
-            InputLanguage.JAPANESE -> listOf(SpeechModelCatalog.ZIPFORMER_JA_INT8, SpeechModelCatalog.ZIPFORMER_JA, SpeechModelCatalog.SENSEVOICE)
+            InputLanguage.JAPANESE -> japaneseModels
             in InputLanguage.senseVoiceOnly -> listOf(SpeechModelCatalog.SENSEVOICE)
             else -> emptyList()
         }

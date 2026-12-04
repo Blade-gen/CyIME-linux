@@ -203,7 +203,7 @@ class DevLearningReceiver : BroadcastReceiver() {
                             ids.filter { it !in installed }.forEach { id ->
                                 val offer = com.kingzcheung.xime.settings.CellDictionaryCatalog.offers.firstOrNull { it.id == id }
                                     ?: error("not installed and not in the catalog: $id")
-                                store.install(manager.download(offer), offer)
+                                store.install(manager.download(app, offer), offer)
                             }
                             val state = store.read()
                             state.installed.forEach { store.select(it.id, it.id in ids) }

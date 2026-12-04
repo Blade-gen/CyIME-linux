@@ -2,6 +2,8 @@ package com.kingzcheung.xime.ui.render
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredWidth
@@ -24,12 +26,14 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.ui.keyboard.FloatingKeyboardContainer
 import com.kingzcheung.xime.ui.keyboard.NavigationStripBelowCard
+import com.kingzcheung.xime.ui.keyboard.ResizeRect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -54,6 +58,51 @@ class FixedKeyboardEdgeGapRenderTest {
     private val card = mutableStateOf<Rect?>(null)
     private val strip = mutableStateOf<android.graphics.Rect?>(null)
     private val oldCard = mutableStateOf<Rect?>(null)
+
+    @Test
+    @Config(qualifiers = "w800dp-h400dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun resizePreviewAvoidsExactlyTheSameCutoutAsTheFixedCard() {
+        // 左挖孔、右挖孔、局部重叠、卡片已完全避开挖孔。每组上行为实显，下行为预览。
+        val cases = listOf(Triple(32, 0, 0), Triple(0, 32, 0), Triple(32, 0, 20), Triple(32, 0, 48))
+        rule.setContent {
+            Column(Modifier.width(800.dp).background(Color.LightGray).testTag("host")) {
+                cases.forEachIndexed { index, (left, right, margin) ->
+                    for (preview in listOf(false, true)) {
+                        Box(Modifier.width(800.dp).height(44.dp)) {
+                            FloatingKeyboardContainer(isFloatingMode = false, scaleFactor = 1f, contentHeightDp = 44,
+                                offsetX = 0, offsetY = 0, onDrag = { _, _ -> }, onDragEnd = {},
+                                resolvedWidthDp = 800 - 2 * margin, fixedCutout = WindowInsets(left, 0, right, 0),
+                                previewRectState = if (preview) mutableStateOf(ResizeRect(
+                                    margin.toFloat(), 0f, 800f - margin, 44f)) else null,
+                            ) {
+                                Box(Modifier.fillMaxSize().testTag("keys-$index-$preview")
+                                    .background(if (preview) Color(0xff477497) else Color(0xff31516d)))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val origin = rule.onNodeWithTag("host").fetchSemanticsNode().boundsInWindow.left
+        cases.forEachIndexed { index, (left, right, margin) ->
+            for (preview in listOf(false, true)) {
+                val keys = rule.onNodeWithTag("keys-$index-$preview").fetchSemanticsNode().boundsInWindow
+                assertEquals(origin + maxOf(left, margin), keys.left, 0.01f)
+                assertEquals(origin + 800 - maxOf(right, margin), keys.right, 0.01f)
+                assertEquals(44f, keys.height, 0.01f)
+            }
+        }
+        System.getenv("CYIME_RENDER_OUT")?.let { dir ->
+            val root = rule.activity.window.decorView
+            val bitmap = android.graphics.Bitmap.createBitmap(root.width, root.height, android.graphics.Bitmap.Config.ARGB_8888)
+            rule.runOnIdle { root.draw(android.graphics.Canvas(bitmap)) }
+            java.io.File(dir, "fixed-cutout.png").outputStream().use {
+                bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+            bitmap.recycle()
+        }
+    }
 
     /** 对照：改前的画法（整 dp 宽、居中）在 1080px / 2.625 上左边空 1px。抓不到就说明下一项检查本身失效了。 */
     @Test fun oldWholeDpRuleLeftAGap() {

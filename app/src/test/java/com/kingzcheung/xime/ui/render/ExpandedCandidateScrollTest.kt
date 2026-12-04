@@ -147,6 +147,51 @@ class ExpandedCandidateScrollTest {
         rule.onNodeWithTag("expanded-page-previous").assertIsNotEnabled()
     }
 
+    @Test fun onlyTheSingleCharacterPageFetchesTheTailAndKeepsItsEngineIndex() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        AppFonts.initialize(app)
+        KeyboardThemes.initFromConfig(app)
+        val first = List(120) { CandidateEntry((0x4e00 + it).toChar().toString(), globalIndex = it) }
+        var filtered by mutableStateOf(false)
+        var appended by mutableStateOf(false)
+        var requests = 0
+        var selected = -1
+        rule.setContent {
+            CandidatePage(
+                state = CandidatePageState(
+                    candidates = if (appended) first + CandidateEntry("暃", globalIndex = 720) else first,
+                    engineRevision = 42, singleCharFilter = filtered,
+                    singleCharacterSourceSize = if (appended) 721 else 500,
+                    backgroundColor = Color.White, textColor = Color.Black
+                ),
+                callbacks = CandidatePageCallbacks(
+                    onCandidateSelect = { selected = it.globalIndex },
+                    onMoreSingleCharacters = if (appended) null else {
+                        { requests++; appended = true }
+                    }
+                ),
+                modifier = Modifier.size(360.dp, 210.dp).testTag("panel")
+            )
+        }
+        fun browseToEnd() {
+            val next = rule.onNodeWithTag("expanded-page-next")
+            repeat(16) {
+                if (next.fetchSemanticsNode().config.contains(SemanticsProperties.Disabled)) return
+                next.performClick()
+                rule.waitForIdle()
+            }
+            next.assertIsNotEnabled()
+        }
+        browseToEnd()
+        rule.runOnIdle { assertEquals(0, requests); filtered = true }
+        rule.waitForIdle()
+        rule.runOnIdle { assertEquals(0, requests) }
+        browseToEnd()
+        rule.onNodeWithTag("expanded-candidate:720", true).assertIsDisplayed().performClick()
+        rule.runOnIdle { assertEquals(1, requests); assertEquals(720, selected) }
+        shot("single-character-tail")
+    }
+
     @Test fun reopeningWithArrowDuringCloseAnimationStartsAtHead() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         AppFonts.initialize(app)

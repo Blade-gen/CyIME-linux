@@ -255,6 +255,42 @@ class CandidateBarFeedbackTest {
         assertEquals(2, countTag("candidate-expansion"))
     }
 
+    @Test fun deletionRecoveryHasItsOwnExitWithoutChangingNormalButtons() {
+        SettingsPreferences.getPrefsPublic(context).edit().remove(SettingsPreferences.KEY_DELETE_RECOVERY).commit()
+        assertEquals(false, SettingsPreferences.isDeleteRecovery(context))
+        SettingsPreferences.setShowCandidateCancelButton(context, false)
+        SettingsPreferences.setAssociationCancelCross(context, false)
+        val row = CandidateBarState.from(emptyList(), emptyList(), "", isComposing = false,
+            associationCandidates = listOf("好", "浩", "豪"), isShowingRecentClipboard = false,
+            hasNextPage = false, deletionRecovery = true)
+        val visible = androidx.compose.runtime.mutableStateOf(true)
+        rule.setContent {
+            Column {
+                Bar(if (visible.value) row else CandidateBarState.Idle, onCancel = { visible.value = false })
+                Bar(association)
+                Bar(composing)
+            }
+        }
+        rule.waitForIdle()
+        assertEquals(1, countTag("association-cancel-cross"))
+        assertEquals(0, countTag("association-cancel"))
+        assertEquals(0, count("取消输入"))
+        assertEquals(2, countTag("candidate-expansion"))
+        val root = rule.activity.window.decorView
+        fun capture(name: String) {
+            val out = System.getenv("CYIME_RENDER_OUT") ?: return
+            val image = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+            rule.runOnIdle { root.draw(android.graphics.Canvas(image)) }
+            File(out, name).outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        capture("homophones.png")
+        rule.onNodeWithContentDescription("关闭联想", useUnmergedTree = true).performClick()
+        rule.waitForIdle()
+        assertEquals(0, countTag("association-cancel-cross"))
+        assertEquals(1, countTag("toolbar-hide"))
+        capture("dismissed.png")
+    }
+
     /** 11-24 用户反馈：关掉取消键后联想没法关。两个开关分开：取消键关着、「关联想用 ⊗」开着，联想左边照样有 ⊗，打字时左边不放键。 */
     @Test fun crossWorksWithCancelKeyOff() {
         SettingsPreferences.setShowCandidateCancelButton(context, false)

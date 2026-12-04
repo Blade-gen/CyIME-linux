@@ -77,7 +77,7 @@ committed or memorized. Refinement is never applied implicitly during a pass.
 Options:
 
 - `--modes continuous,paused` or `--modes endpoints` for endpoint-only diagnosis.
-- `--key-delay-ms 35` specifies additional delay after each inspected digit;
+- `--key-delay-ms 50` sets the interval from the start of each key, including engine work and candidate inspection. An overrun starts the next key without an extra delay.
   this is not a claim of exact inter-key timing because engine and logging time
   are additional. Zero requests an engine-throughput replay.
 - `--limit 20 --boundary-limit 100` controls immediate and syllable row counts.

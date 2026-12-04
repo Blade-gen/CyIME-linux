@@ -175,6 +175,11 @@ fun EditKeyboardLayout(
                         arrow -> Color.Transparent
                         else -> colors?.background ?: keyBgColor
                     }, colors?.foreground ?: textColor, keyModifier,
+                        clickLabel = when (command) {
+                            "home" -> "移到段首，已在段首时移到全文开头"
+                            "end" -> "移到段尾，已在段尾时移到全文末尾"
+                            else -> null
+                        },
                         repeatable = arrow || command in listOf("delete", "enter"),
                         plain = arrow, visualShape = cutout, compact = compact,
                         glowSize = if (arrow) androidx.compose.ui.unit.DpSize(padDiameter / 3, padDiameter / 3) else null,
@@ -330,6 +335,7 @@ internal fun EditorActionKey(
     /** 长按打的 Tab（段尾）或 Shift+Tab（段首）；null 时这个键长按不打 Tab。 */
     tab: EditorTab? = null,
     onTab: (EditorTab) -> Unit = {},
+    clickLabel: String? = null,
 ) {
     val action by rememberUpdatedState(onAction)
     val tabAction by rememberUpdatedState(onTab)
@@ -370,7 +376,7 @@ internal fun EditorActionKey(
     BoxWithConstraints(modifier.fillMaxSize()
         // 独立合并每个按键，避免被面板的点击屏障合并成一个无障碍节点。
         .semantics(mergeDescendants = true) {
-            contentDescription = label; role = Role.Button; onClick { action(); true }
+            contentDescription = label; role = Role.Button; onClick(clickLabel) { action(); true }
             if (hasPlainPaste) onLongClick(longPressLabel) { plainPaste?.invoke(); true }
         }
         .pointerInput(repeatable, hasPlainPaste) {

@@ -66,7 +66,7 @@ fun HardwareKeyboardSettingsContent(onBack: () -> Unit) {
                 options = HardwareKeyboardPreferences.read(context)
             }
             HardwareOption("候选跟随光标", "候选窗显示在光标旁边", options.followCursor) { save("follow_cursor", it) }
-            // 联想词和英文直接输入的补全都只在「智能联想」开着时才有（11-23 起补全也归它管）；「英文出短语」、邮箱后缀照样按这项放，所以不置灰（#526）。
+            // 中文联想、英文补全分别使用自己的设置；「英文出短语」、邮箱后缀照样按这项放，所以不置灰（#526）。
             HardwareOption("联想也显示在候选窗", "联想词和英文补全也显示在候选浮窗里",
                 options.associationInWindow || !options.showToolbar,
                 lockMessage = if (options.showToolbar) null else "工具条关着，联想都在候选窗里") { save("association_in_window", it) }

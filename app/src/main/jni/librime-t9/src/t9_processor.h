@@ -95,6 +95,16 @@ public:
     T9SyllableCode FindPhraseCode(const std::string& text,
                                   const std::string& normalized_comment) const;
 
+    // Borrow only the live session's full-pinyin dictionary. Never create a
+    // second T9 processor for a sentence edit or touch the buffer/undo history.
+    const Dictionary* SentenceDictionary(const Engine* owner, const std::string& input) const {
+        return owner == engine_ && full_pinyin_ && !input.empty() &&
+            pending_action_ == RimePendingAction::kNone && !undo_model_.HasPendingCommit() &&
+            input_buffer_.selections.empty() && input_buffer_.separator_positions.empty() &&
+            !HasLetterConstraints() && input_buffer_.consumed_count == 0 &&
+            input_buffer_.digit_sequence == input ? dict_.get() : nullptr;
+    }
+
     // 获取 partial commit 后剩余的数字串
     std::string GetRemainingDigits() const;
 
@@ -320,6 +330,8 @@ private:
         kClear,            // 空 buffer：ctx->Clear()
         kZombieClear,      // 僵尸 RC：清 composition + 置空 input
     };
+    bool rail_choice_active_ = false;
+    void UpdateRailChoice(bool composing);
     RimePendingAction pending_action_ = RimePendingAction::kNone;
     std::string pending_input_;                          // kSetInput 时的参数
 };

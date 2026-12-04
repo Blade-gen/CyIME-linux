@@ -14,6 +14,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.kingzcheung.xime.keyboard.CtrlShortcuts
+import com.kingzcheung.xime.keyboard.GestureAction
 import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.ui.settings.strokeMergeZeroSubtitle
 import org.junit.Assert.assertEquals
@@ -36,8 +38,9 @@ class StrokeMergeZeroEnterTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
     private val keys = mutableListOf<String>()
+    private val commands = mutableListOf<String>()
 
-    private fun show(prefs: KeyboardInputPreferences) {
+    private fun show(prefs: KeyboardInputPreferences, enterKeyText: String = "确定") {
         AppFonts.initialize(rule.activity.application)
         KeysConfigHelper.loadConfig(rule.activity.application)
         rule.setContent {
@@ -45,6 +48,8 @@ class StrokeMergeZeroEnterTest {
                 MaterialTheme {
                     Box(Modifier.requiredSize(360.dp, 260.dp)) {
                         StrokeKeyboardLayout({ keys += it }, Color.DarkGray, Color.White, Color.Gray,
+                            enterKeyText = enterKeyText,
+                            onGestureAction = { action, value -> if (action == GestureAction.COMMAND) commands += value },
                             modifier = Modifier.requiredSize(360.dp, 260.dp))
                     }
                 }
@@ -81,6 +86,17 @@ class StrokeMergeZeroEnterTest {
         assertTrue(separator.top > star.top && abs(separator.left - bounds("stroke-key:丶").left) < 2f)
         tap("stroke-key:*"); tap("stroke-key:分词"); tap("stroke-key:一"); tap("stroke-zero-key")
         assertEquals(listOf("*", "word_separator", "h", "0"), keys)
+    }
+
+    @Test fun mergedSendHoldInsertsOnlyOneNewline() {
+        show(KeyboardInputPreferences(strokeMergeZeroIntoEnter = true), enterKeyText = "发送")
+        val enter = rule.onNodeWithTag("stroke-enter-key", true)
+        enter.performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(1000)
+        enter.performTouchInput { up() }
+        rule.waitForIdle()
+        assertEquals(listOf(CtrlShortcuts.SHIFT_ENTER_COMMAND), commands)
+        assertTrue(keys.isEmpty())
     }
 
     @Test fun mergedRemovesZeroKeyAndEnterTakesTwoRows() {

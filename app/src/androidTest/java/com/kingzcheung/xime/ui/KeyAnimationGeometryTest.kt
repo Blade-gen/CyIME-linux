@@ -20,7 +20,7 @@ class KeyAnimationGeometryTest {
 
     @Test fun capAnimationDoesNotRepublishTouchGeometry() {
         var geometryChanges = 0
-        val geometry = LetterGeometry { geometryChanges++ }
+        val geometry = LetterGeometry({ geometryChanges++ })
         rule.setContent {
             CompositionLocalProvider(
                 LocalLetterGeometry provides geometry,

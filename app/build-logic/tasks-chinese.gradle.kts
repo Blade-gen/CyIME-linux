@@ -112,9 +112,10 @@ val prepareChineseDictionaries by tasks.registering {
     inputs.property("candidateComments", 1)
     inputs.property("cyimeTerms", 3)
     inputs.property("taiwanTraditional", 1)
-    inputs.property("rareCharacters", 4)
+    inputs.property("rareCharacters", 5)
     inputs.property("datetimeHints", 2)
     inputs.property("symbolNames", 1)
+    inputs.property("chemicalFormulas", 1)
     inputs.property("greekLetters", 1)
     inputs.property("unicodeCodes", 2)
     inputs.property("doublePinyinSentences", 3)
@@ -379,14 +380,23 @@ val prepareChineseDictionaries by tasks.registering {
         shortcutOrder.copyTo(File(root, "lua/cyime_shortcut_order.lua"), overwrite = true)
         val dateLua = File(root, "lua/date_translator.lua")
         val timestampYield = "yield_cand(seg, string.format('%d', current_time))"
+        val dateEntry = "function M.func(input, seg, env)"
         val dateSource = dateLua.readText()
-        check(dateSource.split(timestampYield).size == 2) { "Upstream timestamp translator changed" }
-        dateLua.writeText(dateSource.replace(timestampYield, """
-            if env.engine.context:get_option('_cyime_datetime_off') then return end
+        check(dateSource.split(timestampYield).size == 2 && dateSource.split(dateEntry).size == 2) {
+            "Upstream date translator changed"
+        }
+        dateLua.writeText(dateSource.replace(dateEntry, "$dateEntry\n    if env.engine.context:get_option('_cyime_datetime_off') then return end")
+            .replace(timestampYield, """
             local stamp = Candidate('timestamp', seg.start, seg._end, string.format('%d', current_time), '时间戳')
             stamp.quality = 100
             yield(stamp)
         """.trimIndent().replace("\n", "\n        ")))
+        val lunarLua = File(root, "lua/lunar.lua")
+        val lunarEntry = "function lunar_translator.func( input, seg, env )"
+        val lunarSource = lunarLua.readText()
+        check(lunarSource.split(lunarEntry).size == 2) { "Upstream lunar translator changed" }
+        lunarLua.writeText(lunarSource.replace(lunarEntry,
+            "$lunarEntry\n    if env.engine.context:get_option('_cyime_datetime_off') then return end"))
         // Unicode 码（雾凇 26 键大写 U 加十六进制，U2603 → ☃）：至少 4 位才出字符，U2、U23 这类不会被空格换成控制符、#；
         // 「再打一位」的 16 个字只列手机字体有的：基本平面（U260 → ☀☁☂☃…）和表情（U1f60 → 😀😁😂…）；
         // 别的 5 位码（U2603 后面的扩展 B 汉字、U62fc 后面的未分配码位）手机上是方框，不列。
@@ -681,6 +691,12 @@ val prepareChineseDictionaries by tasks.registering {
             "\n    - simplifier@cyime_symbols\n    - simplifier@traditionalize")
             .also { check(it.split("\n    - simplifier@cyime_symbols\n").size == 2) { "Upstream traditionalize filter changed" } } +
             "\ncyime_symbols:\n  option_name: cyime_symbol_names\n  opencc_config: cyime_symbols.json\n  inherit_comment: false\n"
+        // 化学式 (default off, Rime option cyime_chemical_formulas): 硫酸亚铁 is followed by FeSO₄, 高锰酸钾 by KMnO₄.
+        // Table assets/rime_chinese/opencc/cyime_chemistry.json, shared with the nine-key, 14-key and Zhuyin schemas.
+        fun withChemicalFormulas(schema: String) = schema.replace("\n    - simplifier@traditionalize",
+            "\n    - simplifier@cyime_chemistry\n    - simplifier@traditionalize")
+            .also { check(it.split("\n    - simplifier@cyime_chemistry\n").size == 2) { "Upstream traditionalize filter changed" } } +
+            "\ncyime_chemistry:\n  option_name: cyime_chemical_formulas\n  opencc_config: cyime_chemistry.json\n  inherit_comment: false\n"
         // 打希腊字母名出希腊字母 (default off, Rime option cyime_greek_letters): xita, pi, alpha put θ Θ, π Π, α Α third,
         // after every reordering filter (acronym, single syllable) so the first two candidates stay; skipped while off.
         fun withGreekLetters(schema: String) = schema.replace("\n    - simplifier@traditionalize",
@@ -811,7 +827,7 @@ val prepareChineseDictionaries by tasks.registering {
             // A mixed word's syllable (B站 = Bzhan, cyime_mixed above) is typed in lowercase.
             .replace(vuRule, vuRule + "    - abbrev/^(.*[A-Z].*)\$/\\L\$1/\n")
             .also { check(it.split(vuRule).size == 2) { "Upstream v/u spelling rules changed" } }
-            .let { withUserPhraseForms(withGreekLetters(withSymbolNames(withDatetimeHints(it)))) } +
+            .let { withUserPhraseForms(withGreekLetters(withChemicalFormulas(withSymbolNames(withDatetimeHints(it))))) } +
             "\ncyime:\n  candidate_policy: true\n" +
             // 26-key ranking by the nine-key word n-gram model (docs/development/pinyin26-word-model-20261018.md):
             // same decoder and model file; initials are not penalized (a letter names its initial, unlike a
@@ -1071,7 +1087,7 @@ val prepareChineseDictionaries by tasks.registering {
                 // 中英混输 as in full pinyin above.
                 else if (it == "    - script_translator") sequenceOf(it, "    - cyime_mixed_input") else sequenceOf(it) }
             .joinToString("\n")
-            .let { withUserPhraseForms(withGreekLetters(withSymbolNames(withDatetimeHints(it)))) }
+            .let { withUserPhraseForms(withGreekLetters(withChemicalFormulas(withSymbolNames(withDatetimeHints(it))))) }
             // 生僻字 also for double pinyin (GitHub #72, same default-off switch): the Lua translator maps the two keys
             // through this scheme's preedit_format; DoublePinyinScheme copies both lines into every generated scheme.
             // menu_prefixes (2026-11-27): the first sentence cut at its word boundaries, as full pinyin since 11-23.
@@ -1182,9 +1198,8 @@ val prepareChineseDictionaries by tasks.registering {
         // upstream's large table 41448.dict.yaml (Unihan kMandarin + zdic readings) ships disabled. Importing all of
         // it cost the nine-key replay +140% dictionary entries per key at the same first candidates, so the
         // characters 8105 lacks go to cyime_rare.txt instead, read by lua/cyime_rare_chars.lua for full-pinyin 26 keys,
-        // nine keys (t9_pinyin.schema.yaml), double pinyin and 14 keys (2026-11-02) only while its switch is on (default off; 槻 gui 2026-10-31 too). Only the BMP (URO and Ext A, about 18,000): most Android fonts
-        // have no glyphs for Ext B and beyond, which would show as empty boxes. Only readings 8105 already has (drops
-        // 黁 nun). The large table itself is no longer bundled: the generated list is about half its size.
+        // nine keys, double pinyin and 14 keys only while its switch is on. Keep newer extensions even if
+        // the build JDK predates them. Android checks the actual font when installing these assets.
         // 常用字几乎不用的读音（他 11-29：九键打 de ni 首选成了「怎么做的呢」，呢 在 8105 里读 ni 的权重是 9，读 ne 的是
         // 150 万）：一个字的某个读音不到这个字最常用读音的万分之一，整句拿它凑字只会凑出没打的那个音。挪出主词库，和下面
         // 大字表的少见读音一样跟生僻字开关走（默认关）。词里的读音在词库里（呢喃 ni nan、呢子），不受影响。
@@ -1295,32 +1310,48 @@ val prepareChineseDictionaries by tasks.registering {
         File(root, "cyime_rare_readings.txt").writeText((rareReadings + faintReadings).distinct()
             .filter { it !in standardReadingSet }.joinToString("\n", postfix = "\n"))
         var largeBody = false
-        val rare = largeTable.readLines().filter { line ->
+        val largeSingles = largeTable.readLines().filter { line ->
             if (!largeBody) { largeBody = line.trimEnd() == "..."; return@filter false }
             val fields = line.split('\t')
             val text = fields[0]
-            !line.startsWith("#") && fields.size == 2 && text.codePointCount(0, text.length) == 1 &&
-                text.codePointAt(0) < 0x10000 && Character.isIdeographic(text.codePointAt(0)) && text !in common &&
-                text !in directRareTexts &&
-                fields[1] in commonCodes
+            !line.startsWith("#") && fields.size == 2 && text.codePointCount(0, text.length) == 1
         }
-        check(rare.any { it == "瀺\tchan" } && rare.size > 15000) { "Upstream 41448.dict.yaml changed" }
-        // Within a reading the large table goes by code point, Ext A (㙴) first; the URO ones (瀺) are the likelier.
+        val rare = largeSingles.filter { line ->
+            val text = line.substringBefore('\t')
+            text !in common && text !in directRareTexts
+        }
+        // The optional translator builds its own spelling index. 黁 nun and 𲰹 nia have no main-table syllable.
+        val validReading = Regex("[a-z]+")
+        check(rare.all { validReading.matches(it.substringAfter('\t')) }) { "Invalid character reading in 41448.dict.yaml" }
+        val expected = largeSingles.mapTo(HashSet()) { it.substringBefore('\t') }
+        check(expected.size >= 40423 && "瀺\tchan" in rare) { "Upstream 41448.dict.yaml changed" }
+        // Stable within each group. Append supplementary characters after both existing groups.
+        fun charGroup(row: String) = when {
+            row[0].isHighSurrogate() -> 2
+            row[0].code < 0x4E00 -> 1
+            else -> 0
+        }
         fun writeList(name: String, rows: List<String>) = File(root, name).writeText(
-            rows.sortedBy { if (it.codePointAt(0) < 0x4E00) 1 else 0 }.joinToString("\n", postfix = "\n"))
+            rows.sortedBy(::charGroup).joinToString("\n", postfix = "\n"))
         val (japaneseCharRows, notJapanese) = rare.partition { it.substringBefore('\t') in japaneseChars }
         val (koreanRows, notKorean) = notJapanese.partition { it.substringBefore('\t') in koreanSet }
         val (cantoneseRows, chineseRows) = notKorean.partition { it.substringBefore('\t') in cantoneseSet }
-        // 表里的字都要在大字表里找得到（𠮟 是扩展 B，字体多半没有，不收）。
+        // 包括扩展 B 的 𠮟，仍由日文汉字开关控制。
         val found = (japaneseCharRows + koreanRows + cantoneseRows).map { it.substringBefore('\t') }.toSet()
-        check(found == (japaneseChars + koreanSet + cantoneseSet).filter { it.codePointAt(0) < 0x10000 }.toSet() &&
+        check(found == (japaneseChars + koreanSet + cantoneseSet) &&
             japaneseCharRows.any { it == "沢\tze" }) { "Character lists no longer match 41448.dict.yaml" }
         writeList("cyime_rare.txt", chineseRows)
         // Words keep their order (by reading as in rime-ice) after the characters.
-        File(root, "cyime_japanese.txt").writeText((japaneseCharRows.sortedBy { if (it.codePointAt(0) < 0x4E00) 1 else 0 } +
+        File(root, "cyime_japanese.txt").writeText((japaneseCharRows.sortedBy(::charGroup) +
             japaneseRows.distinct()).joinToString("\n", postfix = "\n"))
         writeList("cyime_korean.txt", koreanRows)
         writeList("cyime_cantonese.txt", cantoneseRows)
+        expected.removeAll(common)
+        expected.removeAll(directRareTexts)
+        for (category in listOf("rare", "japanese", "korean", "cantonese")) {
+            File(root, "cyime_$category.txt").forEachLine { expected.remove(it.substringBefore('\t')) }
+        }
+        check(expected.isEmpty()) { "Missing characters from 41448.dict.yaml: ${expected.take(12)}" }
         largeTable.delete()
         val iceDict = File(root, "rime_ice.dict.yaml")
         val othersImport = "  - cn_dicts/others   # 一些杂项\n"

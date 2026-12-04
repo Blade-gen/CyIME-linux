@@ -343,11 +343,11 @@ private fun ThemeSettingsPage(
 
 /**
  * 「我的图片」上压的遮罩，一行一条：左边浅色／深色，中间滑条，右边百分比。越高图片越淡、按键文字越清楚，0% 是原图。
- * 浅色、深色键盘底色不同，同一张图要淡的程度不同，所以各一条。滑条按 5% 一档吸附，不画刻度点（原来 18 个点挤成一排）。
+ * 浅色、深色各一条，按显示的 1% 精度吸附，能滑回默认的 72%。
  * 拖动时只改数字，松手才存并刷新键盘；默认 72%，与原来一样。
  */
 @Composable
-private fun CustomImageVeilSlider(dark: Boolean, onChanged: () -> Unit) {
+internal fun CustomImageVeilSlider(dark: Boolean, onChanged: () -> Unit) {
     val context = LocalContext.current
     val title = if (dark) "深色遮罩" else "浅色遮罩"
     var veil by remember { mutableStateOf(com.kingzcheung.xime.ui.theme.CustomImageTheme.veil(context, dark)) }
@@ -357,7 +357,7 @@ private fun CustomImageVeilSlider(dark: Boolean, onChanged: () -> Unit) {
             modifier = Modifier.width(40.dp))
         androidx.compose.material3.Slider(
             value = veil,
-            onValueChange = { veil = kotlin.math.round(it * 20f) / 20f },
+            onValueChange = { veil = kotlin.math.round(it * 100f) / 100f },
             onValueChangeFinished = {
                 changeAppearance(context, onChanged) {
                     com.kingzcheung.xime.ui.theme.CustomImageTheme.setVeil(context, dark, veil)

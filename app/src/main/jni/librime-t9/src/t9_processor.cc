@@ -1,4 +1,5 @@
 #include "t9_processor.h"
+#include "t9_rail_choice.h"
 #include <rime/candidate.h>
 #include <rime/common.h>
 #include <rime/composition.h>
@@ -1400,6 +1401,20 @@ void T9Processor::SendToRime() {
     pending_action_ = RimePendingAction::kSetInput;
 }
 
+void T9Processor::UpdateRailChoice(bool composing) {
+    const bool has_choice = composing && !input_buffer_.selections.empty();
+    if (!has_choice && !rail_choice_active_) return;
+    std::string prefix;
+    if (has_choice) {
+        for (const auto& selection : input_buffer_.selections) {
+            if (!prefix.empty()) prefix += "'";
+            prefix += selection.pinyin;
+        }
+    }
+    rail_choice_active_ = has_choice;
+    engine_->context()->set_property(cyime::kRailChoice, prefix);
+}
+
 void T9Processor::FlushRimeInput() {
     // 异步 flush：执行 SendToRime 标记的待发送动作，真正触发引擎 compose。
     // 由应用层在 processKey 之后的后台线程调用（持有 RimeEngine.rimeLock）。
@@ -1408,6 +1423,8 @@ void T9Processor::FlushRimeInput() {
     T9_PERF_SCOPED_TIMER("[T9] FlushRimeInput");
     // 新 input 的候选集即将生成，作废上一轮 Phrase 码缓存（t9_filter 将重建）。
     ClearPhraseCodeCache();
+    if (pending_action_ != RimePendingAction::kNone)
+        UpdateRailChoice(pending_action_ == RimePendingAction::kSetInput);
     switch (pending_action_) {
         case RimePendingAction::kNone:
             return;
@@ -1431,6 +1448,7 @@ void T9Processor::SyncRimeInput(const std::optional<std::string>& input) {
     if (input.has_value()) {
         last_rime_input_ = *input;
         if (!input->empty()) {
+            UpdateRailChoice(true);
             engine_->context()->set_input(*input);
         }
     } else {

@@ -123,7 +123,7 @@ class Pointer:
 class Runner:
     def __init__(self, args, plan, layouts):
         self.args, self.plan, self.layouts = args, plan, layouts
-        self.pace = {"interval": 40, "hold": 15, "commit": 120, "sentence": 400, "paragraph": 1200,
+        self.pace = {"interval": 50, "hold": 15, "commit": 120, "sentence": 400, "paragraph": 1200,
                      "ui": 500, "flick": 60, "pre_commit": 150, "after_enter": 350, "hold_long": 700, "glide_step": 70, "per_letter": 8, **plan.get("pace", {})}
         if args.interval:
             self.pace["interval"] = args.interval
@@ -242,7 +242,8 @@ class Runner:
                      "settings get secure default_input_method | grep -q com.cyletix.cyime && "
                      "dumpsys input_method | grep -q mInputShown=true || { echo NOGUARD; exit 0; }; "
                      if any(e.startswith("DispatchPointer") for e in self.pointer.events) else "")
-            out = adb(self.args.serial, "shell", f"{guard}CLASSPATH={INJECT_DEX} app_process / Inject {REMOTE} >/dev/null; rm -f {REMOTE}")
+            out = adb(self.args.serial, "shell", f"trap 'rm -f {REMOTE}' EXIT; "
+                                                 f"{guard}CLASSPATH={INJECT_DEX} app_process / Inject {REMOTE}")
             if "NOGUARD" in out:
                 raise SystemExit("stopped: Obsidian is not in front with the CyIME keyboard up")
         self.pointer = Pointer()

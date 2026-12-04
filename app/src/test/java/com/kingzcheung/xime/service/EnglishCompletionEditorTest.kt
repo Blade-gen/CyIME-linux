@@ -53,6 +53,14 @@ class EnglishCompletionEditorTest {
         assertEquals(6, editor.selectionEnd)
     }
 
+    @Test fun choosingAMixedPhraseReplacesOnlyItsTypedShortcut() {
+        editor.setText("前Ok2后")
+        editor.setSelection(4)
+        val host = editor.onCreateInputConnection(EditorInfo())!!
+        assertTrue(host.commitEnglishCompletion("Ok2", "项目A2"))
+        assertEquals("前项目A2后", editor.text.toString())
+    }
+
     @Test fun autoSpaceOnOriginalWordRequiresThePrefixAtTheCurrentCaret() {
         val host = editor.onCreateInputConnection(EditorInfo())!!
         val state = CandidateState(pendingEnglishText = "a", associationCandidates = listOf("and"))

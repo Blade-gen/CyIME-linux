@@ -16,6 +16,11 @@ class SettingsSearchTest {
         }
     }
 
+    @Test fun candidateEmphasisIsSearchable() {
+        for (name in listOf("太黑", "首选词", "候选字", "字重", "加粗")) assertTrue(name, "突出显示选中词" in titles(name))
+        for (name in listOf("英文补全单词", "单词补全", "英文补全")) assertEquals(name, "英文补全建议", titles(name).first())
+    }
+
     @Test fun everydayWordsFindTheSwitch() {
         // 用户以为九键长按坏了：搜“长按”要能找到九键拂动。
         assertTrue("拂动选字母" in titles("长按"))
@@ -31,9 +36,10 @@ class SettingsSearchTest {
 
     /** 11-02 整理：中文输出、拼音纠错、模糊音收进「中文输入」页，英文输入单独一页；搜到的都去那一页。 */
     @Test fun chineseAndEnglishInputItemsOpenTheirOwnPages() {
-        val chinese = listOf("繁体输出", "生僻字", "日文汉字", "韩文汉字", "粤语字", "时间日期候选", "候选里显示表情", "打符号名出符号", "希腊字母",
+        val chinese = listOf("繁体输出", "生僻字", "日文汉字", "韩文汉字", "粤语字", "时间日期候选", "候选里显示表情", "打符号名出符号", "化学式", "希腊字母",
             "邻键纠错", "双拼邻键纠错", "九键按数字也模糊", "模糊音也用于双拼", "模糊音")
-        val english = listOf("网址、邮箱框自动切英文", "选词后自动加空格", "标点后自动加空格", "打 @ 时给邮箱后缀")
+        val english = listOf("网址、邮箱框自动切英文", "选词后自动加空格", "标点后自动加空格", "拼错时给正确的词", "单独的 i 改成 I",
+            "打 @ 时给邮箱后缀")
         for (title in chinese) SettingsSearchIndex.single { it.title == title }.let {
             assertEquals(title, SettingsRoutes.ChineseInput, it.target)
             assertEquals(title, "输入 › 语言与方案 › 中文输入", it.path)
@@ -81,6 +87,9 @@ class SettingsSearchTest {
     @Test fun glideSettingsLiveOnOnePage() {
         val found = searchSettings("滑行输入")
         assertEquals("滑行输入", found.first().title)
+        for (name in listOf("划选输入", "滑选输入")) {
+            assertEquals(name, found.first().target, searchSettings(name).first().target)
+        }
         assertEquals(LayoutInputCategory.Glide.route, found.first().target)
         for (title in listOf("英文滑行", "中文滑行", "九键滑行", "滑行时实时显示词", "逐字删除中文滑行")) {
             val entry = found.single { it.title == title }
@@ -189,6 +198,8 @@ class SettingsSearchTest {
         assertTrue("数字转阿拉伯数字" in titles("中文数字"))
         assertTrue("语音纠错" in titles("纠错"))
         assertTrue("语音纠错" in titles("同音字"))
+        assertTrue("数字后标点自动半角" in titles("数字 标点 半角"))
+        assertTrue("左右滑展开距离" in titles("左右滑 灵敏度"))
     }
 
     /** 11-09 反馈：按「取消候选按钮」「关闭候选按钮」找候选栏最左边的取消键，排第一。 */

@@ -1,7 +1,7 @@
 --[[
   CyIME：中文 26 键全拼、双拼、14 键和九键的生僻字（开关 cyime_rare_chars，默认关）。
   主词库只有 8105 字表，瀺 这类字打不出来。打一个完整拼音音节（chan）时，在主翻译器的整段候选之后补上
-  cyime_rare.txt 里这个读音的生僻字（构建时从雾凇大字表取 8105 没有的基本区和扩展 A 汉字，见 tasks-chinese.gradle.kts）。
+  cyime_rare.txt 里这个读音的生僻字（含设备字体支持的扩展汉字，见 tasks-chinese.gradle.kts）。
   九键按一个音节的数字（484 = gui、hui）或左栏选定的拼音字母（gui）补；数字可能对应几个音节，按读音带上注释，
   拂动固定字母的筛选（t9_filter）照常按注释比对。
   双拼（GitHub #72，同一个开关）：方案带 cyime_rare_double_pinyin: true 时，和下面 14 键一样按这个方案自己的
@@ -172,6 +172,17 @@ end
 -- list.words: whole code without spaces → "词\n" rows (日文汉字的人名、地名；只有 26 键全拼和九键查)
 -- list.digits: nine-key digits → "字\tsyllable\n" rows in file order (words: "词\tjia ben wu yang\n")
 local loaded = 0  -- lists loaded so far
+-- Android 安装字表时记录缺字。只在加载可选字表时临时建索引，不给每一键留下上万个表项。
+local function missing_glyphs()
+  local missing = {}
+  local f = io.open(rime_api.get_user_data_dir() .. "/.cyime-missing-glyphs", "r")
+  if f then
+    f:read("*l") -- system and dictionary version
+    for c in (f:read("*l") or ""):gmatch(utf8.charpattern) do missing[c] = true end
+    f:close()
+  end
+  return missing
+end
 local function read_rows(path, each)
   local f = io.open(rime_api.get_shared_data_dir() .. path, "r") or io.open(rime_api.get_user_data_dir() .. path, "r")
   if not f then return end
@@ -201,7 +212,16 @@ local function load_chars(list)
     rows[#rows + 1] = text .. "\t" .. code .. "\n"
   end
   if list.readings then read_rows(list.readings, function(text, code) add(text, code, false) end) end
-  if list.file then read_rows(list.file, function(text, code) add(text, code, true) end) end
+  if list.file then
+    local missing
+    read_rows(list.file, function(text, code)
+      if #text == 4 and text:byte() >= 0xf0 then
+        missing = missing or missing_glyphs()
+        if missing[text] then return end
+      end
+      add(text, code, true)
+    end)
+  end
   for code, same in pairs(by_code) do chars[code] = table.concat(same) end
   for code, same in pairs(by_word) do words[code] = table.concat(same) end
   for keys, rows in pairs(by_keys) do digits[keys] = table.concat(rows) end

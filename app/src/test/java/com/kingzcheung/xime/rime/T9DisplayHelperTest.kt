@@ -8,8 +8,7 @@ import org.junit.Test
 /**
  * T9 编码显示状态构建测试。
  *
- * 锁定核心语义：编码区永远不显示原始数字串——preedit 缺失时显示空
- * （字母保留由调用方负责），而非回退 inputText。
+ * 编码必须反映本帧输入，不能用上一帧掩盖新增/删除的按键。
  */
 class T9DisplayHelperTest {
 
@@ -27,7 +26,7 @@ class T9DisplayHelperTest {
     }
 
     @Test
-    fun `preedit 缺失 - 不回退显示原始数字 input`() {
+    fun `preedit 缺失 - 保留本帧按键`() {
         val state = buildT9DisplayState(
             partialTexts = emptyList(),
             preeditText = "",
@@ -35,13 +34,12 @@ class T9DisplayHelperTest {
             candidates = listOf("广东了"),
             comments = listOf("guang dong le"),
         )
-        assertEquals("", state.displayText)
-        assertTrue("4826435".none { it in state.displayText })
+        assertEquals("4826435", state.displayText)
         assertTrue(state.isComposing)
     }
 
     @Test
-    fun `preedit 含未转换数字 - 视为无效编码不显示（切不出词时引擎回退原始输入）`() {
+    fun `preedit 含未转换数字 - 保留当前编码`() {
         val state = buildT9DisplayState(
             partialTexts = emptyList(),
             preeditText = "4826435",
@@ -49,13 +47,12 @@ class T9DisplayHelperTest {
             candidates = emptyList(),
             comments = emptyList(),
         )
-        assertEquals("", state.displayText)
-        assertFalse(state.displayText.any { it.isDigit() })
+        assertEquals("4826435", state.displayText)
         assertTrue(state.isComposing)
     }
 
     @Test
-    fun `preedit 混合字母与数字 - 数字部分不显示`() {
+    fun `preedit 混合字母与数字 - 不丢掉未解码的按键`() {
         val state = buildT9DisplayState(
             partialTexts = emptyList(),
             preeditText = "huange5",
@@ -63,7 +60,7 @@ class T9DisplayHelperTest {
             candidates = listOf("换个"),
             comments = listOf("huan ge"),
         )
-        assertFalse(state.displayText.any { it.isDigit() })
+        assertEquals("huange5", state.displayText)
     }
 
     @Test
@@ -75,6 +72,12 @@ class T9DisplayHelperTest {
             candidates = emptyList(),
             comments = emptyList(),
         )
+        assertEquals("", state.displayText)
+        assertFalse(state.isComposing)
+    }
+
+    @Test fun `输入已清空时不留下旧拼音`() {
+        val state = buildT9DisplayState(emptyList(), "guang g", "", emptyList(), emptyList())
         assertEquals("", state.displayText)
         assertFalse(state.isComposing)
     }
@@ -107,13 +110,20 @@ class T9DisplayHelperTest {
     }
 
     @Test
-    fun `引擎编码有数字 - 只借同一串的上一帧字母编码`() {
-        // 同一输入框、同一方案里接着打：借上一帧
-        assertEquals("ni hao", t9RawPreedit("ni hao 6", "644266", "ni hao", previousComposing = true, sameComposition = true))
-        // 换了输入框或从英文、26 键切过来：上一帧是别的编码（录屏里的 stamping），不借
-        assertEquals("", t9RawPreedit("qu a 6744", "7826744", "stamping", previousComposing = true, sameComposition = false))
-        // 上一帧已经不在组字：不借
-        assertEquals("", t9RawPreedit("qu a 6744", "7826744", "stamping", previousComposing = false, sameComposition = true))
+    fun `新增按键和切换输入框都不借上一帧`() {
+        assertEquals("ni hao 6", t9RawPreedit("ni hao 6", "644266", "ni hao", previousComposing = true, sameComposition = true))
+        assertEquals("qu a 6744", t9RawPreedit("qu a 6744", "7826744", "stamping", previousComposing = true, sameComposition = false))
+        assertEquals("qu a 6744", t9RawPreedit("qu a 6744", "7826744", "stamping", previousComposing = false, sameComposition = true))
+    }
+
+    @Test fun `guangh guangga 和退格显示各自的输入状态`() {
+        val first = t9RawPreedit("guang g", "482644", "", false, false)
+        val second = t9RawPreedit("4826442", "4826442", first, true, true)
+        val deleted = t9RawPreedit("guang g", "482644", second, true, true)
+        assertEquals("guang g", first)
+        assertEquals("4826442", second)
+        assertEquals(first, deleted)
+        assertEquals("4826442", t9RawPreedit("", "4826442", first, true, true))
     }
 
     @Test

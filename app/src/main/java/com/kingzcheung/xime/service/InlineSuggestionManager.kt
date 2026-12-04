@@ -1,7 +1,6 @@
 package com.kingzcheung.xime.service
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.Icon
 import android.os.Build
@@ -18,7 +17,6 @@ import android.widget.inline.InlineContentView
 import android.widget.inline.InlinePresentationSpec
 import androidx.annotation.RequiresApi
 import androidx.autofill.inline.UiVersions
-import androidx.autofill.inline.common.ImageViewStyle
 import androidx.autofill.inline.common.TextViewStyle
 import androidx.autofill.inline.common.ViewStyle
 import androidx.autofill.inline.v1.InlineSuggestionUi
@@ -56,9 +54,11 @@ internal object InlineSuggestionViews {
 
     @RequiresApi(Build.VERSION_CODES.R)
     fun inflate(suggestion: InlineSuggestion, context: Context, size: Size) {
-        if (views[suggestion] != null) return
+        if (views.containsKey(suggestion)) return
+        // null 表示已向系统请求。撤下建议时会移除此项，迟到的回调不能把它加回来。
+        views[suggestion] = null
         suggestion.inflate(context, size, inflateExecutor) { contentView ->
-            views[suggestion] = contentView
+            if (views.containsKey(suggestion)) views[suggestion] = contentView
         }
     }
 
@@ -132,16 +132,6 @@ class InlineSuggestionManager(private val context: Context) {
                     TextViewStyle.Builder()
                         .setTextColor(altTextColor)
                         .setTextSize(12f)
-                        .build()
-                )
-                .setStartIconStyle(
-                    ImageViewStyle.Builder()
-                        .setTintList(ColorStateList.valueOf(altTextColor))
-                        .build()
-                )
-                .setEndIconStyle(
-                    ImageViewStyle.Builder()
-                        .setTintList(ColorStateList.valueOf(altTextColor))
                         .build()
                 )
                 .build()

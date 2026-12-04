@@ -122,12 +122,34 @@ class LuaAiRewriteOfflineTest {
     }
 
     @Test
-    fun `译成日文本地翻不了：没 API 时说清楚，有 API 用接口`() {
-        val (noKey, _, _) = setup(key = null, offline = FakeOffline(), config = mapOf("targetLang" to "日文"))
-        assertTrue(texts(clipboardTranslate(noKey, "你好")).any { it.contains("只有中英互译") })
+    fun `指定译成日文和粘贴日语都先走本地，不发 API`() {
+        val offline = FakeOffline()
+        val (toJa, http, _) = setup(key = "test-key", offline = offline, config = mapOf("targetLang" to "日文"))
+        clipboardTranslate(toJa, "你好")
+        assertEquals("zh-ja", offline.requests.single().second)
+        assertEquals(0, http.calls)
+        val (fromJa, http2, _) = setup(key = null, offline = offline)
+        clipboardTranslate(fromJa, "明日会いましょう。")
+        assertEquals("ja-zh", offline.requests.last().second)
+        assertEquals(0, http2.calls)
+    }
+
+    @Test
+    fun `中日模型未装时提示实际需要的两个模型`() {
+        val offline = FakeOffline(OfflineTranslateHostApi.STATE_MISSING)
+        val (toJa, _, _) = setup(key = null, offline = offline, config = mapOf("targetLang" to "日语"))
+        assertTrue(texts(clipboardTranslate(toJa, "你好")).any { it.contains("中译英、英译日") })
+        val (fromJa, _, _) = setup(key = null, offline = offline)
+        assertTrue(texts(clipboardTranslate(fromJa, "おはよう")).any { it.contains("日译英、英译中") })
+    }
+
+    @Test
+    fun `译成韩文本地翻不了：没 API 时说清楚，有 API 用接口`() {
+        val (noKey, _, _) = setup(key = null, offline = FakeOffline(), config = mapOf("targetLang" to "韩文"))
+        assertTrue(texts(clipboardTranslate(noKey, "你好")).any { it.contains("其他语言") })
 
         val offline = FakeOffline()
-        val (withKey, http, _) = setup(key = "test-key", offline = offline, config = mapOf("targetLang" to "日文"))
+        val (withKey, http, _) = setup(key = "test-key", offline = offline, config = mapOf("targetLang" to "韩文"))
         clipboardTranslate(withKey, "你好")
         assertTrue(offline.requests.isEmpty())
         assertEquals(1, http.calls)

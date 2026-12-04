@@ -67,13 +67,12 @@ internal data class CellWordUpdates(val format: String, val revision: Int,
 @Serializable
 internal data class CellMainWord(val word: String, val code: String, val weight: Int) {
     fun validate() {
-        require(words.matches(word) && codes.matches(code) && code.count { it == ' ' } + 1 == word.length &&
+        require(word.isDictionaryHanWord(min = 1) && codes.matches(code) && code.count { it == ' ' } + 1 == word.codePointLength() &&
             weight in 1..MAX_WEIGHT) { "主词库更新条目格式有误：$word" }
     }
 
     companion object {
         const val MAX_WEIGHT = 10_000_000
-        private val words = Regex("[\u3400-\u4dbf\u4e00-\u9fff]{1,32}")
         private val codes = Regex("[a-z]{1,8}( [a-z]{1,8})*")
     }
 }

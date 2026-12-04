@@ -30,6 +30,25 @@ private fun mockContext(): Context {
 }
 
 class PersonalDictManagerTest {
+    @Test fun customMergedLayoutPhraseUsesItsActualKeysAndKeepsTheOriginalCode() {
+        val layout = CustomKeyboardLayout("custom_pinyin_test", "18键", listOf(
+            listOf("qw", "er", "t", "y", "u", "io", "p"),
+            listOf("as", "df", "g", "h", "jk", "l"), listOf("zx", "cv", "b", "n", "m")))
+        val table = requireNotNull(PersonalDictManager.keyedPhrases(layout.id, null, layout))
+        assertEquals(listOf("ok", "ij"), table.codes("ok"))
+        assertEquals(listOf("ok2", "ij2"), table.codes("ok2"))
+        assertEquals(setOf("ok2", "ij2"), PersonalDictManager.phraseDigitPrefixes(table.codes("ok2")))
+        val dir = createTempDir()
+        val source = File(dir, "custom_phrase.txt")
+        val original = "[OK]\tok\t90\n项目A2\tok2\t80\n"
+        source.writeText(original)
+        PersonalDictManager.writeKeyedPhrases(dir, table)
+        val entries = PersonalDictManager.parseStableDbEntries(File(dir, table.dictName + ".txt").readText())
+        assertTrue(entries.any { it.word == "[OK]" && it.code == "ij" })
+        assertTrue(entries.any { it.word == "项目A2" && it.code == "ij2" })
+        assertEquals(original, source.readText())
+    }
+
 
     @Test fun phraseEnterUsesItsOwnCodeWhenSeveralReadingsShareTheDigits() {
         val dir = java.nio.file.Files.createTempDirectory("t9-phrase-reading").toFile()

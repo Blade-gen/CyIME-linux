@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.ui.keyboard
 
+import com.kingzcheung.xime.ui.theme.LocalSelectedCandidateWeight
 import com.kingzcheung.xime.ui.common.wheelSteps
 import android.graphics.Rect
 import androidx.compose.foundation.background
@@ -189,10 +190,12 @@ fun HardwareKeyboardCandidateBar(
         )
         val shownCount = candidates.size.coerceAtMost(MAX_VISIBLE_CANDIDATES)
         val commentStyle = TextStyle(fontSize = (fontSize.value * 11f / 19f).sp, fontFamily = AppFonts.commentFontFamily)
+        val selectedWeight = LocalSelectedCandidateWeight.current
         val textWidth = candidates.take(MAX_VISIBLE_CANDIDATES).mapIndexed { index, text ->
             val comment = comments.getOrNull(index).orEmpty()
             measurer.measure(AnnotatedString(candidateNumberedText(text, index, showNumberLabels)),
-                candidatePrimaryTextStyle(fontSize, AppFonts.candidateFontFamily, index == highlightIndex), softWrap = false).size.width +
+                candidatePrimaryTextStyle(fontSize, AppFonts.candidateFontFamily,
+                    if (index == highlightIndex) selectedWeight else androidx.compose.ui.text.font.FontWeight.Normal), softWrap = false).size.width +
                 if (comment.isEmpty()) 0 else measurer.measure(AnnotatedString(comment), commentStyle, softWrap = false).size.width +
                     with(density) { 3.dp.roundToPx() }
         }.sum()

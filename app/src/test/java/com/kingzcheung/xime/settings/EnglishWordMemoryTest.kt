@@ -16,6 +16,21 @@ class EnglishWordMemoryTest {
     private fun words(dir: File) = File(dir, EnglishWordMemory.FILE_NAME).readLines()
 
     @Test
+    fun privateEnterDoesNotRestoreDemotedWordOrLearnSpelling() {
+        val dir = tempDir.root
+        EnglishWordMemory.demote(dir, "appointment")
+        val original = IncognitoState.manual
+        try {
+            IncognitoState.manual = true
+            EnglishWordMemory.remember(dir, "Appointment")
+            assertEquals(listOf("appointment"), File(dir, EnglishWordMemory.DEMOTED_FILE_NAME).readLines())
+            assertFalse(File(dir, EnglishWordMemory.FILE_NAME).exists())
+        } finally {
+            IncognitoState.manual = original
+        }
+    }
+
+    @Test
     fun remembersWordsAsTyped() {
         val dir = tempDir.root
         EnglishWordMemory.remember(dir, "Obsidian")

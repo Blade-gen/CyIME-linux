@@ -3,6 +3,7 @@
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 import io
 import json
+import os
 from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
 import tempfile
@@ -25,7 +26,7 @@ class HostReplayTest(unittest.TestCase):
         self.jar.write_bytes(b"test library")
         self.output = self.root / "result"
         self.args = SimpleNamespace(fixture=self.fixture, output=self.output, json_jar=self.jar,
-                                    key_delay_ms=35, baseline=None, assertions=None,
+                                    key_delay_ms=50, baseline=None, assertions=None,
                                     host_cache=None, wsl_distro="Ubuntu-test")
         self.stack = ExitStack()
         self.addCleanup(self.stack.close)
@@ -35,8 +36,13 @@ class HostReplayTest(unittest.TestCase):
         self.adb = self.stack.enter_context(patch("t9_replay.Commands", side_effect=AssertionError("Device access forbidden")))
 
     def local(self, build_output=None):
-        self.stack.enter_context(patch("t9_host.os", SimpleNamespace(name="posix", pathsep=":")))
+        self.stack.enter_context(patch("t9_host.os", SimpleNamespace(name="posix", pathsep=":", link=os.link)))
         self.stack.enter_context(patch("t9_host.platform.system", return_value="Linux"))
+        self.stack.enter_context(patch("t9_host.NATIVE_GLOB", "*.so"))
+        self.stack.enter_context(patch("t9_host.NATIVE_LIBRARY", "librime_jni.so"))
+        self.stack.enter_context(patch("t9_host.platform.release", return_value="test"))
+        self.stack.enter_context(patch("t9_host.platform.machine", return_value="x86_64"))
+        self.stack.enter_context(patch("t9_host.filesystem_type", return_value="ext4"))
         self.args.host_cache = str(self.root / "cache")  # never the real home cache
         self.library_dir = self.root / "lib"
         self.library_dir.mkdir()
@@ -57,11 +63,12 @@ class HostReplayTest(unittest.TestCase):
         self.command = self.stack.enter_context(patch("t9_host.HostCommands.run", side_effect=self.execute))
         self.metadata_mutation = None
 
-    def resources(self, repo, output):
+    def resources(self, repo, output, t9_ngram=None):
         output.write_bytes(b"resource snapshot")
         return {"sha256": host.file_digest(output)}
 
     def execute(self, argv, **kwargs):
+        (self.output / "commands.log").touch()
         if str(argv[0]).endswith("javac"):
             return
         self.assertEqual(argv[0], "fake-java")
@@ -97,6 +104,7 @@ class HostReplayTest(unittest.TestCase):
                 patch("t9_replay.run_replay", side_effect=AssertionError("Android route forbidden")) as android:
             self.assertEqual(replay.main(["run", "--fixture", str(self.fixture), "--output", str(self.output)]), 7)
         self.assertEqual(local.call_args.args[0].fixture, self.fixture)
+        self.assertEqual(local.call_args.args[0].key_delay_ms, 50)
         android.assert_not_called()
         self.adb.assert_not_called()
 
@@ -119,6 +127,7 @@ class HostReplayTest(unittest.TestCase):
                     host.linux_path(windows)
 
     def test_windows_dispatch_uses_argv_and_translates_each_windows_path(self):
+        self.args.backend = "wsl"
         self.args.baseline = self.root / "base with spaces"
         self.args.assertions = self.root / "checks;literal.json"
         self.args.host_cache = "/tmp/cache with spaces;literal"
@@ -178,6 +187,7 @@ class HostReplayTest(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_windows_dispatch_forwards_translated_user_dict(self):
+        self.args.backend = "wsl"
         self.args.user_dict = self.write_snapshot()
         with patch("t9_host.os", SimpleNamespace(name="nt")), \
                 patch("t9_host.linux_path", side_effect=lambda path: "/mnt/x/" + Path(path).name), \

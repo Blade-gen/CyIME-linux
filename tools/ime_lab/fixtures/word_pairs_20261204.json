@@ -1,0 +1,520 @@
+{
+  "fixture_version": 1,
+  "id": "t9_word_pairs_20261204",
+  "source_label": "User-reported homophones, contrastive phrases and recall diagnostics. Unseen is not a passing rank.",
+  "source_text": "智能联想\n开启智能联想\n关闭智能联想\n智能联想功能\n输入法的智能联想\n只能联想到\n我只能联想到这件事\n只能这样\n只能说\n只能等明天\n智能手机\n智能助手\n手写模型\n我的短语\n单次联想\n连续联想\n个人词库\n词库同步\n候选排序\n联想候选\n",
+  "source_sha256_utf8": "c8df1f5d22ee70e4b7cf238ed0c053179113581f354d93674f4f072703790f6b",
+  "input_contract": {
+    "language": "zh-Hans",
+    "scheme": "full_pinyin",
+    "layout": "t9",
+    "keymap": {
+      "2": "abc",
+      "3": "def",
+      "4": "ghi",
+      "5": "jkl",
+      "6": "mno",
+      "7": "pqrs",
+      "8": "tuv",
+      "9": "wxyz"
+    },
+    "pinyin": "One full canonical toneless pinyin syllable per Han character; ü is v.",
+    "case_boundary": "Every contiguous Han span is an independent composition; all other characters remain source literals.",
+    "source_offsets": "Python Unicode code point offsets, start inclusive, end exclusive.",
+    "body_filter": "All generated cases default to body; heading/speaker classification requires explicit editing.",
+    "simulation_limit": "Input fixture only; pronunciation, candidate language quality and keyboard UI acceptance are not certified."
+  },
+  "pronunciation_review": {
+    "review_status": "provided",
+    "generator": "explicit one-syllable-per-Han readings",
+    "overrides": []
+  },
+  "cases": [
+    {
+      "id": "c001",
+      "text": "智能联想",
+      "pinyin": [
+        "zhi",
+        "neng",
+        "lian",
+        "xiang"
+      ],
+      "role": "body",
+      "is_body": true,
+      "source_start": 0,
+      "source_end": 4,
+      "source_line": 1,
+      "keys": "9446364542694264",
+      "syllable_keys": [
+        "944",
+        "6364",
+        "5426",
+        "94264"
+      ]
+    },
+    {
+      "id": "c002",
+      "text": "开启智能联想",
+      "pinyin": [
+        "kai",
+        "qi",
+        "zhi",
+        "neng",
+        "lian",
+        "xiang"
+      ],
+      "role": "body",
+      "is_body": true,
+      "source_start": 5,
+      "source_end": 11,
+      "source_line": 2,
+      "keys": "524749446364542694264",
+      "syllable_keys": [
+        "524",
+        "74",
+        "944",
+        "6364",
+        "5426",
+        "94264"
+      ]
+    },
+    {
+      "id": "c003",
+      "text": "关闭智能联想",
+      "pinyin": [
+        "guan",
+        "bi",
+        "zhi",
+        "neng",
+        "lian",
+        "xiang"
+      ],
+      "role": "body",
+      "is_body": true,
+      "source_start": 12,
+      "source_end": 18,
+      "source_line": 3,
+      "keys": "4826249446364542694264",
+      "syllable_keys": [
+        "4826",
+        "24",
+        "944",
+        "6364",
+        "5426",
+        "94264"
+      ]
+    },
+    {
+      "id": "c004",
+      "text": "智能联想功能",
+      "pinyin": [
+        "zhi",
+        "neng",
+        "lian",
+        "xiang",
+        "gong",
+        "neng"
+      ],
+      "role": "body",
+      "is_body": true,
+      "source_start": 19,
+      "source_end": 25,
+      "source_line": 4,
+      "keys": "944636454269426446646364",
+      "syllable_keys": [
+        "944",
+        "6364",
+        "5426",
+        "94264",
+        "4664",
+        "6364"
+      ]
+    },
+    {
+      "id": "c005",
+      "text": "输入法的智能联想",
+      "pinyin": [
+        "shu",
+        "ru",
+        "fa",
+        "de",
+        "zhi",
+        "neng",
+        "lian",
+        "xiang"
+      ],
+      "role": "body",
+      "is_body": true,
+      "source_start": 26,
+      "source_end": 34,
+      "source_line": 5,
+      "keys": "7487832339446364542694264",
+      "syllable_keys": [
+        "748",
+        "78",
+        "32",
+        "33",
+        "944",
+        "6364",
+        "5426",
+        "94264"
+      ]
+    },
+    {
+      "id": "c006",
+      "text": "只能联想到",
+      "pinyin": [
+        "zhi",
+        "neng",
+        "lian",
+        "xiang",
+        "dao"
+      ],
+      "role": "body",
+      "is_body": true,
+      "source_start": 35,
+      "source_end": 40,
+      "source_line": 6,
+      "keys": "9446364542694264326",
+      "syllable_keys": [
+        "944",
+        "6364",
+        "5426",
+        "94264",
+        "326"
+      ]
+    },
+    {
+      "id": "c007",
+      "text": "我只能联想到这件事",
+      "pinyin": [
+        "wo",
+        "zhi",
+        "neng",
+        "lian",
+        "xiang",
+        "dao",
+        "zhe",
+        "jian",
+        "shi"
+      ],
+      "role": "body",
+      "is_body": true,
+      "source_start": 41,
+      "source_end": 50,
+      "source_line": 7,
+      "keys": "9694463645426942643269435426744",
+      "syllable_keys": [
+        "96",
+        "944",
+        "6364",
+        "5426",
+        "94264",
+        "326",
+        "943",
+        "5426",
+        "744"
+      ]
+    },
+    {
+      "id": "c008",
+      "text": "只能这样",
+      "pinyin": [
+        "zhi",
+        "neng",
+        "zhe",
+        "yang"
+      ],
+      "role": "body",
+      "is_body": true,
+      "source_start": 51,
+      "source_end": 55,
+      "source_line": 8,
+      "keys": "94463649439264",
+      "syllable_keys": [
+        "944",
+        "6364",
+        "943",
+        "9264"
+      ]
+    },
+    {
+      "id": "c009",
+      "text": "只能说",
+      "pinyin": [
+        "zhi",
+        "neng",
+        "shuo"
+      ],
+      "role": "body",
+      "is_body": true,
+      "source_start": 56,
+      "source_end": 59,
+      "source_line": 9,
+      "keys": "94463647486",
+      "syllable_keys": [
+        "944",
+        "6364",
+        "7486"
+      ]
+    },
+    {
+      "id": "c010",
+      "text": "只能等明天",
+      "pinyin": [
+        "zhi",
+        "neng",
+        "deng",
+        "ming",
+        "tian"
+      ],
+      "role": "body",
+      "is_body": true,
+      "source_start": 60,
+      "source_end": 65,
+      "source_line": 10,
+      "keys": "9446364336464648426",
+      "syllable_keys": [
+        "944",
+        "6364",
+        "3364",
+        "6464",
+        "8426"
+      ]
+    },
+    {
+      "id": "c011",
+      "text": "智能手机",
+      "pinyin": [
+        "zhi",
+        "neng",
+        "shou",
+        "ji"
+      ],
+      "role": "body",
+      "is_body": true,
+      "source_start": 66,
+      "source_end": 70,
+      "source_line": 11,
+      "keys": "9446364746854",
+      "syllable_keys": [
+        "944",
+        "6364",
+        "7468",
+        "54"
+      ]
+    },
+    {
+      "id": "c012",
+      "text": "智能助手",
+      "pinyin": [
+        "zhi",
+        "neng",
+        "zhu",
+        "shou"
+      ],
+      "role": "body",
+      "is_body": true,
+      "source_start": 71,
+      "source_end": 75,
+      "source_line": 12,
+      "keys": "94463649487468",
+      "syllable_keys": [
+        "944",
+        "6364",
+        "948",
+        "7468"
+      ]
+    },
+    {
+      "id": "c013",
+      "text": "手写模型",
+      "pinyin": [
+        "shou",
+        "xie",
+        "mo",
+        "xing"
+      ],
+      "role": "body",
+      "is_body": true,
+      "source_start": 76,
+      "source_end": 80,
+      "source_line": 13,
+      "keys": "7468943669464",
+      "syllable_keys": [
+        "7468",
+        "943",
+        "66",
+        "9464"
+      ]
+    },
+    {
+      "id": "c014",
+      "text": "我的短语",
+      "pinyin": [
+        "wo",
+        "de",
+        "duan",
+        "yu"
+      ],
+      "role": "body",
+      "is_body": true,
+      "source_start": 81,
+      "source_end": 85,
+      "source_line": 14,
+      "keys": "9633382698",
+      "syllable_keys": [
+        "96",
+        "33",
+        "3826",
+        "98"
+      ]
+    },
+    {
+      "id": "c015",
+      "text": "单次联想",
+      "pinyin": [
+        "dan",
+        "ci",
+        "lian",
+        "xiang"
+      ],
+      "role": "body",
+      "is_body": true,
+      "source_start": 86,
+      "source_end": 90,
+      "source_line": 15,
+      "keys": "32624542694264",
+      "syllable_keys": [
+        "326",
+        "24",
+        "5426",
+        "94264"
+      ]
+    },
+    {
+      "id": "c016",
+      "text": "连续联想",
+      "pinyin": [
+        "lian",
+        "xu",
+        "lian",
+        "xiang"
+      ],
+      "role": "body",
+      "is_body": true,
+      "source_start": 91,
+      "source_end": 95,
+      "source_line": 16,
+      "keys": "542698542694264",
+      "syllable_keys": [
+        "5426",
+        "98",
+        "5426",
+        "94264"
+      ]
+    },
+    {
+      "id": "c017",
+      "text": "个人词库",
+      "pinyin": [
+        "ge",
+        "ren",
+        "ci",
+        "ku"
+      ],
+      "role": "body",
+      "is_body": true,
+      "source_start": 96,
+      "source_end": 100,
+      "source_line": 17,
+      "keys": "437362458",
+      "syllable_keys": [
+        "43",
+        "736",
+        "24",
+        "58"
+      ]
+    },
+    {
+      "id": "c018",
+      "text": "词库同步",
+      "pinyin": [
+        "ci",
+        "ku",
+        "tong",
+        "bu"
+      ],
+      "role": "body",
+      "is_body": true,
+      "source_start": 101,
+      "source_end": 105,
+      "source_line": 18,
+      "keys": "2458866428",
+      "syllable_keys": [
+        "24",
+        "58",
+        "8664",
+        "28"
+      ]
+    },
+    {
+      "id": "c019",
+      "text": "候选排序",
+      "pinyin": [
+        "hou",
+        "xuan",
+        "pai",
+        "xu"
+      ],
+      "role": "body",
+      "is_body": true,
+      "source_start": 106,
+      "source_end": 110,
+      "source_line": 19,
+      "keys": "468982672498",
+      "syllable_keys": [
+        "468",
+        "9826",
+        "724",
+        "98"
+      ]
+    },
+    {
+      "id": "c020",
+      "text": "联想候选",
+      "pinyin": [
+        "lian",
+        "xiang",
+        "hou",
+        "xuan"
+      ],
+      "role": "body",
+      "is_body": true,
+      "source_start": 111,
+      "source_end": 115,
+      "source_line": 20,
+      "keys": "5426942644689826",
+      "syllable_keys": [
+        "5426",
+        "94264",
+        "468",
+        "9826"
+      ]
+    }
+  ],
+  "counts": {
+    "cases": 20,
+    "han_characters": 96,
+    "digit_keypresses": 328,
+    "body_cases": 20,
+    "body_han_characters": 96,
+    "body_digit_keypresses": 328,
+    "by_role": {
+      "body": {
+        "cases": 20,
+        "han_characters": 96
+      }
+    }
+  }
+}

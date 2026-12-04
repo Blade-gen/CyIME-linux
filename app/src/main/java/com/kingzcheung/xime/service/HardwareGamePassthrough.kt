@@ -17,6 +17,10 @@ internal object HardwareGamePassthrough {
 
     fun active(enabled: Boolean, hardwareKeyboard: Boolean, game: Boolean, listed: Boolean = false): Boolean =
         hardwareKeyboard && (listed || enabled && game)
+
+    /** 懒求值版本（#783）：未接实体键盘、开关关闭或已在白名单时绝不调用 [isGame]（避免无谓查询 PackageManager）。 */
+    inline fun active(enabled: Boolean, hardwareKeyboard: Boolean, listed: Boolean = false, isGame: () -> Boolean): Boolean =
+        hardwareKeyboard && (listed || (enabled && isGame()))
 }
 
 /** 每个按键都会问一次当前应用是不是游戏：只记最近一个包名的结果，换应用才重新查。查不到（已卸载等）按非游戏处理。 */

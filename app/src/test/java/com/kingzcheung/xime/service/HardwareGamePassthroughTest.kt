@@ -63,4 +63,15 @@ class HardwareGamePassthroughTest {
         assertFalse(packages.isGame(null))
         assertFalse(packages.isGame(""))
     }
+
+    @Test fun `lazy active skips package lookup when no hardware keyboard or switch is off`() {
+        // #783：没接实体键盘、开关关闭或已在白名单时，绝不触发 PackageManager.getApplicationInfo。
+        var calls = 0
+        assertFalse(HardwareGamePassthrough.active(enabled = true, hardwareKeyboard = false, listed = false) { calls++; true })
+        assertFalse(HardwareGamePassthrough.active(enabled = false, hardwareKeyboard = true, listed = false) { calls++; true })
+        assertTrue(HardwareGamePassthrough.active(enabled = true, hardwareKeyboard = true, listed = true) { calls++; true })
+        assertEquals(0, calls)
+        assertTrue(HardwareGamePassthrough.active(enabled = true, hardwareKeyboard = true, listed = false) { calls++; true })
+        assertEquals(1, calls)
+    }
 }

@@ -166,7 +166,8 @@ def analyze(run_dir, known_bad_path):
     heldout = [sample for sample in samples if sample not in training]
     training_best = select_best([(p, evaluate(training, p)) for p in grid])
     known = json.loads(known_bad_path.read_text(encoding="utf-8"))
-    if known["fixture_sha256"] != manifest["fixture_sha256"]:
+    from t9_replay_compare import matches_reviewed_fixture
+    if not matches_reviewed_fixture(known_bad_path, known["fixture_sha256"], manifest["fixture_sha256"]):
         raise ValueError("Known-bad assertions refer to a different fixture")
     keyed = {(row["id"], row["mode"], row["stage"], row["keys"], row["variant"]): row for row in events}
     assertions = []

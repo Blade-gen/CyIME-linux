@@ -19,6 +19,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.kingzcheung.xime.settings.CustomKeyboardLayouts
+import com.kingzcheung.xime.settings.DoublePinyinScheme
 import com.kingzcheung.xime.settings.FrostedGlassConfig
 import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.ui.keyboard.KeyboardCallbacks
@@ -60,6 +62,60 @@ class DoublePinyinKeyHintsRenderTest {
         val crop = Bitmap.createBitmap(full, body.left.toInt().coerceAtLeast(0), body.top.toInt().coerceAtLeast(0),
             body.width.toInt().coerceAtMost(full.width), body.height.toInt().coerceAtMost(full.height))
         File(out, "$name.png").outputStream().use { crop.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun mergedKeysShowBothFlypyHintsOnlyWhenEnabled() {
+        val out = System.getenv("CYIME_RENDER_OUT")?.takeIf { it.isNotBlank() }
+        out?.let { File(it).mkdirs() }
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val customId = "custom_pinyin_" + "7".repeat(32)
+        // 用户的分体 17 键，qw 合用一个键，u 和 i 分在 yu 与 i 两键。
+        File(app.filesDir, "custom-keyboard-layouts.json").writeText(
+            """[{"formatVersion":3,"id":"$customId","name":"分体17键","rows":"qw,e,rt,yu,i,op/a,sd,fg,hj,k,l/z,x,cv,bn,m"}]""")
+        CustomKeyboardLayouts.load(app)
+        KeysConfigHelper.loadConfig(app)
+        KeysConfigHelper.applyLetterLayouts()
+        KeyboardThemes.initFromConfig(app)
+        com.kingzcheung.xime.ui.keyboard.AppFonts.initialize(app)
+        val vm = KeyboardViewModel(app)
+        val k14 = "double_pinyin_flypy_14jian"
+        val k17 = DoublePinyinScheme.layoutVariantId("double_pinyin_flypy", customId)
+        val neighbors = mutableMapOf<String, String>()
+        val callbacks = KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {},
+            onLetterNeighbors = { id, table -> neighbors[id] = table })
+        var schema by mutableStateOf(k14)
+        var hints by mutableStateOf(false)
+        KeysConfigHelper.setActiveKeyboardSchema(schema)
+        rule.setContent {
+            CompositionLocalProvider(LocalKeyboardExplicitWidth provides true,
+                LocalKeyboardInputPreferences provides KeyboardInputPreferences(doublePinyinKeyHints = hints,
+                    swipeUpHints = false, swipeDownHints = false)) {
+                MaterialTheme {
+                    KeyboardLayout({}, vm, callbacks,
+                        KeyboardUiState(currentSchemaId = schema), false,
+                        Modifier.requiredSize(360.dp, 240.dp).testTag("merged-layout"))
+                }
+            }
+        }
+        fun shown(text: String) = rule.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        for ((id, name) in listOf(k14 to "14", k17 to "17")) for (on in listOf(false, true)) {
+            rule.runOnIdle {
+                KeysConfigHelper.setActiveKeyboardSchema(id)
+                schema = id
+                hints = on
+            }
+            rule.waitForIdle()
+            out?.let { shot(it, "flypy-$name-hints-$on", "merged-layout") }
+            rule.onNodeWithTag("qwerty-key:qw", true).assertExists()
+            assertTrue("小鹤 $name 键，qw 的 iu 和 ei", (shown("iu ei") || shown("iu") && shown("ei")) == on)
+            assertTrue("小鹤 $name 键，sh 和 ch", (if (id == k14) shown("sh ch") else shown("sh") && shown("ch")) == on)
+            if (id == k17) {
+                // 双拼默认只纠正不成音节的按键，合并键也要把 26 个字母的位置交给引擎。
+                val encoded = neighbors[id].orEmpty()
+                assertTrue("自建布局未提交完整邻键表 $encoded", encoded.startsWith("~;") &&
+                    encoded.removePrefix("~;").split(';').map { it.substringBefore(':') } == ('a'..'z').map { it.toString() })
+            }
+        }
     }
 
     @Test fun renderDoublePinyinKeyHints() {

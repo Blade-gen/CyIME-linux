@@ -305,7 +305,9 @@ def compact_report(output, fixture, report, records, quality, user_state="fresh_
         + ("初始个人学习词库为空" if user_state == "fresh_empty" else "预置个人词库快照（" + html.escape(user_state) + "）")
         + "，不提交或学习。输入法界面与实际上屏未验收。</p>"
         "<p><a href='characters.csv'>逐字 CSV</a> · <a href='report/index.html'>完整逐键候选</a> · "
-        "<a href='quality.json'>约束结果</a> · <a href='run.json'>引擎与输入身份</a></p><details><summary>统计与约束</summary><pre>"
+        "<a href='quality.json'>约束结果</a> · <a href='run.json'>引擎与输入身份</a></p>"
+        "<h2>整句命中率与名次得分</h2>" + summary.render_metrics(report, clauses_only=True)
+        + "<details><summary>统计与约束</summary><pre>"
         + html.escape(details) + "</pre></details><table><tr><th>用例</th><th>字序</th><th>原文前缀</th>"
         "<th>即时首选</th><th>目标名次</th><th>停顿首选</th><th>目标名次</th></tr>" + table + "</table></html>", encoding="utf-8")
 
@@ -353,7 +355,7 @@ def run_replay(args):
     letters = args.variant.startswith("letters")
     if letters != (args.schema != "t9_pinyin"):
         raise ValueError("--variant letters goes with a 26-key --schema (rime_ice); digits with t9_pinyin")
-    protocol = dict(key_delay_ms=args.key_delay_ms, row_limit=20, boundary_limit=100,
+    protocol = dict(key_delay_ms=args.key_delay_ms, key_timing="from_key_start_including_separator_and_lock", row_limit=20, boundary_limit=100,
                     settle_timeout_ms=5000, modes=["continuous"] if letters else ["continuous", "paused"],
                     variant=args.variant, schema=args.schema, schema_patch=args.schema_patch, runtime="android",
                     **({"cpus": args.cpus} if args.cpus else {}))
@@ -475,7 +477,7 @@ def main(argv=None):
     run.add_argument("--sdk", type=Path)
     run.add_argument("--adb", type=Path)
     run.add_argument("--java-home", type=Path)
-    run.add_argument("--key-delay-ms", type=int, choices=range(0, 1001), default=35, metavar="0..1000")
+    run.add_argument("--key-delay-ms", type=int, choices=range(0, 1001), default=50, metavar="0..1000")
     run.add_argument("--baseline", type=Path)
     run.add_argument("--assertions", type=Path)
     run.add_argument("--keep-device", action="store_true", help="Retain this run's isolated device resources for diagnostics")

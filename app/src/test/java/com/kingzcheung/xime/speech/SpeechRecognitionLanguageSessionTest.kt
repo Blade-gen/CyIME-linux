@@ -144,7 +144,7 @@ class SpeechRecognitionLanguageSessionTest {
             }.whenever(record).release()
         }
         fun feed(marker: Int) {
-            check(marker in 26..Short.MAX_VALUE.toInt()) // Above VAD threshold; no silence filtering.
+            check(marker in 0..Short.MAX_VALUE.toInt())
             input.put(ShortArray(1600) { marker.toShort() })
         }
     }
@@ -227,6 +227,32 @@ class SpeechRecognitionLanguageSessionTest {
             microphones.filterNot { it.released.get() }.forEach { it.record.release() }
             drain()
         }
+    }
+
+    @Test fun releasingAShortQuietRecordingDeliversCapturedSamples() = Fixture().use { f ->
+        f.manager.startRecognition()
+        f.session()
+        val mic = f.microphones.single()
+        mic.feed(4)
+        mic.feed(7)
+        f.await { mic.reads.get() == 2 }
+        f.manager.stopRecognition()
+        f.backend.allowClose.countDown()
+        f.await { f.backend.completedStops.get() == 1 }
+        assertEquals(listOf(4.toShort(), 7.toShort()), f.backend.audio.map { it.second.toShortSample() })
+    }
+
+    @Test fun cancellingAShortQuietRecordingDiscardsCapturedSamples() = Fixture().use { f ->
+        f.manager.startRecognition()
+        f.session()
+        val mic = f.microphones.single()
+        mic.feed(4)
+        f.await { mic.reads.get() == 1 }
+        f.manager.cancelRecognition()
+        f.backend.allowClose.countDown()
+        f.await { f.backend.completedStops.get() == 1 }
+        assertTrue(f.backend.audio.isEmpty())
+        assertTrue(f.results.isEmpty())
     }
 
     @Test fun changingFromResidentLocalToOnlineReplacesTheActualBackend() = Fixture().use { f ->

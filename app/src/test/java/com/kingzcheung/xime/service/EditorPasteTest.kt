@@ -10,6 +10,24 @@ import org.mockito.kotlin.*
 
 /** 用户 11-30：粘贴必须在任何应用、任何输入框都能用。应用能粘上的照旧交给应用，粘不上的输入法自己上屏。 */
 class EditorPasteTest {
+    @Test fun emptySelectionIsDistinctFromReversedOrUnavailableSelection() {
+        val ic = mock<InputConnection>()
+        val selection = ExtractedText()
+        whenever(ic.getExtractedText(any(), any())).thenReturn(selection)
+        for ((start, end) in listOf(0 to 0, 7 to 7, 1 to 4, 4 to 1, -1 to -1)) {
+            selection.selectionStart = start
+            selection.selectionEnd = end
+            assertEquals(start >= 0 && start == end, ic.hasEmptySelection())
+        }
+        selection.selectionStart = 0
+        selection.selectionEnd = 0
+        whenever(ic.getSelectedText(0)).thenReturn("实际选中的内容")
+        assertFalse(ic.hasEmptySelection())
+        whenever(ic.getExtractedText(any(), any())).thenReturn(null).thenThrow(IllegalStateException())
+        assertFalse(ic.hasEmptySelection())
+        assertFalse(ic.hasEmptySelection())
+    }
+
     private var clip: String? = "剪贴板文字"
     private val committed = mutableListOf<String>()
     private val scheduled = mutableListOf<Runnable>()

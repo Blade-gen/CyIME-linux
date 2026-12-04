@@ -8,6 +8,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CpuUsageLogTest {
+    @Test fun childCpuIsReadOnlyForTheRegisteredProcess() {
+        val name = "com.cyletix.cyime:asr"
+        val stat = "12 (model) S 1 2 3 4 5 6 7 8 9 10 150 30"
+        assertEquals(180L, CpuUsageLog.childTicks(12, name) { _, file ->
+            if (file == "cmdline") "$name\u0000" else stat
+        })
+        val files = mutableListOf<String>()
+        assertNull(CpuUsageLog.childTicks(12, name) { _, file ->
+            files += file
+            "com.cyletix.cyime:ocr\u0000"
+        })
+        assertEquals(listOf("cmdline"), files)
+        assertNull(CpuUsageLog.childTicks(12, name) { _, _ -> throw java.io.FileNotFoundException() })
+    }
+
     @Test fun parsesThreadNameWithSpacesAndParens() {
         val line = "1234 (Rime (io) 2) S 1 2 3 4 5 6 7 8 9 10 150 30 0 0 20 0"
         assertEquals(ThreadTicks("Rime (io) 2", 180), CpuUsageLog.parseStat(line))

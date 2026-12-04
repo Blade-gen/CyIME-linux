@@ -91,6 +91,75 @@ class UserNgramCacheSaveTest {
         assertFalse(file.exists())
     }
 
+    @Config(sdk = [29], application = Application::class)
+    @Test fun aPhraseLearnedDuringCompactionSurvivesTheNextSaveAndReopen() = runBlocking<Unit> {
+        val cache = UserNgramCache(app).apply { saveDelayMs = 600_000L }
+        cache.initialize()
+        cache.importData(PersonalLearningData(bigrams = listOf(
+            LearnedSequence(listOf("明", "天"), PersonalLearningData.MAX_COUNT)
+        )))
+        cache.recordInput("明天")
+        cache.save { snapshot ->
+            cache.recordInput("开会", preceding = "明天", previousCommit = "明天")
+            snapshot.boundedForStorage().also { assertNotSame(snapshot, it) }
+        }
+        assertEquals(listOf("开会"), cache.phraseCandidates("明天").words.map { it.first })
+        cache.save()
+        val reopened = UserNgramCache(app)
+        reopened.initialize()
+        assertEquals(listOf(PersonalContinuation("明天", "开会", 1)), reopened.snapshot().phrases)
+        assertTrue(reopened.snapshot().bigrams.all { it.count <= PersonalLearningData.MAX_COUNT })
+    }
+
+    @Config(sdk = [29], application = Application::class)
+    @Test fun clearingDuringCompactionCannotRestoreTheOldObservations() = runBlocking<Unit> {
+        val cache = UserNgramCache(app)
+        cache.initialize()
+        cache.importData(PersonalLearningData(bigrams = listOf(
+            LearnedSequence(listOf("明", "天"), PersonalLearningData.MAX_COUNT)
+        )))
+        cache.recordInput("明天")
+        lateinit var clearing: kotlinx.coroutines.Job
+        cache.save { snapshot ->
+            clearing = cache.clearAndSave()
+            snapshot.boundedForStorage().also { assertNotSame(snapshot, it) }
+        }
+        clearing.join()
+        assertFalse(clearing.isCancelled)
+        val reopened = UserNgramCache(app)
+        reopened.initialize()
+        assertEquals(PersonalLearningData(), reopened.snapshot())
+    }
+
+    @Test fun failedMainFileMoveKeepsOldProfile() = runBlocking {
+        val cache = UserNgramCache(app)
+        cache.initialize()
+        val old = PersonalLearningData(continuations = listOf(PersonalContinuation("下周", "出差", 3)))
+        val next = PersonalLearningData(continuations = listOf(PersonalContinuation("明天", "开会", 2)))
+        cache.importData(old)
+        // 用非空目录挡住最后一次替换，模拟语料文件已落盘、主文件写入失败。
+        val saved = File(app.filesDir, "previous.json")
+        assertTrue(file.renameTo(saved))
+        assertTrue(file.mkdir())
+        val blocker = File(file, "block").apply { writeText("busy") }
+        try {
+            val error = runCatching { cache.importData(next) }.exceptionOrNull()
+            assertTrue(error.toString(), error is java.io.IOException)
+            assertEquals(old, cache.snapshot())
+        } finally {
+            assertTrue(blocker.delete())
+            assertTrue(file.delete())
+            assertTrue(saved.renameTo(file))
+        }
+        val reopened = UserNgramCache(app)
+        reopened.initialize()
+        assertEquals(old, reopened.snapshot())
+        cache.importData(next)
+        val retried = UserNgramCache(app)
+        retried.initialize()
+        assertEquals(next, retried.snapshot())
+    }
+
     @Test fun referenceIsWrittenInTheSameEncodeAsBefore() {
         val data = PersonalLearningData(bigrams = listOf(LearnedSequence(listOf("你", "好"), 3)), recentInputs = listOf("你"))
         val ref = "a".repeat(64)

@@ -1,3 +1,4 @@
+import java.io.DataOutputStream
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
@@ -75,6 +76,19 @@ val prepareWordAssociations by tasks.registering {
         check(text.contains("\n厄尔尼诺\t现象\t")) { "Word continuations: 厄尔尼诺 -> 现象 is missing" }
         val output = File(wordAssociationRoot.get().asFile.apply { mkdirs() }, "dict-words-v1.gz")
         GZIPOutputStream(output.outputStream()).use { it.write(text.toString().toByteArray(Charsets.UTF_8)) }
+
+        // A word can occur without ever starting a compound or a prediction row.
+        // Keep lexical membership separate from next-word evidence. Relative
+        // first character keeps these packed keys positive in signed Int order.
+        val entries = weights.asSequence().filter { (word, weight) ->
+            word.length == 2 && weight >= wordAssociationMinWeight
+        }.map { (word, _) -> ((word[0] - '一') shl 16) or word[1].code }.sorted().toList()
+        check(entries.isNotEmpty() && entries.size < 1_000_000)
+        val lexicon = File(output.parentFile, "han-words-2-v1.bin")
+        DataOutputStream(lexicon.outputStream().buffered()).use { data ->
+            data.writeInt(entries.size)
+            entries.forEach { data.writeInt(it) }
+        }
     }
 }
 tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(prepareWordAssociations) }

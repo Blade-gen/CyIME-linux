@@ -2,6 +2,8 @@ package com.kingzcheung.xime.service
 
 import com.kingzcheung.xime.rime.RimeEngine
 import com.kingzcheung.xime.rime.RimeProcessResult
+import com.kingzcheung.xime.rime.deleteJapaneseRomaji
+import com.kingzcheung.xime.settings.InputScheme
 import com.kingzcheung.xime.settings.LayoutKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -41,11 +43,16 @@ internal class ImeDistanceBackspace(private val service: XimeInputMethodService,
             if (invalid || !current()) return@postRimeJob
             val engine = service.rimeEngine
             val composing = engine.compositionActiveForDeletion()
+            val romaji = initial.inputProfile.scheme == InputScheme.ROMAJI && !initial.isAsciiMode
+            if (romaji && (composing == true || code != null) && !service.japaneseInputController.canDragReading()) {
+                invalid = true
+                return@postRimeJob
+            }
             if (document == null && code == null) {
                 if (count == 0) return@postRimeJob
                 val candidates = service.candidateState.value
                 val pinyin = composing == true && !initial.isAsciiMode && !initial.inputProfile.capabilities.japaneseConversion
-                if (pinyin) {
+                if (pinyin || (romaji && composing == true && !forward)) {
                     if (service.t9PartialSegments.isEmpty()) code = DragCode.open(engine, initial, forward)
                     if (distanceDragClearsWholeComposition(pinyin, codeOpened = code != null, forward = forward)) {
                         // 已经选定了一段（九键首选拖选重选、长按分词重选、点过左栏读音）：编码里有锁定的部分，按距离一个个删
@@ -124,15 +131,22 @@ internal class ImeDistanceBackspace(private val service: XimeInputMethodService,
 /** Keep ambiguous 14-key letters and raw 9-key digits; never replay the displayed pinyin as typed keys. */
 internal class DragCode private constructor(
     private val original: String, private val caret: Int, private val schema: String, val t9: Boolean,
-    private val forward: Boolean,
+    private val forward: Boolean, private val romaji: Boolean,
 ) {
     private var expected = original
     private var revision = 0L
 
     fun move(engine: RimeEngine, count: Int, current: () -> Boolean): RimeProcessResult? {
-        val nextCaret = if (forward) caret else (caret - count).coerceAtLeast(0)
-        val next = if (forward) original.removeRange(caret, (caret + count).coerceAtMost(original.length))
-            else original.removeRange(nextCaret, caret)
+        val next = when {
+            romaji -> dragRomaji(original, count)
+            forward -> original.removeRange(caret, (caret + count).coerceAtMost(original.length))
+            else -> original.removeRange((caret - count).coerceAtLeast(0), caret)
+        }
+        val nextCaret = when {
+            romaji -> next.length
+            forward -> caret
+            else -> (caret - count).coerceAtLeast(0)
+        }
         val result = engine.editPinyinAndReadState {
             if (revision != 0L && !engine.isCandidateRevisionCurrent(revision)) return@editPinyinAndReadState false
             if (t9) engine.moveDeleteDragDigits(expected, next, schema, current)
@@ -151,13 +165,25 @@ internal class DragCode private constructor(
             // Rebuilding a selected/locked reading would lose information on undo.
             if (snap.getOrNull(2) != "0" || !snap.getOrNull(3).isNullOrEmpty()) return null
             val t9 = digits.isNotEmpty()
+            val romaji = state.inputProfile.scheme == InputScheme.ROMAJI
+            if (romaji && (t9 || forward || caret != raw.length)) return null
             if (!t9 && state.inputProfile.layout.kind == LayoutKind.T9) return null
             if (t9 && (caret != raw.length || !raw.all { it in '2'..'9' } || digits != raw)) return null
             // Nine-key digits always end at the caret: nothing after it to delete.
             if (forward && (t9 || caret == raw.length)) return null
-            return DragCode(raw, caret, state.currentSchemaId, t9, forward)
+            return DragCode(raw, caret, state.currentSchemaId, t9, forward, romaji)
         }
     }
+}
+
+/** 每次从按下时的原始编码计算，滑回来能逐格恢复，未拼完的辅音与点按退格同规则。 */
+internal fun dragRomaji(original: String, count: Int): String {
+    var reading = original
+    repeat(count) {
+        if (reading.isEmpty()) return reading
+        reading = deleteJapaneseRomaji(reading)
+    }
+    return reading
 }
 
 /**

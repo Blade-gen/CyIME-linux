@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.service
 
+import android.view.inputmethod.ExtractedText
 import android.view.inputmethod.InputConnection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,14 +13,26 @@ import java.lang.reflect.Proxy
  * 这里按「输入法上屏前先问一下 [DigitSeparatorGuess]」的顺序模拟一个输入框。
  */
 class DigitSeparatorGuessTest {
-    /** 光标一直在末尾的输入框：只实现上屏、往前删、读光标前。 */
     private class Field(var text: String = "") {
+        var caret: Int? = null
+        var selectionEnd: Int? = null
+        var readable = true
+        private val cursor get() = caret ?: text.length
+        private fun replaceFrom(start: Int, value: String) {
+            text = text.replaceRange(start, cursor, value)
+            if (caret != null) caret = start + value.length
+        }
         val ic: InputConnection = Proxy.newProxyInstance(InputConnection::class.java.classLoader,
             arrayOf(InputConnection::class.java)) { _, method, args ->
             when (method.name) {
-                "getTextBeforeCursor" -> text.takeLast(args[0] as Int)
-                "deleteSurroundingText" -> { text = text.dropLast(args[0] as Int); true }
-                "commitText" -> { text += args[0].toString(); true }
+                "getTextBeforeCursor" -> text.take(cursor).takeLast(args[0] as Int)
+                "getExtractedText" -> if (!readable) null else ExtractedText().apply {
+                    startOffset = (cursor - 1).coerceAtLeast(0)
+                    selectionStart = cursor - startOffset
+                    selectionEnd = (this@Field.selectionEnd ?: cursor) - startOffset
+                }
+                "deleteSurroundingText" -> { replaceFrom(cursor - (args[0] as Int), ""); true }
+                "commitText" -> { replaceFrom(cursor, args[0].toString()); true }
                 "beginBatchEdit", "endBatchEdit" -> true
                 else -> null
             }
@@ -114,5 +127,115 @@ class DigitSeparatorGuessTest {
         f.punct("。")
         guess.beforeEnter(f.ic, newline = false, now = now)
         assertEquals("价格是5。", f.text)
+    }
+
+    @Test fun japaneseIdeographicCommaAndPeriodWorkAfterDigits() {
+        fun Field.jpPunct(key: String) {
+            val spec = DigitSeparatorGuess.specFor(key, japanese = true)
+            if (spec != null && DigitSeparatorGuess.digitBefore(text)) {
+                type(spec.half.toString())
+                guess.arm(spec.half, spec.full)
+            } else type(key)
+        }
+        val num = Field("1")
+        num.jpPunct("、"); num.type("0"); num.type("0"); num.type("0")
+        assertEquals("1,000", num.text)
+
+        val prose = Field("3")
+        prose.jpPunct("、"); prose.type("日本")
+        assertEquals("3、日本", prose.text)
+
+        val sameKey = Field("5")
+        sameKey.jpPunct("、"); sameKey.jpPunct("、")
+        assertEquals("5、", sameKey.text)
+        assertTrue(guess.undoOnDelete(sameKey.ic, now))
+        assertEquals("5,", sameKey.text)
+
+        // 中文模式下「、」是顿号，不参与数字后半角规则。
+        assertEquals(null, DigitSeparatorGuess.specFor("、", japanese = false))
+    }
+
+    private fun Field.direct(full: Char, half: Char) {
+        val before = DigitSeparatorGuess.collapsedCaret(ic)
+        type(full.toString())
+        guess.armDirectFullWidth(ic, before, full, half, now)
+    }
+
+    @Test fun movingTheCaretDoesNotRewriteAnEarlierPeriod() {
+        val f = Field("这里。最后1")
+        f.direct('。', '.')
+        f.caret = 3
+        assertFalse(guess.undoOnDelete(f.ic, now))
+        assertEquals("这里。最后1。", f.text)
+    }
+
+    @Test fun reportingAnotherCaretThenReturningDoesNotRearmUndo() {
+        val f = Field("2。最后1")
+        f.direct('。', '.')
+        f.caret = 2
+        guess.selectionChanged(2, 2)
+        f.caret = f.text.length
+        assertFalse(guess.undoOnDelete(f.ic, now))
+        assertEquals("2。最后1。", f.text)
+    }
+
+    @Test fun staleSelectionCallbackKeepsUndoAtTheRealCaret() {
+        val f = Field("最后1")
+        f.direct('。', '.')
+        guess.selectionChanged(0, 0)
+        assertTrue(guess.undoOnDelete(f.ic, now))
+        assertEquals("最后1.", f.text)
+    }
+
+    @Test fun anotherEditorWithTheSameContentsCannotUseTheUndo() {
+        val f = Field("1")
+        f.direct('。', '.')
+        val other = Field(f.text)
+        assertFalse(guess.undoOnDelete(other.ic, now))
+        assertEquals("1。", other.text)
+        assertFalse(guess.undoOnDelete(f.ic, now))
+    }
+
+    @Test fun unreadableOrNonCollapsedSelectionFallsBackToOrdinaryBackspace() {
+        for (selection in listOf("unreadable", "range")) {
+            val f = Field("12")
+            f.direct('。', '.')
+            if (selection == "range") f.selectionEnd = 2 else f.readable = false
+            assertFalse(guess.undoOnDelete(f.ic, now))
+            assertEquals("12。", f.text)
+        }
+    }
+
+    @Test fun newlineUndoIsBoundToThePositionAfterTheNewline() {
+        val f = Field("4")
+        f.punct("。")
+        guess.beforeEnter(f.ic, newline = true, now)
+        f.text += "\n"
+        assertTrue(guess.undoOnDelete(f.ic, now))
+        assertEquals("4.", f.text)
+    }
+
+    @Test fun disabledSmartPunctuationCommitsFullWidthDirectlyAndSingleBackspaceTurnsHalfWidth() {
+        val f = Field("3")
+        // 关闭自动半角时：直接上屏全角「。」，紧接着按一次退格改成半角「.」。
+        f.direct('。', '.')
+        assertEquals("3。", f.text)
+        assertTrue(guess.undoOnDelete(f.ic, now + 500))
+        assertEquals("3.", f.text)
+        // 第二次退格不再拦截，照常删除。
+        assertFalse(guess.undoOnDelete(f.ic, now + 600))
+
+        // 日语「、」同样适用。
+        val jp = Field("1")
+        jp.direct('、', ',')
+        assertTrue(guess.undoOnDelete(jp.ic, now + 200))
+        assertEquals("1,", jp.text)
+
+        // 直接上屏全角后接着打字，不再触发退格转半角。
+        val keep = Field("3")
+        keep.direct('。', '.')
+        keep.type("好")
+        assertEquals("3。好", keep.text)
+        assertFalse(guess.undoOnDelete(keep.ic, now + 200))
     }
 }

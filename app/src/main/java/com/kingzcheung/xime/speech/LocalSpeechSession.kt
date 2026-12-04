@@ -295,7 +295,7 @@ internal class LocalSpeechSession(
                 return skip(if (System.nanoTime() > budgetEnd) "over-budget(${sessionSamples / 16000}s audio)" else "cancelled")
             val part = engine.refinePunctuated(pcm.copyOfRange(start, end))
             if (engine.lockedChinese && hasForeignScript(part)) return skip("foreign-script")
-            whole.update(++id, part, SpeechBoundary.PAUSE)
+            whole.update(++id, part, wholeSessionBoundary(end, sessionSamples, sessionPauses))
         }
         if (abandoned.get() || System.nanoTime() > budgetEnd) return skip("over-budget(${sessionSamples / 16000}s audio)")
         val (first, shown) = synchronized(outputLock) { previews.text() to transcript.text() }

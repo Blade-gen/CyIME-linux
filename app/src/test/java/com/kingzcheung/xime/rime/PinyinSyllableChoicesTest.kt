@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PinyinSyllableChoicesTest {
+    @Test fun initialsKeepTheOriginalSpanAndIgnoreTheLatinLetterEntry() {
+        // ym 和手动分词的 y'm 都显示 y'm。字母表的 Y 也在原生记录里，不能占一个读音位置。
+        for (raw in listOf("ym", "y'm")) {
+            val end = raw.lastIndex
+            val options = parsePinyinSyllableOptions(arrayOf(
+                "655\tye\t0\t$end\t0", "654\tyao\t0\t$end\t0",
+                "281\tY\t0\t$end\t0", "651\tya\t0\t$end\t0",
+            ), raw, 0)
+            assertEquals(listOf("ye", "yao", "ya"), options.map { it.pinyin })
+            assertEquals(listOf(655, 654, 651), options.map { it.syllableId })
+            assertTrue(options.all { it.start == 0 && it.end == end })
+        }
+    }
+
     @Test fun preservesDistinctReadingsOfOneDoublePinyinCode() {
         val options = parsePinyinSyllableOptions(arrayOf(
             "17\tlo\t0\t2\t0", "18\tluo\t0\t2\t1",

@@ -52,9 +52,25 @@ class ClipboardGroupsTest {
         assertTrue(clipboardMatches(text(1, "https://example.com"), ClipboardTab.Category(ClipboardFilter.LINK), state))
     }
 
+    @Test fun ungroupedTracksMembershipForTextAndImagesWithoutChangingAll() {
+        val filter = ClipboardTab.Category(ClipboardFilter.UNGROUPED)
+        val all = ClipboardTab.Category(ClipboardFilter.ALL)
+        val picture = ClipboardCard.Image(ClipboardImage("content://a", "image/png", 0L))
+        val pinned = ClipboardCard.Text(ClipboardItem(9, "常用", isPinned = true))
+        assertFalse(filter in clipboardTabs(ClipboardGroupState()))
+        assertTrue(filter in clipboardTabs(state))
+        assertFalse(filter in clipboardTabs(state.withHidden(ClipboardFilter.UNGROUPED, true)))
+        assertTrue(clipboardMatches(pinned, filter, state))
+        for (card in listOf(text(1, "好的"), picture)) {
+            assertTrue(clipboardMatches(card, all, state))
+            assertFalse(clipboardMatches(card, filter, state))
+            assertTrue(clipboardMatches(card, filter, state.assigned(listOf(card.key), null)))
+        }
+    }
+
     @Test fun mixedOrderSurvivesHidingRenamingAndMembershipChanges() {
         val moved = state.reordered(listOf("ALL", "group:g2", "IMAGE", "group:g2", "missing", "group:g1"))
-        assertEquals(listOf("ALL", "group:g2", "IMAGE", "group:g1", "TEXT", "LINK", "ADDRESS", "PHONE", "EMAIL"),
+        assertEquals(listOf("ALL", "group:g2", "IMAGE", "group:g1", "TEXT", "LINK", "UNGROUPED", "ADDRESS", "PHONE", "EMAIL"),
             clipboardTabs(moved).map { it.key })
         assertEquals(listOf(work, phrases), moved.groups)
         assertEquals(state.members, moved.members)

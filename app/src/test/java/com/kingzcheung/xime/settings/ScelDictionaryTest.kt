@@ -139,8 +139,11 @@ class ScelDictionaryTest {
 
     /** Optional integration corpus: downloaded once from the public catalog, never fetched by tests. */
     @Test fun `downloaded official corpus converts with the production parser`() {
-        val directory = sequenceOf(File(".codex-artifacts/sogou-validation"), File("../.codex-artifacts/sogou-validation"))
-            .firstOrNull { it.isDirectory }
+        val configured = System.getenv("CYIME_SCEL_CORPUS")
+        val directory = if (configured.isNullOrBlank()) {
+            sequenceOf(File(".codex-artifacts/sogou-validation"), File("../.codex-artifacts/sogou-validation"))
+                .firstOrNull { it.isDirectory }
+        } else File(configured).also { require(it.isDirectory) { "SCEL corpus directory missing: $it" } }
         assumeTrue("Local verification corpus unavailable", directory != null)
         val rows = CellDictionaryCatalog.offers.map { offer ->
             val file = File(requireNotNull(directory), "${offer.sourceId}.scel")

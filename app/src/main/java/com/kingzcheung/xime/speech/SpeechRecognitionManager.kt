@@ -818,7 +818,9 @@ class SpeechRecognitionManager(
                     }
                 }
                 // 收尾时整段都不到语音前缓冲的长度：剩下的也送去认，不因没过音量门槛丢掉
-                if (draining) while (preSpeechBuffer.isNotEmpty()) enqueue(preSpeechBuffer.removeFirst())
+                if ((draining || stopRequested) && !cancelRequested && !released) {
+                    while (preSpeechBuffer.isNotEmpty()) enqueue(preSpeechBuffer.removeFirst())
+                }
             } catch (error: Exception) {
                 reportFailure(error)
                 cancelRequested = true

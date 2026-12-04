@@ -42,7 +42,7 @@ public final class RealTypingProbe {
   }
 
   static RimeEngine open(String lib, String user, String neighbors) throws Exception {
-    System.load(new File(lib, "librime_jni.so").getAbsolutePath());
+    RimeEngine.loadReplayLibrary(lib);
     RimeEngine e = new RimeEngine();
     e.nativeInitialize(user, user);
     String schema = System.getenv("PROBE_SCHEMA");
@@ -93,15 +93,19 @@ public final class RealTypingProbe {
 
   static String clean(String s) { return s.replace('\t', ' ').replace('|', '/').replace('\n', ' '); }
 
-  static void typeKeys(RimeEngine e, String keys, List<String> firsts) throws Exception {
+  static long typeKeys(RimeEngine e, String keys, List<String> firsts) throws Exception {
+    long activeNanos = 0;
     for (char c : keys.toCharArray()) {
+      long start = e.beginReplayKey();
       if (!e.nativeProcessKey(c, 0)) throw new Exception("unhandled key " + c + " in " + keys);
       if (t9) e.nativeT9FlushRimeInput();
       if (firsts != null) {
         String[][] rows = e.nativeInspectCandidates(1);
         firsts.add(rows.length > 0 ? clean(rows[0][0]) : "");
       }
+      activeNanos += System.nanoTime() - start;
     }
+    return activeNanos;
   }
 
   /** Index of the longest candidate in [0, limit) that `rest` starts with, or -1. */
@@ -117,6 +121,11 @@ public final class RealTypingProbe {
   /** Whether selecting this candidate would consume the rest of the input (inspect column 6 = end). */
   static boolean coversInput(String[] row, String input) {
     return row.length > 6 && !row[6].isEmpty() && Integer.parseInt(row[6]) >= input.length();
+  }
+
+  static boolean select(RimeEngine e, int index) {
+    e.beginReplayKey();
+    return e.nativeSelectCandidateByGlobalIndex(index);
   }
 
   static String top(String[][] rows, int n) {
@@ -138,10 +147,8 @@ public final class RealTypingProbe {
     try (PrintStream out = new PrintStream(new File(a[4]), "UTF-8")) {
       for (String[] f : read(a[3])) {
         List<String> firsts = new ArrayList<>();
-        long started = System.nanoTime();
         clear(e);
-        typeKeys(e, f[1], firsts);
-        long typed = System.nanoTime() - started;
+        long typed = typeKeys(e, f[1], firsts);
         settle(e);
         String[][] rows = e.nativeInspectCandidates(PANEL);
         int rank = rankOf(e.nativeInspectCandidates(100), f[2]);
@@ -161,7 +168,7 @@ public final class RealTypingProbe {
             if (rest.isEmpty()) break;  // last piece: counted, not committed
             // A candidate that covers all typed letters while target text is left (zsh -> 早上 for 早上好)
             // would commit and be learned, changing later cases: the person is stuck, nothing is selected.
-            if (coversInput(rows[i], e.nativeGetInput()) || !e.nativeSelectCandidateByGlobalIndex(i)
+            if (coversInput(rows[i], e.nativeGetInput()) || !select(e, i)
                 || e.nativeGetInput().isEmpty()) {
               stuck = true;
               break;
@@ -191,13 +198,13 @@ public final class RealTypingProbe {
       for (int k : new int[] {i + 1, i - 1})
         if (j < 0 && k >= 0 && k < rows.length && rows[k][0].length() == rows[i][0].length()) j = k;
       if (last && j >= 0 && rng.nextDouble() < mispick) {
-        e.nativeSelectCandidateByGlobalIndex(j);
+        select(e, j);
         if (!e.nativeGetInput().isEmpty()) e.nativeSetInput("");
         else wrong[0]++;
         // Deleted on screen, typed again correctly (and learned again).
         return commit(e, keys, target, rng, 0, wrong);
       }
-      if (!e.nativeSelectCandidateByGlobalIndex(i)) { e.nativeSetInput(""); return false; }
+      if (!select(e, i)) { e.nativeSetInput(""); return false; }
       rest = rest.substring(rows[i][0].length());
       if (e.nativeGetInput().isEmpty() && !rest.isEmpty()) return false;
     }

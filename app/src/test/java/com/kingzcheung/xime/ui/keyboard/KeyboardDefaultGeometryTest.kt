@@ -1,5 +1,9 @@
 package com.kingzcheung.xime.ui.keyboard
 
+import com.kingzcheung.xime.service.InputUIState
+import com.kingzcheung.xime.settings.DoublePinyinScheme
+import com.kingzcheung.xime.settings.InputModes
+import com.kingzcheung.xime.settings.LayoutKind
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -99,6 +103,49 @@ class KeyboardDefaultGeometryTest {
             letterDefaults = defaults)
         assertEquals(first, second)
         assertEquals(defaultLetterKeyboardSize(934, 934, defaults), first)
+    }
+
+    @Test fun englishRemembersTheLayoutBehindDirectInputAndWordMode() {
+        // Generated T9 layouts resolve even without loading xime.yaml in a plain JVM test.
+        for (id in DoublePinyinScheme.BUILTINS.map { DoublePinyinScheme.t9Id(it.id) }) {
+            val native = InputUIState(currentSchemaId = id)
+            val direct = native.copy(isAsciiMode = true)
+            val words = InputUIState(currentSchemaId = InputModes.ENGLISH_WORDS,
+                englishWordSourceLayout = direct.nativeKeyboardLayout())
+            assertEquals(LayoutKind.T9, native.nativeKeyboardLayout())
+            assertEquals(LayoutKind.T9, direct.nativeKeyboardLayout())
+            assertEquals(LayoutKind.T9, words.nativeKeyboardLayout())
+            assertNotEquals(LayoutKind.T9, words.copy(currentSchemaId = "rime_ice").nativeKeyboardLayout())
+        }
+        assertNull(InputUIState(currentSchemaId = InputModes.ENGLISH_WORDS).nativeKeyboardLayout())
+    }
+
+    @Test fun switchingFromT9KeepsItsActualHeightWithoutChangingNormalEnglishOrSavedSizes() {
+        for ((width, height) in listOf(360 to 800, 412 to 915, 800 to 360, 934 to 1493, 1493 to 934, 180 to 800)) {
+            val landscape = width > height
+            val requested = (maxOf(width, height) * (if (landscape) 25 else 35) / 100)
+                .coerceIn(keyboardHeightBounds(height, landscape))
+            for (floating in listOf(false, true)) {
+                fun preferred(wide: Boolean) = if (floating)
+                    floatingKeyboardWidth(width, height, requested, maxOf(width, height), wide) else width
+                val defaults = LetterKeyboardDefaults(height, floating = floating, calibratedMaxCellWidthDp = calibratedPitch)
+                val native = protectKeyboardSize(width, preferred(false), requested, 0, KeyboardAspectLimits.T9)
+                val english = protectKeyboardSize(width, preferred(true), requested, 0, KeyboardAspectLimits.Letters,
+                    letterDefaults = defaults, keepT9Height = true)
+                assertEquals("window $width × $height, floating=$floating", native.height, english.height)
+                assertTrue(english.width in 1..width)
+                val normal = protectKeyboardSize(width, preferred(true), requested, 0, KeyboardAspectLimits.Letters,
+                    letterDefaults = defaults)
+                assertEquals(defaultLetterKeyboardSize(width, preferred(true), defaults), normal)
+                if (width == 360 && !floating) {
+                    assertEquals(280, native.height)
+                    assertEquals(276, normal.height)
+                }
+                val saved = protectKeyboardSize(width, preferred(true), requested, 0, KeyboardAspectLimits.Letters, customSize = true)
+                assertEquals(saved, protectKeyboardSize(width, preferred(true), requested, 0, KeyboardAspectLimits.Letters,
+                    customSize = true, letterDefaults = defaults, keepT9Height = true))
+            }
+        }
     }
 
     @Test fun smallTallWideAndFoldedWindowMatrixFitsWithoutRewritingItsInputs() {

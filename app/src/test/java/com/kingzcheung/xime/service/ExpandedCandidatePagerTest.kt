@@ -18,6 +18,19 @@ class ExpandedCandidatePagerTest {
 
     // ── filterIndices ──
 
+    @Test fun supplementaryCharactersUseOneColumnForTextAndComments() {
+        assertEquals(ExpandedCandidatePager.estimateItemUnits(candidate("吉村", "杰")),
+            ExpandedCandidatePager.estimateItemUnits(candidate("𬜯村", "𪚥")), 0.001f)
+    }
+
+    @Test fun singleCharacterPaginationWaitsUntilTheLastTwoRows() {
+        assertTrue(ExpandedCandidatePager.needsMoreSingleCharacters(0, -1))
+        assertTrue(!ExpandedCandidatePager.needsMoreSingleCharacters(1, -1))
+        assertTrue(!ExpandedCandidatePager.needsMoreSingleCharacters(12, 9))
+        assertTrue(ExpandedCandidatePager.needsMoreSingleCharacters(12, 10))
+        assertTrue(ExpandedCandidatePager.needsMoreSingleCharacters(12, 11))
+    }
+
     @Test
     fun `不过滤时返回全部索引`() {
         val all = listOf(candidate("你"), candidate("你好"), candidate("世界"))

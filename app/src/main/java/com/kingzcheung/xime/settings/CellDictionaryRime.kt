@@ -20,6 +20,11 @@ object CellDictionaryRime {
     internal fun usesStrokeCells(profile: InputProfile): Boolean = profile.language == InputLanguage.CHINESE &&
         profile.engineProfile is EngineProfile.Rime && profile.scheme == InputScheme.STROKE
 
+    /** 英文单词方案（cyime_english）：导入词库里的英文词直接挂 table_translator@cyime_cells_en，不依赖中文键盘的「分类词库英文候选」开关。 */
+    internal fun usesEnglishCells(profile: InputProfile): Boolean = profile.language == InputLanguage.ENGLISH &&
+        profile.mode == InputMode.KEYBOARD && profile.engineProfile is EngineProfile.Rime &&
+        profile.scheme == InputScheme.WORDS
+
     internal fun packName(dictionary: String): String = "user_cyime_cells_" +
         CellDictionaryStore.digest(dictionary.toByteArray()).take(16)
 
@@ -50,6 +55,16 @@ object CellDictionaryRime {
         val map = patchMap(base)
         require(map?.node("schema/dependencies") == null && map?.node("schema/dependencies/+") == null) { "方案已自定义依赖，暂不能自动合并；原配置已保留" }
         return withBlock(base, listOf("\"schema/dependencies/+\": [${StrokeCellDictionary.NAME}]"))
+    }
+
+    /** 英文单词方案：把导入词库的英文词表挂进方案；[kind] 为空时只去掉旧块。 */
+    internal fun englishPatch(original: String, kind: CellDictionaryEnglish.Kind?): String {
+        val base = patch(original, null)
+        if (kind == null) return base
+        val map = patchMap(base)
+        val lines = CellDictionaryEnglish.patchLines(kind) { map?.node(it) != null }
+        require(lines != null) { "方案已自定义追加翻译器，暂不能自动合并英文词；原配置已保留" }
+        return withBlock(base, lines)
     }
 
     private fun patchSource(base: String): String =
@@ -117,7 +132,8 @@ object CellDictionaryRime {
         }
         val writes = linkedMapOf<File, String>()
         val bindings = mutableListOf<Binding>()
-        val englishWords = if (includeEnglish) ids.sorted().flatMap { store.englishWords(it) }.distinct() else emptyList()
+        val allEnglishWords = ids.sorted().flatMap { store.englishWords(it) }.distinct()
+        val englishWords = if (includeEnglish) allEnglishWords else emptyList()
         val mainTable = updates.mainTable()
         // A changed version line changes the pack file, which is what makes the deployment hash ask for a rebuild.
         val version = if (mainTable != null || ids.any { !updates.dictionaries[it].isNullOrEmpty() }) "1.${updates.revision}" else "1"
@@ -133,6 +149,17 @@ object CellDictionaryRime {
                 runCatching { strokePatch(original, enabled) }.onSuccess { patched ->
                     if (patched != original) writes[customFile] = patched
                     strokeCells = strokeCells || enabled
+                }
+                continue
+            }
+            if (usesEnglishCells(profile)) {
+                val english = englishKind(schema, allEnglishWords)
+                runCatching { englishPatch(original, english) }.onSuccess { patched ->
+                    if (patched != original) writes[customFile] = patched
+                    if (english != null) {
+                        writes[File(rimeDir, "${english.dictionary}.dict.yaml")] = CellDictionaryEnglish.dictionary(english, allEnglishWords)
+                        writes[File(rimeDir, "${english.dictionary}.schema.yaml")] = CellDictionaryEnglish.schema(english)
+                    }
                 }
                 continue
             }

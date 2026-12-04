@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.service
 
+import com.kingzcheung.xime.rime.T9InputController.SyllableOption
 import com.kingzcheung.xime.settings.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -142,6 +143,25 @@ class T9CandidateNavigationTest {
         assertEquals("ren", rawCompositionCommitText("736", ren.shownPreedit(profile), t9 = true))
         // 编码一变，高亮回首选，显示回到引擎编码。
         assertEquals("pen", ren.copy(engineRevision = 4).shownPreedit(profile))
+    }
+
+    @Test fun repeatedReadingUsesTheUnconsumedDigitsAndNeverGuessesFromItsLabel() {
+        val options = listOf(SyllableOption("xing", 4), SyllableOption("xin", 4, near = true),
+            SyllableOption("xin", 3), SyllableOption("xing", 3, near = true))
+        fun focused(comment: String) = CandidateState(candidates = listOf("一年", "候选"),
+            candidateComments = listOf("yi nian", comment), inputText = "yi'nian", isComposing = true)
+            .advanceT9Candidate(profile)
+        assertEquals(options[0], focused("xing ao").highlightedT9Option(profile, options, "946426"))
+        assertEquals(options[1], focused("xin'ao").highlightedT9Option(profile, options, "946426"))
+        assertEquals(options[2], focused("xin hao").highlightedT9Option(profile, options, "946426"))
+        assertEquals(options[3], focused("xing'hao").highlightedT9Option(profile, options, "946426"))
+        assertEquals(options[0], focused("xing hao").highlightedT9Option(profile, options, "9464426"))
+        assertNull(focused("xing").highlightedT9Option(profile, options, "946426"))
+        assertNull(focused("xing hao").highlightedT9Option(profile, options, "9464269"))
+        assertNull(focused("xing hao").highlightedT9Option(profile, options, "xin'426"))
+        assertNull(focused("xing hao").highlightedT9Option(profile.copy(scheme = InputScheme.DOUBLE_PINYIN), options, "946426"))
+        assertNull(focused("xing i").highlightedT9Option(profile, options, "94644"))
+        assertEquals(options[0], focused("xing").highlightedT9Option(profile, options.take(1), "9464"))
     }
 
     @Test fun replacingOnlyThePartTheHighlightedCandidateUses() {

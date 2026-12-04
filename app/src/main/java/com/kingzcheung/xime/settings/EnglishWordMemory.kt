@@ -28,6 +28,7 @@ object EnglishWordMemory {
 
     @Synchronized
     fun remember(rimeDir: File, text: String) {
+        if (IncognitoState.active) return
         // 删过（排到后面）的词再回车打出来就回到原位。放在最前：下面「和上一个一样就不重复记」会提前返回，
         // 以前那时不会撤销「排到后面」（2026-11-26 appointment 删了以后回车打几遍也回不来）。
         undemote(rimeDir, text)

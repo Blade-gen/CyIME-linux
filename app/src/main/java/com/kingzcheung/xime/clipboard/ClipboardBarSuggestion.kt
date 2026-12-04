@@ -15,4 +15,4 @@ internal fun clipboardShowsInCandidateBar(context: Context): Boolean =
 internal fun recentBarItems(sms: ClipboardItem?, copied: List<ClipboardItem>, cutoff: Long,
     includeCopied: Boolean): List<ClipboardItem> =
     listOfNotNull(sms) + if (!includeCopied) emptyList()
-    else copied.filter { it.timestamp >= cutoff && !it.consumed && it.text != sms?.text }
+    else copied.filter { !it.isKept && it.timestamp >= cutoff && !it.consumed && it.text != sms?.text }

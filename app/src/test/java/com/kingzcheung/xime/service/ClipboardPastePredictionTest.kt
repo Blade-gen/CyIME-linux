@@ -64,6 +64,31 @@ class ClipboardPastePredictionTest {
         verify(f.handler).post(any())
         verify(f.service).commitTextSilently("打字", false, false, CommitCaret.NONE)
     }
+    @Test fun singleAssociationSuppressionBelongsOnlyToThatCommitEvenWhenRejected() {
+        for (result in listOf(TextCommitResult.ACCEPTED_HOST, TextCommitResult.REJECTED)) {
+            val f = Fixture(result)
+            f.service.commitTextAndPredict("联想词", false, allowPrediction = false, chained = true)
+            verify(f.handler, never()).post(any())
+            whenever(f.service.commitTextSilently(any(), any(), any(), any())).thenReturn(TextCommitResult.ACCEPTED_HOST)
+            f.service.commitTextAndPredict("下一个词", false)
+            verify(f.handler).post(any())
+        }
+    }
+
+    @Test fun validPredictionSurvivesThePreviousCompositionUiUntilItClears() {
+        val f = Fixture(TextCommitResult.ACCEPTED_HOST)
+        whenever(f.prediction.lastCommittedText).thenReturn("你好")
+        f.candidates.value = CandidateState(inputText = "nihao", isComposing = true, candidates = listOf("你好"))
+        doCallRealMethod().whenever(f.service).applyPredictionResult(any())
+        f.service.applyPredictionResult(listOf("世界"))
+        assertEquals(listOf("你好"), f.candidates.value.candidates)
+        assertTrue(f.candidates.value.isComposing)
+        f.candidates.value = f.candidates.value.copy(inputText = "", isComposing = false, candidates = emptyList())
+        assertEquals(listOf("世界"), f.candidates.value.associationCandidates)
+        whenever(f.service.isChineseMode).thenReturn(false)
+        f.service.applyPredictionResult(listOf("旧中文联想"))
+        assertTrue(f.candidates.value.associationCandidates.isEmpty())
+    }
     // todo 139：上屏到联想请求发出隔着一次 post，空档在 post 之前就登记；post 跑完归还。
     @Test fun typedCommitReservesPredictionBeforeThePostAndReleasesItAfter() {
         val f = Fixture(TextCommitResult.ACCEPTED_HOST)

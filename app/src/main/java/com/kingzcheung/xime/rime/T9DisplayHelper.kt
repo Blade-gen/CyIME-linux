@@ -11,10 +11,10 @@ data class T9DisplayState(
 )
 
 /**
- * 九键这一帧要用的字母编码。引擎编码全是字母就用它；还有没转成字母的数字时借上一帧的字母编码，
- * 但只借同一输入框、同一九键方案里正在组的那串（[sameComposition]）。换了输入框、从英文或 26 键
- * 切过来时上一帧是别的编码（11-10 录屏：英文滑行的 stamping 一直挂在九键拼音气泡上），借了就是错的，给空。
+ * 编码必须来自当前输入。未完成拼音可能暂时只返回数字，保留它也不能借上一帧：
+ * 482644 与 4826442 是不同按键状态，不能都显示上一帧的 guang g。
  */
+@Suppress("UNUSED_PARAMETER")
 internal fun t9RawPreedit(
     enginePreedit: String,
     input: String,
@@ -22,10 +22,9 @@ internal fun t9RawPreedit(
     previousComposing: Boolean,
     sameComposition: Boolean,
 ): String = when {
-    enginePreedit.isNotEmpty() && enginePreedit.none { it.isDigit() } -> enginePreedit
     input.isEmpty() -> ""
-    previousComposing && sameComposition -> previousPreedit
-    else -> ""
+    enginePreedit.isNotEmpty() -> enginePreedit
+    else -> input
 }
 
 /**
@@ -33,8 +32,7 @@ internal fun t9RawPreedit(
  *
  * 三种情形：
  * 1. 无 partial commit：使用 preedit（t9_filter 转换后的拼音字母编码）；
- *    preedit 缺失**或含未转换数字**（合成切不出词时引擎回退原始输入）时
- *    显示空编码——T9 编码区无论何时都不能显示数字，字母保留由调用方传入
+ *    preedit 缺失时保留当前原始编码，不隐藏按键，也不借旧帧；
  * 2. RightCommit 展示态（有 partial + preedit 为空）：
  *    displayText=partialTexts 拼接，候选列表=最近一次已提交文本
  * 3. 常规：mergePartialCommitText 合并
@@ -47,9 +45,8 @@ fun buildT9DisplayState(
     comments: List<String>,
 ): T9DisplayState {
     if (partialTexts.isEmpty()) {
-        val safePreedit = preeditText.takeUnless { preedit -> preedit.any { it.isDigit() } } ?: ""
         return T9DisplayState(
-            displayText = safePreedit,
+            displayText = if (inputText.isEmpty()) "" else preeditText.ifEmpty { inputText },
             displayCandidates = candidates,
             displayComments = comments,
             isComposing = inputText.isNotEmpty(),

@@ -444,7 +444,7 @@ class T9InputController(
         job.invokeOnCompletion { mainHandler.post { queuedT9Keys.decrementAndGet() } }
     }
 
-    fun onDigitPressed(digit: String) {
+    fun onDigitPressed(digit: String, commitIdleOne: (suspend () -> Boolean)? = null) {
         if (inputAdmissionTicket() == null) return
         glideLine = null
         val code = digit[0].code
@@ -455,6 +455,11 @@ class T9InputController(
         enqueueT9Key("t9-digit") { admission, epoch ->
             KeyLatencyProbe.started()
             try {
+                // #660：等前面的数字、退格处理完再判断。空闲的 1 直接上屏，不能再次排到后续按键之后。
+                if (digit == "1" && commitIdleOne?.invoke() == true) {
+                    InputLatencyTrace.finish(traceId, "literal")
+                    return@enqueueT9Key
+                }
                 val transaction = InputLatencyTrace.phase(traceId, "engine-jni-flush") {
                     rimeEngine.processQueuedT9KeyAndGetResult(code, context)
                 }

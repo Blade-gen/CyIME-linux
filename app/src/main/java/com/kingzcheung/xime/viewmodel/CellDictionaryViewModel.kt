@@ -41,6 +41,10 @@ class CellDictionaryViewModel(application: Application) : AndroidViewModel(appli
     }
 
     fun setAutoUpdate(enabled: Boolean) {
+        if (enabled && !CellDictionaryManager.canDownload(context)) {
+            state.update { it.copy(autoUpdate = false, message = CellDictionaryManager.NETWORK_UNAVAILABLE, error = true) }
+            return
+        }
         CellWordAutoUpdate.setEnabled(context, enabled)
         state.update { it.copy(autoUpdate = enabled) }
     }
@@ -64,7 +68,7 @@ class CellDictionaryViewModel(application: Application) : AndroidViewModel(appli
     }
 
     fun download(offer: CellDictionaryOffer) = work("正在下载 ${offer.name}…") {
-        val installed = store.install(CellDictionaryManager.download(offer), offer)
+        val installed = store.install(CellDictionaryManager.download(context, offer), offer)
         store.select(installed.id, true)
         "已下载，点「应用更改」后生效"
     }

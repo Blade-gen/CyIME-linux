@@ -1,7 +1,38 @@
 package com.kingzcheung.xime.rime;
 
-/** Minimal ABI declarations for the installed library; no application classes are loaded. */
+import java.io.File;
+import java.util.concurrent.locks.LockSupport;
+
+/** Standalone replay harness for the installed library; no application classes are loaded. */
 public final class RimeEngine {
+    private long lastReplayKey;
+
+    public static void loadReplayLibrary(String directory) {
+        boolean windows = File.separatorChar == '\\';
+        File runtime = new File(directory, "onnxruntime.dll");
+        if (windows && runtime.isFile()) System.load(runtime.getAbsolutePath());
+        System.load(new File(directory, windows ? "librime_jni.dll" : "librime_jni.so").getAbsolutePath());
+    }
+
+    /** Wait until the next 50 ms key start. Processing time counts toward the interval. */
+    public long beginReplayKey() {
+        if (lastReplayKey != 0) waitForKeyInterval(lastReplayKey, 50);
+        lastReplayKey = System.nanoTime();
+        return lastReplayKey;
+    }
+
+    public static void waitForKeyInterval(long startNanos, long intervalMillis) {
+        // A timed park on the Windows host can round 50 ms up to four 15.6 ms ticks.
+        // Yield near the deadline there. Linux and Android can sleep the whole interval.
+        long coarseTick = File.separatorChar == '\\' ? 16_000_000L : 0;
+        long remaining;
+        while ((remaining = intervalMillis * 1_000_000L - (System.nanoTime() - startNanos)) > 0) {
+            if (Thread.currentThread().isInterrupted()) throw new IllegalStateException("Replay interrupted");
+            if (remaining > coarseTick) LockSupport.parkNanos(remaining - coarseTick);
+            else Thread.yield();
+        }
+    }
+
     public native void nativeInitialize(String userDataDir, String sharedDataDir);
     public native boolean nativeStartMaintenance(boolean full);
     public native boolean nativeIsMaintaining();
@@ -40,6 +71,7 @@ public final class RimeEngine {
     public native boolean nativeUndoPinyinSyllable(String expectedInput, String expectedSchema);
     public native boolean nativeSelectCandidateByGlobalIndex(int index);
     public native String nativeCommit();
+    public native String nativeOpenccConvert(String configPath, String text);
     public native String nativeT9GetRemainingDigits();
     public native int nativeT9GetAndConsumeUndoneRightCommitCount();
     public native String[][] nativeInspectCandidates(int limit);

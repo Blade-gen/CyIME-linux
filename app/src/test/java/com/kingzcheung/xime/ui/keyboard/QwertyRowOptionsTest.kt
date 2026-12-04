@@ -86,6 +86,14 @@ class QwertyRowOptionsTest {
             assertFalse(id, syllableSplitActive(true, ascii = false, profile = InputProfiles.describe(id)))
     }
 
+    @Test fun uppercasePreferenceDoesNotSelectShiftedKoreanJamo() {
+        val upper = KeyboardInputPreferences(uppercaseKeyLabels = true)
+        val korean = InputProfiles.describe("korean")
+        assertFalse(letterLabelsUppercase(upper, false, korean))
+        assertTrue(letterLabelsUppercase(upper, true, korean))
+        assertTrue(letterLabelsUppercase(upper, false, InputProfiles.describe("russian")))
+    }
+
     @Test fun chineseUppercaseLabelsShowTheLanguageOnTheKeys() {
         val pinyin = InputProfiles.describe("rime_ice")
         val off = KeyboardInputPreferences()

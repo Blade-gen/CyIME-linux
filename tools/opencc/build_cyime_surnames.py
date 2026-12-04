@@ -40,7 +40,8 @@ def converter(work: Path, keep: str = "") -> opencc.OpenCC:
     """cyime_s2tw.json without the surname table; [keep] characters stay as they are when no phrase covers them."""
     config = json.loads((OUT / "cyime_s2tw.json").read_text(encoding="utf-8"))
     for group in (config["segmentation"]["dict"]["dicts"], config["conversion_chain"][0]["dict"]["dicts"][0]["dicts"]):
-        group[:] = [d for d in group if d.get("file") != TABLE.name]
+        # The mixed-form aliases also depend on the surname table generated below.
+        group[:] = [d for d in group if d.get("file") not in (TABLE.name, "CyimeMixedForms.txt")]
     if keep:
         (work / f"keep{ord(keep[0])}.txt").write_text("".join(f"{c}\t{c}\n" for c in keep), encoding="utf-8")
         config["conversion_chain"][0]["dict"]["dicts"].insert(1, {"type": "text", "file": f"keep{ord(keep[0])}.txt"})

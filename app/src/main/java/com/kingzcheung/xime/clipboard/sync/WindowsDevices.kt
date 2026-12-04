@@ -341,7 +341,16 @@ object WindowsDevices {
     fun enterSettings() { settingsUsers++; start() }
     fun leaveSettings() {
         settingsUsers = (settingsUsers - 1).coerceAtLeast(0)
-        if (settingsUsers == 0) cancelPairing()
+        if (settingsUsers == 0) {
+            cancelPairing()
+            // A still-visible keyboard may keep the paired transport alive,
+            // but it doesn't need the settings screen's continuous discovery.
+            if (keyboardShown) {
+                retryDiscovery?.cancel()
+                retryDiscovery = null
+                stopDiscovery()
+            }
+        }
         stopIfUnused()
     }
     fun stopIfUnused() {

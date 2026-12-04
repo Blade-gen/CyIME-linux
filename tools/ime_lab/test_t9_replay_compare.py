@@ -1,6 +1,7 @@
 """Tests of regression gates, protocol compatibility, and semantic assertion scope."""
 
 from copy import deepcopy
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -64,6 +65,13 @@ def add_host_fingerprints(path, runtime="host", **protocol_extra):
 
 
 class ReplayComparisonTest(unittest.TestCase):
+    def test_key_start_interval_cannot_be_compared_to_legacy_post_key_sleep(self):
+        write_run(self.candidate)
+        add_host_fingerprints(self.baseline)
+        add_host_fingerprints(self.candidate, key_timing="from_key_start")
+        with self.assertRaisesRegex(audit.EvidenceError, "protocol_settings differs"):
+            compare.compare_runs(self.baseline, self.candidate)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -81,6 +89,41 @@ class ReplayComparisonTest(unittest.TestCase):
         self.assertEqual(result["speed_gate"], "unavailable")
         self.assertEqual(result["physical_acceptance"], "未验收")
         self.assertIn("not a claim", result["baseline_definition"])
+
+    def test_weighted_clause_delta_keeps_modes_and_stages_separate(self):
+        def change(rows):
+            set_candidates(rows[-2], ["拟好", "你好"])
+            set_candidates(rows[-1], ["拟好", "你号", "你好"])
+        write_run(self.candidate, change)
+        result = compare.compare_runs(self.baseline, self.candidate)
+        scores = result["paired_clause_scores"]
+        self.assertEqual(scores["digits:paused"]["key_immediate"],
+                         {"paired": 1, "excluded": 0, "before": 0, "after": 75, "delta": 75})
+        self.assertEqual(scores["digits:paused"]["clause_settled"],
+                         {"paired": 1, "excluded": 0, "before": 100, "after": 56.25, "delta": -43.75})
+        self.assertEqual(scores["digits:continuous"]["clause_settled"]["delta"], 0)
+        self.assertEqual(scores["digits:continuous"]["key_immediate"]["delta"], 0)
+        self.assertEqual(result["gate"], "failed")
+        compare.write_comparison(self.root, result)
+        md = (self.root / "comparison.md").read_text(encoding="utf-8")
+        self.assertIn("| digits:paused | 即时 | 1 | 0 | 0.00 | 75.00 | +75.00 |", md)
+        self.assertIn("| digits:paused | 停顿后 | 1 | 0 | 100.00 | 56.25 | -43.75 |", md)
+
+    def test_invalid_endpoint_on_either_side_excludes_pair_but_still_fails_gate(self):
+        def change(rows):
+            rows[-2]["accepted"] = False
+            rows[-1]["settle"]["timeout"] = True
+        write_run(self.candidate, change)
+        for left, right in ((self.baseline, self.candidate), (self.candidate, self.baseline)):
+            result = compare.compare_runs(left, right)
+            self.assertEqual(result["gate"], "failed")
+            scores = result["paired_clause_scores"]
+            for stage in ("key_immediate", "clause_settled"):
+                self.assertEqual(scores["digits:paused"][stage],
+                                 {"paired": 0, "excluded": 1, "before": None, "after": None, "delta": None})
+                self.assertEqual(scores["digits:continuous"][stage]["paired"], 1)
+            compare.write_comparison(self.root, result)
+            self.assertIn("| 0 | 1 | — | — | — |", (self.root / "comparison.md").read_text(encoding="utf-8"))
 
     def test_top1_loss_and_missing_target_are_regressions(self):
         def change(rows):
@@ -238,6 +281,21 @@ class ReplayComparisonTest(unittest.TestCase):
         path = self.root / "known.json"
         path.write_text(json.dumps(assertion, ensure_ascii=False), encoding="utf-8")
         return path
+
+    def test_bundled_review_survives_git_line_endings_only(self):
+        fixture = compare.DEFAULT_ASSERTIONS.with_name("daily_chat_20261003.json")
+        lf = fixture.read_bytes().replace(b"\r\n", b"\n")
+        reviewed = audit.read_json(compare.DEFAULT_ASSERTIONS)
+        self.assertTrue(reviewed["assertions"])
+        for raw in (lf, lf.replace(b"\n", b"\r\n")):
+            digest = hashlib.sha256(raw).hexdigest()
+            self.assertEqual(reviewed, compare.load_assertions(None, digest))
+            self.assertEqual(reviewed, compare.load_assertions(compare.DEFAULT_ASSERTIONS, digest))
+        self.assertIsNone(compare.load_assertions(None, hashlib.sha256(lf + b" ").hexdigest()))
+        copy = self.root / "external.json"
+        copy.write_bytes(compare.DEFAULT_ASSERTIONS.read_bytes())
+        self.assertFalse(compare.matches_reviewed_fixture(
+            copy, hashlib.sha256(lf).hexdigest(), hashlib.sha256(lf.replace(b"\n", b"\r\n")).hexdigest()))
 
     def test_known_bad_still_fails_when_baseline_has_the_same_bad_output(self):
         write_run(self.candidate)

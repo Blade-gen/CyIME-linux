@@ -45,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
@@ -76,6 +77,7 @@ import androidx.compose.ui.unit.sp
 import com.kingzcheung.xime.rime.RimeCandidate
 import com.kingzcheung.xime.service.ExpandedCandidatePager
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -124,6 +126,10 @@ data class CandidatePageState(
     val matchT9Geometry: Boolean = false,
     val qwertyGeometry: CandidateQwertyGeometry? = null,
     val floating: Boolean = false,
+    /** 过滤前的引擎偏移，笔画过滤后可见行数不变时也能区分两批。 */
+    val singleCharacterSourceSize: Int = 0,
+    /** 连续两个相同声母也要在切换音节时将左栏滚回首项。 */
+    val railSyllableStart: Int? = null,
 )
 
 /**
@@ -154,6 +160,7 @@ data class CandidatePageCallbacks(
     val onUndoClear: (() -> Unit)? = null,
     /** 在候选区左右划过门槛：收回展开页，回到键盘（用户 11-20，右边不再有收回按钮）。 */
     val onCollapse: (() -> Unit)? = null,
+    val onMoreSingleCharacters: (() -> Unit)? = null,
 )
 
 /** One horizontal gesture clears the filter once and never deletes underlying input. */
@@ -292,8 +299,11 @@ private fun CandidatePageContent(
                 // 连体键——首尾圆角、中间直角，对齐数字键盘左栏）+ 候选/单字切换（下）。
                 // 条目 ≤4 均分填满；>4 最多显示 4 条、LazyColumn 滚动（对齐九键左栏）──
                 if (matchKeyboard) {
-                    SizedExpandedLeftRail(state, callbacks, railItems, keyBg,
-                        Modifier.width(leftWidth).fillMaxHeight().testTag("candidate-left-rail"))
+                    // 九键同音换字时没有可切换的拼音、符号或单字筛选，候选区用满左侧空位。
+                    if (!t9 || railItems.isNotEmpty() || callbacks.onToggleSingleCharFilter != null) {
+                        SizedExpandedLeftRail(state, callbacks, railItems, keyBg,
+                            Modifier.width(leftWidth).fillMaxHeight().testTag("candidate-left-rail"))
+                    }
                 } else {
                 Column(
                     modifier = Modifier.fillMaxHeight()
@@ -335,8 +345,11 @@ private fun CandidatePageContent(
                             val itemHeightDp = with(LocalDensity.current) {
                                 (railListHeightPx / 4).coerceAtLeast(1).toDp()
                             }
-                            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                                itemsIndexed(railItems) { index, item ->
+                            LazyColumn(modifier = Modifier.fillMaxSize(),
+                                state = remember(railItems, state.railSyllableStart) { LazyListState() }) {
+                                itemsIndexed(railItems, key = { index, item ->
+                                    "$isPinyinRail:${state.railSyllableStart}:$index:$item"
+                                }) { index, item ->
                                     CandidateRailSymbolKey(
                                         text = item,
                                         onClick = {
@@ -399,6 +412,17 @@ private fun CandidatePageContent(
                         val all = state.candidates.map { RimeCandidate(it.text, if (showComments) it.comment else "") }
                         ExpandedCandidatePager.flowRows(all.indices.toList(), all, rowWidthUnits)
                             .map { row -> row.map { state.candidates[it] } }
+                    }
+                    if (state.singleCharFilter && callbacks.onMoreSingleCharacters != null) {
+                        val requestMore by rememberUpdatedState(callbacks.onMoreSingleCharacters)
+                        // 一批候选只请求一次；只在显示「单字」时观察滚动，平时不预取。
+                        LaunchedEffect(state.engineRevision, state.singleCharacterSourceSize, candidateRows.size) {
+                            snapshotFlow {
+                                val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+                                ExpandedCandidatePager.needsMoreSingleCharacters(candidateRows.size, last)
+                            }.first { it }
+                            requestMore()
+                        }
                     }
                     LazyColumn(
                         modifier = Modifier.fillMaxSize()
@@ -946,8 +970,12 @@ private fun SizedExpandedLeftRail(state: CandidatePageState, callbacks: Candidat
             val rowHeight = if (state.choosingMergedLetter && items.isNotEmpty()) maxHeight / items.size else metrics.rowHeightDp.dp
             // 九键读音（不是 14 键挑字母）和候选字一样大，各自缩到放得下（用户 11-13、11-15）。
             val pinyin = state.railPinyinOptions.isNotEmpty() && !state.choosingMergedLetter
-            LazyColumn(Modifier.fillMaxSize().testTag("expanded-pinyin-options")) {
-                itemsIndexed(items) { index, item ->
+            LazyColumn(Modifier.fillMaxSize().testTag("expanded-pinyin-options"),
+                state = remember(items, state.railSyllableStart) { LazyListState() }) {
+                // 换音节或切回符号时，旧按压不能在松手时点中新一栏的同一位置。
+                itemsIndexed(items, key = { index, item ->
+                    "${state.railPinyinOptions.isNotEmpty()}:${state.railSyllableStart}:$index:$item"
+                }) { index, item ->
                     T9CandidateItem(text = item, onClick = {
                         if (state.railPinyinOptions.isNotEmpty()) callbacks.onRailPinyinSelect?.invoke(index)
                         else callbacks.onCommitText?.invoke(item)

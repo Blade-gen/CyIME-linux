@@ -731,7 +731,7 @@ fun SwipeableKeyButton(
                 slideOrigin[0] = dragBounds.left - with(density) { edgeContentPadding.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr).toPx() }
                 slideOrigin[1] = dragBounds.top - with(density) { edgeContentPadding.calculateTopPadding().toPx() }
                 // 滑行的键位与轨迹同在键盘卡片坐标里：悬浮键盘旋转后 boundsInRoot 是斜放键的外接框，滑行会落到别的键。
-                letterGeometry?.place(text, if (dragSpace.card == null) buttonBounds else dragSpace.bounds(coordinates))
+                letterGeometry?.place(text, if (dragSpace.card == null) buttonBounds else dragSpace.bounds(coordinates), letterGroup)
             }
             .padding(scaledKeyVisualPadding())
             .then(if (hexagonal) Modifier.honeycombCap() else Modifier)
@@ -1175,12 +1175,15 @@ fun SwipeableIconKeyButton(
     deleteKey: Boolean = distanceDelete,
     /** 键缝动效：删除键往里收，其余功能键按下亮；九键合并的大回车传 SWEEP，和普通回车一样。 */
     gapLight: GapLightKind = if (deleteKey) GapLightKind.PULL else GapLightKind.PRESS,
+    /** 单次长按，例如合并回车换行。onLongClick 仍用于连删等连续动作。 */
+    onLongPressOnce: (() -> Unit)? = null,
 ) {
     // Gesture coroutines survive recomposition; route to the current editor/input callbacks.
     val currentOnClick by rememberUpdatedState(onClick)
     val currentOnRelease by rememberUpdatedState(keyReleaseOrShared(onRelease, onPress != null))
     val currentOnPress by rememberUpdatedState(onPress)
     val currentOnLongClick by rememberUpdatedState(onLongClick)
+    val currentOnLongPressOnce by rememberUpdatedState(onLongPressOnce)
     val currentOnSwipe by rememberUpdatedState(onSwipe)
     val currentOnSwipeUp by rememberUpdatedState(onSwipeUp)
     val currentOnSwipeDown by rememberUpdatedState(onSwipeDown)
@@ -1259,6 +1262,7 @@ fun SwipeableIconKeyButton(
                         onPress = { isPressed = true; currentOnPress?.invoke() },
                         onRelease = { isPressed = false; currentOnRelease?.invoke() },
                         onRepeat = currentOnLongClick?.let { { currentOnLongClick?.invoke(); Unit } },
+                        onLongPressOnce = currentOnLongPressOnce?.let { { currentOnLongPressOnce?.invoke(); Unit } },
                         onUp = (currentOnSwipeUp ?: currentOnSwipe)?.let {
                             { (currentOnSwipeUp ?: currentOnSwipe)?.invoke(); Unit }
                         },

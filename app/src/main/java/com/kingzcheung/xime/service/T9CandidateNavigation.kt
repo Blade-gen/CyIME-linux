@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.service
 
+import com.kingzcheung.xime.rime.T9InputController.SyllableOption
 import com.kingzcheung.xime.settings.InputLanguage
 import com.kingzcheung.xime.settings.InputMode
 import com.kingzcheung.xime.settings.InputProfile
@@ -97,6 +98,23 @@ fun CandidateState.highlightedT9Syllable(profile: InputProfile): String? {
     if (profile.layout.kind != LayoutKind.T9 ||
         !usesT9CandidateNavigation(profile) || !isComposing || highlightedCandidateIndex == 0) return null
     return highlightedT9Reading()?.split(' ', '\'')?.firstOrNull { it.isNotEmpty() }?.lowercase()
+}
+
+/** 同名读音可能吃掉不同数量的键。只有后续音节与剩余按键唯一对上时，才能确定是哪一项。 */
+internal fun CandidateState.highlightedT9Option(
+    profile: InputProfile, options: List<SyllableOption>, digits: String?,
+): SyllableOption? {
+    val first = highlightedT9Syllable(profile) ?: return null
+    val matches = options.filter { it.pinyin == first }
+    if (matches.size <= 1) return matches.firstOrNull()
+    if (profile.scheme != InputScheme.PINYIN || digits.isNullOrEmpty() || digits.any { it !in '2'..'9' } ||
+        candidateActions.getOrNull(highlightedCandidateIndex)?.isPluginCandidate == true) return null
+    val reading = highlightedT9Reading()?.lowercase() ?: return null
+    val rest = reading.drop(first.length).filterNot { it == ' ' || it == '\'' }
+    if (rest.isEmpty()) return null
+    val suffix = rest.map { T9_DIGIT[it] ?: return null }.joinToString("")
+    val match = matches.singleOrNull { digits.startsWith(suffix, it.digitLength) }
+    return match?.takeIf { it.digitLength + suffix.length == digits.length }
 }
 
 private val T9_DIGIT = mapOf('a' to '2', 'b' to '2', 'c' to '2', 'd' to '3', 'e' to '3', 'f' to '3',

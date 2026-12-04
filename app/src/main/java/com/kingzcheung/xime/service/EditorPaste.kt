@@ -3,6 +3,13 @@ package com.kingzcheung.xime.service
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 
+/** 空选区发复制或剪切，有的宿主会把空串写进剪贴板。读不到选区时仍由宿主处理。 */
+internal fun InputConnection.hasEmptySelection(): Boolean = runCatching {
+    val selection = getExtractedText(ExtractedTextRequest().apply { hintMaxChars = 1 }, 0) ?: return@runCatching false
+    selection.selectionStart >= 0 && selection.selectionStart == selection.selectionEnd &&
+        getSelectedText(0).isNullOrEmpty()
+}.getOrDefault(false)
+
 /**
  * 粘贴（编辑面板「粘贴」「粘贴纯文本」、按住 !@# 的 Ctrl+V、九键 Ctrl+9、手势粘贴）：在任何应用、任何输入框都要粘得上
  * （用户 11-30「必须能在任何场景粘贴 任何 app」）。

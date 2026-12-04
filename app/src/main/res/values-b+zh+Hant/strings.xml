@@ -39,7 +39,7 @@
     <string name="item_dictionary_title">詞庫</string>
     <string name="item_dictionary_summary">我的短語、匯入的詞庫、刪掉的候選、查詞</string>
     <string name="item_prediction_title">智慧聯想</string>
-    <string name="item_prediction_summary">基礎聯想、個人學習與可選模型增強</string>
+    <string name="item_prediction_summary">中文聯想、英文補全和下一詞建議</string>
     <string name="item_speech_title">語音轉文字</string>
     <string name="item_speech_summary">語音模型、線上語音、標點、糾錯</string>
     <string name="item_handwriting_title">手寫</string>

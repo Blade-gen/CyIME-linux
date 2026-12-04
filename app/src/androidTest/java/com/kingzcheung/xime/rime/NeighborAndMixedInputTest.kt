@@ -104,6 +104,45 @@ class NeighborAndMixedInputTest {
         } finally { e.setNeighborMap(""); e.clearQueuedComposition() }
     }
 
+    @Test fun explicitlyCapitalizedEnglishStaysWholeInAChineseSentence() {
+        val e = engine()
+        fun checkFirst(keys: String, expected: String, rank: Int = 1) {
+            e.clearQueuedComposition()
+            var nextKey = android.os.SystemClock.uptimeMillis()
+            for (key in keys) {
+                android.os.SystemClock.sleep((nextKey - android.os.SystemClock.uptimeMillis()).coerceAtLeast(0))
+                e.processQueuedKeyAndGetResult(key.code, 0)
+                nextKey += 50
+            }
+            android.os.SystemClock.sleep(300)
+            assertEquals(keys, expected, e.getCandidates().getOrNull(rank - 1))
+        }
+        val mixed = e.getOption("cyime_mixed_input")
+        try {
+            e.setOption("cyime_mixed_input", true)
+            for ((keys, expected) in listOf("woDebug" to "我Debug", "wodeGitHub" to "我的GitHub",
+                        "wodeGit" to "我的Git", "wodeQZXV" to "我的QZXV", "women" to "我们",
+                        "danshi" to "但是")) checkFirst(keys, expected)
+            checkFirst("zhege'feature'mingtian'review'yixia", "这个feature明天review一下")
+            checkFirst("wo'Debu", "我Debug", rank = 2)
+            checkFirst("xi'an", "西安")
+            e.clearQueuedComposition()
+            assertTrue(e.switchSchema("double_pinyin_flypy"))
+            e.setOption("ascii_mode", false)
+            e.setOption("cyime_mixed_input", true)
+            checkFirst("wodeGit", "我的Git")
+            checkFirst("wodeGitHub", "我的GitHub")
+            checkFirst("vegeFeaturemktmReviewyixx", "这个Feature明天Review一下")
+            checkFirst("vege'feature'mktm'review'yixx", "这个feature明天review一下")
+            checkFirst("wo'Debu", "我Debug", rank = 2)
+            checkFirst("jb'tm", "今天")
+        } finally {
+            e.clearQueuedComposition()
+            e.switchSchema("rime_ice")
+            e.setOption("cyime_mixed_input", mixed)
+        }
+    }
+
     @Test fun englishAndChineseWordsCommitInTheSameChineseMode() {
         val e = engine()
         try {

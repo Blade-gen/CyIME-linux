@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.ui.settings
 
+import com.kingzcheung.xime.ui.theme.LocalSelectedCandidateWeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -1372,8 +1373,8 @@ fun CandidateTextSizeCard(
                         Text(
                             text = "输入法",
                             fontSize = candidateTextSize.sp,
-                            color = primary,
-                            fontWeight = FontWeight.Medium,
+                            color = if (LocalSelectedCandidateWeight.current == FontWeight.Normal) onSurface else primary,
+                            fontWeight = LocalSelectedCandidateWeight.current,
                             maxLines = 1
                         )
                     }

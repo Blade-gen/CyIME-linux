@@ -8,6 +8,10 @@ import com.kingzcheung.xime.rime.RimeCandidate
  */
 object ExpandedCandidatePager {
 
+    /** 上下键、手势和实体翻页共用列表。还剩一行时预读，首批全是词组时也要继续找。 */
+    internal fun needsMoreSingleCharacters(rowCount: Int, lastVisibleRow: Int): Boolean =
+        rowCount == 0 || lastVisibleRow >= 0 && lastVisibleRow >= rowCount - 2
+
     /** 条目固定开销：水平 padding(8dp) + 两侧间隙分摊(6dp)，以 18sp 字宽为 1 单位近似 */
     const val ITEM_FIXED_UNITS = 1.2f
 
@@ -20,8 +24,15 @@ object ExpandedCandidatePager {
     /** 条目估算宽度：候选词全字宽 + 注释按小字号折算 + 固定开销 */
     fun estimateItemUnits(candidate: RimeCandidate): Float {
         var units = ITEM_FIXED_UNITS
-        candidate.text.forEach { units += charUnits(it) }
-        candidate.comment.forEach { units += charUnits(it) * COMMENT_SIZE_RATIO }
+        fun addText(text: String, scale: Float) {
+            var i = 0
+            while (i < text.length) {
+                units += charUnits(text[i]) * scale
+                i += Character.charCount(text.codePointAt(i))
+            }
+        }
+        addText(candidate.text, 1f)
+        addText(candidate.comment, COMMENT_SIZE_RATIO)
         return units
     }
 

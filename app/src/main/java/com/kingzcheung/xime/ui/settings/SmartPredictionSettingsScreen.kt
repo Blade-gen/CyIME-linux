@@ -33,7 +33,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -43,8 +43,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import com.kingzcheung.xime.ui.i18n.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -116,40 +114,7 @@ fun SmartPredictionSettingsContent(
             contentPadding = keyboardPreviewContentPadding(top = 8.dp, bottom = 8.dp)
         ) {
             item {
-                SettingsSection(title = "功能开关", content = {
-                    Row(
-                        modifier = Modifier.settingsSearchAnchor("启用智能联想")
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "启用智能联想",
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "上屏后接着给出下一个词；英文直接输入时补全单词",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            PerformanceCostNote(com.kingzcheung.xime.settings.PerformanceCosts.Item.PREDICTION)
-                        }
-                        if (uiState.isLoading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(24.dp),
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Switch(
-                                checked = uiState.isEnabled,
-                                onCheckedChange = { viewModel.setEnabled(it) },
-                                colors = SwitchDefaults.colors()
-                            )
-                        }
-                    }
-                })
+                PredictionSwitches(uiState.isEnabled, uiState.isLoading, viewModel::setEnabled)
             }
 
             if (uiState.isEnabled) {
@@ -279,6 +244,23 @@ fun SmartPredictionSettingsContent(
                 )
             }
         }
+    }
+}
+
+@Composable
+internal fun PredictionSwitches(chineseEnabled: Boolean, loading: Boolean, onChineseChange: (Boolean) -> Unit) {
+    SettingsSection(title = "功能开关") {
+        SettingsToggleItem(
+            icon = Icons.TwoTone.AutoAwesome,
+            title = "中文上屏联想",
+            subtitle = "上屏后提示常接的中文词语",
+            checked = chineseEnabled,
+            onCheckedChange = onChineseChange,
+            costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.PREDICTION,
+        )
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        HorizontalDivider()
+        EnglishSuggestionToggles()
     }
 }
 

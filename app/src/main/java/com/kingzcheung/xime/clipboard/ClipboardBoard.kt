@@ -1,7 +1,20 @@
 package com.kingzcheung.xime.clipboard
 
 enum class ClipboardFilter(val label: String) {
-    ALL("全部"), TEXT("文本"), LINK("链接"), ADDRESS("地址"), PHONE("电话"), EMAIL("邮箱"), IMAGE("图片")
+    ALL("全部"), TEXT("文本"), LINK("链接"), UNGROUPED("未分类"), ADDRESS("地址"), PHONE("电话"), EMAIL("邮箱"), IMAGE("图片")
+}
+
+/** 只在进程内记住普通剪贴板的位置。没有卡片内容、搜索词、选中项或解锁状态。 */
+internal data class ClipboardBoardPosition(
+    val tabKey: String,
+    val pinsExpanded: Boolean,
+    val anchor: String?,
+    val index: Int,
+    val offset: Int,
+    val historySize: Int,
+) {
+    fun indexIn(keys: List<String>): Int =
+        anchor?.let { keys.indexOf(it).takeIf { i -> i >= 0 } } ?: index.coerceAtMost(keys.lastIndex)
 }
 
 sealed interface ClipboardCard {
@@ -24,6 +37,7 @@ private val addressPattern = Regex("〒\\s*[0-9]{3}|[都道府県].*[市区町�
 
 internal fun clipboardMatches(card: ClipboardCard, filter: ClipboardFilter): Boolean {
     if (filter == ClipboardFilter.ALL) return true
+    if (filter == ClipboardFilter.UNGROUPED) return card !is ClipboardCard.Text || !card.item.grouped
     if (card is ClipboardCard.Image) return filter == ClipboardFilter.IMAGE
     val text = (card as ClipboardCard.Text).item.text
     return when (filter) {

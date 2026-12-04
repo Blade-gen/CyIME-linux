@@ -435,6 +435,73 @@ class EditorCursorTest {
         verify(ic).setSelection(6, 8)
     }
 
+    @Test fun `paragraph keys reach document edges only after the paragraph edge`() {
+        val text = "甲\r\n" + "很长的一段😀".repeat(3000) + "\n最后一段"
+        val cursor = EditorCursor()
+        for (toEnd in listOf(false, true)) {
+            val ic = editor(1234, text = text)
+            val paragraph = if (toEnd) text.lastIndexOf('\n') else 3
+            val document = if (toEnd) text.length else 0
+            cursor.moveToParagraphBoundary(ic, toEnd)
+            verify(ic).setSelection(paragraph, paragraph)
+            verify(ic, never()).setSelection(document, document)
+            cursor.moveToParagraphBoundary(ic, toEnd)
+            verify(ic).setSelection(document, document)
+            verify(ic, never()).sendKeyEvent(any())
+        }
+    }
+
+    @Test fun `second paragraph action extends either end of a normalized selection from its original anchor`() {
+        val ic = editor(6, text = "one\nabcd\nlast", ignoresReverse = true)
+        val cursor = EditorCursor()
+        cursor.beginSelection(ic)
+        repeat(2) { cursor.moveToParagraphBoundary(ic, false, true) }
+        verify(ic).setSelection(4, 6)
+        verify(ic).setSelection(0, 6)
+        cursor.endSelection(ic)
+        verify(ic).setSelection(0, 0)
+        val other = editor(6, text = "one\nabcd\nlast", normalized = true)
+        cursor.beginSelection(other)
+        repeat(2) { cursor.moveToParagraphBoundary(other, true, true) }
+        verify(other).setSelection(6, 8)
+        verify(other).setSelection(6, 13)
+        cursor.endSelection(other)
+        verify(other).setSelection(13, 13)
+    }
+
+    @Test fun `document end extends a clipped window and skips all remaining paragraphs`() {
+        val full = "prefix\nword\n" + "后面的段落\n".repeat(1800) + "文末"
+        val ic = editor(4, offset = 7, text = full.substring(7, 42))
+        var position = 11
+        whenever(ic.getTextAfterCursor(any(), any())).thenAnswer { full.substring(position).take(it.getArgument(0)) }
+        doAnswer { position = it.getArgument(1); true }.whenever(ic).setSelection(any(), any())
+        EditorCursor().moveToParagraphBoundary(ic, true)
+        assertEquals(full.length, position)
+        verify(ic, never()).sendKeyEvent(any())
+    }
+
+    @Test fun `a hard host text limit uses ctrl end instead of stopping at the clipped edge`() {
+        for (tail in listOf("\n后续", "很长的单段文字")) {
+            val ic = editor(4, offset = 7, text = "word$tail")
+            whenever(ic.getTextAfterCursor(any(), any())).thenAnswer { tail.take(it.getArgument(0)) }
+            val events = keyEvents { EditorCursor().moveToParagraphBoundary(ic, true) }
+            assertEquals(listOf(
+                listOf(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MOVE_END, KeyEvent.META_CTRL_ON),
+                listOf(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MOVE_END, KeyEvent.META_CTRL_ON)), events)
+        }
+    }
+
+    @Test fun `a long single paragraph reaches the real text edges in one action`() {
+        val text = "a😀b".repeat(3000)
+        for (toEnd in listOf(false, true)) {
+            val ic = editor(5000, text = text)
+            val target = if (toEnd) text.length else 0
+            EditorCursor().moveToParagraphBoundary(ic, toEnd)
+            verify(ic).setSelection(target, target)
+            verify(ic, never()).sendKeyEvent(any())
+        }
+    }
+
     @Test fun `final paragraph end is verified using editor text after cursor`() {
         val ic = editor(10, text = "one\nabcd\nlast")
         EditorCursor().moveToParagraphBoundary(ic, true)

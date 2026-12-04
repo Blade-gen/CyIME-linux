@@ -4,6 +4,9 @@ package com.kingzcheung.xime.model
 object BuiltinModelCatalog {
     /** CyIME 自己 Release 里的原样转存（许可见该 Release 的 NOTICE-models.txt），海外线路优先。 */
     private const val RELEASE = "https://github.com/Cyletix/CyIME/releases/download/models/"
+    // Firefox Translations (MPL-2.0). Files pinned to Mozilla Remote Settings translations-models-v2
+    // decompressedHash/decompressedSize. DownloadMirrors also provides the domestic hf-mirror.com route.
+    private const val FIREFOX = "https://huggingface.co/midudev/firefox-translations/resolve/6f6acd72c26975a06a8e61b72d1fbacbd184c23f/"
     const val SPEAKER_MODEL = "speaker-campplus-zh"
     const val SPEAKER_MODEL_FILE = "3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx"
     /** 拍照识别（PP-OCRv5 mobile）。轻量版不带，第一次拍照识别时下载；带模型的安装包仍内置在 assets/ocr/ppocr-v5。 */
@@ -170,6 +173,20 @@ object BuiltinModelCatalog {
                     ModelFile("lex.50.50.enzh.s2t.bin", RELEASE + "translate-en-zh-v1-lex.50.50.enzh.s2t.bin", "4a5e5827788060f1d718a8132b69440929387514a045796e9b77f935db68c055", 6506248L,
                         mirrors = listOf(DownloadMirrors.CYIME_MODELSCOPE + "translate-en-zh-v1-lex.50.50.enzh.s2t.bin")),
                 )))),
+        // 中日互译在本机经英语中转，复用上面的中英文件。日译英使用 Mozilla Android 版本。
+        ModelInfo("translate-en-ja", "离线翻译 · 英译日", "中译日需要中译英和英译日两个模型，全程在本机翻译。", ModelCategory.OTHER,
+            versions = listOf(ModelVersion(version = "v3.0", size = "47.3 MB", files = listOf(
+                ModelFile("model.enja.intgemm.alphas.bin", FIREFOX + "en-ja/model.enja.intgemm.alphas.bin", "59ae659f9bb63e4f81f474fe3c03d3f4499434b5f9e779fab7c12a45f31fd562", 43849787L),
+                ModelFile("srcvocab.enja.spm", FIREFOX + "en-ja/srcvocab.enja.spm", "970c98d174fc01e0339fbabbf45af36a4be3f26f819ec1a5ea1189f71e091889", 796275L),
+                ModelFile("trgvocab.enja.spm", FIREFOX + "en-ja/trgvocab.enja.spm", "3b3d9f8f3a034d98d0a476f1794fa79c01e4e98a967ceb6777a66ba2d03ec1e1", 827144L),
+                ModelFile("lex.50.50.enja.s2t.bin", FIREFOX + "en-ja/lex.50.50.enja.s2t.bin", "edfb7eb47b98a2689b804ab3614c31b24f1257aa54b1154da3d85e1ae8152d9f", 4128360L),
+            )))),
+        ModelInfo("translate-ja-en", "离线翻译 · 日译英", "日译中需要日译英和英译中两个模型，全程在本机翻译。", ModelCategory.OTHER,
+            versions = listOf(ModelVersion(version = "v3.1", size = "52.2 MB", files = listOf(
+                ModelFile("model.jaen.intgemm.alphas.bin", FIREFOX + "ja-en/model.jaen.intgemm.alphas.bin", "3a603e20bfe1be86071913f9e23ab5129075bc0a8490151020ac4821e4f17302", 43977787L),
+                ModelFile("vocab.jaen.spm", FIREFOX + "ja-en/vocab.jaen.spm", "5cb217758bae05877bb3f0c2f612e4e7c1e4cb03c10db11f4a47098d7ae62919", 1443222L),
+                ModelFile("lex.50.50.jaen.s2t.bin", FIREFOX + "ja-en/lex.50.50.jaen.s2t.bin", "525f412f0d210536c2933c78ae395fa0bf2b5ee6cc5dda61ebc2e79410ebaee4", 9348172L),
+            )))),
         // 字母逐字上屏的语言（LetterLanguage）的补全词表：不进安装包，开启语言时下载。
         // 源文件在 tools/wordlists（build_words.py 生成，来源见 NOTICE），原样传到 Release `models` 和魔搭。
         ModelInfo("words-es", "西班牙语补全词表", "西班牙语键盘的单词补全，约 4 万个常用词。不打重音也能补全：cancion → canción、ano → año。", ModelCategory.OTHER,

@@ -18,6 +18,14 @@ class HardwareCandidateNavigationTest {
     private fun snapshot(state: CandidateState = composition, english: Boolean = false) =
         HardwareCandidateSnapshot(1, profile, state, english)
 
+    @Test fun temporaryHomophonesNeverConsumePhysicalDigits() {
+        val words = listOf("好", "浩")
+        val source = snapshot(CandidateState(associationCandidates = words, deletionRecovery = words))
+        assertTrue(source.words.isEmpty())
+        assertEquals(HardwareCandidateDecision.DefaultInput,
+            HardwareCandidateNavigation().decide(HardwareCandidateKey.DIGIT, source, false, digitIndex = 0))
+    }
+
     @Test fun chineseAndJapaneseCompositionNavigateAndConfirmWithoutMovingTheEditor() {
         for (language in listOf(InputLanguage.CHINESE, InputLanguage.JAPANESE)) {
             val navigation = HardwareCandidateNavigation()

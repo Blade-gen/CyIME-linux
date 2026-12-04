@@ -182,3 +182,11 @@ and inside a longer input, also after other commits. `LayoutTopOneProbe.java` wr
 the fixture sentences on all three layouts, with or without a preset user dictionary, so two engines can be
 compared. `T9PreeditSyllableProbe.java` checks the nine-key code bar after every key. All three use a
 disposable user directory, never an installed application's data.
+
+The mixed-word and learned-sentence probes, `RealTypingProbe`, `TypoSentenceProbe`, and
+`ChaosInputProbe` use 50 ms between key starts, including engine work. The real-typing and typo
+timing columns report time spent processing keys and inspecting candidates, excluding the wait.
+Historical runs made without this cadence must be identified separately when comparing results.
+The mixed-word probe records rank within the first 200 candidates and can select segments from
+the first 500. Run `learn2` and then `reopen2` in separate processes with the same disposable
+user directory to check whether learned names still appear on their own and inside longer input.

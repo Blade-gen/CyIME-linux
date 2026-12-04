@@ -82,6 +82,10 @@ $lexiconPython = 'D:/CyIME-Data/lexicon-generation/.venv/Scripts/python.exe'
 
 ## 九键本机算法回归
 
+回放同时报告首选、前三、前五命中率和前五加权均分。目标排在第 `r` 名时，前五名依次得 `100 × 0.75^(r−1)` 分，第六名以后或确认未命中计零。只看见部分候选且无法确定名次时，记为未知。用 `comparison.json` 的 `paired_clause_scores` 核对两轮相同整句的分差，分别查看连续输入、逐字停顿的即时和等待后结果。任一侧执行异常时排除这对记录并报告数量。均分提高不能抵消单条退步或速度门禁失败。
+
+新实验用 `rank_score.py` 中的 `rank_score` 和 `summarize_ranks`。历史命令行工具沿用旧默认值，单独复算完整名单时需显式指定 `--ratio 0.75 --cutoff 5`。
+
 后续九键选词测试统一使用 `python tools/ime_lab/t9_replay.py run --output <新结果目录>`。默认直接在电脑本地编译／复用现有 Rime、T9、候选策略和模型，不连接平板或手机，不打包安装。支持 `prepare` 从文本与拼音建立夹具，`--baseline` / `compare` 比较每键首选、目标名次和已审定异常；详细口径、退出码和复现条件见 [固定回归流程](../../docs/development/t9-algorithm-regression.md)。
 
 调权与评分位置研究见[异常首选修复分析](../../docs/development/t9-weight-repair-study-2026-10-03.md)。`analyze_t9_weights.py` 对已保存候选做权重敏感性扫描；`probe_t9_scoring.py prepare/analyze` 配合 `host_replay/ScoreProbe.cc` 比较同一模型的四字评分位置；`host_replay/WeightExperiment.java` 用真实引擎检查独立配置副本的段末候选。这些诊断不替代完整逐键回归，也不自动修改生产配置。

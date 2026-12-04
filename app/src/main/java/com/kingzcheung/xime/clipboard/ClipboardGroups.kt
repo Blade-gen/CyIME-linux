@@ -88,11 +88,13 @@ sealed interface ClipboardTab {
 /** 全部 stays first. Settings and the board use the same order, including after hide / show. */
 internal fun clipboardTabs(state: ClipboardGroupState): List<ClipboardTab> =
     listOf(ClipboardTab.Category(ClipboardFilter.ALL)) + state.sortableTabs().filterNot {
-        it is ClipboardTab.Category && it.filter in state.hidden
+        it is ClipboardTab.Category && (it.filter in state.hidden ||
+            (it.filter == ClipboardFilter.UNGROUPED && state.groups.isEmpty()))
     }
 
 internal fun clipboardMatches(card: ClipboardCard, tab: ClipboardTab, state: ClipboardGroupState): Boolean = when (tab) {
-    is ClipboardTab.Category -> clipboardMatches(card, tab.filter)
+    is ClipboardTab.Category -> if (tab.filter == ClipboardFilter.UNGROUPED) card.key !in state.members
+        else clipboardMatches(card, tab.filter)
     is ClipboardTab.Group -> state.members[card.key] == tab.group.id
 }
 

@@ -354,6 +354,13 @@ object RimeConfigHelper {
         ) { context.assets.open(it) }
         // 进共享日志：升级后第一次弹键盘慢时，看内置资源核对、替换用了多久。
         if (bundledChanged) FileLogger.w(TAG, "Bundled assets updated in ${android.os.SystemClock.elapsedRealtime() - bundledStartedAt}ms")
+        // 扩展汉字由设备的实际字体决定。只在系统或字表更新后重建，索引失败不能挡住输入法。
+        try {
+            val paint by lazy { android.graphics.Paint() }
+            ExtendedHanziGlyphs.prepare(rimeDir, android.os.Build.FINGERPRINT) { paint.hasGlyph(it) }
+        } catch (e: Exception) {
+            FileLogger.e(TAG, "Cannot check optional character glyphs", e)
+        }
         // 日语词典装不上只影响日语转换，不能连累其它输入方案启动。
         // 词典和引擎在安装包里或是「日语」插件下载的（JapanesePack）；告诉日语翻译器下载的引擎在哪。
         PreparationProgress.touch("安装日语词典")
@@ -1184,66 +1191,42 @@ object RimeConfigHelper {
     }
 
     private fun migrateOldStructure(context: Context, rimeDir: File) {
-        val oldSharedDir = File(context.filesDir, "rime/shared")
-        val oldUserDir = File(context.filesDir, "rime/user")
-        
-        if (!oldSharedDir.exists() && !oldUserDir.exists()) return
-        
-        Log.i(TAG, "Migrating old rime directory structure to single rime/ dir...")
-        
-        if (!rimeDir.exists()) rimeDir.mkdirs()
-        
-        // 迁移 user 数据（用户配置、build 产物、userdb）
-        if (oldUserDir.exists()) {
-            oldUserDir.listFiles()?.forEach { file ->
-                val target = File(rimeDir, file.name)
-                if (!target.exists()) {
-                    file.renameTo(target)
-                }
+        for (name in listOf("user", "shared")) {
+            val old = File(context.filesDir, "rime/$name")
+            if (!migrateLegacyEntries(old, rimeDir, File(context.filesDir, "rime-upgrade-backups/legacy-$name"))) {
+                FileLogger.w(TAG, "Legacy $name migration incomplete. Remaining entries retained in the original directory.")
             }
         }
-        
-        // 迁移 shared 数据（方案文件）
-        if (oldSharedDir.exists()) {
-            oldSharedDir.listFiles()?.forEach { file ->
-                val target = File(rimeDir, file.name)
-                if (!target.exists()) {
-                    file.renameTo(target)
-                }
-            }
-        }
-        
-        // 删除旧目录
-        oldSharedDir.deleteRecursively()
-        oldUserDir.deleteRecursively()
-        
-        Log.i(TAG, "Migration complete")
     }
 
-    /** 迁移旧版 market 目录（rime/market/ → market/）。 */
     private fun migrateOldMarketDir(context: Context) {
-        val oldMarket = File(context.filesDir, "rime/market")
-        if (!oldMarket.exists()) return
-
-        val newMarket = SchemaManager.getMarketDir(context)
-        if (!newMarket.exists()) {
-            // 新位置不存在，直接重命名
-            if (oldMarket.renameTo(newMarket)) {
-                Log.i(TAG, "Migrated rime/market/ -> market/")
-            } else {
-                FileLogger.w(TAG, "Failed to rename rime/market/ to market/")
-            }
-        } else {
-            // 新位置已存在，逐项合并
-            oldMarket.listFiles()?.forEach { sub ->
-                val target = File(newMarket, sub.name)
-                if (!target.exists()) {
-                    sub.renameTo(target)
-                }
-            }
-            oldMarket.deleteRecursively()
-            Log.i(TAG, "Merged rime/market/ into market/")
+        val old = File(context.filesDir, "rime/market")
+        if (!old.exists()) return
+        if (!migrateLegacyEntries(old, SchemaManager.getMarketDir(context),
+                File(context.filesDir, "rime-upgrade-backups/legacy-market"))) {
+            FileLogger.w(TAG, "Legacy market migration incomplete. Remaining entries retained in the original directory.")
         }
+    }
+
+    /** Keep an existing active entry and archive the entire conflicting legacy entry.
+     * In particular, files from two LevelDB directories must never be interleaved. */
+    internal fun migrateLegacyEntries(old: File, target: File, conflicts: File): Boolean {
+        if (!old.exists()) return true
+        val entries = old.listFiles() ?: return false
+        if (!target.isDirectory && !target.mkdirs()) return false
+        for (entry in entries) {
+            var dest = File(target, entry.name)
+            if (dest.exists()) {
+                if (!conflicts.isDirectory && !conflicts.mkdirs()) continue
+                dest = File(conflicts, entry.name)
+            }
+            try {
+                java.nio.file.Files.move(entry.toPath(), dest.toPath())
+            } catch (_: java.io.IOException) {
+                // Another intact copy or a failed move leaves the source available on the next launch.
+            }
+        }
+        return old.delete() // Only an empty directory can be removed.
     }
 
 }

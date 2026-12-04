@@ -203,7 +203,7 @@ def run_host(args):
     else:
         (output / "input-fixture.json").write_bytes(fixture_bytes)
         save(output / "fixture.json", fixture)
-    protocol = dict(key_delay_ms=args.key_delay_ms, row_limit=20, boundary_limit=100,
+    protocol = dict(key_delay_ms=args.key_delay_ms, key_timing="from_key_start_including_separator_and_lock", row_limit=20, boundary_limit=100,
                     settle_timeout_ms=5000, modes=["continuous", "paused"], variant="digits", runtime="host")
     manifest = dict(format_version=1, status="running", fixture_sha256=file_digest(output / "fixture.json"),
                     input_fixture_sha256=hashlib.sha256(fixture_bytes).hexdigest(), passes=PASSES,
@@ -367,7 +367,7 @@ def add_arguments(parser):
                         help="Deploy this settings-generated t9_pinyin.custom.yaml in the isolated user directory")
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--assertions", type=Path)
-    parser.add_argument("--key-delay-ms", type=int, choices=range(0, 1001), default=35, metavar="0..1000")
+    parser.add_argument("--key-delay-ms", type=int, choices=range(0, 1001), default=50, metavar="0..1000")
     parser.add_argument("--wsl-distro", default="Ubuntu-26")
     parser.add_argument("--backend", choices=("native", "wsl"), default="native",
                         help="Windows: build and replay natively (default) or, for one-off cross-checks only, in WSL")

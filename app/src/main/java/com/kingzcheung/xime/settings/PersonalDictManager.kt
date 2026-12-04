@@ -353,6 +353,7 @@ object PersonalDictManager {
 
     /** 双拼方案的短语副本名，后面接方案 id（含九键、14 键、自建布局版本的后缀）。 */
     private const val DOUBLE_PINYIN_PHRASE_PREFIX = "custom_phrase_sp_"
+    private const val CUSTOM_LAYOUT_PHRASE_PREFIX = "custom_phrase_layout_"
 
     /** 方案顶层 custom_phrase 块自带非空 dictionary：不是 Rime 常见的「dictionary: ""＋user_dict」用户短语表。 */
     internal fun hasOwnPhraseDictionary(schemaText: String): Boolean {
@@ -380,7 +381,8 @@ object PersonalDictManager {
 
     /** 我们自己生成、可以换绑的短语表；方案自带的专用短语表（如小鹤的 custom_phrase_double）不算。 */
     private fun isGeneratedPhraseDict(name: String) = name == "custom_phrase" ||
-        PhraseKeys.entries.any { it.dictName == name } || name.startsWith(DOUBLE_PINYIN_PHRASE_PREFIX)
+        PhraseKeys.entries.any { it.dictName == name } || name.startsWith(DOUBLE_PINYIN_PHRASE_PREFIX) ||
+            name.startsWith(CUSTOM_LAYOUT_PHRASE_PREFIX)
 
     /**
      * 一个键盘自己的短语副本：表名，以及一条短语编码在这个键盘上实际打出的编码。
@@ -398,8 +400,19 @@ object PersonalDictManager {
      * 这个方案要不要短语副本：九键、14 键按 [PhraseKeys] 换码；双拼（含九键、14 键双拼）先把全拼编码换成
      * 这套双拼的编码（b站 填 bzhan，小鹤里打 bvj），原编码也留着（用户本来就填双拼码时照样能打）。
      */
-    internal fun keyedPhrases(schemaId: String, doublePinyin: DoublePinyinScheme?): KeyedPhrases? {
+    internal fun keyedPhrases(
+        schemaId: String,
+        doublePinyin: DoublePinyinScheme?,
+        customLayout: CustomKeyboardLayout? = CustomKeyboardLayouts.forSchema(schemaId),
+    ): KeyedPhrases? {
         ZhuyinPhraseCodes.keyedPhrases(schemaId)?.let { return it }
+        if (customLayout != null && customLayout.mergedGroups.isNotEmpty()) {
+            return KeyedPhrases("$CUSTOM_LAYOUT_PHRASE_PREFIX$schemaId", codes = { code ->
+                val literal = code.lowercase().filterNot { it == ' ' || it == '\'' }
+                val spellings = listOf(literal) + doublePinyin?.let { doublePinyinCodes(it, code) }.orEmpty()
+                spellings.flatMap { listOf(it, customLayout.encode(it)) }.distinct()
+            })
+        }
         val keys = PhraseKeys.of(schemaId)
         if (doublePinyin == null) return keys?.let { KeyedPhrases(it.dictName, it::codes) }
         return KeyedPhrases("$DOUBLE_PINYIN_PHRASE_PREFIX$schemaId", codes = { code ->

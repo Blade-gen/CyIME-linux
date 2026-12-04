@@ -548,14 +548,14 @@ internal fun DeleteSkipsAssociationLegend(on: Boolean) {
         })
 }
 
-/** 删字后给同音字：退格删掉的字放回候选栏，后面跟同音字。 */
+/** 删字后给同音字：仅短暂提示其它同音字。 */
 @Composable
 internal fun DeleteRecoveryLegend(on: Boolean) {
     SettingsStepLegend("delete-recovery-legend", "退格",
         before = { LegendBox("你号") },
         after = {
             LegendBox("你")
-            if (on) LegendChip("号", "好 浩 豪", highlight = true) else LegendNote("候选栏空着")
+            if (on) LegendChip("好", "浩 豪", highlight = true) else LegendNote("候选栏空着")
         })
 }
 

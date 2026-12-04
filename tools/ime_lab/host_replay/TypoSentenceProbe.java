@@ -15,7 +15,7 @@ import java.util.List;
  */
 public final class TypoSentenceProbe {
   public static void main(String[] args) throws Exception {
-    System.load(new File(args[0], "librime_jni.so").getAbsolutePath());
+    RimeEngine.loadReplayLibrary(args[0]);
     File user = new File(args[1]);
     List<String> cases = Files.readAllLines(new File(args[2]).toPath(), StandardCharsets.UTF_8);
     String neighbors = args.length > 4 ? args[4] : "";
@@ -39,7 +39,7 @@ public final class TypoSentenceProbe {
         StringBuilder work = new StringBuilder();
         if (names != null) e.nativeHostTakeWorkCounters();
         for (char c : f[1].toCharArray()) {
-          long started = System.nanoTime();
+          long started = e.beginReplayKey();
           if (!e.nativeProcessKey(c, 0)) throw new Exception("unhandled key " + c + " in " + f[1]);
           e.nativeInspectCandidates(10);
           if (times.length() > 0) times.append(',');

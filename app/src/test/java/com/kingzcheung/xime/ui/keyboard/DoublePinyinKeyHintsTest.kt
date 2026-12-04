@@ -30,18 +30,30 @@ class DoublePinyinKeyHintsTest {
         assertEquals(listOf("ing"), doublePinyinKeyHints(DoublePinyinScheme.BUILTINS.single { it.usesSemicolon })[';']?.finals)
     }
 
-    @Test fun onlySingleLetterKeysOfEitherCaseGetAHint() {
+    @Test fun letterKeysOfEitherCaseGetAHint() {
         assertEquals(flypy['v'], flypy.forKey("V"))
         assertEquals(flypy['v'], flypy.forKey("v"))
-        assertNull(flypy.forKey("qw"))
         assertNull(flypy.forKey("，"))
+        assertNull(flypy.forKey("12"))
+    }
+
+    /** 「用双拼时，按键上显示声母和韵母」：14 键、自建合并键布局的合并键把两个字母的提示按字母顺序接起来。 */
+    @Test fun mergedKeysJoinTheHintsOfTheirLetters() {
+        val ui = flypy.forKey("UI")!!
+        assertEquals(listOfNotNull(flypy['u']?.initial, flypy['i']?.initial).joinToString(" "), ui.initial)
+        assertEquals(flypy['u']!!.finals + flypy['i']!!.finals, ui.finals)
+        val qw = flypy.forKey("qw")!!
+        assertNull(qw.initial)
+        assertEquals(flypy['q']!!.finals + flypy['w']!!.finals, qw.finals)
     }
 
     @Test fun everyLetterKeyHidesCornerLabelsEvenWithoutAHint() {
         // 一条规则：开着键位提示时字母键都不画角标，a、e 没有提示也一样；Z X C V 的编辑角标同样不画。
         for (key in listOf("a", "e", "E", "v", "z", "x", "c")) assertTrue(key, flypy.hidesCornerLabels(key))
+        // 合并键也是字母键。
+        assertTrue(flypy.hidesCornerLabels("qw"))
         // 功能键、标点、数字照常画。
-        for (key in listOf("qw", "，", "1", ";")) assertFalse(key, flypy.hidesCornerLabels(key))
+        for (key in listOf("，", "1", ";")) assertFalse(key, flypy.hidesCornerLabels(key))
         // 微软双拼的分号键代表 ing，按字母键算。
         assertTrue(doublePinyinKeyHints(DoublePinyinScheme.BUILTINS.single { it.usesSemicolon }).hidesCornerLabels(";"))
     }

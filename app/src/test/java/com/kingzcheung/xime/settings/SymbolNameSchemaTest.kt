@@ -68,5 +68,17 @@ class SymbolNameSchemaTest {
         assertTrue(byName.values.flatten().all { form -> form.codePoints().allMatch { it < 0x10000 } })
         // 希腊字母只收多字中文名：派、缪、纽这类单字是常打的字，交给希腊字母开关（拼音名）去管。
         assertTrue(listOf("派", "缪", "纽", "肉").none { it in byName })
+        // 12-02 补齐 #496 去掉 others.txt 后缺失的数学分数/次方、单位、标点、乐谱变音记号、常用叠字（仅收 BMP、跳过高频日常词）。
+        assertEquals(listOf("⅕"), byName["五分之一"])
+        assertEquals(listOf("⁴"), byName["四次方"])
+        assertEquals(listOf("∛"), byName["立方根"])
+        assertEquals(listOf("mm²"), byName["平方毫米"])
+        assertEquals(listOf("「」", "『』"), byName["直角引号"])
+        assertEquals(listOf("♯"), byName["升号"])
+        assertEquals(listOf("焱"), byName["三个火"])
+        assertEquals(listOf("淼"), byName["三个水"])
+        assertEquals(listOf("燚"), byName["四个火"])
+        assertEquals(listOf("龘"), byName["三个龙"])
+        assertTrue(listOf("两个人", "三个人", "两个月", "四个月", "一月", "周一").none { it in byName })
     }
 }

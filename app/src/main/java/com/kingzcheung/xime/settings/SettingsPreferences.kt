@@ -70,6 +70,14 @@ object SettingsPreferences {
         getPrefs(context).edit().putBoolean(KEY_PAIRED_SYMBOLS, enabled).apply()
     }
 
+    /** 数字后输入「。」「，」「、」先上半角 . ,，后续非数字再改回全角；默认开，关掉时原样上屏且按一次退格仍可转半角。 */
+    const val KEY_DIGIT_SMART_PUNCTUATION = "digit_smart_punctuation"
+    fun isDigitSmartPunctuationEnabled(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_DIGIT_SMART_PUNCTUATION, true)
+    fun setDigitSmartPunctuationEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_DIGIT_SMART_PUNCTUATION, enabled).apply()
+    }
+
     /**
      * 选完符号自动返回：在符号页点一个符号后回到打字键盘；默认关 = 留在符号页接着点（原来的样子）。
      * 只管符号页的符号格子；删除、分类、数字键照旧（群友 11-24：选完要点「中文」才回去）。
@@ -127,12 +135,14 @@ object SettingsPreferences {
     private const val KEY_KEYBOARD_THEME = "keyboard_theme"
     
     const val KEY_SMART_PREDICTION_ENABLED = "smart_prediction_enabled"
+    const val KEY_CHINESE_PREDICTION = "chinese_prediction_enabled"
+    const val KEY_DIRECT_COMPLETION = "direct_word_completion_enabled"
     private const val KEY_SPACE_COMMIT_ASSOCIATION = "space_commit_association"
     internal const val KEY_ASSOCIATION_SINGLE_MODE = "association_single_mode"
     /** 已删的「滑动清空时跳过联想」，只留着给 isDeleteSkipsAssociation 迁移旧值。 */
     private const val KEY_CLEAR_SWIPE_SKIPS_ASSOCIATION = "clear_swipe_skips_association"
     private const val KEY_DELETE_SKIPS_ASSOCIATION = "delete_skips_association"
-    private const val KEY_DELETE_RECOVERY = "delete_recovery_candidates"
+    internal const val KEY_DELETE_RECOVERY = "delete_recovery_candidates"
     private const val KEY_UNLEARN_REJECTED_COMMIT = "unlearn_rejected_commit"
     
     const val KEY_STT_ENABLED = "stt_enabled"
@@ -553,6 +563,11 @@ object SettingsPreferences {
     const val KEY_CANDIDATE_PRESS_HIGHLIGHT = "candidate_press_highlight"
     /** 候选滑到头回弹展开（11-21 他：默认关，关着时候选栏和 1.15.101 完全一样）。 */
     const val KEY_CANDIDATE_SWIPE_EXPAND = "candidate_swipe_expand"
+    /** 左右滑展开候选的拉出距离门槛（dp），默认 28dp，范围 16–64dp，步进 4dp。 */
+    const val KEY_CANDIDATE_PULL_THRESHOLD_DP = "candidate_pull_threshold_dp"
+    const val DEFAULT_CANDIDATE_PULL_THRESHOLD_DP = 28f
+    const val MIN_CANDIDATE_PULL_THRESHOLD_DP = 16f
+    const val MAX_CANDIDATE_PULL_THRESHOLD_DP = 64f
     /** 首选上拖选改局部（默认开，见 [isSentenceDragEdit]）。 */
     const val KEY_SENTENCE_DRAG_EDIT = "sentence_drag_edit"
     /** 开了「候选滑到头回弹展开」时，取消／关联想键放右边画成「×」（11-22 他：和收起键盘同一个位置）；默认左边。 */
@@ -640,6 +655,7 @@ object SettingsPreferences {
         getPrefs(context).edit().putFloat(KEY_PREEDIT_BUBBLE_OPACITY, normalizePreeditBubbleOpacity(opacity)).apply()
     private const val KEY_PAGE_SIZE = "page_size"
     private const val KEY_CANDIDATE_TEXT_SIZE = "candidate_text_size"
+    const val KEY_EMPHASIZE_SELECTED_CANDIDATE = "emphasize_selected_candidate"
     const val KEY_WIDE_CANDIDATE_SPACING = "wide_candidate_spacing"
     const val INPUT_TEXT_INPUT_BOX = "input_box"
     const val INPUT_TEXT_CANDIDATE_BAR = "candidate_bar"
@@ -741,6 +757,17 @@ object SettingsPreferences {
         getPrefs(context).edit().putBoolean(KEY_CANDIDATE_SWIPE_EXPAND, enabled).apply()
     }
 
+    fun normalizeCandidatePullThresholdDp(value: Float): Float =
+        if (!value.isFinite()) DEFAULT_CANDIDATE_PULL_THRESHOLD_DP
+        else kotlin.math.round(value.coerceIn(MIN_CANDIDATE_PULL_THRESHOLD_DP, MAX_CANDIDATE_PULL_THRESHOLD_DP) / 4f) * 4f
+
+    fun candidatePullThresholdDp(context: Context): Float =
+        normalizeCandidatePullThresholdDp(getPrefs(context).getFloat(KEY_CANDIDATE_PULL_THRESHOLD_DP, DEFAULT_CANDIDATE_PULL_THRESHOLD_DP))
+
+    fun setCandidatePullThresholdDp(context: Context, dp: Float) {
+        getPrefs(context).edit().putFloat(KEY_CANDIDATE_PULL_THRESHOLD_DP, normalizeCandidatePullThresholdDp(dp)).apply()
+    }
+
     /**
      * 关闭键放右边（11-22 他：全面屏手势的人要「不管什么时候点右边同一个位置都能收起键盘」）：只在
      * [isCandidateSwipeExpand] 打开时起作用。打开后打字时右边是「×」取消输入、出联想时是「×」关联想、空闲时是收起键盘，
@@ -809,6 +836,13 @@ object SettingsPreferences {
      */
     fun isWideCandidateSpacing(context: Context): Boolean =
         getPrefs(context).getBoolean(KEY_WIDE_CANDIDATE_SPACING, false)
+
+    fun emphasizeSelectedCandidate(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_EMPHASIZE_SELECTED_CANDIDATE, true)
+
+    fun setEmphasizeSelectedCandidate(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_EMPHASIZE_SELECTED_CANDIDATE, enabled).apply()
+    }
 
     fun setWideCandidateSpacing(context: Context, wide: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_WIDE_CANDIDATE_SPACING, wide).apply()
@@ -1135,11 +1169,25 @@ object SettingsPreferences {
     }
     
     fun isSmartPredictionEnabled(context: Context): Boolean {
-        return getPrefs(context).getBoolean(KEY_SMART_PREDICTION_ENABLED, true)
+        val prefs = getPrefs(context)
+        return if (prefs.contains(KEY_CHINESE_PREDICTION)) prefs.getBoolean(KEY_CHINESE_PREDICTION, true)
+        else prefs.getBoolean(KEY_SMART_PREDICTION_ENABLED, true)
     }
     
     fun setSmartPredictionEnabled(context: Context, enabled: Boolean) {
-        getPrefs(context).edit().putBoolean(KEY_SMART_PREDICTION_ENABLED, enabled).apply()
+        getPrefs(context).edit().putBoolean(KEY_CHINESE_PREDICTION, enabled).apply()
+    }
+
+    fun isDirectWordCompletionEnabled(context: Context): Boolean {
+        val prefs = getPrefs(context)
+        if (prefs.contains(KEY_DIRECT_COMPLETION)) return prefs.getBoolean(KEY_DIRECT_COMPLETION, true)
+        // The old master switch, and the optional #712 preference in builds which had it.
+        return prefs.getBoolean(KEY_SMART_PREDICTION_ENABLED, true) &&
+            prefs.getBoolean("english_completion_enabled", true)
+    }
+
+    fun setDirectWordCompletionEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_DIRECT_COMPLETION, enabled).apply()
     }
     
     
@@ -1188,10 +1236,7 @@ object SettingsPreferences {
         getPrefs(context).edit().putBoolean(KEY_DELETE_SKIPS_ASSOCIATION, enabled).apply()
     }
 
-    /**
-     * 删字后给同音字（用户反馈 10-31，别人的需求，默认关）：退格删掉一个字后，候选栏先放回删掉的字，后面跟同音字，
-     * 删错了点一下补回来，打错了同音字直接点对的。不挡接着删。见 DeletionRecovery。
-     */
+    /** 默认关。只为单次删字短暂提供其它同音字，不拦截退格。 */
     fun isDeleteRecovery(context: Context): Boolean =
         getPrefs(context).getBoolean(KEY_DELETE_RECOVERY, false)
 

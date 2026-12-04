@@ -6,7 +6,7 @@
 --
 -- 离线翻译（宿主 host.translate，manifest capabilities.offline_translate）：
 --   填了 API 密钥 → 在线（同以前）；连不上接口（没网）且离线模型已下载 → 这一句改用离线。
---   没填 API 密钥 → 离线：中文 → 英文、英文 → 中文，模型在「扩展 › 模型」或栏里「下载」。
+--   没填 API 密钥 → 离线：中英、中日、英日互译，模型在「扩展 › 模型」或栏里「下载」。
 --
 -- 原文语言是「自动检测」（默认）时是互译：「母语」= 界面语言（host.uiLanguage，旧宿主没有就是简体中文）。
 --   打的是母语 → 译成「翻译成」选的语言；打的是别的语言 → 译成母语。中文界面默认就是中英互译。
@@ -37,7 +37,7 @@ local MAX_CHARS = 1000
 local TIMEOUT_MS = 30000
 
 -- 圆钮上依次换的目标语言（name 写进提示词，chip 画在圆钮上）
--- code：离线翻译的语言代码（离线只有中英互译）
+-- code：宿主离线翻译的语言代码
 -- short：翻译栏「源 ⇄ 目标」和它的列表里只画一个字（存的设置值还是 name）；以后加繁体用「繁」，别跟「中」撞
 local LANGS = {
   { name = "英文", chip = "EN", short = "英", code = "en" },
@@ -221,7 +221,8 @@ local function detectCode(text)
       local cp = (b1 % 16) * 4096 + (b2 % 64) * 64 + (b3 % 64)
       if (cp >= 0xAC00 and cp <= 0xD7A3) or (cp >= 0x1100 and cp <= 0x11FF) or (cp >= 0x3130 and cp <= 0x318F) then
         return "ko"
-      elseif cp >= 0x3040 and cp <= 0x30FF then
+      elseif (cp >= 0x3041 and cp <= 0x309F) or (cp >= 0x30A1 and cp <= 0x30FA)
+          or (cp >= 0xFF66 and cp <= 0xFF9F) then
         return "ja"
       elseif (cp >= 0x4E00 and cp <= 0x9FFF) or (cp >= 0x3400 and cp <= 0x4DBF) then
         han = true
@@ -260,20 +261,19 @@ local function hasCjk(text)
   return false
 end
 
--- 当前语言对应的离线方向（不看原文）：译成英文 = 中→英，译成中文 = 英→中；其他语言没有离线。
--- 选了源语言就按源语言，只有中英互译。
-local function isZhEn(a, b) return (a == "zh" and b == "en") or (a == "en" and b == "zh") end
+local OFFLINE_LANGS = { zh = true, en = true, ja = true }
+local function canTranslatePair(a, b) return a ~= b and OFFLINE_LANGS[a] and OFFLINE_LANGS[b] end
 
 -- 自动检测（互译）时离线要两个方向：母语 → 另一边是第一个
 local function offlineDirection()
   local src = sourceLang()
   if src ~= nil then
     local to = targetLang().code
-    if isZhEn(src.code, to) then return src.code, to end
+    if canTranslatePair(src.code, to) then return src.code, to end
     return nil, nil
   end
   local native, other = nativeLang().code, otherLang().code
-  if isZhEn(native, other) then return native, other end
+  if canTranslatePair(native, other) then return native, other end
   return nil, nil
 end
 
@@ -282,18 +282,31 @@ local function offlineDirectionFor(text)
   local src = sourceLang()
   if src ~= nil then return offlineDirection() end
   local native, other = nativeLang().code, otherLang().code
-  if not isZhEn(native, other) then return nil, nil end
-  if detectCode(text) == native then return native, other end
-  return other, native
+  local detected = detectCode(text)
+  if detected == native and canTranslatePair(native, other) then return native, other end
+  if canTranslatePair(detected, native) then return detected, native end
+  return nil, nil
 end
 
--- 离线模型的状态：互译时两个方向都要在，取没好的那个（都好了是 ready）
-local function offlineStatus()
+-- 自动检测时，用户可能在默认中英栏里粘贴日文。下载按钮必须跟随实际请求。
+local function panelDirection(text)
   local from, to = offlineDirection()
+  if sourceLang() ~= nil then return from, to, false end
+  if trim(text) ~= "" then
+    local actual, target = offlineDirectionFor(text)
+    if actual ~= from and actual ~= to then return actual, target, false end
+  end
+  return from, to, true
+end
+
+local function offlineStatus(from, to, both)
   local state, progress, size = host.translate.status(from, to)
-  if sourceLang() == nil and state == "ready" then
+  if both and state ~= "unsupported" then
     local s2, p2, z2 = host.translate.status(to, from)
-    if s2 ~= "ready" then return s2, p2, z2, to, from end
+    if state == "missing" and s2 == "missing" then
+      return state, progress, size + z2, from, to
+    end
+    if state == "ready" or s2 == "missing" or s2 == "unsupported" then return s2, p2, z2, to, from end
   end
   return state, progress, size, from, to
 end
@@ -302,9 +315,9 @@ end
 local function offlineUnsupportedText()
   local src = sourceLang()
   if src ~= nil then
-    return "离线只能中英互译，" .. src.name .. "翻成" .. targetLang().name .. "要在设置里填 API"
+    return src.name .. "翻成" .. targetLang().name .. "没有离线模型，请换语言或在设置里填 API"
   end
-  return "离线只能中英互译，" .. nativeLang().name .. "和" .. otherLang().name .. "互译要在设置里填 API"
+  return "离线支持中英、中日和英日互译，请换语言或在设置里填 API"
 end
 -- 去掉模型常加的外壳：代码块、整段引号、「译文：」开头
 local QUOTES = {
@@ -437,6 +450,11 @@ local function translateOffline(text)
     fail("这台手机不支持离线翻译，要在设置里填 API")
     return
   elseif state == "missing" then
+    local first, second, both = panelDirection(text)
+    if both then
+      local _, _, pairSize = offlineStatus(first, second, both)
+      size = pairSize
+    end
     fail("离线翻译要先下载模型（约 " .. tostring(size) .. " MB）：点左边「下载」")
     return
   elseif state == "downloading" then
@@ -717,14 +735,14 @@ function plugin.getSettingsSchema()
   }
   if hasOffline() then
     fields[#fields + 1] = { key = "downloadOffline", label = "下载离线模型", type = "button", section = "离线翻译",
-      helpText = "中译英、英译中两个模型，共约 100 MB。没填 API 密钥、或连不上接口时用，不联网" }
+      helpText = "下载所选语言需要的模型。中日互译在本机经英语中转，已下载的中英模型会复用。没填 API 密钥或连不上接口时使用" }
   end
   -- 旧宿主显示全部服务的独立字段；新版按所选服务显示并校验。
   local providerFields = {
     { value = "自定义兼容接口", fields = {
       { key = KEY_API_KEY, label = "API 密钥", type = "secret", placeholder = "sk-…", requiredWhenVisible = not hasOffline(),
         section = "接口", helpText = hasOffline()
-          and "只存在这台手机里，不进备份，只发给下面的接口地址。不填就用离线翻译（只有中英互译）"
+          and "只存在这台手机里，不进备份，只发给下面的接口地址。不填就用离线翻译（中英、中日、英日互译）"
           or "只存在这台手机里，不进备份，只发给下面的接口地址" },
       { key = KEY_BASE_URL, label = "接口地址", type = "text", defaultValue = DEFAULT_BASE_URL, section = "接口",
         helpText = "OpenAI 兼容接口，到 /v1 为止。例：https://api.deepseek.com/v1、https://api.siliconflow.cn/v1" },
@@ -754,20 +772,26 @@ function plugin.getSettingsSchema()
   return fields
 end
 
--- 设置页「下载离线模型」按钮：两个方向都下（后台下载，进度在「扩展 › 模型」）
+-- 设置页与翻译栏下载同一组模型，自动检测时补齐双向。
 function plugin.downloadOffline()
   if not hasOffline() then return "这个版本没有离线翻译" end
+  local from, to = offlineDirection()
+  if from == nil then return offlineUnsupportedText() end
+  local short = { zh = "中", en = "英", ja = "日" }
+  local pairs_ = { { from, to } }
+  if sourceLang() == nil then pairs_[2] = { to, from } end
   local started, total = {}, 0
-  for _, pair in ipairs({ { "zh", "en", "中译英" }, { "en", "zh", "英译中" } }) do
+  for _, pair in ipairs(pairs_) do
+    local name = short[pair[1]] .. "译" .. short[pair[2]]
     local state, _, size = host.translate.status(pair[1], pair[2])
     if state == "unsupported" then return "这台手机不支持离线翻译" end
     if state == "missing" then
       local err = host.translate.download(pair[1], pair[2])
       if err ~= nil then return err end
-      started[#started + 1] = pair[3]
+      started[#started + 1] = name
       total = total + (tonumber(size) or 0)
     elseif state == "downloading" then
-      started[#started + 1] = pair[3]
+      started[#started + 1] = name
     end
   end
   if #started == 0 then return nil end  -- 都已下载：显示「成功」
@@ -827,17 +851,15 @@ end
 -- 没填 API 密钥时的栏：离线模型在就照常打字；没下载时圆钮是「下载」
 local function offlineUi()
   local lang = targetLang()
-  local from = offlineDirection()
+  local from, to, both = panelDirection(source)
   if from == nil then
     return withLangs({ type = "button", key = "lang", label = lang.chip },
       notice ~= "" and notice or offlineUnsupportedText())
   end
-  local state, progress, size = offlineStatus()
+  local state, progress, size = offlineStatus(from, to, both)
   if state == "unsupported" then
-    return {
-      { type = "button", key = "host:settings", label = "设置" },
-      { type = "text", value = "这台手机不支持离线翻译：点左边「设置」填接口" },
-    }
+    return withLangs({ type = "button", key = "host:settings", label = "设置" },
+      "当前版本或设备不支持这个离线方向，请换语言或填接口")
   elseif state == "missing" then
     return withLangs({ type = "button", key = "download", label = "下载" },
       notice ~= "" and notice or ("离线翻译要先下载模型（约 " .. tostring(size) .. " MB）：点左边「下载」"))
@@ -899,14 +921,14 @@ function plugin.onPanelAction(actionId)
     notice = ""
   elseif actionId == "download" and hasOffline() then
     -- 栏里的「下载」：只下当前方向（宿主接着重新 generate，提示变成下载进度）
-    local from, to = offlineDirection()
+    local from, to, both = panelDirection(source)
     closeCurrent()
     buffer = ""
     notice = ""
     if from ~= nil then
       -- 互译要两个方向，没下的都下
       local pairs_ = { { from, to } }
-      if sourceLang() == nil then pairs_[2] = { to, from } end
+      if both then pairs_[2] = { to, from } end
       for _, p in ipairs(pairs_) do
         if host.translate.status(p[1], p[2]) == "missing" then
           local err = host.translate.download(p[1], p[2])

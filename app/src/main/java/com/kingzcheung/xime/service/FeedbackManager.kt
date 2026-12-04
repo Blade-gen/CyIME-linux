@@ -421,7 +421,9 @@ class FeedbackManager(private val context: Context) {
         // 时长由马达决定，振幅设置只调强弱。三星上系统默认时不再交给 KEYBOARD_TAP（偏重）。
         val primitive = if (light) VibrationEffect.Composition.PRIMITIVE_TICK else VibrationEffect.Composition.PRIMITIVE_CLICK
         val defaultScale = if (light) 0.8f else 1f
-        if (vibratePrimitive(primitive, amplitude, defaultScale)) return
+        // The duration controls are visible if either CLICK or TICK is missing.
+        // On those motors an explicit duration must also apply to the supported primitive.
+        if ((duration == 0L || primitivesSupported) && vibratePrimitive(primitive, amplitude, defaultScale)) return
         if (duration == 0L && amplitude == 0 && vibratePredefined(if (light) VibrationEffect.EFFECT_TICK else VibrationEffect.EFFECT_CLICK)) return
         // 普通转子马达（如 Tab S8）：系统 KEYBOARD_TAP 只给 20 ms，马达还没转起来就停了，几乎感觉不到；
         // 改用与三星系统界面相同量级的短震（按键 45 ms、光标/抬起 30 ms、长按 70 ms）。
