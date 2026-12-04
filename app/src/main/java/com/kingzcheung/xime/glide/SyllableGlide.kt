@@ -133,24 +133,36 @@ class SyllableGlide(private val keyboard: GlideKeyboard, syllables: List<String>
     }
 
     /** 最多 [limit] 串编码，按代价从小到大；轨迹太短或切不成音节时为空。 */
-    fun decode(xs: FloatArray, ys: FloatArray, limit: Int = 3): List<String> {
+    fun decode(xs: FloatArray, ys: FloatArray, limit: Int = 3, ts: LongArray? = null): List<String> {
         if (limit <= 0 || xs.size < 2 || xs.size != ys.size) return emptyList()
         val unit = keyboard.keyUnit
-        val (px, py) = resampleByStep(FloatArray(xs.size) { xs[it] / unit }, FloatArray(ys.size) { ys[it] / unit })
-        val n = px.size
-        val step = if (n > 1) pathLength(px, py) / (n - 1) else 0f
-        if (n < 2) return emptyList()
-        // 手指整笔往一个方向偏（多数人偏低一点）：先认一遍，量出各命中点离键中心平均偏了多少，把轨迹挪回去再认一遍。
-        // 键少的短笔画偏移量不准，不挪。
-        val offset = FloatArray(2)
-        val first = search(px, py, step, limit, offset)
-        if (offset[0] == 0f && offset[1] == 0f) return first
-        val second = search(FloatArray(n) { px[it] - offset[0] }, FloatArray(n) { py[it] - offset[1] }, step, limit, null)
-        return second.ifEmpty { first }
+        val rawX = FloatArray(xs.size) { xs[it] / unit }
+        val rawY = FloatArray(ys.size) { ys[it] / unit }
+        return decodePath(rawX, rawY, limit, ts).codes
     }
 
-    /** 认一遍；[offset] 非空时写入最好那串的命中点离键中心的平均偏移（键宽），命中点不到 [OFFSET_MIN_HITS] 个或什么都没认出时写 0。 */
-    private fun search(px: FloatArray, py: FloatArray, step: Float, limit: Int, offset: FloatArray?): List<String> {
+    internal class Result(val codes: List<String>, val timed: Boolean = false)
+
+    /** 输入单位为键宽。只有实际用上速度证据的路径才参与长句复核。 */
+    internal fun decodePath(rawX: FloatArray, rawY: FloatArray, limit: Int, ts: LongArray?): Result {
+        val (px, py) = resampleByStep(rawX, rawY)
+        val n = px.size
+        val step = if (n > 1) pathLength(px, py) / (n - 1) else 0f
+        if (n < 2) return Result(emptyList())
+        // 手指整笔往一个方向偏（多数人偏低一点）：先认一遍，量出各命中点离键中心平均偏了多少，把轨迹挪回去再认一遍。
+        // 键少的短笔画偏移量不准，不挪。
+        val offset = FloatArray(2) { Float.NaN }
+        val first = search(px, py, step, limit, offset, null)
+        if (offset[0].isNaN()) return Result(first)
+        // 第一遍只估计几何偏移，避免把手速与笔画的整体偏差混在一起。
+        val timing = ts?.let { timingEvidence(rawX, rawY, it, n) }
+        if (timing == null && offset[0] == 0f && offset[1] == 0f) return Result(first)
+        val second = search(FloatArray(n) { px[it] - offset[0] }, FloatArray(n) { py[it] - offset[1] }, step, limit, null, timing)
+        return if (second.isEmpty()) Result(first) else Result(second, timing != null)
+    }
+
+    /** 命中至少 [OFFSET_MIN_HITS] 个键才写入平均偏移。零偏移也是有效估计。 */
+    private fun search(px: FloatArray, py: FloatArray, step: Float, limit: Int, offset: FloatArray?, timing: FloatArray?): List<String> {
         val n = px.size
         // 每个轨迹点附近的键（键号）。
         val nearKeys = Array(n) { i ->
@@ -159,7 +171,9 @@ class SyllableGlide(private val keyboard: GlideKeyboard, syllables: List<String>
         val hitCosts = Array(n) { i ->
             FloatArray(nearKeys[i].size) { at ->
                 val key = nearKeys[i][at]
-                HIT_WEIGHT * dist(px[i], py[i], keyX[key], keyY[key])
+                val position = dist(px[i], py[i], keyX[key], keyY[key])
+                val tempo = timing?.get(i) ?: 0f
+                HIT_WEIGHT * position - tempo * (if (tempo < 0f) .85f else .75f)
             }
         }
         // 从 i 出发轨迹大致还是直线的最远位置：两命中点之间只能是一段直线，拐弯处要另起一键。
@@ -190,6 +204,7 @@ class SyllableGlide(private val keyboard: GlideKeyboard, syllables: List<String>
         val edgeCount = nearKeys.sumOf { it.size }
         val rows = Array(nearKeys.maxOf { it.size }) { FloatArray(edgeCount) }
         val rowByKey = IntArray(keys.size)
+        val skipped = FloatArray(n)
         for (i in 0 until n) {
             val here = frontiers[i]
             if (here.size == 0) continue
@@ -206,6 +221,10 @@ class SyllableGlide(private val keyboard: GlideKeyboard, syllables: List<String>
             }
             val limitCost = here.threshold(BEAM)
             val reach = straightUntil[i]
+            // 跨过慢点的代价只由起止帧决定，同一段的所有候选键共用。
+            if (timing != null) {
+                skippedSlowdowns(timing, step, i, reach, skipped)
+            }
             rowByKey.fill(-1)
             var used = 0
             for (s in 0 until here.size) {
@@ -221,7 +240,7 @@ class SyllableGlide(private val keyboard: GlideKeyboard, syllables: List<String>
                     for (at in nearKeys[j].indices) {
                         val next = nearKeys[j][at]
                         if (next == k) continue
-                        if (fill) costs[edge] = segmentCost(px, py, i, j, k, next, step)
+                        if (fill) costs[edge] = segmentCost(px, py, i, j, k, next, step) + skipped[j]
                         relax(i, node, j, next, value + costs[edge++] + KEY_COST + hitCosts[j][at])
                     }
                 }
@@ -236,7 +255,6 @@ class SyllableGlide(private val keyboard: GlideKeyboard, syllables: List<String>
             if (codes.size >= limit) break
         }
         if (offset != null) {
-            offset[0] = 0f; offset[1] = 0f
             if (ends.isNotEmpty()) {
                 var hits = 0; var dx = 0f; var dy = 0f
                 var i = n - 1
@@ -282,6 +300,66 @@ class SyllableGlide(private val keyboard: GlideKeyboard, syllables: List<String>
         for (m in i + 1 until j) sum += pointToSegment(px[m], py[m], keyX[a], keyY[a], keyX[b], keyY[b])
         val detour = ((j - i) * step - dist(px[i], py[i], px[j], py[j])).coerceAtLeast(0f)
         return SEGMENT_WEIGHT * sum * step + DETOUR_WEIGHT * detour
+    }
+
+    /** 距两端越近，慢点越可能就是端点本身。距终点超过 0.8 键后权重不再变，复用前缀最大值。 */
+    private fun skippedSlowdowns(timing: FloatArray, step: Float, start: Int, end: Int, out: FloatArray) {
+        var settled = 0f
+        var next = start + 1
+        for (j in start + 1..end) {
+            while (next < j && (j - next) * step >= .8f) {
+                settled = maxOf(settled, timing[next] * separation((next - start) * step))
+                next++
+            }
+            var slow = settled
+            for (m in next until j) {
+                slow = maxOf(slow, timing[m] * separation(minOf(m - start, j - m) * step))
+            }
+            out[j] = 1.8f * slow
+        }
+    }
+
+    private fun separation(distance: Float) = ((distance - .25f) / .55f).coerceIn(0f, 1f)
+
+    /**
+     * 沿原始弧长插值查询通过相邻两帧所用的时间。与两侧的快速移动比较，
+     * 慢点支持命中，快速路过的键不应被随意插进编码。时间不完整或过于稀疏时保留原路径。
+     */
+    private fun timingEvidence(x: FloatArray, y: FloatArray, ts: LongArray, n: Int): FloatArray? {
+        if (ts.size != x.size || ts.size < 12 || n < 12 || ts.last() <= ts.first()) return null
+        val arc = FloatArray(x.size)
+        for (i in 1 until x.size) {
+            if (ts[i] < ts[i - 1]) return null
+            arc[i] = arc[i - 1] + dist(x[i - 1], y[i - 1], x[i], y[i])
+        }
+        val step = arc.last() / (n - 1)
+        if (step < .01f || arc.last() > ts.size * .6f) return null
+        var cursor = 1
+        fun time(at: Float): Float {
+            while (cursor < arc.lastIndex && arc[cursor] < at) cursor++
+            val delta = arc[cursor] - arc[cursor - 1]
+            val fraction = if (delta > 0f) ((at - arc[cursor - 1]) / delta).coerceIn(0f, 1f) else 0f
+            return (ts[cursor - 1] - ts[0]).toFloat() + (ts[cursor] - ts[cursor - 1]) * fraction
+        }
+        val timeAt = FloatArray(n) { time(it * step) }
+        val span = FloatArray(n)
+        for (i in 1 until n - 1) span[i] = timeAt[i + 1] - timeAt[i - 1]
+        val typical = span.copyOf().apply { sort() }[n / 2]
+        if (typical <= 0f) return null
+        val radius = maxOf(2, (1.6f / step).toInt())
+        val bias = FloatArray(n)
+        var strong = 0
+        for (i in 3 until n - 3) {
+            var left = typical
+            var right = typical
+            for (j in maxOf(2, i - radius) until i) left = minOf(left, span[j])
+            for (j in i + 1..minOf(n - 3, i + radius)) right = minOf(right, span[j])
+            val local = maxOf(typical * .5f, (left + right) * .5f)
+            val ratio = span[i] / local
+            bias[i] = ((ratio - 1.55f) / 1.55f).coerceIn(-.5f, 1f)
+            if (bias[i] >= .55f) strong++
+        }
+        return bias.takeIf { strong >= 2 }
     }
 
     companion object {

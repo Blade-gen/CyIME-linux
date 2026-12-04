@@ -145,7 +145,7 @@ class GlideDecoder(
             .map { GlideCandidate(it.word, candidate.shape + it.prior * PRIOR_WEIGHT, candidate.shape) }
 
     /** [xs]/[ys] 为与键中心同一坐标系的轨迹点；轨迹过短或没有足够接近的词时返回空表。 */
-    fun decode(xs: FloatArray, ys: FloatArray, limit: Int = 6): List<GlideCandidate> {
+    fun decode(xs: FloatArray, ys: FloatArray, limit: Int = 6, ts: LongArray? = null): List<GlideCandidate> {
         if (limit <= 0 || xs.size < 2 || xs.size != ys.size) return emptyList()
         val unit = keyboard.keyUnit
         val qx = FloatArray(xs.size) { xs[it] / unit }
@@ -201,7 +201,9 @@ class GlideDecoder(
         // 按音节认出的编码不在词表里时，与词表结果用同一把尺子（形状 + 起止点）比，词频按比词表最后一名还差算。
         // 直线路过的键加不加，形状几乎一样，按音节识别自己的名次（[SYLLABLE_RANK_COST]）分先后。
         var longGeometry: Float? = null
-        syllableGlide?.decode(xs, ys)?.forEachIndexed { rank, code ->
+        val path = syllableGlide?.decodePath(qx, qy, limit = 3, ts = ts)
+        val codes = path?.codes.orEmpty()
+        codes.forEachIndexed { rank, code ->
             if (code in known || code.length > MAX_SENTENCE_KEYS) return@forEachIndexed
             val shape = collapseRepeats(code)
             // 末尾多按几下同一个键（naer / naerrr）划出来一模一样，只留名次靠前的那串。
@@ -223,6 +225,13 @@ class GlideDecoder(
         }
         val ordered = results.sortedWith(compareBy<GlideCandidate> { it.cost }.thenBy { it.word })
         val first = ordered.firstOrNull()
+        // 长笔有时被更常见但少了一段的整词挤掉，甚至目标本身在主表却被起点过滤。
+        // 仅全拼提供采样时间。重新比较音节路径，避免词表内外两套先验重复惩罚长句。
+        if (first?.listed == true && codes.isNotEmpty() && codes.first() != first.word &&
+            codes.first().length > LONG_SHAPE_KEYS && path?.timed == true) {
+            val better = compareLongPaths(qx, qy, first, codes)
+            if (better != null) return (listOf(better) + ordered.filterNot { it.word == better.word }).take(limit)
+        }
         if (phrases == null || first == null || first.listed || first.word.length !in GlidePhrases.LENGTHS) {
             return ordered.take(limit)
         }
@@ -234,26 +243,55 @@ class GlideDecoder(
         return (listOf(promoted) + ordered.filterNot { it.word == best }).take(limit)
     }
 
-    /** 整笔 32 点会抹掉长串的局部折返。只复核近邻短语，要求与原码的路径接近且绝对偏差不过大。 */
-    private fun matchPhrase(x: FloatArray, y: FloatArray, first: String, matches: List<String>): String? {
-        val unit = keyboard.keyUnit
-        val (sx, sy) = resampleTo(x, y, PHRASE_SAMPLES)
-        fun cost(code: String): Float {
+    /** 相同采样密度下复核整笔。词表内外各自的 32 点代价不能用于判断局部折返。 */
+    private inner class FinePath(x: FloatArray, y: FloatArray) {
+        private val samples = resampleTo(x, y, PHRASE_SAMPLES)
+
+        fun cost(code: String, endpoints: Boolean = false): Float {
+            val (sx, sy) = samples
             val px = FloatArray(code.length)
             val py = FloatArray(code.length)
             for (i in code.indices) {
                 val p = keyboard.centers[code[i]] ?: return Float.POSITIVE_INFINITY
-                px[i] = p.first / unit
-                py[i] = p.second / unit
+                px[i] = p.first / keyboard.keyUnit
+                py[i] = p.second / keyboard.keyUnit
             }
             val (tx, ty) = resampleTo(px, py, sx.size)
-            return dtw(sx, sy, tx, ty)
+            val shape = dtw(sx, sy, tx, ty)
+            if (!endpoints) return shape
+            val start = hypot(sx.first() - tx.first(), sy.first() - ty.first())
+            val end = hypot(sx.last() - tx.last(), sy.last() - ty.last())
+            // 音节搜索第二遍会修正整笔偏移，原始坐标也给它保留相同的余量。
+            if (max(start, end) > maxEndpoint + SyllableGlide.OFFSET_MAX) return Float.POSITIVE_INFINITY
+            return shape + (start + end) / 2f * ENDPOINT_WEIGHT
         }
-        var bound = min(MAX_PHRASE_SHAPE, cost(first) + PHRASE_SLACK)
+    }
+
+    private fun compareLongPaths(x: FloatArray, y: FloatArray, first: GlideCandidate, codes: List<String>): GlideCandidate? {
+        val path = FinePath(x, y)
+        // 不足一个音节顺位的几何差保留整词，防止轻微抖动把短词拆成长串。
+        var best = min(MAX_SHAPE, path.cost(first.word, endpoints = true)) - SYLLABLE_RANK_COST
+        var winner: GlideCandidate? = null
+        codes.forEachIndexed { rank, code ->
+            if (code == first.word || code.length !in (LONG_SHAPE_KEYS + 1)..MAX_SENTENCE_KEYS) return@forEachIndexed
+            val shape = path.cost(code, endpoints = true)
+            val score = shape + rank * SYLLABLE_RANK_COST
+            if (score < best) {
+                best = score
+                winner = GlideCandidate(code, first.cost - SYLLABLE_RANK_COST, shape, listed = code in known)
+            }
+        }
+        return winner
+    }
+
+    /** 只复核近邻短语，要求与原码的路径接近且绝对偏差不过大。 */
+    private fun matchPhrase(x: FloatArray, y: FloatArray, first: String, matches: List<String>): String? {
+        val path = FinePath(x, y)
+        var bound = min(MAX_PHRASE_SHAPE, path.cost(first) + PHRASE_SLACK)
         var best: String? = null
         for (phrase in matches) {
             if (phrase in known) continue
-            val score = cost(phrase)
+            val score = path.cost(phrase)
             if (score < bound) { best = phrase; bound = score }
         }
         return best

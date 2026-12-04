@@ -10,7 +10,7 @@ package com.kingzcheung.xime.service
  *
  * [isPrivate]：通讯录插件的人名。上屏不学习：不进词库、联想、打字统计和插件事件。
  *
- * [glideInput]：中文滑行的备选（[GlideAlternatives]）。点它不上屏，把这一笔的编码换掉、组合留着。
+ * [glideInput]：中文滑行的备选（[GlideAlternatives]）。26 键按新编码选中所点文字，九键直接上屏。
  */
 data class CandidateAction(
     val engineIndex: Int,

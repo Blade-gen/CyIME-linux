@@ -1365,31 +1365,33 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         }
     }
 
-    // Changing an alternative is reversible. Only learn the final code accepted by the editor.
-    private fun learnGlide(entry: GlideAlternatives.Entry?, snapshot: CandidateState) {
+    // 只在编辑器接受后学习，点备选时记录实际选中的编码而非滑出的首选。
+    private fun learnGlide(entry: GlideAlternatives.Entry?, snapshot: CandidateState, chosen: String = snapshot.inputText) {
         val contact = entry?.contact ?: return
         val state = service.uiState.value
-        if (!entry.seen || entry.input != snapshot.inputText || entry.input == contact.original ||
+        if (!entry.seen || entry.input != snapshot.inputText || chosen == contact.original ||
             state.inputSessionId != entry.session || state.currentSchemaId != entry.schema ||
             state.inputTarget.isInternal || service.isSecretEditor() ||
             com.kingzcheung.xime.settings.IncognitoState.active) return
         service.serviceScope.launch(Dispatchers.IO) {
-            com.kingzcheung.xime.glide.GlideCalibration.learn(service, contact, entry.input)
+            com.kingzcheung.xime.glide.GlideCalibration.learn(service, contact, chosen)
         }
     }
 
-    /** 点了滑行备选：把这一笔的编码换成它，组合留着。换不了（组合已经变了）时不上屏，什么也不做。 */
-    private fun applyGlideAlternative(input: String, snapshot: CandidateState) {
-        val holder = service.candidateTransform.glideAlternatives
-        val before = holder.entry ?: return
+    private fun selectGlideAlternative(snapshot: CandidateState, index: Int): com.kingzcheung.xime.rime.RimeProcessResult? {
         val state = service.uiState.value
-        if (before.schema != state.currentSchemaId || before.session != state.inputSessionId) return
-        val choice = holder.choose(input, snapshot.candidates.firstOrNull()) ?: return
-        if (!service.rimeEngine.applyPinyinEdit(before.input, choice.input, choice.caret, expectedSchema = before.schema)) {
-            holder.entry = before
-            return
-        }
-        service.rimeEngine.readQueuedResult()?.let { sendTransformedResult(it) }
+        val engine = service.rimeEngine
+        return service.candidateTransform.glideAlternatives.select(
+            snapshot, index, state.currentSchemaId, state.inputSessionId,
+            edit = { before, choice ->
+                engine.editPinyinAndReadState {
+                    engine.isCandidateRevisionCurrent(snapshot.engineRevision) &&
+                        engine.applyPinyinEdit(before.input, choice.input, choice.caret, expectedSchema = before.schema)
+                }
+            },
+            selectCandidate = { actual, revision -> engine.selectCandidateAtRevision(actual, revision) },
+            refresh = { engine.readQueuedResult()?.let { sendTransformedResult(it) } },
+        )
     }
 
     /**
@@ -3441,12 +3443,13 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         } else {
             null
         }
-        pendingAction?.glideInput?.let { input ->
-            if (isT9Schema(service.uiState.value.currentSchemaId)) commitT9GlideAlternative(input, pendingAction.commitText)
-            else applyGlideAlternative(input, snapshot)
+        val isT9 = isT9Schema(service.uiState.value.currentSchemaId)
+        val glideInput = pendingAction?.glideInput
+        if (glideInput != null && isT9) {
+            commitT9GlideAlternative(glideInput, pendingAction.commitText)
             return
         }
-        if (pendingAction != null && pendingAction.isPluginCandidate) {
+        if (glideInput == null && pendingAction != null && pendingAction.isPluginCandidate) {
             // 防御：中英/方案切换后引擎组合已清空但 candidateState 残留旧候选+actions，
             // 此时点选必须回落原生路径（引擎侧 selectCandidate 失败自动防呆，与旧行为一致），
             // 否则残留插件候选会绕过引擎校验直接上屏。
@@ -3464,7 +3467,6 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 snapshot.candidates[index]
             } else null
 
-        val isT9 = isT9Schema(service.uiState.value.currentSchemaId)
         val candidatePinyin = if (isT9) {
             expandedCandidate?.comment
                 ?: if (index < snapshot.candidateComments.size) {
@@ -3500,6 +3502,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             service.rimeEngine.editedPairs(snapshot.engineRevision, edit.snapshot.sentence, edit.start, edit.end) else null
         val selection = if (isT9) {
             null
+        } else if (glideInput != null) {
+            selectGlideAlternative(snapshot, index) ?: return
         } else {
             val rimeIndex = if (pendingAction != null && pendingAction.engineIndex >= 0) {
                 // 变换映射记录的引擎候选索引（比按显示文本回查更准）
@@ -3556,7 +3560,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             val delivered = deliverCandidateCommit(PendingCandidateCommit(
                 InputCommandOwner.requireOwner(), if (autoSpace) "$fullCommitText " else fullCommitText, isT9
             ))
-            if (delivered.accepted && !isT9) learnGlide(glideEntry, snapshot)
+            if (delivered.accepted && !isT9) learnGlide(glideEntry, snapshot, glideInput ?: snapshot.inputText)
             if (delivered.accepted && pairs != null && edit != null && fullCommitText == pairs.sentence &&
                 service.uiState.value.inputSessionId == edit.inputSessionId &&
                 !com.kingzcheung.xime.settings.IncognitoState.active)

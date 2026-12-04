@@ -1,13 +1,14 @@
 package com.kingzcheung.xime.service
 
 import com.kingzcheung.xime.rime.RimeCandidate
+import com.kingzcheung.xime.rime.RimeProcessResult
 
 /**
  * 中文滑行的备选（#294：只出一个结果；抬手落在两键之间，小鹤 dj 但 出成 dh 当）。
  *
  * 一笔识别出的前几个编码里，首选照常交给 Rime；其后 [MAX] 个各在独立会话里预览一次，
- * 取各自的第一个候选，插在候选栏首选之后。点它把这一笔的编码换成那个编码（组合还在，可以接着打），
- * 原来的首选换到备选里，点错了能点回来。编码一变（接着打字、删字、上屏）就不再给。
+ * 取各自的第一个候选，插在候选栏首选之后。点一次即换码并选中所见文字，
+ * 只选中一部分时仍由引擎保留后续编码。编码一变（接着打字、删字、上屏）就不再给。
  */
 internal class GlideAlternatives {
     /** [input] 是换成这个编码后的整个输入，[caret] 是换完后的光标。 */
@@ -66,14 +67,29 @@ internal class GlideAlternatives {
         )
     }
 
-    /** 点了备选：返回要换成的那个，并把原来的首选 [firstText] 换进备选。不是当前这一笔的备选时为空。 */
-    fun choose(input: String, firstText: String?): Choice? {
+    /** 预览来自独立会话。换码后实际候选可能重排，必须按点中的文字和新版本选词。 */
+    fun select(
+        snapshot: CandidateState, index: Int, schema: String, session: Long,
+        edit: (Entry, Choice) -> RimeProcessResult?,
+        selectCandidate: (Int, Long) -> RimeProcessResult?,
+        refresh: () -> Unit,
+    ): RimeProcessResult? {
         val current = entry ?: return null
-        val choice = current.choices.firstOrNull { it.input == input } ?: return null
-        val original = firstText?.takeIf { it.isNotEmpty() }?.let { Choice(it, current.input, current.caret) }
-        entry = current.copy(input = choice.input, caret = choice.caret, seen = false,
-            choices = listOfNotNull(original) + current.choices.filter { it !== choice })
-        return choice
+        if (!current.seen || current.input != snapshot.inputText ||
+            current.schema != schema || current.session != session) return null
+        val action = snapshot.candidateActions.getOrNull(index) ?: return null
+        val text = snapshot.candidates.getOrNull(index) ?: return null
+        if (action.commitText != text || text.isEmpty()) return null
+        val choice = current.choices.firstOrNull { it.input == action.glideInput && it.text == text } ?: return null
+        val edited = edit(current, choice) ?: return null
+        if (edited.inputText == choice.input) {
+            val actual = edited.candidates.indexOfFirst { it.text == text }
+            if (actual >= 0) selectCandidate(actual, edited.engineRevision)?.let { return it }
+        }
+        // 预览已经失效或引擎拒选，绝不能改选别的词，也不能清掉未选完的后缀。
+        if (entry === current) clear()
+        refresh()
+        return null
     }
 
     companion object {

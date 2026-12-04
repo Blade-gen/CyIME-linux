@@ -37,6 +37,8 @@ internal class GlideTrail {
     fun startGesture() { gesture++ }
 }
 
+internal data class GlideTrace(val xs: FloatArray, val ys: FloatArray, val ts: LongArray)
+
 /**
  * 滑行实时预览的后台识别：每笔一份（[gesture]），[english] 是这一笔开头取的英文上下文规则。
  * 同一时间只有一个 [job]；它在算或歇着时手指又动了就记 [moved]，算完歇够再按最新轨迹算一次。
@@ -46,7 +48,7 @@ internal class GlidePreviewJob {
         private set
     var job: kotlinx.coroutines.Job? = null
     var moved = false
-    var points: (() -> Pair<FloatArray, FloatArray>)? = null
+    var points: (() -> GlideTrace)? = null
     var english: ((List<com.kingzcheung.xime.glide.GlideCandidate>, (String) -> String) -> GlideEnglishPreview)? = null
     /** 中文：这一笔开头取的前文，预览和抬手后按同一前文选编码。 */
     var left: String? = null
@@ -79,9 +81,9 @@ internal fun Modifier.glideTyping(
     letterGeometry: LetterGeometry?,
     rootOrigin: () -> Offset,
     trail: GlideTrail,
-    onTrace: (xs: FloatArray, ys: FloatArray) -> Unit,
+    onTrace: (GlideTrace) -> Unit,
     /** 确认为滑行后手指每移动一批调用一次（实时预览用），参数取当前整条轨迹（根坐标），只能在主线程调用。 */
-    onProgress: ((points: () -> Pair<FloatArray, FloatArray>) -> Unit)? = null,
+    onProgress: ((points: () -> GlideTrace) -> Unit)? = null,
     onEnd: (() -> Unit)? = null,
 ): Modifier {
     // 回调每次重组都会换新，不能作为 pointerInput 的 key，否则正在进行的滑行会被打断。
@@ -133,10 +135,10 @@ internal fun Modifier.glideTyping(
                         if (tracker.claimed) {
                             change.consume()
                             traced = true
-                            val xs = tracker.xs(); val ys = tracker.ys()
+                            val trace = GlideTrace(tracker.xs(), tracker.ys(), tracker.ts())
                             // 「贡献滑行轨迹」页开着时才有人收，平时直接返回。
-                            com.kingzcheung.xime.glide.GlideSampleRecorder.record("qwerty", keys, xs, ys, tracker.ts())
-                            currentOnTrace(xs, ys)
+                            com.kingzcheung.xime.glide.GlideSampleRecorder.record("qwerty", keys, trace.xs, trace.ys, trace.ts)
+                            currentOnTrace(trace)
                         } else next = awaitNextDown(event)
                         break
                     }
@@ -144,7 +146,7 @@ internal fun Modifier.glideTyping(
                         if (trail.points.isEmpty()) trail.startGesture()
                         change.consume()
                         trail.points = local.toList()
-                        currentOnProgress?.invoke { tracker.xs() to tracker.ys() }
+                        currentOnProgress?.invoke { GlideTrace(tracker.xs(), tracker.ys(), tracker.ts()) }
                     }
                 }
             } finally {

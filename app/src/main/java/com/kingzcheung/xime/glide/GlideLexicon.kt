@@ -106,9 +106,14 @@ object GlideLexicon {
      * 不闪退：这一笔当没认出，日志只记第一次（用户 11-12）。须在后台线程调用。
      */
     fun decodeStroke(context: Context, keyboard: GlideKeyboard, chinese: Boolean, doublePinyin: DoublePinyinScheme?,
-        xs: FloatArray, ys: FloatArray, left: String? = null): List<GlideCandidate> = decodeOrEmpty {
+        xs: FloatArray, ys: FloatArray, left: String? = null, ts: LongArray? = null): List<GlideCandidate> = decodeOrEmpty {
         if (!chinese) return@decodeOrEmpty decodeTrimmingTail(xs, ys, keyboard.keyUnit, decoder(context, keyboard)::decode)
-        val candidates = decodeTrimmingTail(xs, ys, keyboard.keyUnit, chineseDecoder(context, keyboard, doublePinyin)::decode)
+        val decoder = chineseDecoder(context, keyboard, doublePinyin)
+        val times = ts?.takeIf { doublePinyin == null && it.size == xs.size }
+        val candidates = decodeTrimmingTail(xs, ys, keyboard.keyUnit) { x, y ->
+            // 兜底裁掉抬手的尾巴时，时间也只保留同一段。
+            decoder.decode(x, y, ts = if (x.size == xs.size) times else times?.copyOf(x.size))
+        }
         // 中文按前文重排（[GlideRanking]）；没有前文就不碰词组模型。
         if (left.isNullOrEmpty() || candidates.size < 2) candidates
         else ChineseGlideContext.model(context.applicationContext.filesDir)?.let { lm ->

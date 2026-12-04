@@ -39,7 +39,7 @@ class GlideTracker(
 
     fun xs(): FloatArray = pointsX.toFloatArray()
     fun ys(): FloatArray = pointsY.toFloatArray()
-    /** 每个轨迹点的时刻（「贡献滑行轨迹」用，识别不看时间）。 */
+    /** 与坐标一一对应的采样时刻，供全拼识别和轨迹贡献使用。 */
     fun ts(): LongArray = pointsT.toLongArray()
 
     /** 加入一个轨迹点；返回本次是否刚刚确认为滑行。 */

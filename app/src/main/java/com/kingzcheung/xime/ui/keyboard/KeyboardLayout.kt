@@ -500,7 +500,7 @@ fun KeyboardLayout(
     // 写出现在抬手会出的词；同一时间只算一个，抬手时作废没算完的，不拖慢抬手后的识别。
     val glidePreviewOn = glideEnabled && glidePrefs.glidePreview
     val glidePreview = remember { GlidePreviewJob() }
-    val onGlideProgress: ((() -> Pair<FloatArray, FloatArray>) -> Unit)? = if (!glidePreviewOn) null else progress@{ points ->
+    val onGlideProgress: ((() -> GlideTrace) -> Unit)? = if (!glidePreviewOn) null else progress@{ points ->
         val gesture = glideTrail.gesture
         if (glidePreview.gesture != gesture) {
             glidePreview.start(gesture)
@@ -520,7 +520,7 @@ fun KeyboardLayout(
             do {
                 glidePreview.moved = false
                 val keys = geometry.snapshot()
-                val (xs, ys) = glidePreview.points?.invoke() ?: break
+                val (xs, ys, ts) = glidePreview.points?.invoke() ?: break
                 if (keys.size < 26) break
                 val preview = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     runCatching {
@@ -528,8 +528,8 @@ fun KeyboardLayout(
                         if (chinese) {
                             val calibrated = !left.isNullOrEmpty() && com.kingzcheung.xime.glide.GlideCalibration.enabled()
                             val decoded = if (left.isNullOrEmpty())
-                                com.kingzcheung.xime.glide.GlideLexicon.chineseDecoder(glideContext, keyboard, doublePinyin).decode(xs, ys, limit = 1)
-                            else com.kingzcheung.xime.glide.GlideLexicon.decodeStroke(glideContext, keyboard, true, doublePinyin, xs, ys, left)
+                                com.kingzcheung.xime.glide.GlideLexicon.chineseDecoder(glideContext, keyboard, doublePinyin).decode(xs, ys, limit = 1, ts = if (doublePinyin == null) ts else null)
+                            else com.kingzcheung.xime.glide.GlideLexicon.decodeStroke(glideContext, keyboard, true, doublePinyin, xs, ys, left, ts)
                             val ranked = if (calibrated && decoded.size > 1)
                                 com.kingzcheung.xime.glide.GlideCalibration.rank(glideContext,
                                     com.kingzcheung.xime.glide.GlideEndpoints(doublePinyin?.id ?: "full", keyboard,
@@ -555,7 +555,7 @@ fun KeyboardLayout(
             } while (glidePreview.moved)
         }
     }
-    val onGlideTrace: (FloatArray, FloatArray) -> Unit = trace@{ xs, ys ->
+    val onGlideTrace: (GlideTrace) -> Unit = trace@{ (xs, ys, ts) ->
         glidePreview.stop()
         val heldPreview = if (chineseGlide) callbacks.onGlidePreviewHold?.invoke() else callbacks.onEnglishGlidePreviewHold?.invoke()
         if (heldPreview == null) callbacks.onGlidePreviewEnd?.invoke()
@@ -587,7 +587,7 @@ fun KeyboardLayout(
                 // 词表读不出来时这一笔当没认出，不闪退（用户 11-12）。
                 val keyboard = com.kingzcheung.xime.glide.GlideLexicon.keyboard(keys)
                 val decoded = com.kingzcheung.xime.glide.GlideLexicon.decodeStroke(glideContext,
-                    keyboard, chinese, doublePinyin, xs, ys, left)
+                    keyboard, chinese, doublePinyin, xs, ys, left, ts)
                 if (!chinese || decoded.isEmpty() || com.kingzcheung.xime.settings.IncognitoState.active) decoded
                 else {
                     val sample = com.kingzcheung.xime.glide.GlideEndpoints(doublePinyin?.id ?: "full", keyboard,
