@@ -30,6 +30,18 @@ internal object PairedSymbols {
 
     fun closingFor(literal: String): String? = pairs[literal]
 
+    /**
+     * 符号面板的成对键（他 12-04，照三星：「（）」旁边还有单个的「（」「）」）：点一下整对上屏、光标停在中间，
+     * 不管「输入成对符号」开没开——那个开关只管单个的开头要不要自动补结尾。
+     * 直引号 "" '' 在这里也算：自动补结尾时不配它们（英文里是撇号），点成对键是明确要一对。
+     */
+    fun wholePairCaret(literal: String): CommitCaret? {
+        if (literal.length < 2) return null
+        if (literal == "\"\"" || literal == "''") return CommitCaret(caretBack = 1)
+        for ((open, close) in pairs) if (literal == open + close) return CommitCaret(caretBack = close.length)
+        return null
+    }
+
     fun isClosing(literal: String): Boolean = literal in closings
 
     /** 键盘上点的一个符号要怎么上屏：开头补上结尾并把光标退回中间，结尾在光标后已有时跳过。 */

@@ -125,7 +125,8 @@ class SymbolNavigationTest {
         }
         for (size in listOf(260.dp to 180.dp, 360.dp to 240.dp, 800.dp to 560.dp)) {
             rule.runOnIdle { viewport.value = size }
-            val tags = listOf("mode-slot-1", "mode-slot-2", "symbol-category:common", "symbol-category:recentSymbols", "symbol-delete")
+            // 底栏右边是回车（12-04），删除在符号区右边一列的最上面。
+            val tags = listOf("mode-slot-1", "mode-slot-2", "symbol-category:common", "symbol-category:recentSymbols", "symbol-enter")
             val bounds = tags.map { rule.onNodeWithTag(it, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot }
             listOf(bounds[1], bounds[4]).forEach {
                 assertEquals(bounds[0].top, it.top, 1f)
@@ -149,7 +150,7 @@ class SymbolNavigationTest {
             assertEquals(bounds[0].top, strip.top, 1f)
             assertEquals(bounds[0].bottom, strip.bottom, 1f)
             assertTrue("Scrollable content must not cover the number key", strip.left >= bounds[1].right - 1f)
-            assertTrue("Scrollable content must not cover delete", strip.right <= bounds[4].left + 1f)
+            assertTrue("Scrollable content must not cover enter", strip.right <= bounds[4].left + 1f)
             rule.onNodeWithText("最近使用").assertDoesNotExist()
             val file = File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null), "symbol-footer-${size.first.value.toInt()}.png")
             file.outputStream().use { rule.onNodeWithTag("symbols").captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }

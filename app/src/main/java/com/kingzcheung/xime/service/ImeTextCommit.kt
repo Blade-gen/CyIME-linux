@@ -222,7 +222,11 @@ internal class ImeTextCommit(private val service: XimeInputMethodService) {
         // 成对符号只管屏幕键盘；实体键盘的符号多数由引擎处理，只配一部分反而不一致。
         // 终端不认光标回退：补上的结尾会留在光标前面。
         // 不认光标位置的编辑框（#489 NotallyX、#436 浏览器）也补结尾，上屏后等它处理完再把光标挪回中间。
-        val (paired, caret) = if (!hardware && !service.isTerminalEditor() &&
+        // 符号面板的成对键（「（）」）不看开关，整对上屏、光标放中间；终端里光标退不回去，就整对照原样上屏。
+        val wholePair = if (hardware) null else PairedSymbols.wholePairCaret(literal)
+        val (paired, caret) = if (wholePair != null) {
+            literal to (if (service.isTerminalEditor()) CommitCaret.NONE else wholePair)
+        } else if (!hardware && !service.isTerminalEditor() &&
             com.kingzcheung.xime.settings.SettingsPreferences.isPairedSymbolsEnabled(service))
             PairedSymbols.commitFor(literal) else literal to CommitCaret.NONE
         service.voiceRecognitionHandler.abandonPendingOnManualInput()

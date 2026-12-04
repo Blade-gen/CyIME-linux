@@ -2983,9 +2983,10 @@ fun KeyboardView(
                             (callbacks.onCommitExactText ?: callbacks.onCommitText)?.invoke(symbol)
                         },
                         onSelect = { symbol ->
-                            // 删除键的清空、撤回同其他键盘（11-05「部分页面的删除键功能缺失」）。
+                            // 删除键的清空、撤回同其他键盘（11-05「部分页面的删除键功能缺失」）；右边一列的空格、右下角回车同 26 键（12-04）。
                             // 按键音和振动已在删除键按下时给（onKeyPressDown），这里不再补一次振动。
-                            if (symbol == "delete" || symbol == "clear_all" || symbol == "undo_clear") {
+                            if (symbol == "delete" || symbol == "clear_all" || symbol == "undo_clear" ||
+                                symbol == "enter" || symbol == "space") {
                                 callbacks.onKeyPress(symbol, false)
                             } else {
                                 callbacks.onCommitText?.invoke(symbol)
@@ -2996,6 +2997,7 @@ fun KeyboardView(
                             callbacks.onCommitTypedBeforeModeChange?.invoke()
                             viewModel.enterPanel(PanelType.NUMBER)
                         },
+                        enterKeyText = state.enterKeyText,
                         shadowEnabled = kbShadow.enabled,
                         shadowElevation = kbShadow.elevation.dp,
                         shadowShapeRadius = kbShadow.shapeRadius.dp,

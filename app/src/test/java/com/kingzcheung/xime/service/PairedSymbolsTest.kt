@@ -184,4 +184,28 @@ class PairedSymbolsTest {
         type("“")
         assertEquals("“|”", shown())
     }
+
+    /** 符号面板的成对键（他 12-04）：整对上屏、光标在中间；单个的开头、结尾不算成对键。 */
+    @Test fun wholePairKeysCommitBothHalvesWithTheCaretBetween() {
+        listOf("（）", "“”", "《》", "【】", "‘’", "()", "[]", "{}", "「」", "『』", "［］", "\"\"", "''").forEach { pair ->
+            field.setText("")
+            val caret = PairedSymbols.wholePairCaret(pair)
+            assertEquals(pair, CommitCaret(caretBack = 1), caret)
+            assertTrue(connection.commitTextWithCaret(pair, caret!!))
+            settle(); settle()
+            assertEquals(pair.take(1) + "|" + pair.drop(1), shown())
+        }
+        listOf("（", "）", "“", "，", "……", "<>", "）（", "（（", "").forEach { literal ->
+            assertEquals(literal, null, PairedSymbols.wholePairCaret(literal))
+        }
+    }
+
+    /** 成对键之后接着打字留在里面，打结尾（开关开着时）跳出去，和点开头自动补的一样。 */
+    @Test fun typingInsideAWholePairKeyStaysInside() {
+        assertTrue(connection.commitTextWithCaret("（）", PairedSymbols.wholePairCaret("（）")!!))
+        type("好")
+        assertEquals("（好|）", shown())
+        type("）")
+        assertEquals("（好）|", shown())
+    }
 }

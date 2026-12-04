@@ -18,13 +18,30 @@ class KeyboardModeNavigationTest {
     @Test fun commonPageUsesTheOriginalLanguageAndHasNoDuplicateKeys() {
         for (label in listOf("中文", "ABC", "あいう")) {
             val symbols = commonSymbolsFor(label)
-            assertEquals(48, symbols.size)
+            // 48 个单个符号，另加成对键（12-04）。
+            assertEquals(48, symbols.count { com.kingzcheung.xime.service.PairedSymbols.wholePairCaret(it) == null })
             assertTrue(label, "℃" in symbols) // 用户 11-25：常用里要有 ℃
             assertEquals(symbols.size, symbols.distinct().size)
         }
         assertTrue(commonSymbolsFor("ABC").take(8).containsAll(listOf("?", "!", ",", ".")))
         assertTrue(commonSymbolsFor("中文").take(8).containsAll(listOf("？", "！", "，", "。")))
         assertTrue(commonSymbolsFor("あいう").take(8).containsAll(listOf("、", "。", "ー", "・")))
+    }
+
+    /** 他 12-04（照三星）：成对键紧跟着单个的开头、结尾，单个的仍在；中文第二排是引号、圆括号各一组。 */
+    @Test fun everyWholePairKeyIsFollowedByItsTwoSingleHalves() {
+        for (label in listOf("中文", "ABC", "あいう")) {
+            val symbols = commonSymbolsFor(label)
+            val pairs = symbols.withIndex().filter { com.kingzcheung.xime.service.PairedSymbols.wholePairCaret(it.value) != null }
+            assertTrue(label, pairs.isNotEmpty())
+            for ((index, pair) in pairs) {
+                assertEquals("$label $pair", listOf(pair.take(1), pair.drop(1)), symbols.subList(index + 1, index + 3))
+            }
+        }
+        assertEquals(listOf("“”", "“", "”", "（）", "（", "）"), commonSymbolsFor("中文").subList(6, 12))
+        // 手机一排 6 个：第三排 ；… 书名号 ～，第四排方括号、单引号。
+        assertEquals(listOf("；", "…", "《》", "《", "》", "～"), commonSymbolsFor("中文").subList(12, 18))
+        assertEquals(listOf("【】", "【", "】", "‘’", "‘", "’"), commonSymbolsFor("中文").subList(18, 24))
     }
 
     @Test fun nestedSecondaryPagesNeverBecomeTheReturnDestination() {
