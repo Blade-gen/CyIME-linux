@@ -219,8 +219,9 @@ data class KeyboardInputPreferences(
     val emailSuffixes: Boolean = true,
     /** 网址、邮箱框一进去就是英文（默认开，原有行为）；关掉后沿用当前语言，密码框照旧锁英文。见 service/EditorSessionInputPolicy.kt。 */
     val addressFieldsEnglish: Boolean = true,
-    /** 中文候选在词后面多出对应表情（开心 😄），默认关；Rime 选项 emoji，表情表 opencc/emoji.json（雾凇）。 */
-    val candidateEmoji: Boolean = false,
+    /** 中文候选在词后面多出对应表情（开心 😄），默认开（用户 12-04「表情联想问的人太多了」）；
+     *  Rime 选项 emoji，表情表 opencc/emoji.json（雾凇）。 */
+    val candidateEmoji: Boolean = true,
     /** 打符号名出符号（加号 +、摄氏度 ℃、度 °、平方 ²、西塔 θ），默认开（B 站 11-18：用户以为这些打不出来）；
      *  Rime 选项 cyime_symbol_names，符号表 assets/rime_chinese/opencc/cyime_symbols.txt。只在候选整词等于符号名时追加，不挪原词。 */
     val symbolNames: Boolean = true,
@@ -408,8 +409,12 @@ data class KeyboardInputPreferences(
         const val ADDRESS_FIELDS_ENGLISH_KEY = "address_fields_english"
         /** 上下滑输入符号的触发距离（#426）。 */
         const val SYMBOL_SWIPE_DP_KEY = "symbol_swipe_dp"
-        /** 候选里显示表情开关；同繁体输出，输入法按键前读它（ImeKeyRouter）。 */
-        const val CANDIDATE_EMOJI_KEY = "candidate_emoji"
+        /**
+         * 候选里显示表情开关；同繁体输出，输入法按键前读它（ImeKeyRouter）。
+         * 12-04 默认由关改开（用户：「表情联想问的人太多了，能不能默认打开」）：旧键 candidate_emoji 存这一页任何开关时
+         * 都被 save() 顺手写成关（原来默认关），只改默认值老用户还是关着；同 email_suffixes 换新键，旧值不再算数。
+         */
+        const val CANDIDATE_EMOJI_KEY = "candidate_emoji_v2"
         const val SWAP_MODE_KEYS_KEY = "swap_mode_keys"
         /** 打符号名出符号开关；同表情，输入法按键前读它（ImeKeyRouter），写 Rime 选项 cyime_symbol_names。
          *  默认由关改开（11-18）只改读不到时的默认：存过的值（包括 save() 顺手写下的旧默认 false）一律照旧，不把关掉的翻回开。 */
@@ -563,7 +568,7 @@ data class KeyboardInputPreferences(
                 englishCapitalI = prefs.getBoolean(ENGLISH_CAPITAL_I_KEY, false),
                 emailSuffixes = prefs.getBoolean(EMAIL_SUFFIXES_KEY, true),
                 addressFieldsEnglish = prefs.getBoolean(ADDRESS_FIELDS_ENGLISH_KEY, true),
-                candidateEmoji = prefs.getBoolean(CANDIDATE_EMOJI_KEY, false),
+                candidateEmoji = prefs.getBoolean(CANDIDATE_EMOJI_KEY, true),
                 symbolNames = prefs.getBoolean(SYMBOL_NAMES_KEY, true),
                 chemicalFormulas = prefs.getBoolean(CHEMICAL_FORMULAS_KEY, false),
                 greekLetters = prefs.getBoolean(GREEK_LETTERS_KEY, false),
