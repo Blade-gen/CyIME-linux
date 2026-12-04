@@ -6,11 +6,13 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <functional>
 #include <map>
 #include <set>
 #include <sstream>
+#include <unordered_map>
 #include <utility>
 #include <utf8.h>
 #include <rime/candidate.h>
@@ -44,6 +46,40 @@ thread_local bool omission_inserted = false;
 // The refresh after a pause put a completion of the last syllable first (TailCompletion).
 thread_local bool completion_led = false;
 thread_local an<Candidate> pending_digit_edit;
+// How common English and mixed words are in Chinese text (cyime_english_weights.txt, built by prepareChineseDictionaries
+// from word model and public corpus counts): lowercase text -> dictionary weight in ln units (ln count - ln 1e8, as
+// Dictionary's kS), and the weight from which a word counts as common (median of base.dict's two-character words).
+// Empty when the file is missing: everything then behaves as before 2026-12-04.
+std::unordered_map<std::string, double> english_weights;
+double english_common = 0.0;
+
+// The text's weight, or null when it was not measured (en_ext's brand names; any non-ASCII-letter text).
+const double* EnglishWeight(const std::string& text) {
+  if (english_weights.empty()) return nullptr;
+  std::string key = text;
+  for (auto& ch : key) if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+  const auto it = english_weights.find(key);
+  return it == english_weights.end() ? nullptr : &it->second;
+}
+
+void LoadEnglishWeights(const std::string& path) {
+  english_weights.clear();
+  english_common = 0.0;
+  std::ifstream in(path);
+  const double scale = std::log(1e8);
+  double common = 0.0;
+  std::string line;
+  while (std::getline(in, line)) {
+    if (line.rfind("#! common\t", 0) == 0) { common = std::atof(line.c_str() + 10); continue; }
+    if (line.empty() || line[0] == '#') continue;
+    const auto tab = line.find('\t');
+    if (tab == std::string::npos) continue;
+    const double count = std::atof(line.c_str() + tab + 1);
+    if (count > 0) english_weights[line.substr(0, tab)] = std::log(count) - scale;
+  }
+  if (common <= 0) { english_weights.clear(); return; }
+  english_common = std::log(common) - scale;
+}
 
 std::vector<std::string> HanCharacters(const std::string& text) {
   std::vector<std::string> chars;
@@ -271,9 +307,9 @@ class PolicyTranslation : public Translation {
                     Dictionary* pause_letters = nullptr, bool merged_corrections = false,
                     Dictionary* omission_dict = nullptr,
                     const std::function<bool(const an<Candidate>&, const an<Candidate>&)>& completion_leads = nullptr,
-                    bool deep_mixed = false)
+                    bool deep_mixed = false, bool common_english_only = false)
       : source_(source), end_(input.size()), drop_corrections_(drop_corrections),
-        merged_corrections_(merged_corrections) {
+        merged_corrections_(merged_corrections), common_english_only_(common_english_only) {
     // Bound the work independently of dictionary size. This is native candidate
     // identity-preserving ordering, not a separate UI list with stale indices.
     for (size_t i = 0; i < 64 && !source_->exhausted(); ++i) {
@@ -399,6 +435,11 @@ class PolicyTranslation : public Translation {
         return c->start() == 0 && c->end() == end_ && c->text() == input && c->type() == "table";
       });
       if (exact != head_.end()) {
+        // 2026-12-04 (他：「bug 都在 不过 前面 这种就不合理 但是 ok 这种中文也常用的应该在前面」): a guessed abbreviation at
+        // least as common as the English word in Chinese text keeps its place (不过 for bug, 2.1M against 0.12M); a
+        // rarer one does not (偶看 for ok, 6256 against 0.19M). cyime_english_weights.txt; an English word it does not
+        // measure goes up past every guess as before.
+        const double* english = EnglishWeight(input);
         auto insertion = exact;
         while (insertion != head_.begin()) {
           auto previous = insertion - 1;
@@ -406,6 +447,7 @@ class PolicyTranslation : public Translation {
           if (SameWordOtherCase(*previous, input, end_)) { insertion = previous; continue; }
           if (!phrase || HanCharacters(phrase->text()).empty() ||
               (SpellingCoverage(phrase) >= 1.0 && !Corrected(phrase))) break;
+          if (english && !Corrected(phrase) && phrase->weight() >= *english) break;
           insertion = previous;
         }
         std::rotate(insertion, exact, exact + 1);
@@ -883,8 +925,28 @@ class PolicyTranslation : public Translation {
     }
     return latin && other;
   }
+  // An English or mixed word that is not common in Chinese text (cyime_english_weights.txt), listed by a Chinese layout:
+  // with 中英混输 off it is not offered (2026-12-04, 他：「中英混输就应该控制那些不常用的词 就不能打出来」; 群友：关了中英混输
+  // 还联想英文). Common ones (ok, bug, B站) stay. Words the user picked before, custom phrases, imported word lists and
+  // words the file does not measure are kept; so are the English words layout's own words (no Chinese table).
+  static bool UncommonEnglish(const an<Candidate>& c) {
+    const auto p = As<Phrase>(Candidate::GetGenuineCandidate(c));
+    if (!p || As<Sentence>(p) || !p->language() || p->type() == "user_phrase" || p->entry().commit_count > 0) return false;
+    const auto& name = p->language()->name();
+    if (name.find("custom_phrase") != std::string::npos || name.rfind("user_cyime_cells", 0) == 0) return false;
+    const auto& text = p->text();
+    if (std::none_of(text.begin(), text.end(), [](unsigned char ch) { return std::isalpha(ch); })) return false;
+    // English of Chinese layouts: 26 keys' melt_eng, nine and 14 keys' tables, the mixed-word tables; elsewhere only
+    // words with Chinese characters in them (mixed words of the pinyin dictionary, B站 in cyime_mixed).
+    const bool english_table = name == "melt_eng" || name == "cyime_t9_english" || name == "cyime_k14_english" ||
+                               name == "cyime_cn_en" || DoublePinyinMixedTable(name);
+    if (!english_table && HanCharacters(text).empty()) return false;
+    const double* weight = EnglishWeight(text);
+    return weight && *weight < english_common;
+  }
   an<Candidate> Prepare(an<Candidate> cand) {
     if (!cand || hidden.count(cand->text())) return nullptr;
+    if (common_english_only_ && UncommonEnglish(cand)) return nullptr;
     // Two letters or fewer in full pinyin: only a one-key slip on a whole syllable is corrected (wp → 我, ni typed
     // nu). A correction that reads the letters as a longer syllable invents one (2026-11-11: ok gave 空 kong second,
     // and an emoji for it third, only with 邻键纠错 on). Longer input keeps every correction.
@@ -932,6 +994,7 @@ class PolicyTranslation : public Translation {
   bool drop_corrections_ = false;
   bool merged_corrections_ = false;
   bool merged_corrected_whole_ = false;
+  bool common_english_only_ = false;
   CandidateList head_;
   CandidateList tail_;  // read ahead past the first 64 for a mixed word (deep_mixed), not yet prepared
   std::set<std::string> seen_;
@@ -1119,7 +1182,9 @@ class CandidatePolicy : public Filter {
                                   whole || tail ? &particles_ : nullptr, tail ? comp.back().start : 0, short_letters,
                                   correction_lead_bias_, pause_kinds, pause_likely, letters ? letters->dict() : nullptr,
                                   merged_corrections_, omission_memory ? omission_memory->dict() : nullptr,
-                                  completion_leads, mixed_table_ && whole);
+                                  completion_leads, mixed_table_ && whole,
+                                  // 中英混输 off: only English and mixed words common in Chinese text (UncommonEnglish).
+                                  !english_weights.empty() && !engine_->context()->get_option("cyime_mixed_input"));
   }
  private:
   Translator* Omission() {
@@ -1277,6 +1342,7 @@ void InitializeCandidatePolicy(const std::string& user_dir) {
   hidden.clear();
   std::string line;
   hidden_path = user_dir + "/cyime-hidden-candidates.txt";
+  LoadEnglishWeights(user_dir + "/cyime_english_weights.txt");
   std::ifstream preferences(hidden_path);
   while (std::getline(preferences, line)) if (!line.empty()) hidden.insert(line);
   Registry::instance().Register("cyime_candidate_policy", new Component<CandidatePolicy>());

@@ -97,7 +97,9 @@ internal fun LayoutInputSettingsContent(category: LayoutInputCategory, onBack: (
                 // 中英混输 12-01 起全拼、双拼、14 键都有（引擎 mixed_input.cc），九键与 14 键页放同一个开关。
                 SettingsSection(title = "混输", content = {
                     SettingsToggleItem(Icons.TwoTone.Abc, "中英混输",
-                        "全拼、双拼里夹着英文单词，整句一起出来",
+                        // 12-04 他：「中英混输就应该控制那些不常用的词 就不能打出来」。关着时中文候选里只出中文里常用的英文和
+                        // 中英混合词（candidate_policy.cc UncommonEnglish），开着全都能打。
+                        "开：全拼、双拼里夹着英文整句一起出，不常用的英文也能打。关：只出中文里常用的英文（ok、bug、B站）",
                         checked = settings.mixedInput, onCheckedChange = {
                             settings = settings.copy(mixedInput = it); settings.save(context)
                         }, costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.MIXED_INPUT)
@@ -169,7 +171,7 @@ internal fun LayoutInputSettingsContent(category: LayoutInputCategory, onBack: (
                     // 和 26 键页是同一个开关（九键还没有中英混输）。
                     SettingsSection(title = "14 键混输", content = {
                         SettingsToggleItem(Icons.TwoTone.Abc, "中英混输",
-                            "14 键里夹着英文单词，整句一起出来；九键暂不支持",
+                            "开：14 键里夹着英文整句一起出（九键暂不支持），不常用的英文也能打。关：九键、14 键只出中文里常用的英文（ok、bug、B站）",
                             checked = settings.mixedInput, onCheckedChange = {
                                 settings = settings.copy(mixedInput = it); settings.save(context)
                             }, costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.MIXED_INPUT)

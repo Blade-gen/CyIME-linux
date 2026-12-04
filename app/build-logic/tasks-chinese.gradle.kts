@@ -104,6 +104,9 @@ val prepareChineseDictionaries by tasks.registering {
     // cn_en 没有的混合词（AI漫剧、PPT、PDF），2026-11-13。
     val extraMixedWords = file("data/cyime_mixed_words.tsv")
     inputs.file(extraMixedWords)
+    // 中文里的英文词有多常用（2026-12-04），见 cyime_english_weights.txt。
+    val englishChatMl = file("data/cyime_english_chat_ml.tsv")
+    inputs.file(englishChatMl)
     inputs.property("particleShortcuts", 2)
     inputs.property("meltEngMixedLetterWords", 1)
     inputs.property("pinyinFinalNe", 1)
@@ -648,6 +651,46 @@ val prepareChineseDictionaries by tasks.registering {
             "  translators: [table_translator]\n" +
             "speller:\n  alphabet: \"zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA\"\n  algebra: []\n" +
             "translator:\n  dictionary: cyime_cn_en\n  enable_completion: true\n  enable_sentence: false\n")
+        // How common each English word and mixed word is in Chinese text, on the Chinese dictionary's scale (2026-12-04,
+        // 他：「应该区分常用中英文 比如bug都在 不过 前面 这种就不合理 但是ok这种中文也常用的应该在前面」「中英混输就应该控制那些
+        // 不常用的词 就不能打出来」). cyime_candidate_policy reads it (candidate_policy.cc, EnglishWeight): with 中英混输
+        // off a Chinese layout lists only common ones, and an English word typed in full goes up past guessed Chinese
+        // abbreviations only while they are less common than it (bug stays after 不过, ok goes before 偶看).
+        // English: data/cyime_english_chat_ml.tsv (word model counts of English written next to Chinese,
+        // tools/ime_lab/english_chat_ml.py), weight exp(ML + zh_scale). Mixed words: the weights above (public corpus
+        // counts). The IME's own words (data/cyime_mixed_words.tsv: CyIME, PDF, UU远程) always count as common.
+        // Common = at least the median weight of base.dict's two-character words (a word as common as a typical
+        // Chinese word). Words not listed (en_ext's brand names, which the word model does not count) are not
+        // measured, and keep their old place.
+        run {
+            val lines = englishChatMl.readLines()
+            val scale = lines.first { it.startsWith("#! zh_scale\t") }.substringAfter('\t').trim().toDouble()
+            val twoCharWeights = mutableListOf<Long>()
+            var body = false
+            File(root, "cn_dicts/base.dict.yaml").forEachLine { line ->
+                if (line.trim() == "...") { body = true; return@forEachLine }
+                val f = line.split('\t')
+                if (body && f.size == 3 && f[0].codePointCount(0, f[0].length) == 2 && f[0].all { Character.isIdeographic(it.code) })
+                    f[2].toLongOrNull()?.let { twoCharWeights += it }
+            }
+            check(twoCharWeights.size > 100000) { "base.dict.yaml two-character words missing" }
+            twoCharWeights.sort()
+            val common = twoCharWeights[twoCharWeights.size / 2]
+            val weights = linkedMapOf<String, Long>()
+            fun put(text: String, weight: Long) = weights.merge(text.lowercase(java.util.Locale.ROOT), maxOf(1L, weight), ::maxOf)
+            lines.filter { it.isNotBlank() && !it.startsWith("#") }.forEach { line ->
+                val f = line.split('\t')
+                put(f[0], Math.round(Math.exp(f[1].toDouble() + scale)))
+            }
+            mixedWeights.forEach { (text, weight) -> put(text, weight) }
+            extraMixed.forEach { put(it[0], maxOf(mixedWeight(it[0]), common)) }
+            check((weights["ok"] ?: 0) >= common && (weights["b站"] ?: 0) >= common && (weights["meeting"] ?: common) < common) {
+                "English chat weights rescaled: ok ${weights["ok"]}, B站 ${weights["b站"]}, meeting ${weights["meeting"]}, common $common"
+            }
+            File(root, "cyime_english_weights.txt").writeText(
+                "# 中文里英文词、中英混合词有多常用（和雾凇中文词同一把尺子），由 prepareChineseDictionaries 生成。\n" +
+                "#! common\t$common\n" + weights.entries.joinToString("\n", postfix = "\n") { it.key + "\t" + it.value })
+        }
         File(root, "cyime_t9_english.dict.yaml").writeText(
             "# Generated from bundled rime-ice en_dicts; licenses retained alongside sources.\n" +
             "---\nname: cyime_t9_english\nversion: \"1\"\nsort: by_weight\n...\n" +

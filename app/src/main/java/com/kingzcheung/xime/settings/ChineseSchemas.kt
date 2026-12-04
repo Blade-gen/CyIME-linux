@@ -25,6 +25,10 @@ object ChineseSchemas {
 
     private const val MAX_MIGRATION_FILE_BYTES = 256 * 1024L
 
+    /** 中文里英文词、中英混合词有多常用（构建时生成，candidate_policy.cc 读），2026-12-04。 */
+    internal const val ENGLISH_WEIGHTS = "cyime_english_weights.txt"
+    private val GENERATED_DATA = setOf(ENGLISH_WEIGHTS)
+
     /** 大词库只补缺失文件；启动时不解压、更不读入内存比较已有词库。 */
     internal fun isSmallMigrationCandidate(relative: String, size: Long): Boolean =
         size <= MAX_MIGRATION_FILE_BYTES &&
@@ -67,7 +71,12 @@ object ChineseSchemas {
             if (com.kingzcheung.xime.model.CandidateModelAssets.isDisabledAsset(context, relative)) return
             val destination = File(target, relative)
             var replacement: ByteArray? = null
-            if (destination.exists()) {
+            if (destination.exists() && relative in GENERATED_DATA) {
+                // 构建时算出的数据，不是配置，没人手改：每次跟着安装包走。
+                val bytes = readSmallAsset(context, path) ?: return
+                if (!destination.isFile || destination.readBytes().contentEquals(bytes)) return
+                replacement = bytes
+            } else if (destination.exists()) {
                 if (!destination.isFile || !isSmallMigrationCandidate(relative, destination.length()) || isMarketOwned(relative)) return
                 val bytes = readSmallAsset(context, path) ?: return
                 val current = destination.readBytes()
