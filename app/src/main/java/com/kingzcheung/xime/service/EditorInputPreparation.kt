@@ -22,7 +22,9 @@ internal class EditorInputPreparation(private val service: XimeInputMethodServic
             val owner = InputCommandOwner.requireOwner()
             val engine = service.rimeEngine
             if (engine.isMaintaining()) return@postRimeJob
+            val startedAt = android.os.SystemClock.uptimeMillis()
             val available = engine.getAvailableSchemas().toList()
+            val schemasAt = android.os.SystemClock.uptimeMillis()
             val saved = SettingsPreferences.getCurrentSchema(service)
             // 横竖屏分开记布局：这个方向记的条目（横屏 26 键、竖屏九键），关着时就是 saved。
             val stored = if (service.editorInputPolicy.scoped) saved
@@ -49,13 +51,20 @@ internal class EditorInputPreparation(private val service: XimeInputMethodServic
             val current = engine.getCurrentSchema()
             val nativeTarget = if (handwriting) current else target
             if (nativeTarget.isEmpty()) return@postRimeJob
+            val checkedAt = android.os.SystemClock.uptimeMillis()
             service.schemaController.applyPageSizeSetting(nativeTarget)
+            val pageSizeAt = android.os.SystemClock.uptimeMillis()
             if (!prepareEditorEngine(current, nativeTarget, engine::switchSchema,
                     { engine.clearQueuedComposition(); engine.clearQueuedT9Composition() },
                     service.sessionController::restorePersistedSchemaOptions)) {
                 FileLogger.w("InputLifecycle", "Editor preparation failed: schema unavailable")
                 return@postRimeJob
             }
+            // 慢的时候（≥100 ms）记下每段多久，正式包也写：12-04 平板每换一次应用这里 150–340 ms，要知道花在哪。
+            val doneAt = android.os.SystemClock.uptimeMillis()
+            if (doneAt - startedAt >= 100) FileLogger.w("InputLifecycle", "editor preparation ms: schemas=${schemasAt - startedAt} " +
+                "checks=${checkedAt - schemasAt} pageSize=${pageSizeAt - checkedAt} engine=${doneAt - pageSizeAt} " +
+                "switched=${current != nativeTarget} total=${doneAt - startedAt}")
             // #404「打开键盘时退出英文」（默认关）：进新输入框时从英文切回方案自己的语言，和按语言键切回去一样写回。
             if (!handwriting && LeaveEnglishOnOpen.applies(LeaveEnglishOnOpen.enabled(service), restarting, policy.scoped,
                     policy.engineAsciiOverride(), engine.isAsciiMode(),
@@ -118,3 +127,6 @@ internal class EditorInputPreparation(private val service: XimeInputMethodServic
         }
     }
 }
+
+/** onStartInput 时算好的两个参数，键盘真弹出来（onStartInputView）时交给 [EditorInputPreparation.schedule]。 */
+internal data class PendingEditorPreparation(val restarting: Boolean, val numberEditor: Boolean)

@@ -483,6 +483,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private val backgroundMotionWindowShown = mutableStateOf(false)
     /** Between onWindowShown and onWindowHidden; the stall watchdog runs only then. */
     private var imeWindowShown = false
+    /** onStartInput 留下、等 onStartInputView 再做的引擎准备（键盘收着换应用时不做）。 */
+    private var pendingEditorPreparation: PendingEditorPreparation? = null
     /** 游戏直通生效中：键盘不显示，实体按键不经过 CyIME（见 [HardwareGamePassthrough]）。
      *  先判实体键盘和开关再查包名（#783），没接实体键盘时不调用 PackageManager.getApplicationInfo，避免系统报频繁读取应用列表。 */
     private val hardwareGamePassthrough: Boolean get() {
@@ -4466,7 +4468,16 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
         clipboardBarObserver.update(imeWindowShown, ::clipboardManager.isInitialized)
 
-        EditorInputPreparation(this).schedule(keyboardRestart, EditorInfoClassifier.isNumberEditor(attribute))
+        // 引擎准备（换方案、读方案列表、恢复开关，平板每次 150–340 ms）等键盘真弹出来再做：键盘收着时每换一次应用
+        // 都会来 onStartInput，以前每次都在按键线程上白干一遍（12-04 平板 30 分钟 118 次、21.7 秒）。接着实体键盘时
+        // 不弹软键盘也要打字，照旧马上做。
+        val preparation = PendingEditorPreparation(keyboardRestart, EditorInfoClassifier.isNumberEditor(attribute))
+        if (hasHardwareKeyboard) {
+            pendingEditorPreparation = null
+            EditorInputPreparation(this).schedule(preparation.restarting, preparation.numberEditor)
+        } else {
+            pendingEditorPreparation = preparation
+        }
         attribute?.let { updateEnterKeyText(it) }
     }
 
@@ -4517,6 +4528,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         if (SettingsPreferences.isDeleteRecovery(this) && !isEditorRestricted()) DeletionHomophones.warmUp(this)
+        // 进框时留下的引擎准备在这里做，排在下面「退出英文」前面（同一个引擎队列，先后执行）。
+        pendingEditorPreparation?.let {
+            pendingEditorPreparation = null
+            EditorInputPreparation(this).schedule(it.restarting, it.numberEditor)
+        }
         // #404「打开键盘时退出英文」：每次弹出都查（收起再打开、回到应用时系统不一定再调 onStartInput）。
         EditorInputPreparation(this).leaveEnglishOnShow(restarting)
         // 收起后很快又弹出（游戏里一句一句发）：手写模型不卸载；已经卸载了而手写板开着，就趁弹出先在后台加载，
@@ -5102,6 +5118,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         clipboardBarObserver.stop()
         keyRouter.selectedEnglishCompletion.clear()
         gameShowExplicit = false
+        pendingEditorPreparation = null
         suspendCompositionForScreenOff()
         endGlidePreview()
         // 离开后的最后一帧仍不可输入，下一次 onStartInput 按新编辑器恢复正常行为。

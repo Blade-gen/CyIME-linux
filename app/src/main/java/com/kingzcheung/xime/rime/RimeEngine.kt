@@ -1417,8 +1417,27 @@ class RimeEngine {
         return runCatching { nativeOpenccConvert(config, text) }.getOrNull() ?: text
     }
 
+    /**
+     * 上次读到的方案列表和当时的会话代号。librime 的 get_schema_list 每次都把列表里每个方案的配置重新读一遍，
+     * 而换一次输入框就要问一次（[com.kingzcheung.xime.service.EditorInputPreparation]）：平板 12-04 实测每换一次应用
+     * 按键线程忙 150–340 ms，键盘收着也一样。部署、维护、重建会话都会换会话代号，代号没变列表就没变。
+     */
+    @Volatile private var schemaListCache: Pair<Long, Array<String>>? = null
+
     fun getAvailableSchemas(): Array<String> {
-        return nativeGetAvailableSchemas() ?: emptyArray()
+        if (nativeIsMaintaining()) {
+            // 维护中列表随时会变：不用也不存，维护完重新读。
+            schemaListCache = null
+            return nativeGetAvailableSchemas() ?: emptyArray()
+        }
+        val generation = sessionGeneration.get()
+        schemaListCache?.let { (cachedAt, list) -> if (cachedAt == generation) return list.copyOf() }
+        val list = nativeGetAvailableSchemas() ?: emptyArray()
+        // 空列表是部署还没完，不存；读的时候代号变了（另一条线程刚部署完）也不存。
+        if (list.isNotEmpty() && !nativeIsMaintaining() && generation == sessionGeneration.get()) {
+            schemaListCache = generation to list.copyOf()
+        }
+        return list
     }
 
     /** 读取方案配置字符串项（librime 解析，含 custom.yaml patch 合并后的最终值）。 */
