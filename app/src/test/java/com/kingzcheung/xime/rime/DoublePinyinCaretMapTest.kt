@@ -89,20 +89,22 @@ class DoublePinyinCaretMapTest {
     // GitHub #615：九键自然码双拼，读音是全拼，一个字两个键。编辑条要显示双拼键字母，一个字母对一个数字键。
     private val ziranma = DoublePinyinScheme.ZIRANMA
     private fun keysOf(letters: String) = letters.filter { it != '\'' }.map(::t9KeyOf).joinToString("")
+    // FlypyReading.kt 有同名的显示用函数（非空方案）；编辑条那个收可空方案，这里按可空类型调用才落到编辑条的实现。
+    private fun editKeys(keys: String, reading: String, scheme: DoublePinyinScheme?) = t9DoublePinyinKeys(keys, reading, scheme)
 
     @Test fun nineKeyDoublePinyinCodesShownAsIs() {
         // 平板 12-04：「双拼编码显示全拼」关时读音就是双拼码，开时是全拼，两种都要落到同一串双拼键。
         val keys = "7484994384839433"
-        assertEquals("qi'ui'xy'ge'ui've'yh'de", t9DoublePinyinKeys(keys, "qi'ui'xy'ge'ui've'yh'de", ziranma))
-        assertEquals("qi'ui'xy'ge'ui've'yh'de", t9DoublePinyinKeys(keys, "qi shi xing ge shi zhe yang de", ziranma))
-        assertEquals(keys, keysOf(t9DoublePinyinKeys(keys, "qi shi xing ge shi zhe yang de", ziranma)!!))
+        assertEquals("qi'ui'xy'ge'ui've'yh'de", editKeys(keys, "qi'ui'xy'ge'ui've'yh'de", ziranma))
+        assertEquals("qi'ui'xy'ge'ui've'yh'de", editKeys(keys, "qi shi xing ge shi zhe yang de", ziranma))
+        assertEquals(keys, keysOf(editKeys(keys, "qi shi xing ge shi zhe yang de", ziranma)!!))
     }
 
     @Test fun nineKeyDoublePinyinReadingBecomesOneLetterPerKey() {
         val letters = listOf("qi", "shi", "ying", "gai", "shi", "zhe", "yang", "de").joinToString("'") { ziranma.code(it)!! }
         val keys = keysOf(letters)
         assertEquals(16, keys.length)
-        val shown = t9DoublePinyinKeys(keys, "qi shi ying gai shi zhe yang de", ziranma)
+        val shown = editKeys(keys, "qi shi ying gai shi zhe yang de", ziranma)
         assertEquals(letters, shown)
         // 一个字母一个键：删光标前的键、插键时按字母换回的数字就是原来按的键（以前 shi 换回 744，多出键）。
         assertEquals(keys, keysOf(shown!!))
@@ -114,14 +116,14 @@ class DoublePinyinCaretMapTest {
         val shi = ziranma.code("shi")!!
         // 光标后 Rime 原样回显的数字照抄。
         val echoed = keysOf(qi) + keysOf(shi)
-        assertEquals("$qi'" + keysOf(shi), t9DoublePinyinKeys(echoed, "qi " + keysOf(shi), ziranma))
+        assertEquals("$qi'" + keysOf(shi), editKeys(echoed, "qi " + keysOf(shi), ziranma))
         // 最后只按了一个键：取那个字的第一个键。
         val half = keysOf(qi) + keysOf(shi).take(1)
-        assertEquals("$qi'" + shi.take(1), t9DoublePinyinKeys(half, "qi shi", ziranma))
+        assertEquals("$qi'" + shi.take(1), editKeys(half, "qi shi", ziranma))
         // 对不上（读音的键和按的键不同、按键里有字母）时不换。
-        assertNull(t9DoublePinyinKeys(keysOf(qi), "shi", ziranma))
-        assertNull(t9DoublePinyinKeys("q4", "qi", ziranma))
-        assertNull(t9DoublePinyinKeys(keysOf(qi), "qi", null))
+        assertNull(editKeys(keysOf(qi), "shi", ziranma))
+        assertNull(editKeys("q4", "qi", ziranma))
+        assertNull(editKeys(keysOf(qi), "qi", null))
     }
 
     @Test fun nineKeyDoublePinyinCaretSnapsToSyllableBoundaries() {
