@@ -130,9 +130,14 @@ internal fun t9DoublePinyinKeys(keys: String, reading: String, scheme: DoublePin
     var used = 0
     for (token in reading.lowercase().replace('ü', 'v').split(' ', '\'').filter { it.isNotEmpty() }) {
         if (used >= digits.length) return null
-        val code = if (token.all { it in '2'..'9' }) token
-            else scheme.code(token)?.let { if (used + it.length > digits.length) it.take(digits.length - used) else it } ?: return null
-        if (used + code.length > digits.length || code.indices.any { t9KeyOf(code[it]) != digits[used + it] }) return null
+        fun fits(code: String) = used + code.length <= digits.length && code.indices.all { t9KeyOf(code[it]) == digits[used + it] }
+        // 读音是全拼时换成双拼码；「双拼编码显示全拼」关时读音本身就是双拼码（qi'ui'xy），原样用。
+        val code = when {
+            token.all { it in '2'..'9' } -> token
+            else -> scheme.code(token)?.let { if (used + it.length > digits.length) it.take(digits.length - used) else it }
+                ?.takeIf { fits(it) } ?: token.takeIf { it.length <= 2 }
+        } ?: return null
+        if (!fits(code)) return null
         if (out.isNotEmpty()) out.append('\'')
         out.append(code)
         used += code.length

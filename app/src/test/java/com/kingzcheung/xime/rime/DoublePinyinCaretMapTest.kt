@@ -90,6 +90,14 @@ class DoublePinyinCaretMapTest {
     private val ziranma = DoublePinyinScheme.ZIRANMA
     private fun keysOf(letters: String) = letters.filter { it != '\'' }.map(::t9KeyOf).joinToString("")
 
+    @Test fun nineKeyDoublePinyinCodesShownAsIs() {
+        // 平板 12-04：「双拼编码显示全拼」关时读音就是双拼码，开时是全拼，两种都要落到同一串双拼键。
+        val keys = "7484994384839433"
+        assertEquals("qi'ui'xy'ge'ui've'yh'de", t9DoublePinyinKeys(keys, "qi'ui'xy'ge'ui've'yh'de", ziranma))
+        assertEquals("qi'ui'xy'ge'ui've'yh'de", t9DoublePinyinKeys(keys, "qi shi xing ge shi zhe yang de", ziranma))
+        assertEquals(keys, keysOf(t9DoublePinyinKeys(keys, "qi shi xing ge shi zhe yang de", ziranma)!!))
+    }
+
     @Test fun nineKeyDoublePinyinReadingBecomesOneLetterPerKey() {
         val letters = listOf("qi", "shi", "ying", "gai", "shi", "zhe", "yang", "de").joinToString("'") { ziranma.code(it)!! }
         val keys = keysOf(letters)
