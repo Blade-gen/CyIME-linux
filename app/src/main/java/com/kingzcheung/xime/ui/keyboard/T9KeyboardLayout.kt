@@ -170,7 +170,7 @@ fun T9KeyboardLayout(
 
 /**
  * 九键的删除：先给拼音编辑条，再交给九键控制器（删数字码、撤回刚上屏的、撤回选字），控制器不接时才当普通退格。
- * 折叠屏分体时旁边那半数字键盘的删除键也走这里，打着拼音时删的是拼音（[T9FoldSplit]）。
+ * 分体九键时旁边那半数字键盘的删除键也走这里，打着拼音时删的是拼音（[T9SplitKeyboard]）。
  */
 internal fun t9Delete(controller: T9InputController, callbacks: KeyboardCallbacks, onKeyPress: (String) -> Unit) {
     if (callbacks.onPreeditKeyInput?.invoke("delete") == true) return
@@ -459,8 +459,8 @@ private fun T9ModeOrAuxKey(
             shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
         )
     } else KeyboardModeKey(
-        // 折叠屏拆开时只留「符」：「123」没用（数字就在旁边那半），底排那格去掉（[LocalT9FoldSplitHalf]）。
-        slot = if (LocalT9FoldSplitHalf.current) 1
+        // 分体九键只留「符」：「123」没用（数字就在旁边那半），底排那格去掉（[LocalT9SplitHalf]）。
+        slot = if (LocalT9SplitHalf.current) 1
             else com.kingzcheung.xime.keyboard.modeSlotOrder(LocalKeyboardInputPreferences.current.swapModeKeys)[0],
         onKeyPress = onKeyPress,
         backgroundColor = backgroundColor, textColor = textColor,
@@ -817,8 +817,8 @@ private fun T9KeyboardContent(
                 )
             }
             Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                // 折叠屏拆开时这格（「123」或换位后的「符」）去掉，空格补上它的宽；「符」在左栏下面。
-                val foldHalf = LocalT9FoldSplitHalf.current
+                // 分体九键时这格（「123」或换位后的「符」）去掉，空格补上它的宽；「符」在左栏下面。
+                val foldHalf = LocalT9SplitHalf.current
                 if (!foldHalf) KeyboardModeKey(
                     slot = com.kingzcheung.xime.keyboard.modeSlotOrder(LocalKeyboardInputPreferences.current.swapModeKeys)[1],
                     onKeyPress = onKeyPress,

@@ -239,9 +239,9 @@ fun KeyboardLayoutScreen(
 
             is KeyboardLayoutState.T9Pinyin -> {
                 if (t9Controller != null) {
-                    // 折叠屏内屏开分体：九宫格字母和数字键盘各占折痕一边，各自居中（他 12-04 选），见 [T9FoldSplit]。
-                    // 不是折叠屏内屏、悬浮、没开分体时 [T9FoldSplit] 直接整块画九键，和原来一样。
-                    T9FoldSplit(
+                    // 开分体：九宫格字母和数字键盘各占一边，折叠屏上各自居中在折痕两边（他 12-04 定），见 [T9SplitKeyboard]。
+                    // 悬浮、没开分体（屏幕窄时也算没开）时直接整块画九键，和原来一样。
+                    T9SplitKeyboard(
                         enabled = LocalKeyboardInputPreferences.current.splitKeyboardEnabled && !uiState.isFloatingMode,
                         modifier = modifier,
                         controller = t9Controller,

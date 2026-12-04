@@ -60,10 +60,6 @@ internal object FoldKeyboardGeometry {
         return if (left > 0f && right > 0f) left to right else null
     }
 
-    /** 折叠屏分体九键每半（数字、字母）的宽（dp）：较窄那块屏的 [DEFAULT_HALF_PANEL_FRACTION]，两半一样大。 */
-    fun t9FoldHalfWidth(panels: Pair<Float, Float>): Float =
-        minOf(panels.first, panels.second) * DEFAULT_HALF_PANEL_FRACTION
-
     /**
      * 两半居中在各自那块屏时，键盘区左右两侧要多留的白（dp）。每半键区宽 [halfWidth]，两半外侧原有 [gutter] 留边。
      * 某一边放不下（半边比那块屏还宽）时那边不留白；两边都不用留时返回 null（键盘照原样）。
@@ -108,5 +104,27 @@ internal object FoldKeyboardGeometry {
         if (kotlin.math.abs(middle - fold.windowHeight / 2f) > fold.windowHeight * MAX_FOLD_OFFCENTER) return null
         val height = fold.windowHeight - fold.bottom - bottomSpace.coerceAtLeast(0f)
         return height.toInt().takeIf { it >= 120 }
+    }
+}
+
+/**
+ * 分体九键（他 12-04：「九宫格的时候这个就作为分体键盘的样式」）两半的位置，dp，原点是键盘区左边：
+ * 每半宽 [half]，左半从 [leftX]、右半从 [rightX] 开始，[middle] 是中缝（折叠屏上是折痕）正中，对调按钮放这里。
+ */
+internal data class T9SplitPlacement(val half: Float, val leftX: Float, val rightX: Float, val middle: Float) {
+    companion object {
+        /** 折叠屏内屏：两半一样大（较窄那块屏的 72%），各自居中在折痕两边那块屏。 */
+        fun fold(width: Float, panels: Pair<Float, Float>): T9SplitPlacement {
+            val (left, right) = panels
+            val half = minOf(left, right) * FoldKeyboardGeometry.DEFAULT_HALF_PANEL_FRACTION
+            return T9SplitPlacement(half, (left - half) / 2f, width - right + (right - half) / 2f,
+                left + (width - left - right) / 2f)
+        }
+
+        /** 其他够宽的屏（平板、手机横屏）：和 26 键分体一样两半贴着左右留边，中缝宽 [gapFraction] × 宽（同一个缝宽设置）。 */
+        fun edges(width: Float, gutter: Float, gapFraction: Float): T9SplitPlacement {
+            val half = FoldKeyboardGeometry.halfWidth(width, gapFraction, gutter)
+            return T9SplitPlacement(half, gutter, width - gutter - half, width / 2f)
+        }
     }
 }

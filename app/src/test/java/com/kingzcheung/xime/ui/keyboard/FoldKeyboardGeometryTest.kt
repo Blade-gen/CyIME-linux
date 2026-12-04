@@ -63,10 +63,26 @@ class FoldKeyboardGeometryTest {
     }
 
     /** 翻盖机内屏 412×915，折痕在 457，半折立在桌上：键盘从折痕铺到底，导航条 48 另算。 */
-    @Test fun t9FoldHalvesAreTheSameSizeFromTheNarrowerPanel() {
-        // 九键拆成数字、字母两半：两半一样大，按较窄那块屏的 72%。
-        assertEquals(384f * 0.72f, FoldKeyboardGeometry.t9FoldHalfWidth(384f to 384f), 0.01f)
-        assertEquals(374f * 0.72f, FoldKeyboardGeometry.t9FoldHalfWidth(374f to 394f), 0.01f)
+    @Test fun t9FoldHalvesAreTheSameSizeAndCentredInTheirPanels() {
+        // 九键拆成数字、字母两半：两半一样大，按较窄那块屏的 72%，各自居中。
+        val even = T9SplitPlacement.fold(768f, 384f to 384f)
+        assertEquals(384f * 0.72f, even.half, 0.01f)
+        assertEquals(192f, even.leftX + even.half / 2f, 0.01f)
+        assertEquals(576f, even.rightX + even.half / 2f, 0.01f)
+        assertEquals(384f, even.middle, 0.01f)
+        val hinge = T9SplitPlacement.fold(768f, 374f to 374f)
+        assertEquals(374f * 0.72f, hinge.half, 0.01f)
+        assertEquals(768f - 187f, hinge.rightX + hinge.half / 2f, 0.01f)
+    }
+
+    @Test fun t9SplitOnWideScreensSticksToTheGuttersLikeTheLetterSplit() {
+        // 平板横屏 1280dp、缝 12%：两半贴左右留边，中缝在正中。
+        val p = T9SplitPlacement.edges(1280f, 8f, 0.12f)
+        assertEquals((1280f - 16f - 0.12f * 1280f) / 2f, p.half, 0.01f)
+        assertEquals(8f, p.leftX, 0.01f)
+        assertEquals(1280f - 8f, p.rightX + p.half, 0.01f)
+        assertEquals(0.12f * 1280f, p.rightX - (p.leftX + p.half), 0.01f)
+        assertEquals(640f, p.middle, 0.01f)
     }
 
     @Test fun tabletopFillsTheLowerHalf() {

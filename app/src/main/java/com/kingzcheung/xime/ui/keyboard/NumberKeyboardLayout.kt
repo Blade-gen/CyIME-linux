@@ -273,8 +273,8 @@ private fun NumberRows(
             }
         }
         Row(Modifier.fillMaxWidth().weight(1f)) {
-            // 折叠屏九键拆开时只留「符」：「返回」回九键没用（九键就在旁边那半），0 补上它的宽（[LocalT9FoldSplitHalf]）。
-            val modeSlots = if (LocalT9FoldSplitHalf.current) listOf(1)
+            // 分体九键只留「符」：「返回」回九键没用（九键就在旁边那半），0 补上它的宽（[LocalT9SplitHalf]）。
+            val modeSlots = if (LocalT9SplitHalf.current) listOf(1)
                 else com.kingzcheung.xime.keyboard.modeSlotOrder(LocalKeyboardInputPreferences.current.swapModeKeys)
             for (slot in modeSlots)
                 KeyboardModeKey(slot = slot, page = KeyboardInputPage.NUMBERS,
