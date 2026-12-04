@@ -19,7 +19,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.keyboard.AppFonts
 import com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences
-import com.kingzcheung.xime.ui.settings.LayoutDisplaySettingsContent
+import androidx.compose.foundation.layout.Column
+import com.kingzcheung.xime.ui.settings.CornerHintVisibilitySettings
+import com.kingzcheung.xime.ui.settings.InputExperiencePart
+import com.kingzcheung.xime.ui.settings.InputExperienceSettings
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -30,6 +33,7 @@ import org.robolectric.annotation.Config
  * 用户 11-11：滑行锁成「长按输入」后字母键下滑用来滑词。现在长按弹出上下两个角标（withGlideCornerMenu），
  * 设置页写清怎么选：长按卡不画「下滑出下角标」那一行，说明写「往右挪一格松手出下角标」，
  * 下方角标开关下不再注「不显示下角标」；「下方角标提示」存的值不动，关掉滑行全部恢复。
+ * 12-04 起这些设置在「自定义按键」页（原来在「按键与手势」）。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], application = Application::class, qualifiers = "w420dp-h1000dp-xhdpi")
@@ -50,7 +54,8 @@ class GlideLowerCornerSettingsTest {
         rule.setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(Modifier.requiredSize(400.dp, 1600.dp)) {
-                    LayoutDisplaySettingsContent(onBack = {}, initialPage = "gestures")
+                    // 「自定义按键」页里的这两组（KeyEditorSettingsSections），卡片用默认示例键 a / @ / 1。
+                    Column { InputExperienceSettings(setOf(InputExperiencePart.SYMBOLS), "怎么输入"); CornerHintVisibilitySettings() }
                 }
             }
         }
@@ -59,7 +64,7 @@ class GlideLowerCornerSettingsTest {
         count("@", inLongPressCard = true).assertCountEquals(2)
         count("↓下滑", inLongPressCard = true).assertCountEquals(0)
         count("1", inLongPressCard = true).assertCountEquals(0)
-        count("角标改为长按输入", substring = true).assertCountEquals(1)
+        count("锁定：角标改为长按输入", substring = true).assertCountEquals(1)
         count("右移一格出下方的", substring = true).assertCountEquals(1)
         count("不显示下角标", substring = true).assertCountEquals(0)
         count("下角标不再显示", substring = true).assertCountEquals(0)
@@ -70,7 +75,7 @@ class GlideLowerCornerSettingsTest {
         count("↓下滑", inLongPressCard = true).assertCountEquals(1)
         count("1", inLongPressCard = true).assertCountEquals(2)
         count("右移一格", substring = true).assertCountEquals(0)
-        count("角标改为长按输入", substring = true).assertCountEquals(0)
+        count("锁定：角标改为长按输入", substring = true).assertCountEquals(0)
         rule.onNodeWithTag("settings-search-anchor:下方角标提示").assertIsOn()
         assertTrue("存的开关没被改", SettingsPreferences.isSwipeDownHintsEnabled(rule.activity))
     }
