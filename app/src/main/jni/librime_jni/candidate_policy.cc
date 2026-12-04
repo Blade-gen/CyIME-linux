@@ -864,12 +864,18 @@ class PolicyTranslation : public Translation {
       std::rotate(second, first, first + 1);
     }
   }
-  // A word of double pinyin's mixed-word tables (en_dicts/cn_en_<scheme>) with letters and Chinese, spelt by the
+  // Double pinyin's mixed-word tables: since 2026-12-04 compiled dictionaries with a user dictionary
+  // (cyime_cn_en_flypy, cyime_cn_en_<scheme>), so a pick is remembered; before, read-only en_dicts/cn_en_<scheme>.
+  // 26 keys' own table is cyime_cn_en (no underscore after it).
+  static bool DoublePinyinMixedTable(const string& name) {
+    return name.rfind("en_dicts/cn_en_", 0) == 0 || name.rfind("cyime_cn_en_", 0) == 0;
+  }
+  // A word of double pinyin's mixed-word tables (DoublePinyinMixedTable) with letters and Chinese, spelt by the
   // whole input.
   static bool MixedWord(const an<Candidate>& c, size_t end) {
     if (!c || c->start() != 0 || c->end() != end || (c->type() != "table" && c->type() != "user_table")) return false;
     const auto p = As<Phrase>(Candidate::GetGenuineCandidate(c));
-    if (!p || !p->language() || p->language()->name().rfind("en_dicts/cn_en_", 0) != 0) return false;
+    if (!p || !p->language() || !DoublePinyinMixedTable(p->language()->name())) return false;
     bool latin = false, other = false;
     for (unsigned char ch : p->text()) {
       if (std::isalpha(ch)) latin = true;
@@ -945,11 +951,14 @@ class CandidatePolicy : public Filter {
     // Swapped-letter correction is on only in full pinyin (26 keys); double pinyin, 14 keys and nine keys
     // keep their short-input corrections (a two-key slip in double pinyin is a whole syllable).
     engine_->schema()->config()->GetBool("translator/cyime_transposition_correction", &full_pinyin_);
-    // Double pinyin's mixed-word table (cn_en/user_dict: en_dicts/cn_en_<scheme>); see PolicyTranslation.
+    // Double pinyin's mixed-word table (cn_en/dictionary: cyime_cn_en_<scheme>, before 12-04 cn_en/user_dict:
+    // en_dicts/cn_en_<scheme>); see PolicyTranslation.
     {
-      string mixed_dict;
-      mixed_table_ = engine_->schema()->config()->GetString("cn_en/user_dict", &mixed_dict) &&
-                     mixed_dict.rfind("en_dicts/cn_en_", 0) == 0;
+      string mixed_dict, mixed_user_dict;
+      const auto config = engine_->schema()->config();
+      mixed_table_ = (config->GetString("cn_en/dictionary", &mixed_dict) && mixed_dict.rfind("cyime_cn_en_", 0) == 0) ||
+                     (config->GetString("cn_en/user_dict", &mixed_user_dict) &&
+                      mixed_user_dict.rfind("en_dicts/cn_en_", 0) == 0);
     }
     // Merged keys (14 keys) correct neighbouring keys with a fixed key grid; see PolicyTranslation::Prepare.
     string merged_neighbors;

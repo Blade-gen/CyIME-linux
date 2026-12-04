@@ -390,6 +390,37 @@ class DoublePinyinSchemeTest {
         assertEquals(8, table.size)
     }
 
+    /**
+     * 12-04（B站：小鹤打过的混合词下次不记得，uu远程 打不出）：双拼混合词表换成带用户词典的编译词典，
+     * 生成的方案各转一份 cyime_cn_en_<方案>，权重照抄，方案文件的词典名和依赖跟着换。
+     */
+    @Test fun mixedWordDictionaryFollowsTheSchemeAndLearns() {
+        val flypy = "# Generated\n---\nname: cyime_cn_en_flypy\nversion: \"1\"\nsort: by_weight\n...\n" +
+            "UU远程\tUUyrig\t5000\nUU远程\tuuyrig\t5000\nB站\tbvj\t2788\n坏\tz\t1\n"
+        val dict = DoublePinyinScheme.SHOUDAO.cnEnDict(flypy).lines()
+        assertTrue(dict.contains("name: cyime_cn_en_double_pinyin_shoudao"))
+        assertTrue(dict.contains("B站\tbvj\t2788"))
+        assertTrue(dict.any { it.startsWith("UU远程\tUU") && it.endsWith("\t5000") })
+        assertTrue(dict.any { it.startsWith("UU远程\tuu") && it.endsWith("\t5000") })
+        assertFalse(dict.any { it.startsWith("坏") })
+        assertEquals("cyime_cn_en_${custom.id}", DoublePinyinScheme.cnEnDictName(custom.id))
+        assertTrue(CyimeInputDefaults.isDependency(DoublePinyinScheme.cnEnDictName(custom.id)))
+        assertTrue(CyimeInputDefaults.isDependency(DoublePinyinScheme.FLYPY_CN_EN_DICT))
+        assertFalse(CyimeInputDefaults.isDependency("double_pinyin_flypy"))
+        val schema = custom.cnEnDictSchema()
+        assertTrue(schema.contains("  schema_id: cyime_cn_en_${custom.id}\n"))
+        assertTrue(schema.contains("  dictionary: cyime_cn_en_${custom.id}\n"))
+        val base = "schema:\n  schema_id: double_pinyin_flypy\n  name: 小鹤双拼\n  dependencies:\n" +
+            "    - cyime_pause_double_pinyin_flypy\n    - cyime_cn_en_flypy\n" +
+            "translator:\n  dictionary: rime_ice\n  prism: double_pinyin_flypy\n  preedit_format:\n    - xform/a/a/\n" +
+            "cn_en:\n  dictionary: cyime_cn_en_flypy\n  enable_user_dict: true\n" +
+            "speller:\n  alphabet: zyxwvutsrqponmlkjihgfedcba\n  algebra:\n    - erase/^xx$/\n"
+        val text = custom.schema(base)
+        assertTrue(text.contains("    - cyime_cn_en_${custom.id}\n"))
+        assertTrue(text.contains("  dictionary: cyime_cn_en_${custom.id}\n  enable_user_dict: true\n"))
+        assertFalse(text.contains("cyime_cn_en_flypy"))
+    }
+
     /** Rime 官方 rime-double-pinyin 的拼写运算（自然码 double_pinyin、智能ABC double_pinyin_abc、拼音加加 double_pinyin_pyjj）。 */
     private val upstream = mapOf(
         DoublePinyinScheme.ZIRANMA to """

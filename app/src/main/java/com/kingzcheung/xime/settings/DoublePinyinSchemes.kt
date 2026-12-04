@@ -130,6 +130,7 @@ object DoublePinyinSchemes {
             val flypyTable = File(rimeDir, "en_dicts/cn_en_flypy.txt")
             if (flypyTable.isFile) writeIfChanged(File(rimeDir, "en_dicts/${DoublePinyinScheme.cnEnName(scheme.id)}.txt"),
                 scheme.cnEnTable(flypyTable.readText()))
+            writeCnEnDict(rimeDir, scheme)
             return
         }
         writeLayoutVariants(rimeDir, scheme, base.readText(), layouts)
@@ -147,8 +148,22 @@ object DoublePinyinSchemes {
                 val table = File(rimeDir, "en_dicts/${DoublePinyinScheme.cnEnName(scheme.id)}.txt")
                 writeIfChanged(table, scheme.cnEnTable(flypyTable.readText()))
             }
+            writeCnEnDict(rimeDir, scheme)
         }
         writeIfChanged(File(rimeDir, "${DoublePinyinScheme.t9Id(scheme.id)}.schema.yaml"), scheme.t9Schema())
+    }
+
+    /**
+     * 12-04：混合词表是带用户词典的编译词典（选过的记住）。本方案的一份按小鹤那份（打包时生成）换键位，
+     * 连同它的编译依赖方案一起写；方案文件里的词典名和依赖由 DoublePinyinScheme.schema 换好。
+     * 小鹤词典不在（旧安装包的文件）时不写，方案文件那时也还指着旧的 en_dicts 词表。
+     */
+    private fun writeCnEnDict(rimeDir: File, scheme: DoublePinyinScheme) {
+        val flypyDict = File(rimeDir, "${DoublePinyinScheme.FLYPY_CN_EN_DICT}.dict.yaml")
+        if (!flypyDict.isFile) return
+        val name = DoublePinyinScheme.cnEnDictName(scheme.id)
+        writeIfChanged(File(rimeDir, "$name.dict.yaml"), scheme.cnEnDict(flypyDict.readText()))
+        writeIfChanged(File(rimeDir, "$name.schema.yaml"), scheme.cnEnDictSchema())
     }
 
     /**
@@ -362,6 +377,8 @@ object DoublePinyinSchemes {
             File(rimeDir, "${DoublePinyinScheme.k14Id(id)}.schema.yaml").delete()
             File(rimeDir, "${DoublePinyinScheme.pauseId(id)}.schema.yaml").delete()
             File(rimeDir, "en_dicts/${DoublePinyinScheme.cnEnName(id)}.txt").delete()
+            File(rimeDir, "${DoublePinyinScheme.cnEnDictName(id)}.dict.yaml").delete()
+            File(rimeDir, "${DoublePinyinScheme.cnEnDictName(id)}.schema.yaml").delete()
             layoutVariantFiles(rimeDir, id).forEach { (file, _) -> file.delete() }
         }
         val ids = setOf(id, DoublePinyinScheme.t9Id(id), DoublePinyinScheme.k14Id(id))

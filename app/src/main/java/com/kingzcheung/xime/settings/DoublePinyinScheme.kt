@@ -173,6 +173,8 @@ data class DoublePinyinScheme(
         check(prism.containsMatchIn(text)) { "小鹤双拼方案缺少 prism" }
         text = text.replace(prism, "  prism: $id")
         text = text.replace("user_dict: en_dicts/cn_en_flypy", "user_dict: en_dicts/${cnEnName(id)}")
+        // 12-04 起混合词表是带用户词典的编译词典（选过的记住，[cnEnDict]）：词典名和依赖都指向本方案的那份。
+        text = text.replace(FLYPY_CN_EN_DICT, cnEnDictName(id))
         // 停一下后的纠错索引按本方案的键位另有一份（[pauseSchema]），依赖和 cyime_omission_schema 都指过去。
         text = text.replace(pauseId(FLYPY.id), pauseId(id))
         return "$GENERATED_MARK$id\n$text"
@@ -399,26 +401,59 @@ data class DoublePinyinScheme(
         if (line.startsWith("#@/db_name")) return@mapNotNull "#@/db_name\t${cnEnName(id)}.txt"
         if (line.startsWith("#") || '\t' !in line) return@mapNotNull line
         val (word, code) = line.split('\t', limit = 2)
+        convertCnEnCode(word, code)?.let { "$word\t$it" }
+    }.joinToString("\n")
+
+    /**
+     * 小鹤双拼的混合词词典（打包时生成的 cyime_cn_en_flypy.dict.yaml：词、小鹤码、权重）转成本方案的一份，
+     * 词典名 [cnEnDictName]；本方案的键位编不出的词丢掉（同 [cnEnTable]）。
+     */
+    fun cnEnDict(flypyDict: String): String {
+        var body = false
+        return flypyDict.replace("\r\n", "\n").lines().mapNotNull { line ->
+            if (!body) {
+                if (line == "...") body = true
+                return@mapNotNull if (line.startsWith("name: ")) "name: ${cnEnDictName(id)}" else line
+            }
+            val fields = line.split('\t')
+            if (fields.size < 2) return@mapNotNull line.takeIf { it.isBlank() || it.startsWith("#") }
+            val converted = convertCnEnCode(fields[0], fields[1]) ?: return@mapNotNull null
+            (listOf(fields[0], converted) + fields.drop(2)).joinToString("\t")
+        }.joinToString("\n")
+    }
+
+    /** 混合词词典的编译依赖方案（不是输入方式），同打包时的 cyime_cn_en_flypy.schema.yaml。 */
+    fun cnEnDictSchema(): String = cnEnDictName(id).let { name ->
+        "# CyIME 双拼方案生成：$name\n" +
+            "schema:\n  schema_id: $name\n  name: 双拼中英混合词依赖\n  version: \"1\"\n" +
+            "engine:\n  processors: [speller, selector, express_editor]\n  segmentors: [abc_segmentor]\n" +
+            "  translators: [table_translator]\n" +
+            "speller:\n  alphabet: \"zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA\"\n  algebra: []\n" +
+            "translator:\n  dictionary: $name\n  enable_completion: true\n  enable_sentence: false\n"
+    }
+
+    /** 一个混合词的小鹤码换成本方案的码：字母照抄，汉字的两键按小鹤解成音节再按本方案编；编不出时 null。 */
+    private fun convertCnEnCode(word: String, code: String): String? {
         val converted = StringBuilder()
         var i = 0
         for (c in word) {
             when {
                 c in 'a'..'z' || c in 'A'..'Z' -> {
-                    if (i >= code.length || !code[i].equals(c, ignoreCase = true)) return@mapNotNull null
+                    if (i >= code.length || !code[i].equals(c, ignoreCase = true)) return null
                     converted.append(code[i]); i++
                 }
                 c in "·.-" -> if (i < code.length && code[i] == c) { converted.append(c); i++ }
                 else -> {
                     val pair = code.substring(i, minOf(i + 2, code.length))
-                    val syllable = FLYPY_DECODE[pair.lowercase()] ?: return@mapNotNull null
-                    val encoded = code(syllable) ?: return@mapNotNull null
+                    val syllable = FLYPY_DECODE[pair.lowercase()] ?: return null
+                    val encoded = code(syllable) ?: return null
                     converted.append(if (pair[0].isUpperCase()) encoded.replaceFirstChar(Char::uppercaseChar) else encoded)
                     i += 2
                 }
             }
         }
-        if (i != code.length) null else "$word\t$converted"
-    }.joinToString("\n")
+        return if (i != code.length) null else converted.toString()
+    }
 
     companion object {
         const val GENERATED_MARK = "# CyIME 双拼方案生成："
@@ -448,6 +483,11 @@ data class DoublePinyinScheme(
         private fun String.upperCircled() = map { it.upperCircled() }.joinToString("")
         private fun String.lowerCircled() = map { LOWER_CIRCLED[it - 'a'] }.joinToString("")
         fun cnEnName(id: String) = "cn_en_$id"
+        /** 打包时生成的小鹤双拼混合词词典（带用户词典，选过的记住；12-04 以前是只读的 en_dicts/cn_en_flypy）。 */
+        const val FLYPY_CN_EN_DICT = "cyime_cn_en_flypy"
+        /** 各方案混合词词典名的前缀；这些是编译依赖，不是输入方式（CyimeInputDefaults.isDependency）。 */
+        const val CN_EN_DICT_PREFIX = "cyime_cn_en_"
+        fun cnEnDictName(id: String) = CN_EN_DICT_PREFIX + id
         /** 停一下后的纠错索引（[pauseSchema]）：每个 26 键双拼方案一个，名字是这个前缀加方案 id。不是输入方式。 */
         const val PAUSE_PREFIX = "cyime_pause_"
         fun pauseId(id: String) = PAUSE_PREFIX + id

@@ -202,7 +202,7 @@ object SpellingPatches {
     internal fun otherFullPinyinSchemas(rimeDir: File, known: Set<String>): List<String> = rimeDir.listFiles().orEmpty()
         .mapNotNull { file -> file.name.removeSuffix(".schema.yaml").takeIf { file.isFile && file.name.endsWith(".schema.yaml") } }
         .filter { id ->
-            id !in known && id !in CyimeInputDefaults.dependencies && InputProfiles.describe(id).let {
+            id !in known && !CyimeInputDefaults.isDependency(id) && InputProfiles.describe(id).let {
                 it.language == InputLanguage.CHINESE && it.scheme == InputScheme.PINYIN && it.layout.kind != LayoutKind.T9
             }
         }.sorted()
