@@ -136,24 +136,7 @@ fun T9KeyboardLayout(
     val configuration = LocalConfiguration.current
     val isLandscape = !isFloatingMode && configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-    fun handleDelete() {
-        if (callbacks.onPreeditKeyInput?.invoke("delete") == true) return
-        // onDeleted 在后台队列中处理（flush 不阻塞 UI），结果通过回调返回（Main 线程）。
-        controller.onDeleted { result ->
-            when (result) {
-                T9InputController.DeleteResult.UNDO_COMMIT -> {
-                    controller.clearRimeAndResend()
-                }
-
-                T9InputController.DeleteResult.NOT_CONSUMED -> {
-                    onKeyPress("delete")
-                }
-
-                T9InputController.DeleteResult.DELETED, T9InputController.DeleteResult.UNDO_CHOICE -> {
-                }
-            }
-        }
-    }
+    fun handleDelete() = t9Delete(controller, callbacks, onKeyPress)
 
     T9KeyboardSwipeOverlay(
         modifier = bodyModifier,
@@ -184,6 +167,29 @@ fun T9KeyboardLayout(
     }
 }
 
+
+/**
+ * 九键的删除：先给拼音编辑条，再交给九键控制器（删数字码、撤回刚上屏的、撤回选字），控制器不接时才当普通退格。
+ * 折叠屏分体时旁边那半数字键盘的删除键也走这里，打着拼音时删的是拼音（[T9FoldSplit]）。
+ */
+internal fun t9Delete(controller: T9InputController, callbacks: KeyboardCallbacks, onKeyPress: (String) -> Unit) {
+    if (callbacks.onPreeditKeyInput?.invoke("delete") == true) return
+    // onDeleted 在后台队列中处理（flush 不阻塞 UI），结果通过回调返回（Main 线程）。
+    controller.onDeleted { result ->
+        when (result) {
+            T9InputController.DeleteResult.UNDO_COMMIT -> {
+                controller.clearRimeAndResend()
+            }
+
+            T9InputController.DeleteResult.NOT_CONSUMED -> {
+                onKeyPress("delete")
+            }
+
+            T9InputController.DeleteResult.DELETED, T9InputController.DeleteResult.UNDO_CHOICE -> {
+            }
+        }
+    }
+}
 
 // ─── 滑动气泡覆盖层（隔离 swipeState 作用域，避免全键盘重组） ────────
 

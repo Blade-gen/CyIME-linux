@@ -63,6 +63,12 @@ class FoldKeyboardGeometryTest {
     }
 
     /** 翻盖机内屏 412×915，折痕在 457，半折立在桌上：键盘从折痕铺到底，导航条 48 另算。 */
+    @Test fun t9FoldHalvesAreTheSameSizeFromTheNarrowerPanel() {
+        // 九键拆成数字、字母两半：两半一样大，按较窄那块屏的 72%。
+        assertEquals(384f * 0.72f, FoldKeyboardGeometry.t9FoldHalfWidth(384f to 384f), 0.01f)
+        assertEquals(374f * 0.72f, FoldKeyboardGeometry.t9FoldHalfWidth(374f to 394f), 0.01f)
+    }
+
     @Test fun tabletopFillsTheLowerHalf() {
         val flip = KeyboardFold(0f, 457f, 412f, 457f, 412f, 915f, vertical = false, halfOpened = true)
         assertEquals(410, FoldKeyboardGeometry.tabletopKeyboardHeight(flip, 48f))

@@ -60,6 +60,10 @@ internal object FoldKeyboardGeometry {
         return if (left > 0f && right > 0f) left to right else null
     }
 
+    /** 折叠屏分体九键每半（数字、字母）的宽（dp）：较窄那块屏的 [DEFAULT_HALF_PANEL_FRACTION]，两半一样大。 */
+    fun t9FoldHalfWidth(panels: Pair<Float, Float>): Float =
+        minOf(panels.first, panels.second) * DEFAULT_HALF_PANEL_FRACTION
+
     /**
      * 两半居中在各自那块屏时，键盘区左右两侧要多留的白（dp）。每半键区宽 [halfWidth]，两半外侧原有 [gutter] 留边。
      * 某一边放不下（半边比那块屏还宽）时那边不留白；两边都不用留时返回 null（键盘照原样）。

@@ -239,6 +239,38 @@ fun KeyboardLayoutScreen(
 
             is KeyboardLayoutState.T9Pinyin -> {
                 if (t9Controller != null) {
+                    // 折叠屏内屏开分体：九宫格字母和数字键盘各占折痕一边，各自居中（他 12-04 选），见 [T9FoldSplit]。
+                    // 不是折叠屏内屏、悬浮、没开分体时 [T9FoldSplit] 直接整块画九键，和原来一样。
+                    T9FoldSplit(
+                        enabled = LocalKeyboardInputPreferences.current.splitKeyboardEnabled && !uiState.isFloatingMode,
+                        modifier = modifier,
+                        controller = t9Controller,
+                        callbacks = callbacks,
+                        onKeyPress = onKeyPress,
+                        swapButtonColor = specialKeyBgColor,
+                        swapIconColor = specialKeyTextColor,
+                        numbers = { numberModifier, numberKeyPress ->
+                            val numberSpacing = kbKey.spacingFor("number")
+                            NumberKeyboardLayout(
+                                onKeyPress = numberKeyPress,
+                                keyBackgroundColor = keyBgColor,
+                                keyTextColor = keyTextColor,
+                                specialKeyBackgroundColor = specialKeyBgColor,
+                                bubbleBackgroundColor = themeSpecialKeyColor,
+                                keyboardBackgroundColor = keyboardBgColor,
+                                shadowEnabled = kbShadow.enabled,
+                                shadowElevation = kbShadow.elevation.dp,
+                                shadowShapeRadius = kbShadow.shapeRadius.dp,
+                                keyCornerRadius = kbKey.cornerRadius.dp,
+                                keySpacingX = numberSpacing.first?.dp,
+                                keySpacingY = numberSpacing.second?.dp,
+                                enterKeyText = uiState.enterKeyText,
+                                onKeyPressDown = callbacks.onKeyPressDown,
+                                specialKeyTextColor = specialKeyTextColor,
+                                modifier = numberModifier,
+                            )
+                        },
+                    ) { t9Modifier ->
                     T9KeyboardLayout(
                         onKeyPress = onKeyPress,
                         callbacks = callbacks,
@@ -257,12 +289,13 @@ fun KeyboardLayoutScreen(
                         keyCornerRadius = kbKey.cornerRadius.dp,
                         keySpacingX = kbKey.spacingFor("t9").first?.dp,
                         keySpacingY = kbKey.spacingFor("t9").second?.dp,
-                        modifier = modifier,
+                        modifier = t9Modifier,
                         onKeyPressDown = callbacks.onKeyPressDown,
                         isFloatingMode = uiState.isFloatingMode,
                         specialKeyTextColor = specialKeyTextColor,
                         onGestureAction = onGestureAction,
                     )
+                    }
                 }
             }
 
