@@ -1074,7 +1074,8 @@ private fun ClipboardRecordCard(
                     .heightIn(min = if (previewHeight == null) ClipboardPinnedRowHeight else 0.dp)
                     .wrapContentHeight(Alignment.CenterVertically)
                     .padding(start = if (selecting || pinned) 28.dp else 8.dp,
-                        end = if (!selecting) 36.dp else if (pinned) 26.dp else 8.dp,
+                        // 右下角「⋯」只让出 16dp（三个点画在最右边一窄条），一行记录照旧一行高（让 36dp 时 400dp 宽两列十个字就折成两行）。
+                        end = if (!selecting) 16.dp else if (pinned) 26.dp else 8.dp,
                         top = if (oneLine) 0.dp else 8.dp, bottom = if (oneLine) 0.dp else 8.dp),
                 color = if (highlighted) colors.onSecondaryContainer else colors.onSurface,
                 fontSize = 16.sp, lineHeight = 23.sp,
@@ -1127,9 +1128,9 @@ private fun ClipboardRecordCard(
                 Modifier.align(corner).padding(4.dp), "clipboard-pin:${card.key}")
         }
         if (!selecting && card is ClipboardCard.Text) {
-            Box(Modifier.align(Alignment.BottomEnd).size(36.dp, 40.dp)
+            Box(Modifier.align(Alignment.BottomEnd).size(28.dp, 40.dp)
                 .testTag("clipboard-card-more:${card.key}")
-                .clickable(role = Role.Button, onClick = onLongClick), contentAlignment = Alignment.Center) {
+                .clickable(role = Role.Button, onClick = onLongClick), contentAlignment = Alignment.CenterEnd) {
                 Icon(Icons.Default.MoreVert, "更多操作", Modifier.size(18.dp), tint = colors.onSurfaceVariant)
             }
         }
