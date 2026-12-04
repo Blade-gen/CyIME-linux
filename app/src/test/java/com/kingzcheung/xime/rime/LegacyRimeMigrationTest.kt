@@ -26,6 +26,20 @@ class LegacyRimeMigrationTest {
         assertTrue(RimeConfigHelper.migrateLegacyEntries(old, active, archive))
     }
 
+    @Test fun nameAlreadyInTheArchiveGetsANewNameInsteadOfStayingBehind() {
+        val active = temp.newFolder("active")
+        val old = temp.newFolder("old")
+        val archive = temp.newFolder("archive")
+        File(active, "dict").writeText("installed")
+        File(archive, "dict").writeText("archived before")
+        File(old, "dict").writeText("legacy")
+        assertTrue(RimeConfigHelper.migrateLegacyEntries(old, active, archive))
+        assertFalse(old.exists())
+        assertEquals("installed", File(active, "dict").readText())
+        assertEquals("archived before", File(archive, "dict").readText())
+        assertEquals("legacy", File(archive, "dict.1").readText())
+    }
+
     @Test fun failedArchiveKeepsTheOriginalAndCanBeRetried() {
         val active = temp.newFolder("market")
         val old = temp.newFolder("old-market")

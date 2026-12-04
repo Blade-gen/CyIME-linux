@@ -1219,6 +1219,9 @@ object RimeConfigHelper {
             if (dest.exists()) {
                 if (!conflicts.isDirectory && !conflicts.mkdirs()) continue
                 dest = File(conflicts, entry.name)
+                // 归档里已有同名的（以前迁移留下的）：另起名字，不然这一项永远搬不走，每次启动都告警。
+                var copy = 1
+                while (dest.exists()) dest = File(conflicts, "${entry.name}.${copy++}")
             }
             try {
                 java.nio.file.Files.move(entry.toPath(), dest.toPath())
