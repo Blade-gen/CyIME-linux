@@ -57,18 +57,20 @@ class SymbolPanelLayoutTest {
         val panel = bounds("symbols")
         val column = listOf("symbol-delete", "symbol-lock", "symbol-space").map { bounds(it) }
         val enter = bounds("symbol-enter")
-        // 三个键上下排、和前三排符号对齐，都贴右边，比符号格窄一点。
+        // 三个键上下排、和前三排符号对齐，都贴右边（和回车同一条右边线，外面只留键盘两侧的留白），比符号格窄一点。
+        val gutter = with(rule.density) { 12.dp.toPx() }
         val firstOfRows = listOf("，", "“”", "；").map { bounds("symbol-key:$it") }
         column.zip(firstOfRows).forEach { (key, row) ->
             assertEquals(row.top, key.top, 1f)
             assertEquals(row.height, key.height, 1f)
-            assertEquals(panel.right, key.right, 4f)
+            assertEquals(enter.right, key.right, 2f)
+            assertTrue("贴右边", panel.right - key.right in 0f..gutter)
             assertTrue("功能键比符号格窄", key.width < row.width)
         }
         // 每排 6 个符号都在功能列左边。
         val endOfRow = bounds("symbol-key:：")
         assertTrue(endOfRow.right <= column[0].left + 1f)
-        assertEquals(panel.right, enter.right, 4f)
+        assertTrue("回车贴右边", panel.right - enter.right in 0f..gutter)
         assertTrue("回车在空格下面", enter.top >= column[2].bottom - 1f)
 
         tap("symbol-enter")
