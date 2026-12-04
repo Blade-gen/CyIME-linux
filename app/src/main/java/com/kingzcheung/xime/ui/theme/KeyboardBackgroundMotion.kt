@@ -350,6 +350,30 @@ internal fun rememberSystemAllowsBackgroundMotion(listen: Boolean): Boolean {
     return allowed
 }
 
+/** 屏幕亮着没有（ACTION_SCREEN_ON/OFF）。只在动态背景开着时注册。 */
+@Composable
+private fun rememberScreenInteractive(): Boolean {
+    val context = LocalContext.current.applicationContext
+    var on by remember(context) { mutableStateOf(screenInteractive(context)) }
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) { on = intent?.action != Intent.ACTION_SCREEN_OFF }
+        }
+        val registered = runCatching {
+            ContextCompat.registerReceiver(context, receiver,
+                IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON) },
+                ContextCompat.RECEIVER_NOT_EXPORTED)
+        }.isSuccess
+        // 注册前后屏幕可能刚好变了：以系统当前的为准。
+        on = screenInteractive(context)
+        onDispose { if (registered) runCatching { context.unregisterReceiver(receiver) } }
+    }
+    return on
+}
+
+private fun screenInteractive(context: Context): Boolean =
+    runCatching { context.getSystemService(PowerManager::class.java)?.isInteractive != false }.getOrDefault(true)
+
 private fun systemAllowsMotion(context: Context): Boolean {
     val powerSave = runCatching { context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true }.getOrDefault(false)
     val animations = runCatching { ValueAnimator.areAnimatorsEnabled() }.getOrDefault(true)
@@ -374,8 +398,10 @@ internal fun rememberKeyboardBackgroundMotion(
     val motion = remember(settings.effect, settings.speed, slides, settings.slidePlacements) {
         KeyboardBackgroundMotion(settings.effect, settings.speed.shotMs, slides, settings.slidePlacements)
     }
-    LaunchedEffect(motion, running) {
-        if (!running) return@LaunchedEffect
+    // 熄屏时键盘窗口不走 onWindowHidden（[running] 还是 true），循环照转：平板实测熄屏每分钟主线程 4–5 秒 CPU（12-04）。
+    val screenOn = rememberScreenInteractive()
+    LaunchedEffect(motion, running, screenOn) {
+        if (!running || !screenOn) return@LaunchedEffect
         while (true) {
             snapshotFlow { motion.covered }.first { !it }
             var last = withFrameMillis { it }
