@@ -4,11 +4,14 @@
 #include "t9_joint_decoder.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <deque>
 #include <fstream>
 #include <sstream>
 #include <limits>
+#include <memory>
+#include <mutex>
 #include <tuple>
 #include <unordered_map>
 
@@ -59,29 +62,50 @@ struct DomainPair {
   double log_floor;
 };
 
-static const vector<DomainPair>* DomainPairsEndingAt(const string& input, size_t end) {
-  constexpr size_t kSuffix = 6;
-  if (end < kSuffix || end > input.size()) return nullptr;
-  static const auto index = [] {
-    std::unordered_map<string, vector<DomainPair>> rows;
-    std::ifstream file(T9ScriptOptions::T9ResolveOnce("cyime_word_pairs", ".tsv", "cyime_word_pairs"));
-    string line;
-    while (std::getline(file, line)) {
-      if (line.empty() || line.front() == '#') continue;
-      std::istringstream row(line);
-      DomainPair pair;
-      int joint, observations;
-      if (!(row >> pair.left >> pair.right >> joint >> observations >> pair.digits) ||
-          joint < 2 || joint > observations || pair.digits.size() < kSuffix ||
-          pair.digits.find_first_not_of("23456789") != string::npos) continue;
-      // Reserve only 1% for domain evidence, shrink small samples towards
-      // zero and never reduce a stronger general-language estimate.
-      pair.log_floor = std::log(0.01 * joint / (observations + 8.0));
-      rows[pair.digits.substr(pair.digits.size() - kSuffix)].push_back(std::move(pair));
-    }
-    return rows;
-  }();
-  const auto it = index.find(input.substr(end - kSuffix, kSuffix));
+constexpr size_t kDomainSuffix = 6;
+using DomainPairIndex = std::unordered_map<string, vector<DomainPair>>;
+
+// Read once per file and kept. A file that could not be opened (the first key came before the
+// data was in place) is tried again a few seconds later, instead of leaving the table empty for
+// the rest of the process.
+static std::shared_ptr<const DomainPairIndex> LoadDomainPairs() {
+  static std::mutex mutex;
+  static string loaded_path;
+  static std::shared_ptr<const DomainPairIndex> loaded;
+  static std::chrono::steady_clock::time_point retry_at;
+  const string path = T9ScriptOptions::T9ResolveOnce("cyime_word_pairs", ".tsv", "cyime_word_pairs");
+  const auto now = std::chrono::steady_clock::now();
+  std::lock_guard<std::mutex> lock(mutex);
+  if (path == loaded_path && (loaded || now < retry_at)) return loaded;
+  loaded_path = path;
+  loaded = nullptr;
+  std::ifstream file(path);
+  if (!file) {
+    retry_at = now + std::chrono::seconds(5);
+    return nullptr;
+  }
+  auto rows = std::make_shared<DomainPairIndex>();
+  string line;
+  while (std::getline(file, line)) {
+    if (line.empty() || line.front() == '#') continue;
+    std::istringstream row(line);
+    DomainPair pair;
+    int joint, observations;
+    if (!(row >> pair.left >> pair.right >> joint >> observations >> pair.digits) ||
+        joint < 2 || joint > observations || pair.digits.size() < kDomainSuffix ||
+        pair.digits.find_first_not_of("23456789") != string::npos) continue;
+    // Reserve only 1% for domain evidence, shrink small samples towards
+    // zero and never reduce a stronger general-language estimate.
+    pair.log_floor = std::log(0.01 * joint / (observations + 8.0));
+    (*rows)[pair.digits.substr(pair.digits.size() - kDomainSuffix)].push_back(std::move(pair));
+  }
+  loaded = std::move(rows);
+  return loaded;
+}
+
+static const vector<DomainPair>* DomainPairsEndingAt(const DomainPairIndex& index, const string& input, size_t end) {
+  if (end < kDomainSuffix || end > input.size()) return nullptr;
+  const auto it = index.find(input.substr(end - kDomainSuffix, kDomainSuffix));
   return it == index.end() ? nullptr : &it->second;
 }
 
@@ -758,10 +782,13 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
   constexpr size_t kCorrectedSentences = 3;
   const bool correction_quota = !correction_edges.empty();
   // Resolve the sparse set of matches once per input, outside the beam.
+  // Held for the whole decode: [domain] points into it.
+  std::shared_ptr<const DomainPairIndex> domain_index;
   vector<std::pair<size_t, const DomainPair*>> domain;
   if (o.t9_joint_ && total >= 6 && is_numeric_input(input)) {
-    for (size_t end = std::max<size_t>(6, stable + 1); end <= total; ++end) {
-      const auto* pairs = DomainPairsEndingAt(input, end);
+    domain_index = LoadDomainPairs();
+    for (size_t end = std::max<size_t>(6, stable + 1); domain_index && end <= total; ++end) {
+      const auto* pairs = DomainPairsEndingAt(*domain_index, input, end);
       if (!pairs || learned_whole.count(end)) continue;
       for (const auto& pair : *pairs) {
         const auto n = pair.digits.size();
