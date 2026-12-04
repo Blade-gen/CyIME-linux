@@ -563,9 +563,9 @@ object SettingsPreferences {
     const val KEY_CANDIDATE_PRESS_HIGHLIGHT = "candidate_press_highlight"
     /** 候选滑到头回弹展开（11-21 他：默认关，关着时候选栏和 1.15.101 完全一样）。 */
     const val KEY_CANDIDATE_SWIPE_EXPAND = "candidate_swipe_expand"
-    /** 左右滑展开候选的拉出距离门槛（dp），默认 28dp，范围 16–64dp，步进 4dp。 */
+    /** 左右滑展开候选的拉出距离门槛（dp），默认 48dp（和以前写死的一样，12-04 他：手机上现在这样挺好），范围 16–64dp，步进 4dp。 */
     const val KEY_CANDIDATE_PULL_THRESHOLD_DP = "candidate_pull_threshold_dp"
-    const val DEFAULT_CANDIDATE_PULL_THRESHOLD_DP = 28f
+    const val DEFAULT_CANDIDATE_PULL_THRESHOLD_DP = 48f
     const val MIN_CANDIDATE_PULL_THRESHOLD_DP = 16f
     const val MAX_CANDIDATE_PULL_THRESHOLD_DP = 64f
     /** 首选上拖选改局部（默认开，见 [isSentenceDragEdit]）。 */
