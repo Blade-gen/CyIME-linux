@@ -1027,6 +1027,11 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     
     private var sharedPrefsListener: android.content.SharedPreferences.OnSharedPreferenceChangeListener? = null
     private val clipboardBarObserver = ClipboardBarObserver(serviceScope, ::collectClipboardSuggestions)
+    /**
+     * 候选栏最近一次读到的剪贴板内容（文字、图片、验证码）。键盘收起时停了订阅，同一输入框再弹出时订阅会把当前值重放一遍：
+     * 内容和这份一样就不再把胶囊放回来（用户已经打过字或收起过它），收起期间复制了新的才显示。
+     */
+    private var clipboardBarSeen: Triple<List<com.kingzcheung.xime.clipboard.ClipboardItem>, Any?, String?>? = null
     
     internal val feedbackManager = FeedbackManager(this)
 
@@ -4454,6 +4459,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 candidateComments = emptyList(),
                 isShowingRecentClipboard = recentClipboardItemsState.value.isNotEmpty() || recentImage != null
             )
+            clipboardBarSeen = Triple(recentClipboardItemsState.value, recentImage, clipboardManager.verificationCode.value?.text)
         } catch (e: Exception) {
             FileLogger.e(TAG, "Failed to get recent clipboard items", e)
         }
@@ -4471,6 +4477,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             if (!canShowClipboardSuggestions(candidateState.value.isComposing,
                     candidateState.value.pendingEnglishText, inputCommands.hasPendingCommands)) return@collect
             val image = clipboardManager.images.preview.value?.takeIf { showCopied && it.timestamp >= (items.maxOfOrNull { item -> item.timestamp } ?: 0) }
+            val seen = Triple(items, image, clipboardManager.verificationCode.value?.text)
+            if (seen == clipboardBarSeen) return@collect
+            clipboardBarSeen = seen
             // combine 首次订阅会重放当前值，输入框初始化已经显示过同一条时不再清引擎。
             val state = candidateState.value
             if (state.isShowingRecentClipboard && recentClipboardItemsState.value == items &&
