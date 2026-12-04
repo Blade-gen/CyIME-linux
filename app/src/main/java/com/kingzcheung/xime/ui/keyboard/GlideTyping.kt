@@ -19,7 +19,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.kingzcheung.xime.glide.GlideTracker
 
+/** 26 键字母键的拖动留给了键盘层（滑行或键盘上手写，12-04 三选一）：键自己不做上下滑，角标改长按。 */
 internal val LocalLetterGlide = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/** 字母键的拖动走多远（键宽的倍数）才被键盘层接管；没走到抬手算点按。键盘上手写用 [KEYBOARD_HANDWRITING_CLAIM_KEYS]。 */
+internal val LocalLetterDragClaimKeys = androidx.compose.runtime.staticCompositionLocalOf { GlideTracker.MIN_SPAN_KEYS }
 
 /**
  * 滑行时手指走过的轨迹（键盘本地坐标），抬手即清空。

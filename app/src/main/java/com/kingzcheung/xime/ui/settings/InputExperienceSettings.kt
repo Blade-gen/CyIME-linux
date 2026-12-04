@@ -75,6 +75,10 @@ internal fun InputExperienceSettings(
             @Composable fun divider() { if (!first) HorizontalDivider(); first = false }
             if (InputExperiencePart.SYMBOLS in parts) {
             divider()
+            // 字母键上滑动做什么，三选一（用户 12-04「不能什么都加，加了就相互干涉」）：角标上下滑、滑行、键盘上手写
+            // 只能有一个拿字母键的拖动。存的还是原来的开关，见 LetterDragChoice。
+            LetterDragChoiceCards(settings) { settings = it; it.save(context) }
+            HorizontalDivider()
             // 分两组（用户 11-14）：上面管手势（滑不滑得出、长按做什么、方向），下面管键上画不画。
             // 「上下滑输入符号」关着时下面这些手势选项都没用，收起来：这时只剩三个开关。
             Row(Modifier.settingsSearchAnchor("上下滑输入符号", bleed = 16.dp, bleedVertical = 6.dp).fillMaxWidth(),
@@ -559,3 +563,46 @@ internal fun InputExperienceSettings(
 /** 0.3、0.25、1：去掉多余的 0。 */
 internal fun symbolLongPressLabel(seconds: Float): String =
     String.format(java.util.Locale.ROOT, "%.2f", normalizeSymbolLongPressSeconds(seconds)).trimEnd('0').trimEnd('.')
+
+/**
+ * 「字母键上滑动」三张卡（12-04）：角标符号 / 滑行输入 / 键盘上手写。卡上只写字，不画手势图（他两次否决操作图例）。
+ * 被「键盘面板滑动光标」锁住的那张置灰，下面写明谁锁的（[InputGestureLocks]，点名字跳过去）。
+ */
+@Composable
+internal fun LetterDragChoiceCards(settings: KeyboardInputPreferences, onChange: (KeyboardInputPreferences) -> Unit) {
+    val current = com.kingzcheung.xime.ui.keyboard.LetterDragChoice.of(settings)
+    Column(Modifier.settingsSearchAnchor("字母键上滑动", bleed = 16.dp, bleedVertical = 6.dp).testTag("letter-drag-choice"),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("字母键上滑动", style = MaterialTheme.typography.titleSmall)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.kingzcheung.xime.ui.keyboard.LetterDragChoice.entries.forEach { choice ->
+                val lock = com.kingzcheung.xime.ui.keyboard.LetterDragChoice.lockFor(settings, choice)
+                IllustratedChoiceCard(choice.label, current == choice,
+                    onClick = { onChange(choice.applyTo(settings)) },
+                    enabled = lock == null || current == choice,
+                    modifier = Modifier.weight(1f).height(96.dp).then(
+                        if (choice == com.kingzcheung.xime.ui.keyboard.LetterDragChoice.HANDWRITING)
+                            Modifier.settingsSearchAnchor("键盘上手写") else Modifier),
+                    tag = "letter-drag:${choice.name}", titleMaxLines = 2) {
+                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                        Text(when (choice) {
+                            com.kingzcheung.xime.ui.keyboard.LetterDragChoice.SYMBOLS -> "↑ ！\n↓ 1"
+                            com.kingzcheung.xime.ui.keyboard.LetterDragChoice.GLIDE -> "s→h→i"
+                            com.kingzcheung.xime.ui.keyboard.LetterDragChoice.HANDWRITING -> "写"
+                        }, fontSize = if (choice == com.kingzcheung.xime.ui.keyboard.LetterDragChoice.HANDWRITING) 24.sp else 14.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
+                }
+            }
+        }
+        Text(when (current) {
+            com.kingzcheung.xime.ui.keyboard.LetterDragChoice.SYMBOLS -> "上下滑输入角标，方式见下面「按键角标的符号和数字」。"
+            com.kingzcheung.xime.ui.keyboard.LetterDragChoice.GLIDE -> "划过字母输入整个词，开关在「键盘布局 › 滑行输入」；角标改为长按输入。"
+            com.kingzcheung.xime.ui.keyboard.LetterDragChoice.HANDWRITING ->
+                "中文 26 键上一笔划过一个半键宽就开始手写，停一下出字；点按照常打字母。角标改为长按输入。"
+        }, style = MaterialTheme.typography.bodySmall)
+        com.kingzcheung.xime.ui.keyboard.LetterDragChoice.entries.firstNotNullOfOrNull {
+            com.kingzcheung.xime.ui.keyboard.LetterDragChoice.lockFor(settings, it)
+        }?.let { SettingsLockNote("滑行和键盘上手写${it.message}") }
+    }
+}

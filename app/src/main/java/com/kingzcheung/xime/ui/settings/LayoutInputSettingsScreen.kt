@@ -262,7 +262,8 @@ internal fun LayoutInputSettingsContent(category: LayoutInputCategory, onBack: (
                     SettingsToggleItem(Icons.TwoTone.Gesture, "英文滑行",
                         "在英文 26 键上划过字母输入整个单词",
                         checked = settings.glideTyping, onCheckedChange = {
-                            settings = settings.copy(glideTyping = it); settings.save(context)
+                            // 三选一（12-04）：开滑行就关掉键盘上手写。
+                            settings = settings.copy(glideTyping = it, keyboardHandwriting = settings.keyboardHandwriting && !it); settings.save(context)
                         },
                         lockMessage = glideLock?.takeIf { !settings.glideTyping }?.message,
                         costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.GLIDE_TYPING)
@@ -270,7 +271,7 @@ internal fun LayoutInputSettingsContent(category: LayoutInputCategory, onBack: (
                     SettingsToggleItem(Icons.TwoTone.Gesture, "中文滑行",
                         "在全拼、双拼 26 键上划过拼音输入词语",
                         checked = settings.chineseGlideTyping, onCheckedChange = {
-                            settings = settings.copy(chineseGlideTyping = it); settings.save(context)
+                            settings = settings.copy(chineseGlideTyping = it, keyboardHandwriting = settings.keyboardHandwriting && !it); settings.save(context)
                         },
                         lockMessage = glideLock?.takeIf { !settings.chineseGlideTyping }?.message,
                         costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.CHINESE_GLIDE)

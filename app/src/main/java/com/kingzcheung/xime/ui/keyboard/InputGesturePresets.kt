@@ -32,6 +32,52 @@ enum class CornerInputChoice(val label: String) {
     }
 }
 
+/**
+ * 字母键上滑动做什么（用户 12-04「上下角标滑动输入符号、滑行输入、键盘手写三选一，不能什么都加，加了就相互干涉」）。
+ * 26 键字母键上的一次拖动只能给其中一个：角标上下滑、滑行、在键盘上手写。存的仍是原来的开关
+ * （英文/中文滑行 glide_typing_v2、glide_typing_chinese，键盘上手写 keyboard_handwriting），这里只换算和写回：
+ * - 角标符号：两个滑行和键盘上手写都关，字母键照「按键角标的符号和数字」那三张卡上下滑。
+ * - 滑行输入：键盘上手写关；两个滑行都关着时一起打开（只开着一个的照旧），角标改长按（原有规则）。
+ * - 键盘上手写：两个滑行关，角标改长按（同滑行，[InputGestureLocks]）。
+ * 九键滑行管的是九键，不在这三项里。整个键盘滑动移光标同样占拖动：开着它时滑行、键盘上手写都被锁（原有规则）。
+ */
+enum class LetterDragChoice(val label: String) {
+    SYMBOLS("角标符号"),
+    GLIDE("滑行输入"),
+    HANDWRITING("键盘上手写");
+
+    fun applyTo(settings: KeyboardInputPreferences): KeyboardInputPreferences = when (this) {
+        SYMBOLS -> settings.copy(glideTyping = false, chineseGlideTyping = false, keyboardHandwriting = false)
+        GLIDE -> settings.copy(keyboardHandwriting = false).let {
+            if (it.glideTyping || it.chineseGlideTyping) it else it.copy(glideTyping = true, chineseGlideTyping = true)
+        }
+        HANDWRITING -> settings.copy(glideTyping = false, chineseGlideTyping = false, keyboardHandwriting = true)
+    }
+
+    companion object {
+        /** 加这个选择以前（或备份恢复）滑行和键盘上手写都开着时，键盘上起作用的是滑行（[keyboardHandwritingActive]）。 */
+        fun of(settings: KeyboardInputPreferences): LetterDragChoice = when {
+            settings.glideTyping || settings.chineseGlideTyping -> GLIDE
+            settings.keyboardHandwriting -> HANDWRITING
+            else -> SYMBOLS
+        }
+
+        /** 这一项现在选不了的原因（整个键盘滑动移光标占着拖动）；角标符号总能选。 */
+        fun lockFor(settings: KeyboardInputPreferences, choice: LetterDragChoice): InputGestureLock? = when (choice) {
+            SYMBOLS -> null
+            GLIDE -> InputGestureLocks.lockFor(settings, InputGestureLock.Option.GLIDE_TYPING, true)
+            HANDWRITING -> InputGestureLocks.lockFor(settings, InputGestureLock.Option.KEYBOARD_HANDWRITING, true)
+        }
+    }
+}
+
+/**
+ * 键盘上手写真在起作用：开着，没有开 26 键滑行（滑行先占了拖动），也没有开整个键盘滑动移光标。
+ * 只在中文 26 键（全拼、双拼）上手写，见 KeyboardLayout。
+ */
+val KeyboardInputPreferences.keyboardHandwritingActive: Boolean
+    get() = keyboardHandwriting && !glideTyping && !chineseGlideTyping && cursorGesture != CursorGestureMode.KEYBOARD
+
 /** 键帽上的字母：原「字母键显示大写」「中文键盘字母显示大写」两个互锁开关。 */
 enum class KeyLabelCaseChoice(val label: String) {
     LOWER("小写"),
@@ -92,6 +138,8 @@ data class InputGestureLock(val option: Option, val lockedValue: Any, val by: St
         UPPERCASE_KEY_LABELS, CHINESE_UPPERCASE_KEY_LABELS,
         /** 九键空格上滑输入 0 ↔ 按住空格说话时上滑取消：都用空格往上滑。 */
         VOICE_SWIPE_CANCEL, T9_SPACE_UP_ZERO,
+        /** 键盘上手写 ↔ 整个键盘滑动移光标：都在字母上拖动。 */
+        KEYBOARD_HANDWRITING,
     }
 
     /** 设置页在被锁的那一项下面显示这句。 */
@@ -112,6 +160,8 @@ data class InputGestureLock(val option: Option, val lockedValue: Any, val by: St
 object InputGestureLocks {
     /** 九键滑行锁角标时写的名字；设置页据此只说九键的事（26 键字母键不受它影响，照自己的滑行开关）。 */
     const val T9_GLIDE_LOCK = "九键滑行"
+    /** 键盘上手写锁角标、键盘滑动光标时写的名字（12-04）。 */
+    const val KEYBOARD_HANDWRITING_LOCK = "键盘上手写"
     /** 锁定提示里写的两项设置名：「」里的名字点一下跳过去（见 SettingsJumps），改名时同步改设置页和搜索索引。 */
     const val T9_SPACE_UP_ZERO_LOCK = "九键与 14 键 › 空格上滑输入 0"
     const val VOICE_SWIPE_CANCEL_LOCK = "长按空格 › 上滑取消"
@@ -131,6 +181,9 @@ object InputGestureLocks {
         when {
             settings.glideTyping -> add(InputGestureLock(InputGestureLock.Option.SYMBOL_INPUT_MODE, SymbolInputMode.SWIPE_UP, "英文滑行"))
             settings.chineseGlideTyping -> add(InputGestureLock(InputGestureLock.Option.SYMBOL_INPUT_MODE, SymbolInputMode.SWIPE_UP, "中文滑行"))
+            // 键盘上手写同样把字母键的拖动都拿走（12-04 三选一）：角标改长按，和滑行一样。
+            settings.keyboardHandwritingActive ->
+                add(InputGestureLock(InputGestureLock.Option.SYMBOL_INPUT_MODE, SymbolInputMode.SWIPE_UP, KEYBOARD_HANDWRITING_LOCK))
             settings.t9GlideTyping && settings.cursorGesture != CursorGestureMode.KEYBOARD ->
                 add(InputGestureLock(InputGestureLock.Option.SYMBOL_INPUT_MODE, SymbolInputMode.SWIPE_UP, T9_GLIDE_LOCK))
         }
@@ -140,9 +193,12 @@ object InputGestureLocks {
             add(InputGestureLock(InputGestureLock.Option.CURSOR_GESTURE, CursorGestureMode.KEYBOARD, "中文滑行"))
         } else if (settings.t9GlideTyping) {
             add(InputGestureLock(InputGestureLock.Option.CURSOR_GESTURE, CursorGestureMode.KEYBOARD, "九键滑行"))
+        } else if (settings.keyboardHandwritingActive) {
+            add(InputGestureLock(InputGestureLock.Option.CURSOR_GESTURE, CursorGestureMode.KEYBOARD, KEYBOARD_HANDWRITING_LOCK))
         }
         if (settings.cursorGesture == CursorGestureMode.KEYBOARD) {
             add(InputGestureLock(InputGestureLock.Option.GLIDE_TYPING, true, "键盘面板滑动光标"))
+            add(InputGestureLock(InputGestureLock.Option.KEYBOARD_HANDWRITING, true, "键盘面板滑动光标"))
         }
         if (settings.doublePinyinSemicolonOnShift) {
             add(InputGestureLock(InputGestureLock.Option.SHIFT_SYLLABLE_SPLIT, true, "ing 放在 Shift 键上"))

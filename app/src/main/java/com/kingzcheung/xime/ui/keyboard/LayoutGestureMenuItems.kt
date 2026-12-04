@@ -58,5 +58,8 @@ internal fun ToolbarButton.flipGesture(context: Context, prefs: KeyboardInputPre
     }
     val edit = SettingsPreferences.getPrefsPublic(context).edit()
     gestureKeys(chinese, nine).forEach { edit.putBoolean(it, next) }
+    // 三选一（12-04）：26 键开滑行就关掉键盘上手写。
+    if (this == ToolbarButton.GLIDE && !nine && next)
+        edit.putBoolean(KeyboardInputPreferences.KEYBOARD_HANDWRITING_KEY, false)
     edit.apply()
 }

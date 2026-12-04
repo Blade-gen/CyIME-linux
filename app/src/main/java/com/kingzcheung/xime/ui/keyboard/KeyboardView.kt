@@ -1324,9 +1324,37 @@ fun KeyboardView(
             LaunchedEffect(isHandwritingPage, state.inputSessionId, state.inputProfile.language) {
                 clearHandwriting()
             }
-            val showHandwritingCandidates = isHandwritingPage && handwritingCandidates.isNotEmpty()
+            // 键盘上手写（12-04，和角标上下滑、滑行三选一）：中文键盘上开着、没在手写板上时，键盘层接笔画，
+            // 认出的字和手写板一样进 handwritingPending、候选栏。KeyboardLayout 再挡掉 14 键、注音等（见 LocalKeyboardInk）。
+            val keyboardInkOn = inputPreferences.keyboardHandwritingActive && !isHandwritingPage && !state.isAsciiMode &&
+                state.inputProfile.language == InputLanguage.CHINESE && underlyingPage is KeyboardPage.Main
+            // 认完以后的按键（[HandwritingInputSession.press] 先认完这一笔再交过来）：同手写板，空格上屏首选，删除删候选。
+            // 按键处理写在下面键盘那一段（要用到 fullScreenOnKeyPress），这里只留个位置；不是 State，改它不重组。
+            val keyboardInkKey = remember { arrayOfNulls<(String) -> Unit>(1) }
+            val keyboardInk = if (!keyboardInkOn) null else rememberKeyboardInk(
+                sessionKey = state.inputSessionId,
+                canStart = { !candidateState.value.isComposing },
+                inkColor = com.kingzcheung.xime.handwriting.rememberHandwritingInk(keyboardBgColor),
+                onNewCharacter = { handwritingPending.newInk() },
+                onRecognition = { segments ->
+                    handwritingPending.append(segments)
+                    refreshHandwritingCandidates()
+                },
+                onPreview = { segments ->
+                    handwritingPending.preview(segments)
+                    refreshHandwritingCandidates()
+                },
+                onKey = { key -> keyboardInkKey[0]?.invoke(key) },
+            )
+            // 没认出字（笔画太乱、模型没就绪）：清掉笔迹，字母键马上能打字，不卡在「接着写」的状态。
+            LaunchedEffect(keyboardInk) {
+                val session = keyboardInk?.session ?: return@LaunchedEffect
+                snapshotFlow { session.phase }.collect { if (it == HandwritingPhase.NO_RESULT) session.clear() }
+            }
+            val keyboardInkPending = keyboardInk != null && handwritingCandidates.isNotEmpty()
+            val showHandwritingCandidates = (isHandwritingPage || keyboardInkPending) && handwritingCandidates.isNotEmpty()
             // 中文手写候选的注释是读音（带声调），忘了读音的字写出来对一下；释义模式下也显示读音。
-            val handwritingChinese = isHandwritingPage && state.inputProfile.language == InputLanguage.CHINESE
+            val handwritingChinese = (isHandwritingPage || keyboardInkPending) && state.inputProfile.language == InputLanguage.CHINESE
             val wubiHints = handwritingChinese && inputPreferences.handwritingWubiHints &&
                 state.inputProfile.scheme in setOf(com.kingzcheung.xime.settings.InputScheme.WUBI,
                     com.kingzcheung.xime.settings.InputScheme.WUBI_PINYIN)
@@ -2419,8 +2447,29 @@ fun KeyboardView(
                                 else -> callbacks.onKeyPress(key, false)
                             }
                         }
+                        // 键盘上手写有笔迹或候选时的按键：有笔迹先认完再按（session.press），有候选时同手写板——
+                        // 空格上屏首选不多打空格，删除删最后一个候选，回车、字母、标点先上屏首选再按；Shift 照常。
+                        val onKeyboardInkKey: (String) -> Unit = { key ->
+                            when {
+                                handwritingPending.size == 0 -> fullScreenOnKeyPress(key)
+                                key == "delete" -> { handwritingPending.deleteLast(); refreshHandwritingCandidates() }
+                                key == "clear_all" || key == "clear_composition" -> clearHandwriting()
+                                key == "space" -> confirmHandwriting()
+                                key.startsWith("shift") -> fullScreenOnKeyPress(key)
+                                else -> { confirmHandwriting(); fullScreenOnKeyPress(key) }
+                            }
+                        }
+                        keyboardInkKey[0] = onKeyboardInkKey
+                        val inkAwareOnKeyPress: (String) -> Unit = { key ->
+                            val ink = keyboardInk
+                            when {
+                                ink == null -> fullScreenOnKeyPress(key)
+                                ink.session.hasInk && !key.startsWith("shift") -> ink.session.press(key)
+                                else -> onKeyboardInkKey(key)
+                            }
+                        }
                         val currentOnKeyPress = when (keyboardState) {
-                            is KeyboardLayoutState.Chinese,
+                            is KeyboardLayoutState.Chinese -> inkAwareOnKeyPress
                             is KeyboardLayoutState.English -> fullScreenOnKeyPress
                             is KeyboardLayoutState.Number -> numberOnKeyPress
                             is KeyboardLayoutState.CommonSymbol -> commonSymbolOnKeyPress
@@ -2432,6 +2481,7 @@ fun KeyboardView(
                             LocalSuppressCursorMove provides suppressCursorMove,
                             // 符号页收起时主键盘从「返回」那个位置扩开（键缝动效的切换扩散，用户 11-22）。
                             LocalKeyboardCoveredBySymbols provides symbolPageShown,
+                            LocalKeyboardInk provides keyboardInk,
                         ) {
                             // 辅助码的笔画 + 声调小键盘盖在键区上（AuxCodeController 开了「辅」且用小键盘时）。
                             val auxPad by remember(candidateState) {

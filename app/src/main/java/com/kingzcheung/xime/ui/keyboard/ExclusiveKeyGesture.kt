@@ -141,6 +141,8 @@ internal suspend fun PointerInputScope.detectExclusiveKeyGestures(
     reserveDragForGlide: Boolean = false,
     /** 拖动留给的是 26 键字母滑行（不是九键）：没成滑行时按字母滑行的接管距离判点按，见 [glideDriftIsTap]。 */
     letterGlide: Boolean = false,
+    /** 字母键上的拖动多远才被接管（键宽的倍数）：滑行 [com.kingzcheung.xime.glide.GlideTracker.MIN_SPAN_KEYS]，键盘上手写更远。 */
+    claimSpanKeys: Float = com.kingzcheung.xime.glide.GlideTracker.MIN_SPAN_KEYS,
     currentActions: () -> KeyGestureActions,
 ) = coroutineScope {
     val gestureScope = this
@@ -232,7 +234,7 @@ internal suspend fun PointerInputScope.detectExclusiveKeyGestures(
             // 滑行已经改跟后一根，这一根不会再变成滑行。
             if (!settled && !longPressed && !slid && !crossedSwipeThreshold && verticalDrag == null && !flickClaimed &&
                 if (reserveDragForGlide && moved) glideDriftIsTap(down.position, Offset(lastX, lastY), size.width.toFloat(),
-                    size.height.toFloat(), viewConfiguration.touchSlop, letterGlide)
+                    size.height.toFloat(), viewConfiguration.touchSlop, letterGlide, claimSpanKeys)
                 else actions.freeDirection || abs(lastX - down.position.x) < horizontalCancelThreshold) {
                 settled = true
                 outcome = Outcome.TAP_EARLY
@@ -351,7 +353,7 @@ internal suspend fun PointerInputScope.detectExclusiveKeyGestures(
                         right -> { actions.onRight?.invoke(); Outcome.SWIPE }
                         reserveDragForGlide && moved ->
                             if (glideDriftIsTap(down.position, change.position, size.width.toFloat(), size.height.toFloat(),
-                                    viewConfiguration.touchSlop, letterGlide)) { KeyLatencyProbe.tap(latencyPress, actions.onTap); tap } else Outcome.NONE_DRIFT
+                                    viewConfiguration.touchSlop, letterGlide, claimSpanKeys)) { KeyLatencyProbe.tap(latencyPress, actions.onTap); tap } else Outcome.NONE_DRIFT
                         !crossedSwipeThreshold && (actions.freeDirection || abs(dx) < horizontalCancelThreshold) -> { KeyLatencyProbe.tap(latencyPress, actions.onTap); tap }
                         // 没出字：滑过了阈值（那个方向没有动作），或者横着拖出了取消的距离。
                         crossedSwipeThreshold -> Outcome.NONE_BLOCKED
@@ -426,11 +428,12 @@ internal fun longPressIndexByKeyWidth(dx: Float, keyWidth: Float, count: Int): I
  * 都不是（拖到左栏、功能键或拖远了又没成滑行）就不出字，和以前滑出键外取消一样。
  */
 internal fun glideDriftIsTap(down: Offset, up: Offset, keyWidth: Float, keyHeight: Float, slop: Float,
-                             letterGlide: Boolean = false): Boolean {
+                             letterGlide: Boolean = false,
+                             claimSpanKeys: Float = com.kingzcheung.xime.glide.GlideTracker.MIN_SPAN_KEYS): Boolean {
     val inside = up.x >= -slop && up.x <= keyWidth + slop && up.y >= -slop && up.y <= keyHeight + slop
     val drift = up - down
     val belowLetterClaim = letterGlide && keyWidth > 0f && keyHeight > 0f &&
-        kotlin.math.hypot(drift.x / keyWidth, drift.y / keyHeight) < com.kingzcheung.xime.glide.GlideTracker.MIN_SPAN_KEYS
+        kotlin.math.hypot(drift.x / keyWidth, drift.y / keyHeight) < claimSpanKeys
     return inside || belowLetterClaim || drift.getDistance() < minOf(keyWidth, keyHeight) * DigitStroke.CLAIM_KEY_FRACTION
 }
 
