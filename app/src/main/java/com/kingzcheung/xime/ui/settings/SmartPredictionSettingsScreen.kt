@@ -257,6 +257,8 @@ internal fun PredictionSwitches(chineseEnabled: Boolean, loading: Boolean, onChi
             checked = chineseEnabled,
             onCheckedChange = onChineseChange,
             costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.PREDICTION,
+            // 模型加载中不能再拨：加载在后台线程里取消不掉，这时关掉，加载跑完模型又装回去，开关显示关、联想实际还开着。
+            enabled = !loading,
         )
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         HorizontalDivider()
