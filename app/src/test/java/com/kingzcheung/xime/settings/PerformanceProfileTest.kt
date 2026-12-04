@@ -59,9 +59,21 @@ class PerformanceProfileTest {
         listOf(device, device.copy(totalMemoryBytes = 6 * gib), device.copy(totalMemoryBytes = 3 * gib)).forEach {
             val preset = PerformanceProfile.presets.getValue(PerformanceTiers.classify(it))
             val effects = com.kingzcheung.xime.runtime.adaptation.DeviceKeyEffectDefaults.choose(it)
+            assertEquals(it.toString(), preset.keyHighlight, effects.highlight)
             assertEquals(it.toString(), preset.keyAnimation, effects.animation)
             assertEquals(it.toString(), preset.keyGlow, effects.glow)
         }
+    }
+
+    @Test fun feedbackTiersAndIndependentHighlightAreDistinguishable() {
+        val low = PerformanceProfile.presets.getValue(PerformanceTier.LOW)
+        val medium = PerformanceProfile.presets.getValue(PerformanceTier.MEDIUM)
+        val high = PerformanceProfile.presets.getValue(PerformanceTier.HIGH)
+        assertFalse(low.keyHighlight || low.keyAnimation || low.keyGlow)
+        assertTrue(medium.keyHighlight && !medium.keyAnimation && !medium.keyGlow)
+        assertTrue(high.keyHighlight && high.keyAnimation && high.keyGlow)
+        assertNull(PerformanceProfile.matching(low.copy(keyHighlight = true)))
+        assertNull(PerformanceProfile.matching(medium.copy(keyHighlight = false)))
     }
 
     @Test fun scoreRunsFromLowToFullAndTiersSitInOrder() {
@@ -69,7 +81,7 @@ class PerformanceProfileTest {
         val medium = PerformanceProfile.presets.getValue(PerformanceTier.MEDIUM)
         val high = PerformanceProfile.presets.getValue(PerformanceTier.HIGH)
         assertEquals(0, PerformanceProfile.score(low))
-        assertEquals(45, PerformanceProfile.score(medium))
+        assertEquals(30, PerformanceProfile.score(medium))
         assertEquals(88, PerformanceProfile.score(high))
         assertEquals(100, PerformanceProfile.score(PerformanceSettings(true, true, 0, 0)))
     }
@@ -103,11 +115,11 @@ class PerformanceProfileTest {
         PerformanceTier.entries.forEach { assertEquals(it, PerformanceProfile.matching(PerformanceProfile.applied(everything, it))) }
     }
 
-    @Test fun onlyTheLowTierTurnsTheKeyGapLightOff() {
-        // 键缝动效默认关，档位只关不开：低配关掉，中配、高配照原样，哪一档都不会替用户打开。
+    @Test fun instantAndOffTiersTurnTheKeyGapLightOff() {
+        // 键缝动效默认关，档位只关不开：中低配关掉，高配照原样，哪一档都不会替用户打开。
         val lit = PerformanceSettings(true, true, 0, 0, keyGapLight = true)
         assertFalse(PerformanceProfile.applied(lit, PerformanceTier.LOW).keyGapLight)
-        assertTrue(PerformanceProfile.applied(lit, PerformanceTier.MEDIUM).keyGapLight)
+        assertFalse(PerformanceProfile.applied(lit, PerformanceTier.MEDIUM).keyGapLight)
         assertTrue(PerformanceProfile.applied(lit, PerformanceTier.HIGH).keyGapLight)
         PerformanceTier.entries.forEach {
             assertFalse(PerformanceProfile.applied(lit.copy(keyGapLight = false), it).keyGapLight)
@@ -115,7 +127,6 @@ class PerformanceProfileTest {
         }
         // 低配档上自己把它打开了，就不再是低配。
         assertNull(PerformanceProfile.matching(PerformanceProfile.presets.getValue(PerformanceTier.LOW).copy(keyGapLight = true)))
-        assertEquals(PerformanceTier.MEDIUM,
-            PerformanceProfile.matching(PerformanceProfile.presets.getValue(PerformanceTier.MEDIUM).copy(keyGapLight = true)))
+        assertNull(PerformanceProfile.matching(PerformanceProfile.presets.getValue(PerformanceTier.MEDIUM).copy(keyGapLight = true)))
     }
 }

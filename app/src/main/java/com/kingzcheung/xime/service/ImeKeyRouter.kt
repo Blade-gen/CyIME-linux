@@ -46,6 +46,10 @@ internal fun isUnicodeCodeInput(input: String) =
 /** 打了数字的 Unicode 码（U2、U26a）：只打字母的 Uber、Ubad 不算，照旧是英文。 */
 internal fun isUnicodeCodeWithDigit(input: String) = isUnicodeCodeInput(input) && input.any { it in '0'..'9' }
 
+/** 首键要等抬手时读取光标前的上文。空编码时先算的结果会被 processQueuedLetterKeyAndGetResult 撤销。 */
+internal fun CandidateState.canSpeculateLetterKey(): Boolean =
+    inputText.isNotEmpty() && inputText[0] != 'U' && pendingEnglishText.isEmpty() && !hasPrevPage && candidateFocus == null
+
 internal class ImeKeyRouter(private val service: XimeInputMethodService) {
     // Tag only the queued keys from one glide; ordinary typing still publishes every result.
     private var submittingGlide = false
@@ -1538,10 +1542,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         if (service.keyboardViewModel.shiftMode.value.isShifted) return
         if (service.keyboardViewModel.keyboardState.value !is KeyboardLayoutState.Chinese) return
         if (service.keyboardCallbacks?.onPreeditKeyInput != null) return
-        val candidates = service.candidateState.value
-        // 候选翻过页、九键式候选焦点、英文待上屏、Unicode 码、光标在拼音中间：撤回去对不上当时的样子，不先算。
-        if (candidates.pendingEnglishText.isNotEmpty() || candidates.hasPrevPage || candidates.candidateFocus != null ||
-            candidates.inputText.firstOrNull() == 'U' || service.hasInlinePinyinCaretInside()) return
+        if (!service.candidateState.value.canSpeculateLetterKey() || service.hasInlinePinyinCaretInside()) return
         val admission = service.inputReadiness.ticket() ?: return
         val schemaId = state.currentSchemaId
         val geometry = letterNeighbors

@@ -1910,7 +1910,8 @@ internal fun ShiftCapsKeyButton(
     tapKey: String? = null,
     tapLabel: String? = null,
 ) {
-    var isPressed by remember { mutableStateOf(false) }
+    var keyDown by remember { mutableStateOf(false) }
+    val isPressed = LocalKeyboardInputPreferences.current.keyHighlightEnabled && keyDown
     val density = LocalDensity.current
     val targets = LocalShiftSlideTargets.current
     val dragSpace = LocalKeyDragSpace.current
@@ -1982,7 +1983,7 @@ internal fun ShiftCapsKeyButton(
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     down.consume()
-                    isPressed = true
+                    keyDown = true
                     suppressCursorMove.value = true
                     currentPress?.invoke("shift")
                     // Typing consumed the previous one-shot Shift; it cannot start a double tap.
@@ -2033,7 +2034,7 @@ internal fun ShiftCapsKeyButton(
                     } finally {
                         val used = holding && viewModel.endShiftHold()
                         targets?.finish()
-                        isPressed = false
+                        keyDown = false
                         suppressCursorMove.value = false
                         currentRelease?.invoke()
                         if (tapOutput != null) {
@@ -2067,7 +2068,8 @@ internal fun ShiftCapsKeyButton(
             .padding(scaledKeyVisualPadding())
             // 键缝动效：Shift 自己按下不画线，只登记位置，大写出现时从它扩开。
             .then(keyGapLightSource(GapLightKind.NONE, caseAnchor = true))
-            .then(if (liquidCap) Modifier.liquidGlassCap(shadowModifier.clip(keyClipShape).background(colors.background), keyCornerRadius)
+            .then(if (liquidCap) Modifier.liquidGlassCap(shadowModifier.clip(keyClipShape).background(colors.background),
+                keyCornerRadius, LocalKeyboardInputPreferences.current.keyHighlightEnabled)
                 else (if (honeycombEdge != null) Modifier.honeycombCap() else shadowModifier)
                     .clip(keyClipShape)
                     .background(colors.background).visualMaterial(VisualStyles.current, keyCornerRadius, com.kingzcheung.xime.ui.theme.MaterialLevel.RAISED)),

@@ -163,6 +163,7 @@ class DeviceModelDefaultsTest {
             val profile = DeviceModelProfiles.choose(hardware)
             DeviceDefaults.initialize(context) { hardware }
             val effects = DeviceKeyEffectDefaults.choose(hardware)
+            assertEquals(effects.highlight, stores.values()[KeyEffectPreferences.HIGHLIGHT])
             assertEquals(effects.glow, stores.values()[KeyEffectPreferences.GLOW])
             assertEquals(effects.animation, stores.values()[KeyEffectPreferences.ANIMATION])
             assertEquals(profile.voiceModel, AsrModelManager(context).getSelectedModelId())
@@ -202,6 +203,7 @@ class DeviceModelDefaultsTest {
             DeviceDefaults.initialize(stores.context) { error("old installation must not re-probe") }
             val prefs = SettingsPreferences.getPrefsPublic(stores.context)
             assertEquals(glow, KeyEffectPreferences.glowEnabled(prefs))
+            assertTrue(KeyEffectPreferences.highlightEnabled(prefs))
             assertEquals(glow, KeyEffectPreferences.animationEnabled(prefs))
             KeyEffectPreferences.setAnimationEnabled(prefs, !glow)
             DeviceDefaults.initialize(stores.context) { error("manual selection must be preserved") }

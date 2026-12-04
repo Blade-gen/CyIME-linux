@@ -3,15 +3,19 @@
 Usage: python tools/ime_lab/key_latency_report.py <logcat.txt> [--json out.json]
 Lines are produced only when `adb shell setprop log.tag.CyIMELatency DEBUG` is set.
 Groups by layout and composition length: short = 1-3, mid = 4-7, long = 8+.
-All values are microseconds in the log; the report prints milliseconds.
+Durations are microseconds in the log; the report prints milliseconds. at/downAt are ms.
+total starts at the settling event, downTotal at this key's own down, submitTotal at submission.
+Only trigger=up measures the key's own release. Early settlement and handover share the
+settling event with another key. Older logs cannot recover a missing pointer transition.
 """
 import argparse
+from collections import Counter
 import json
 import re
 import sys
 
 STAGES = ["dispatch", "main", "queue", "bg", "engine", "bgcpu", "handoff", "apply",
-          "vsyncwait", "recompose", "layoutdraw", "render", "gpu", "total"]
+          "vsyncwait", "recompose", "layoutdraw", "render", "gpu", "total", "downTotal", "submitTotal"]
 # Counts, not microseconds: page faults on the input thread during the background stage.
 FAULTS = ["minflt", "majflt"]
 LINE = re.compile(r"CyIMELatency.*?(layout=\S+.*)$")
@@ -27,7 +31,8 @@ def percentile(values, p):
     return ordered[index]
 
 
-def parse(path):
+def parse(path, *, include_unknown=False):
+    # Legacy cost benchmarks consume total unconditionally. Never give them -1 as a fast key.
     rows = []
     with open(path, encoding="utf-8", errors="replace") as source:
         for raw in source:
@@ -36,6 +41,10 @@ def parse(path):
                 continue
             fields = dict(part.split("=", 1) for part in match.group(1).split() if "=" in part)
             row = {"layout": fields["layout"], "len": int(fields["len"]), "trigger": fields.get("trigger", "")}
+            if row["trigger"] == "unknown" and not include_unknown:
+                continue
+            if "downAt" in fields:
+                row["downAt"] = int(fields["downAt"])
             for stage in STAGES + FAULTS:
                 if stage in fields:
                     row[stage] = int(fields[stage])
@@ -54,10 +63,18 @@ def summarize(rows):
     for key in sorted(groups):
         members = groups[key]
         stats = {"n": len(members)}
+        if any("downAt" in m for m in members):
+            stats["triggers"] = dict(Counter(m["trigger"] for m in members))
+            released = [m["total"] for m in members if m["trigger"] == "up" and m.get("total", -1) >= 0]
+            if released:
+                stats["releaseTotal"] = {"n": len(released), "p50": percentile(released, 50) / 1000,
+                                         "p95": percentile(released, 95) / 1000}
         for stage in STAGES:
             values = [m[stage] for m in members if stage in m and m[stage] >= 0]
             if values:
                 stats[stage] = {"p50": percentile(values, 50) / 1000, "p95": percentile(values, 95) / 1000}
+                if len(values) != len(members):
+                    stats[stage]["n"] = len(values)
         for name in FAULTS:
             values = [m[name] for m in members if m.get(name, -1) >= 0]
             if values:
@@ -122,7 +139,7 @@ def main():
                   or not args.rounds or args.rounds < 1 or not args.max_key_ms or args.max_key_ms < 1 or args.interval < 1):
         parser.error("smoke requires --smoke-words, --layout and positive --rounds and --max-key-ms")
     try:
-        rows = parse(args.log)
+        rows = parse(args.log, include_unknown=True)
     except (OSError, ValueError, KeyError) as error:
         parser.error(f"cannot read latency capture: {error}")
     if not rows:
@@ -130,7 +147,8 @@ def main():
             parser.error("no CyIMELatency key samples in smoke capture")
         sys.exit("no CyIMELatency lines")
     summary = summarize(rows)
-    stamps = sorted(r["at"] for r in rows if r["at"])
+    stamp_key = "downAt" if all("downAt" in r for r in rows) else "at"
+    stamps = sorted(r[stamp_key] for r in rows if r[stamp_key])
     gaps = [b - a for a, b in zip(stamps, stamps[1:]) if 0 < b - a < 1000]
     inflight = [r["inflight"] for r in rows]
     print("group".ljust(16) + "n".rjust(5) + "".join(s.rjust(14) for s in STAGES))
@@ -139,6 +157,10 @@ def main():
         print(group.ljust(16) + str(stats["n"]).rjust(5) + cells)
     print(f"rows={len(rows)} last_dropped={rows[-1]['dropped']} (p50/p95 ms)")
     for group, stats in summary.items():
+        if "triggers" in stats:
+            release = stats.get("releaseTotal")
+            timing = f"{release['p50']:.1f}/{release['p95']:.1f} ms n={release['n']}" if release else "n=0"
+            print(f"{group}: triggers={stats['triggers']} own release to frame p50/p95={timing}")
         if "majflt" in stats:
             print(f"{group}: minflt p50/p95/max={stats['minflt']['p50']}/{stats['minflt']['p95']}/{stats['minflt']['max']} "
                   f"majflt p50/p95/max={stats['majflt']['p50']}/{stats['majflt']['p95']}/{stats['majflt']['max']}")
@@ -146,7 +168,7 @@ def main():
     if slow:
         print(f"bg>=50ms keys={slow}: mostly waiting (bgcpu < half of bg)={waited}, with major page faults={faulted}")
     if gaps:
-        print(f"key interval p50={percentile(gaps, 50)} ms p5={percentile(gaps, 5)} ms; "
+        print(f"key interval ({stamp_key}) p50={percentile(gaps, 50)} ms p5={percentile(gaps, 5)} ms; "
               f"keys already in flight at fire p50={percentile(inflight, 50)} p95={percentile(inflight, 95)}")
     if args.json:
         with open(args.json, "w", encoding="utf-8") as out:

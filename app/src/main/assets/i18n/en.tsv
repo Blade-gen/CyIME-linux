@@ -2065,6 +2065,25 @@ a b c  A B C  拼音	=
 按键振动振幅	Key vibration strength
 长按振动振幅	Hold vibration strength
 按键视觉效果	Key visual effects
+按键反馈	Key press feedback
+按下亮起	Highlight on press
+按下变色，松手立即恢复。	Change the key color while held and restore it immediately on release.
+键面保持原样，声音、振动和气泡不变。	Keep keycaps unchanged. Sound, vibration and popups keep their settings.
+仅亮灭	Highlight only
+按下亮起，松手即灭，无缩放和渐变。	Highlight while held, with no scaling or fade.
+炫光	Glow
+键帽回弹，光效逐渐淡出。	Keycaps bounce back as the glow fades.
+按住发光，松手后逐渐淡出。	Glow while held and fade on release.
+可单独调整各项，点按下方按键预览。	Adjust each effect separately. Tap the keys below to preview.
+按下亮起，开启回弹和炫光	Highlight, bounce and glow
+按键只亮灭，关闭液态玻璃	Highlight only, with liquid glass off
+关闭按键亮灭、动效和气泡	Key highlights, animations and popups off
+语音空闲 1 分钟后全部释放	Unload all speech models after 1 minute idle
+语音空闲 30 分钟后全部释放	Unload all speech models after 30 minutes idle
+语音空闲 5 分钟释放校正模型，30 分钟全部释放	Unload speech correction after 5 minutes idle and all speech models after 30 minutes
+语音主模型常驻，空闲 30 分钟释放校正模型	Keep the main speech model loaded and unload correction after 30 minutes idle
+语音主模型常驻	Keep the main speech model loaded
+总开销（含语音常驻估算）：{0}	Total cost (including estimated resident speech memory): {0}
 点按时键帽缩放回弹。	Keycaps shrink and bounce back when tapped.
 点按下方按键预览	Tap the keys below to preview
 样式	Style

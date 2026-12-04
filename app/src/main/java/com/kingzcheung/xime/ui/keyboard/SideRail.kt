@@ -99,7 +99,8 @@ internal fun SideRailEditItem(target: SideSymbolTarget, textColor: Color, backgr
     onPress: (() -> Unit)?, onOpen: (Context) -> Unit = { openSideSymbolEditor(it, target) },
     modifier: Modifier = Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var pressed by remember { mutableStateOf(false) }
+    var keyDown by remember { mutableStateOf(false) }
+    val pressed = LocalKeyboardInputPreferences.current.keyHighlightEnabled && keyDown
     val currentOnPress by rememberUpdatedState(onPress)
     // 和字母键一样松手也给「按键抬起震动」（用户 11-23：九键抬起震动无效）。
     val currentOnRelease by rememberUpdatedState(keyReleaseOrShared(null, onPress != null))
@@ -109,10 +110,10 @@ internal fun SideRailEditItem(target: SideSymbolTarget, textColor: Color, backgr
             legacyStateColor = backgroundColor.copy(alpha = 0.7f), pressed = true) else Color.Transparent)
         .pointerInput(target) {
             detectTapGestures(onPress = {
-                pressed = true
+                keyDown = true
                 currentOnPress?.invoke()
                 tryAwaitRelease()
-                pressed = false
+                keyDown = false
                 currentOnRelease?.invoke()
             }, onTap = { onOpen(context) })
         }, contentAlignment = Alignment.Center) {

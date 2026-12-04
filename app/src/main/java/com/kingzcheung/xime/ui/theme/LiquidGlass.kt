@@ -101,13 +101,13 @@ internal object LiquidGlass {
 /**
  * 替代按键上的视觉样式材质：[cap] 是按键原来的键帽（裁剪 + 底色），亮边画在底色上面、文字下面。
  */
-internal fun Modifier.liquidGlassCap(cap: Modifier, radius: Dp): Modifier = composed {
+internal fun Modifier.liquidGlassCap(cap: Modifier, radius: Dp, highlight: Boolean = true): Modifier = composed {
     val colors = MaterialTheme.colorScheme
     val palette = LocalMaterialPalette.current ?: MaterialPalette(colors.surface, colors.primary)
     val dark = palette.surface.luminance() < .5f
     val strength = LiquidGlass.strength(androidx.compose.ui.platform.LocalContext.current)
-    val held = remember { mutableStateOf(false) }
-    val observed = pointerInput(Unit) {
+    val held = remember(highlight) { mutableStateOf(false) }
+    val observed = if (!highlight) this else pointerInput(Unit) {
         awaitEachGesture {
             // 只旁观，不消费：不影响点击、滑动和长按。
             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)

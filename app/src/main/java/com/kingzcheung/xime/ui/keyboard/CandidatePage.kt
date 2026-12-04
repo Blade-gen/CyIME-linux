@@ -623,7 +623,8 @@ private fun CandidatePageItem(
     }
 
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
+    val keyDown by interactionSource.collectIsPressedAsState()
+    val isPressed = LocalKeyboardInputPreferences.current.keyHighlightEnabled && keyDown
     val currentLongClick by rememberUpdatedState(onLongClick)
 
     Box(
@@ -832,7 +833,8 @@ private fun CandidateRailSymbolKey(
         bottomEnd = if (isLast) cornerRadius else 0.dp
     )
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
+    val keyDown by interactionSource.collectIsPressedAsState()
+    val isPressed = LocalKeyboardInputPreferences.current.keyHighlightEnabled && keyDown
     val pillColor = if (accentColor == Color.Unspecified) textColor else accentColor
 
     Box(
@@ -892,7 +894,8 @@ private fun RailKey(
     content: @Composable BoxScope.() -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
+    val keyDown by interactionSource.collectIsPressedAsState()
+    val isPressed = LocalKeyboardInputPreferences.current.keyHighlightEnabled && keyDown
     Box(
         modifier = modifier.then(gamepadTarget(GamepadTargetKind.KEY))
             .fillMaxWidth()

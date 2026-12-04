@@ -1,5 +1,7 @@
 package com.kingzcheung.xime.ui.settings
 
+import com.kingzcheung.xime.runtime.adaptation.PerformanceTier
+import com.kingzcheung.xime.runtime.adaptation.KeyEffectDefaults
 import com.kingzcheung.xime.settings.KeysConfigHelper
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
@@ -346,7 +348,8 @@ fun KeyEffectSettingsContent(
             item {
                 KeyVisualEffectSettings(uiState.keyGlowEnabled, uiState.keyAnimationEnabled,
                     viewModel::setKeyGlowEnabled, viewModel::setKeyAnimationEnabled,
-                    uiState.gapLight, viewModel::setGapLightEnabled, viewModel::setGapLight)
+                    uiState.gapLight, viewModel::setGapLightEnabled, viewModel::setGapLight,
+                    uiState.keyHighlightEnabled, viewModel::setKeyHighlightEnabled, viewModel::setVisualPreset)
             }
         }
     }
@@ -359,25 +362,41 @@ internal fun KeyVisualEffectSettings(
     gapLight: com.kingzcheung.xime.settings.KeyGapLightConfig = com.kingzcheung.xime.settings.KeyGapLightConfig(),
     onGapLightChange: (Boolean) -> Unit = {},
     onGapLightConfigChange: (com.kingzcheung.xime.settings.KeyGapLightConfig) -> Unit = {},
+    highlightEnabled: Boolean = true,
+    onHighlightChange: (Boolean) -> Unit = {},
+    onPreset: ((PerformanceTier) -> Unit)? = null,
 ) {
+    if (onPreset != null) {
+        SettingsSection(title = "按键反馈") {
+            fun selected(tier: PerformanceTier) = !gapLight.enabled &&
+                KeyEffectDefaults.forTier(tier) == KeyEffectDefaults(animationEnabled, glowEnabled, highlightEnabled)
+            TierRow("关闭", "键面保持原样，声音、振动和气泡不变。", selected(PerformanceTier.LOW)) { onPreset(PerformanceTier.LOW) }
+            SettingsRowDivider()
+            TierRow("仅亮灭", "按下亮起，松手即灭，无缩放和渐变。", selected(PerformanceTier.MEDIUM)) { onPreset(PerformanceTier.MEDIUM) }
+            SettingsRowDivider()
+            TierRow("炫光", "键帽回弹，光效逐渐淡出。", selected(PerformanceTier.HIGH)) { onPreset(PerformanceTier.HIGH) }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
     SettingsSection(title = "按键视觉效果", content = {
         Column(Modifier.padding(16.dp)) {
+            KeyVisualEffectToggle("按下亮起", "按下变色，松手立即恢复。", highlightEnabled, onHighlightChange)
+            Spacer(Modifier.height(12.dp))
             KeyVisualEffectToggle("按键动效", "点按时键帽缩放回弹。",
                 animationEnabled, onAnimationChange, com.kingzcheung.xime.settings.PerformanceCosts.Item.KEY_ANIMATION)
             Spacer(Modifier.height(12.dp))
-            KeyVisualEffectToggle("键内炫光", "点按时键上闪一下光。",
+            KeyVisualEffectToggle("键内炫光", "按住发光，松手后逐渐淡出。",
                 glowEnabled, onGlowChange, com.kingzcheung.xime.settings.PerformanceCosts.Item.KEY_GLOW)
             Spacer(Modifier.height(12.dp))
             KeyVisualEffectToggle("键缝动效", "点按时光沿键缝扩散",
                 gapLight.enabled, onGapLightChange, com.kingzcheung.xime.settings.PerformanceCosts.Item.KEY_GAP_LIGHT)
             if (gapLight.enabled) KeyGapLightDetailSettings(gapLight, onGapLightConfigChange)
             Spacer(Modifier.height(12.dp))
-            Text("默认按本机性能推荐。",
+            Text("可单独调整各项，点按下方按键预览。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(12.dp))
-            Text("点按下方按键预览", style = MaterialTheme.typography.labelMedium)
+            Spacer(Modifier.height(8.dp))
             val preview = rememberKeyboardInputPreferences().copy(
-                keyGlowEnabled = glowEnabled, keyAnimationEnabled = animationEnabled, gapLight = gapLight)
+                keyHighlightEnabled = highlightEnabled, keyGlowEnabled = glowEnabled, keyAnimationEnabled = animationEnabled, gapLight = gapLight)
             CompositionLocalProvider(LocalKeyboardInputPreferences provides preview,
                 LocalKeyCornerRadius provides KeysConfigHelper.getKeyboardKeyConfig().cornerRadius.dp) {
                 // 预览也带键缝光层：和键盘上一样画在键帽底下，从这四个键的键缝里露出来。
@@ -402,14 +421,14 @@ internal fun KeyVisualEffectSettings(
 
 @Composable
 private fun KeyVisualEffectToggle(title: String, description: String, enabled: Boolean, onChange: (Boolean) -> Unit,
-    costItem: com.kingzcheung.xime.settings.PerformanceCosts.Item) {
+    costItem: com.kingzcheung.xime.settings.PerformanceCosts.Item? = null) {
     Row(Modifier.settingsSearchAnchor(title, bleed = 16.dp).fillMaxWidth().heightIn(min = 48.dp)
         .toggleable(value = enabled, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            PerformanceCostNote(costItem)
+            if (costItem != null) PerformanceCostNote(costItem)
         }
         Switch(checked = enabled, onCheckedChange = null)
     }

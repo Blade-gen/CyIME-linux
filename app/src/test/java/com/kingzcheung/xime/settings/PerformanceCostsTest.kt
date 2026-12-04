@@ -336,7 +336,7 @@ class PerformanceCostsTest {
         // 低配关总开关：各种动效的开销一起不算，别的开关照旧。
         assertEquals(setOf("neighbor_correction"), PerformanceCosts.projected(on, low))
         val medium = PerformanceProfile.applied(current, com.kingzcheung.xime.runtime.adaptation.PerformanceTier.MEDIUM)
-        assertEquals(on + "key_animation", PerformanceCosts.projected(on, medium))
+        assertEquals(setOf("neighbor_correction"), PerformanceCosts.projected(on, medium))
     }
 
     @Test fun loadCountsVoiceNineKeyModelAndScoresAgainstEverythingOn() {

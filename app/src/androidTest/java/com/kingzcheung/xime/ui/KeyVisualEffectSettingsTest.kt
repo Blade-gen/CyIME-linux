@@ -45,7 +45,7 @@ class KeyVisualEffectSettingsTest {
             rule.runOnIdle { assertTrue(motion); assertTrue(glow) }
             animation.performScrollTo().performClick()
             rule.runOnIdle { assertFalse(motion); assertTrue(glow) }
-            for (label in listOf("按键动效", "键内炫光", "点按时键帽缩放回弹，可单独开启。", "点按时显示半秒渐变光效，可单独开启。")) {
+            for (label in listOf("按下亮起", "按下变色，松手立即恢复。", "按键动效", "键内炫光", "点按时键帽缩放回弹。", "按住发光，松手后逐渐淡出。")) {
                 val layouts = mutableListOf<TextLayoutResult>()
                 rule.onNodeWithText(label, useUnmergedTree = true).performScrollTo()
                     .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }

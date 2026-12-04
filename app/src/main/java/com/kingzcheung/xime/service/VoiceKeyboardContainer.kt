@@ -99,7 +99,6 @@ class VoiceKeyboardContainer(
             if (ev?.actionMasked == MotionEvent.ACTION_UP || ev?.actionMasked == MotionEvent.ACTION_CANCEL) discardTouchGesture = false
             return true
         }
-        ev?.let(KeyLatencyProbe::touch)
         ev?.let(::logCanceledTouch)
         ev?.let {
             when (it.action) {
@@ -122,7 +121,9 @@ class VoiceKeyboardContainer(
                 }
             }
         }
-        return super.dispatchTouchEvent(ev)
+        if (!KeyLatencyProbe.enabled || ev == null) return super.dispatchTouchEvent(ev)
+        KeyLatencyProbe.touch(ev)
+        return try { super.dispatchTouchEvent(ev) } finally { KeyLatencyProbe.endTouch() }
     }
 
     /**

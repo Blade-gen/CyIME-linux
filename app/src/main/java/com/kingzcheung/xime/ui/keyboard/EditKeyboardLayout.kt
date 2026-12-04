@@ -354,7 +354,8 @@ internal fun EditorActionKey(
     val hasPlainPaste = longPress != null
     val longPressLabel = if (onPastePlain != null) "粘贴纯文本" else tab?.label
     val scope = rememberCoroutineScope()
-    var pressed by remember { mutableStateOf(false) }
+    var keyDown by remember { mutableStateOf(false) }
+    val pressed = LocalKeyboardInputPreferences.current.keyHighlightEnabled && keyDown
     val shadow = LocalEditorKeyShadow.current
     val density = LocalDensity.current
     val frostedGlass = LocalKeyboardInputPreferences.current.frostedGlass
@@ -384,7 +385,7 @@ internal fun EditorActionKey(
                 onLongPress = if (hasPlainPaste) ({ plainPaste?.invoke() }) else null,
                 onTap = if (hasPlainPaste) ({ action() }) else null,
                 onPress = {
-                pressed = true
+                keyDown = true
                 var repeated = false
                 val timer = if (repeatable) scope.launch {
                     delay(300L)
@@ -397,7 +398,7 @@ internal fun EditorActionKey(
                     if (released && !repeated && !hasPlainPaste) action()
                 } finally {
                     timer?.cancel()
-                    pressed = false
+                    keyDown = false
                 }
             })
         }

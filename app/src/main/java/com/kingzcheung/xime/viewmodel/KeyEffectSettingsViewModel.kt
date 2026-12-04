@@ -12,6 +12,7 @@ import com.kingzcheung.xime.platform.AndroidPlatform
 
 data class KeyEffectUiState(
     val soundEnabled: Boolean = true,
+    val keyHighlightEnabled: Boolean = true,
     val keyGlowEnabled: Boolean = false,
     val keyAnimationEnabled: Boolean = false,
     val gapLight: com.kingzcheung.xime.settings.KeyGapLightConfig = com.kingzcheung.xime.settings.KeyGapLightConfig(),
@@ -32,6 +33,7 @@ class KeyEffectSettingsViewModel(application: Application) : AndroidViewModel(ap
 
     private val _uiState = MutableStateFlow(KeyEffectUiState(
         soundEnabled = SettingsPreferences.isSoundEnabled(context),
+        keyHighlightEnabled = KeyEffectPreferences.highlightEnabled(SettingsPreferences.getPrefsPublic(context)),
         keyGlowEnabled = KeyEffectPreferences.glowEnabled(SettingsPreferences.getPrefsPublic(context)),
         keyAnimationEnabled = KeyEffectPreferences.animationEnabled(SettingsPreferences.getPrefsPublic(context)),
         gapLight = com.kingzcheung.xime.settings.KeyGapLightPreferences.read(SettingsPreferences.getPrefsPublic(context)),
@@ -62,6 +64,24 @@ class KeyEffectSettingsViewModel(application: Application) : AndroidViewModel(ap
             vibrator.areAllPrimitivesSupported(android.os.VibrationEffect.Composition.PRIMITIVE_CLICK,
                 android.os.VibrationEffect.Composition.PRIMITIVE_TICK)
         _uiState.update { it.copy(hasAmplitudeControl = hasAmp, hapticPrimitives = primitives) }
+    }
+
+    /** 只切换键面效果，保留键缝细调、气泡、声音、振动和语音策略。 */
+    fun setVisualPreset(tier: com.kingzcheung.xime.runtime.adaptation.PerformanceTier) {
+        val effects = com.kingzcheung.xime.runtime.adaptation.KeyEffectDefaults.forTier(tier)
+        SettingsPreferences.getPrefsPublic(context).edit()
+            .putBoolean(KeyEffectPreferences.HIGHLIGHT, effects.highlight)
+            .putBoolean(KeyEffectPreferences.ANIMATION, effects.animation)
+            .putBoolean(KeyEffectPreferences.GLOW, effects.glow)
+            .putBoolean(com.kingzcheung.xime.settings.KeyGapLightPreferences.ENABLED, false)
+            .apply()
+        _uiState.update { it.copy(keyHighlightEnabled = effects.highlight, keyAnimationEnabled = effects.animation,
+            keyGlowEnabled = effects.glow, gapLight = it.gapLight.copy(enabled = false)) }
+    }
+
+    fun setKeyHighlightEnabled(enabled: Boolean) {
+        SettingsPreferences.getPrefsPublic(context).edit().putBoolean(KeyEffectPreferences.HIGHLIGHT, enabled).apply()
+        _uiState.update { it.copy(keyHighlightEnabled = enabled) }
     }
 
     fun setKeyGlowEnabled(enabled: Boolean) {

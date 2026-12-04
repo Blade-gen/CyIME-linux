@@ -8,6 +8,7 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.unit.dp
+import com.kingzcheung.xime.service.KeyLatencyProbe
 import com.kingzcheung.xime.stats.TouchStats
 import com.kingzcheung.xime.stats.TouchStatsData.Outcome
 import kotlinx.coroutines.coroutineScope
@@ -153,6 +154,7 @@ internal suspend fun PointerInputScope.detectExclusiveKeyGestures(
         val mouseSecondary = handover == null && currentEvent.isMouseSecondaryPress()
         handover = null
         val actions = currentActions()
+        val latencyPress = KeyLatencyProbe.pressAt(down.uptimeMillis)
         val swipeThreshold = actions.verticalThresholdDp.dp.toPx()
         val horizontalThreshold = actions.horizontalThresholdDp.dp.toPx()
         down.consume()
@@ -236,7 +238,7 @@ internal suspend fun PointerInputScope.detectExclusiveKeyGestures(
                 outcome = Outcome.TAP_EARLY
                 longPressJob?.cancel()
                 TouchStats.early(touch)
-                actions.onTap()
+                KeyLatencyProbe.tap(latencyPress, actions.onTap)
                 actions.onPreview(SwipeState())
             }
         }
@@ -315,7 +317,9 @@ internal suspend fun PointerInputScope.detectExclusiveKeyGestures(
                     actions.onPreview(SwipeState(isPressed = true, isLongPress = true,
                         longPressItems = items, selectedLongPressIndex = selectedIndex,
                         longPressDrawableIds = actions.longPressDrawableIds, longPressAnchorIndex = menuAnchor))
-                } else if (!longPressed) {
+                } else if (!longPressed && moved) {
+                    // 未越过触摸阈值时仍是 DOWN 发过的普通预览。旧指的 MOVE / UP
+                    // 再发一次会抢回新指的气泡，还会重复量键位。松手清理仍在 finally。
                     val hint = if (up) actions.upText else if (downSwipe) actions.downText else if (left) actions.leftText else if (right) actions.rightText else null
                     actions.onPreview(SwipeState(isSwiping = hint != null, swipeText = hint,
                         isSwipeDown = downSwipe, isPressed = !moved, pressedText = actions.text,
@@ -347,8 +351,8 @@ internal suspend fun PointerInputScope.detectExclusiveKeyGestures(
                         right -> { actions.onRight?.invoke(); Outcome.SWIPE }
                         reserveDragForGlide && moved ->
                             if (glideDriftIsTap(down.position, change.position, size.width.toFloat(), size.height.toFloat(),
-                                    viewConfiguration.touchSlop, letterGlide)) { actions.onTap(); tap } else Outcome.NONE_DRIFT
-                        !crossedSwipeThreshold && (actions.freeDirection || abs(dx) < horizontalCancelThreshold) -> { actions.onTap(); tap }
+                                    viewConfiguration.touchSlop, letterGlide)) { KeyLatencyProbe.tap(latencyPress, actions.onTap); tap } else Outcome.NONE_DRIFT
+                        !crossedSwipeThreshold && (actions.freeDirection || abs(dx) < horizontalCancelThreshold) -> { KeyLatencyProbe.tap(latencyPress, actions.onTap); tap }
                         // 没出字：滑过了阈值（那个方向没有动作），或者横着拖出了取消的距离。
                         crossedSwipeThreshold -> Outcome.NONE_BLOCKED
                         else -> Outcome.NONE_FAR

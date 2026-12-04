@@ -4,6 +4,10 @@ import android.content.SharedPreferences
 
 /** Independent effects, with a read-only fallback for the former combined switch. */
 object KeyEffectPreferences {
+    // 旧版本总是画按压底色。老用户未选新档位时保持原来的显示。
+    const val HIGHLIGHT = "key_press_highlight"
+    fun highlightEnabled(prefs: SharedPreferences): Boolean = prefs.getBoolean(HIGHLIGHT, true)
+
     const val GLOW = "key_glow_enabled"
     const val ANIMATION = "key_animation_enabled"
 

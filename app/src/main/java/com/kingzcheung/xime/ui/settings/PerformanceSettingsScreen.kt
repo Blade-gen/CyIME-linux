@@ -71,10 +71,14 @@ internal val tierNames = mapOf(PerformanceTier.HIGH to "高配", PerformanceTier
  * 每档说明：先写按键效果和档位关掉的几项，语音开着时再写语音模型怎么释放（语音关着时模型不加载，不写）。
  * 用户 11-03「档位要更强」：中配、低配还会关掉液态玻璃等，高配不替用户打开没开过的效果。
  */
-private fun tierHint(tier: PerformanceTier, speech: Boolean): String = when (tier) {
-    PerformanceTier.HIGH -> "动效和炫光全开"
-    PerformanceTier.MEDIUM -> "保留按键动效，关炫光和玻璃"
-    PerformanceTier.LOW -> "关掉动效和特效，最省电"
+private fun tierHint(tier: PerformanceTier, speech: Boolean, hasSecondPass: Boolean): String = when (tier) {
+    PerformanceTier.HIGH -> "按下亮起，开启回弹和炫光"
+    PerformanceTier.MEDIUM -> "按键只亮灭，关闭液态玻璃"
+    PerformanceTier.LOW -> "关闭按键亮灭、动效和气泡"
+} + if (!speech) "" else when (tier) {
+    PerformanceTier.LOW -> "\n语音空闲 1 分钟后全部释放"
+    PerformanceTier.MEDIUM -> if (hasSecondPass) "\n语音空闲 5 分钟释放校正模型，30 分钟全部释放" else "\n语音空闲 30 分钟后全部释放"
+    PerformanceTier.HIGH -> if (hasSecondPass) "\n语音主模型常驻，空闲 30 分钟释放校正模型" else "\n语音主模型常驻"
 }
 
 /** 开销页要的几样，都要读文件或偏好，在后台读。 */
@@ -169,6 +173,17 @@ fun PerformanceSettingsContent(onBack: () -> Unit, onOpenSetupGuide: (() -> Unit
     var cpuRetested by remember { mutableStateOf(false) }
     // 语音关着时不开麦，模型不加载：两个语音滑条不显示，常驻的语音模型也不算开销（存的值不变）。
     val speech = remember { SettingsPreferences.isSttEnabled(context) }
+    // 二次校正只有「两遍识别」的语音模型才有（SherpaSpeechEngine.hasRefinement）；所有语言都只用一个模型时
+    // 这一项不起作用，就不显示（用户 11-01），存的值不变。读不出来时照常显示。
+    val hasSecondPass = speech && remember {
+        runCatching {
+            val models = com.kingzcheung.xime.speech.AsrModelManager(context)
+            com.kingzcheung.xime.settings.InputLanguage.speech.any { language ->
+                models.getSelectedModelId(language) in setOf(com.kingzcheung.xime.speech.SpeechModelCatalog.TWO_PASS,
+                    com.kingzcheung.xime.speech.SpeechModelCatalog.ZIPFORMER_TWO_PASS)
+            }
+        }.getOrDefault(true)
+    }
     val current = PerformanceProfile.matching(settings)
     val costSource = rememberPerformanceCostSource()
     val facts by produceState<CostFacts?>(null, version) {
@@ -212,9 +227,10 @@ fun PerformanceSettingsContent(onBack: () -> Unit, onOpenSetupGuide: (() -> Unit
         PerformanceCosts.load(source.device, PerformanceCosts.fullOn(source.device, f.nineKey), speech,
             f.nineKey && source.device.t9Model != null, f.dictionaryWords) } }
     fun tierLine(tier: PerformanceTier): String {
-        val load = loadFor(PerformanceProfile.applied(settings, tier)) ?: return tierHint(tier, speech)
-        val costDevice = costSource?.device ?: return tierHint(tier, speech)
-        return tierHint(tier, speech) + "\n总开销：" + (PerformanceCosts.describeLoad(load, costDevice) ?: "没有额外开销")
+        val load = loadFor(PerformanceProfile.applied(settings, tier)) ?: return tierHint(tier, speech, hasSecondPass)
+        val costDevice = costSource?.device ?: return tierHint(tier, speech, hasSecondPass)
+        val label = if (speech && tier == PerformanceTier.HIGH) "总开销（含语音常驻估算）" else "总开销"
+        return tierHint(tier, speech, hasSecondPass) + "\n$label：" + (PerformanceCosts.describeLoad(load, costDevice) ?: "没有额外开销")
     }
     // 开销列表里的开关：和各自设置页写同一个值。
     fun toggle(item: PerformanceCosts.Item, on: Boolean) {
@@ -302,17 +318,6 @@ fun PerformanceSettingsContent(onBack: () -> Unit, onOpenSetupGuide: (() -> Unit
             if (speech) item {
                 SettingsSection(title = "明细") {
                     // 分档横条，与「输入体验」里长按时长等设置同一样式：标题写当前值，下面一行说明，再是分档滑块。
-                    // 二次校正只有「两遍识别」的语音模型才有（SherpaSpeechEngine.hasRefinement）；所有语言都只用一个模型时
-                    // 这一项不起作用，就不显示（用户 11-01），存的值不变。读不出来时照常显示。
-                    val hasSecondPass = remember {
-                        runCatching {
-                            val models = com.kingzcheung.xime.speech.AsrModelManager(context)
-                            com.kingzcheung.xime.settings.InputLanguage.speech.any { language ->
-                                models.getSelectedModelId(language) in setOf(com.kingzcheung.xime.speech.SpeechModelCatalog.TWO_PASS,
-                                    com.kingzcheung.xime.speech.SpeechModelCatalog.ZIPFORMER_TWO_PASS)
-                            }
-                        }.getOrDefault(true)
-                    }
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (hasSecondPass) {
                             IdleLevelSlider("语音二次校正空闲后释放", settings.speechRefinerIdleMinutes,

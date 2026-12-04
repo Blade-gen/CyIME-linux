@@ -30,8 +30,7 @@ internal object KeyLatencyProbe {
     private const val COMPOSED = 6
     private const val DRAWN = 7
 
-    private class Probe(val layout: String, val inflight: Int, val touchUp: Boolean, val touchEvent: Long,
-        val touchReceived: Long, val touchDown: Long) {
+    private class Probe(val layout: String, val inflight: Int, val touch: KeyTouchTiming.Sample?) {
         var phase = FIRED
         var length = 0
         var engineNanos = 0L
@@ -51,10 +50,7 @@ internal object KeyLatencyProbe {
     private val lock = Any()
     private val probes = ArrayDeque<Probe>()
     private var dropped = 0
-    private var touchUp = false
-    private var touchEvent = 0L
-    private var touchReceived = 0L
-    private var touchDown = 0L
+    private val touches = KeyTouchTiming()
 
     private var window: Window? = null
     private var handlerThread: HandlerThread? = null
@@ -78,6 +74,7 @@ internal object KeyLatencyProbe {
     }
 
     private fun detach() {
+        touches.reset()
         val old = window ?: return
         window = null
         runCatching { old.decorView.viewTreeObserver.removeOnDrawListener(drawListener) }
@@ -85,19 +82,31 @@ internal object KeyLatencyProbe {
         synchronized(lock) { probes.clear() }
     }
 
-    /** 键盘容器收到触摸，记最后一次按下/松开的事件时间和到达时间。 */
+    /** 只把本次系统分发当成触发事件。异步回调不再沿用上一根手指的时间。 */
     fun touch(event: MotionEvent) {
         if (!enabled) return
         val action = event.actionMasked
-        if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_UP) return
+        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_CANCEL) touches.reset()
+        val up = when (action) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> false
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> true
+            else -> return
+        }
         val received = System.nanoTime()
         val eventNanos = if (AndroidPlatform.motionEventNanos) event.eventTimeNanos else event.eventTime * 1_000_000
-        synchronized(lock) {
-            touchUp = action == MotionEvent.ACTION_UP
-            touchEvent = eventNanos
-            touchReceived = received
-            touchDown = event.downTime * 1_000_000
-        }
+        touches.begin(event.getPointerId(event.actionIndex), up, eventNanos, received,
+            canceled = up && event.flags and MotionEvent.FLAG_CANCELED != 0)
+    }
+
+    fun endTouch() {
+        if (enabled) touches.endDispatch()
+    }
+
+    fun pressAt(uptimeMillis: Long): KeyTouchTiming.Press? =
+        if (enabled) touches.pressAt(uptimeMillis) else null
+
+    fun tap(press: KeyTouchTiming.Press?, action: () -> Unit) {
+        if (enabled) touches.duringTap(press, action) else action()
     }
 
     /** 主线程把这次按键交进输入队列。 */
@@ -106,7 +115,7 @@ internal object KeyLatencyProbe {
         val now = System.nanoTime()
         synchronized(lock) {
             if (probes.size >= MAX_INFLIGHT) { probes.removeFirst(); dropped++ }
-            probes.addLast(Probe(layoutId, probes.size, touchUp, touchEvent, touchReceived, touchDown).also { it.t[0] = now })
+            probes.addLast(Probe(layoutId, probes.size, touches.sample()).also { it.t[0] = now })
         }
     }
 
@@ -200,16 +209,20 @@ internal object KeyLatencyProbe {
                 t[7] = vsync
                 fun us(nanos: Long) = nanos / 1_000
                 val frameStart = maxOf(t[7], t[4])
+                val touch = probe.touch
+                // -1 表示没有可归因的触摸，仍保留提交之后的分段计时。early / handover 非本指抬手。
                 lines += "layout=${probe.layout} len=${probe.length} inflight=${probe.inflight} " +
-                    "trigger=${if (probe.touchUp) "up" else "down"} at=${probe.touchEvent / 1_000_000} " +
-                    "hold=${us(probe.touchEvent - probe.touchDown)} dispatch=${us(probe.touchReceived - probe.touchEvent)} " +
-                    "main=${us(t[0] - probe.touchReceived)} queue=${us(t[1] - t[0])} bg=${us(t[2] - t[1])} " +
+                    "trigger=${touch?.trigger ?: "unknown"} at=${touch?.event?.div(1_000_000) ?: 0} " +
+                    "hold=${touch?.let { us(it.event - it.down) } ?: -1} dispatch=${touch?.let { us(it.received - it.event) } ?: -1} " +
+                    "main=${touch?.let { us(t[0] - it.received) } ?: -1} queue=${us(t[1] - t[0])} bg=${us(t[2] - t[1])} " +
                     "engine=${us(probe.engineNanos)} bgcpu=${if (probe.cpuNanos < 0) -1 else us(probe.cpuNanos)} " +
                     "minflt=${probe.minorFaults} majflt=${probe.majorFaults} " +
                     "handoff=${us(t[3] - t[2])} apply=${us(t[4] - t[3])} " +
                     "vsyncwait=${us(frameStart - t[4])} recompose=${us(t[5] - frameStart)} " +
                     "layoutdraw=${us(t[6] - t[5])} render=${us(done - t[6])} gpu=${us(gpu)} " +
-                    "total=${us(done - probe.touchEvent)} spec=${probe.spec} dropped=$dropped"
+                    "total=${touch?.let { us(done - it.event) } ?: -1} spec=${probe.spec} dropped=$dropped " +
+                    "downAt=${touch?.down?.div(1_000_000) ?: 0} downTotal=${touch?.let { us(done - it.down) } ?: -1} " +
+                    "submitTotal=${us(done - t[0])}"
             }
         }
         lines.forEach { Log.d(TAG, it) }

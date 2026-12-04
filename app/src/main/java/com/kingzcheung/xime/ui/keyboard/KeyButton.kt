@@ -161,7 +161,6 @@ fun KeyButton(
     externalPressed: Boolean = false,
 ) {
     var ownPressed by remember { mutableStateOf(false) }
-    val isPressed = ownPressed || externalPressed
     val release = keyReleaseOrShared(onRelease, onPress != null)
     var flickPreview by remember { mutableStateOf<KeyFlickPreview?>(null) }
     val density = LocalDensity.current
@@ -204,33 +203,15 @@ fun KeyButton(
     val keyCornerRadius = LocalKeyCornerRadius.current
     val keyClipShape = remember(keyCornerRadius) { RoundedCornerShape(keyCornerRadius) }
     
-    // 辅助函数：生成更深的颜色（混合黑色）
-    fun darkenColor(color: Color, factor: Float = 0.15f): Color {
-        return Color(
-            red = (color.red * (1 - factor)).coerceIn(0f, 1f),
-            green = (color.green * (1 - factor)).coerceIn(0f, 1f),
-            blue = (color.blue * (1 - factor)).coerceIn(0f, 1f),
-            alpha = color.alpha
-        )
-    }
-    
-        BoxWithConstraints(
-            modifier = modifier
-                .fillMaxHeight()
-                .fillMaxWidth()
-                .pointerInput(Unit) { detectExclusiveKeyGestures { currentActions } }
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxHeight()
+            .fillMaxWidth()
+            .pointerInput(Unit) { detectExclusiveKeyGestures { currentActions } }
             .padding(scaledKeyVisualPadding())
             .keyGlow(Modifier.then(shadowModifier)
             .clip(keyClipShape)
-            .background(frostedKeyColor(
-                backgroundColor, textColor, frostedGlass,
-                legacyStateColor = if (isPressed) darkenColor(backgroundColor, 0.2f)
-                else if (isHighlighted) backgroundColor.copy(alpha = 0.8f)
-                else backgroundColor,
-                pressed = isPressed, highlighted = isHighlighted,
-                opacityScale = glassFunctionKeyScale(backgroundColor),
-                functionDepth = glassFunctionKeyDepth(backgroundColor),
-            )).keyHeldHighlight(isPressed),
+            .pressableKeyFill(backgroundColor, textColor, isHighlighted) { ownPressed || externalPressed },
                 // 键缝动效的长按进度：这个键有长按动作才画。
                 gapLightHoldMillis = keyActions.longPressDelayMillis(
                     androidx.compose.ui.platform.LocalViewConfiguration.current.longPressTimeoutMillis)),
@@ -619,7 +600,7 @@ fun SwipeableKeyButton(
             if (!longPressShown) onSwipeStateChange?.invoke(SwipeState(), liveBounds.current(buttonBounds, "key $text"))
         }
     }
-    val showDisc = inputPreferences.flickDirectionDisc && isPressed && discRevealed && !longPressShown &&
+    val showDisc = discKey && discRevealed && isPressed && !longPressShown &&
         discLabels != null && discLabels.size > 1
     val flickFade = rememberKeyFlickFade(flickPreview)
 
@@ -657,11 +638,10 @@ fun SwipeableKeyButton(
         } else shiftTargets?.removeSlideTap(slideToken)
     }
     val slideHovered = shiftTargets?.slideHovered === slideToken
-    val pressedLook = (isPressed && !(shiftTargets?.sliding == true && !slideHovered)) || shiftHovered || slideHovered
     // 炫光跟着手指走（用户 11-16）：滑到的键亮，起手的键滑走就淡出；其余键不参与（null），不因开始滑动而重组动画。
     val slideGlow = when {
         slideHovered -> true
-        isPressed && shiftTargets?.sliding == true -> false
+        shiftTargets?.sliding == true && isPressed -> false
         else -> null
     }
     // 按住符号键当 Ctrl：单字母键换成快捷键键面（用户 10-24）；按满时限才换，渐变出来，松手立刻换回（用户 10-31）。
@@ -737,15 +717,9 @@ fun SwipeableKeyButton(
             .then(if (hexagonal) Modifier.honeycombCap() else Modifier)
             .keyGlow(Modifier.then(shadowModifier)
             .clip(keyClipShape)
-            .background(frostedKeyColor(
-                resolvedBackground, if (frostedGlass.enabled) textColor else resolvedText, frostedGlass,
-                legacyStateColor = if (pressedLook) resolvedBackground.copy(alpha = 0.7f)
-                else if (isHighlighted) resolvedBackground.copy(alpha = 0.8f)
-                else resolvedBackground,
-                pressed = pressedLook, highlighted = isHighlighted,
-                opacityScale = glassFunctionKeyScale(resolvedBackground),
-                functionDepth = glassFunctionKeyDepth(resolvedBackground),
-            )).keyHeldHighlight(pressedLook),
+            .pressableKeyFill(resolvedBackground, if (frostedGlass.enabled) textColor else resolvedText, isHighlighted) {
+                shiftHovered || slideHovered || (isPressed && shiftTargets?.sliding != true)
+            },
                 // 键缝动效的长按进度：按这个键实际生效的那套手势算（角标长按、长按菜单、九键数字），没有长按就不画。
                 gapLightHoldMillis = effectiveActions.longPressDelayMillis(
                     androidx.compose.ui.platform.LocalViewConfiguration.current.longPressTimeoutMillis),
@@ -1045,7 +1019,8 @@ fun IconKeyButton(
     /** 长按做的事；为空时长按松手照旧算点一下（和以前一样）。 */
     onLongClick: (() -> Unit)? = null,
 ) {
-    var isPressed by remember { mutableStateOf(false) }
+    var keyDown by remember { mutableStateOf(false) }
+    val isPressed = LocalKeyboardInputPreferences.current.keyHighlightEnabled && keyDown
     val currentOnClick by rememberUpdatedState(onClick)
     val currentOnPress by rememberUpdatedState(onPress)
     val currentOnRelease by rememberUpdatedState(keyReleaseOrShared(onRelease, onPress != null))
@@ -1091,10 +1066,10 @@ fun IconKeyButton(
             .pointerInput(hasLongClick) {
                 detectTapGestures(
                     onPress = {
-                        isPressed = true
+                        keyDown = true
                         currentOnPress?.invoke()
                         tryAwaitRelease()
-                        isPressed = false
+                        keyDown = false
                         currentOnRelease?.invoke()
                     },
                     onLongPress = if (hasLongClick) ({ currentOnLongClick?.invoke() }) else null,
@@ -1199,7 +1174,8 @@ fun SwipeableIconKeyButton(
     // 删除键另有「删除键单独反向」，实际方向见 deleteSwipeReversed；其他键只跟「反转上下滑方向」。
     val swapVertical by rememberUpdatedState(followSymbolSwipeDirection &&
         !LocalKeyboardInputPreferences.current.let { if (deleteKey) it.deleteSwipeReversed else it.reverseSymbolSwipe })
-    var isPressed by remember { mutableStateOf(false) }
+    var keyDown by remember { mutableStateOf(false) }
+    val isPressed = LocalKeyboardInputPreferences.current.keyHighlightEnabled && keyDown
     var flickPreview by remember { mutableStateOf<KeyFlickPreview?>(null) }
     var buttonBounds by remember { mutableStateOf(Rect(0f, 0f, 0f, 0f)) }
     val liveBounds = remember { LiveBounds() }
@@ -1259,8 +1235,8 @@ fun SwipeableIconKeyButton(
                 detectRepeatingKeyGestures {
                     RepeatingKeyActions(
                         onTap = { currentOnClick() },
-                        onPress = { isPressed = true; currentOnPress?.invoke() },
-                        onRelease = { isPressed = false; currentOnRelease?.invoke() },
+                        onPress = { keyDown = true; currentOnPress?.invoke() },
+                        onRelease = { keyDown = false; currentOnRelease?.invoke() },
                         onRepeat = currentOnLongClick?.let { { currentOnLongClick?.invoke(); Unit } },
                         onLongPressOnce = currentOnLongPressOnce?.let { { currentOnLongPressOnce?.invoke(); Unit } },
                         onUp = (currentOnSwipeUp ?: currentOnSwipe)?.let {

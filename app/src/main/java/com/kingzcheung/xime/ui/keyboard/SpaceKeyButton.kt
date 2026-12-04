@@ -112,7 +112,8 @@ fun SpaceKeyButton(
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     val density = LocalDensity.current
-    var pressed by remember { mutableStateOf(false) }
+    var keyDown by remember { mutableStateOf(false) }
+    val pressed = LocalKeyboardInputPreferences.current.keyHighlightEnabled && keyDown
     var cursorActive by remember { mutableStateOf(false) }
     // 键缝动效：空格真的输入了、移光标走了一格时告诉光层（关着时这些调用什么都不做）。
     val gapLightTrigger = remember { KeyGapLightTrigger() }
@@ -223,7 +224,7 @@ fun SpaceKeyButton(
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     down.consume()
-                    pressed = true
+                    keyDown = true
                     // 刚移完光标的这一下不输入空格，也就不该有按键音和振动（按住照常进入移动光标）。
                     val guarded = SpaceAfterCursorGuard.blocksSpace(down.uptimeMillis)
                     // 按键落点统计（只有自用包在记）：空格只记落点，不跟手势。
@@ -429,7 +430,7 @@ fun SpaceKeyButton(
                         voiceHoldStarted = false
                         swipeUpProgress = 0f
                         swipeUpArmed = false
-                        pressed = false
+                        keyDown = false
                         cursorActive = false
                         onCursorMode?.invoke(false)
                         if (!guarded) currentRelease?.invoke()

@@ -1239,7 +1239,8 @@ internal fun T9CandidateItem(
     /** 同一栏的全部读音，整栏按最宽的一个用同一个字号（见 [FittedRailText]）。 */
     fitTo: List<String> = emptyList(),
 ) {
-    var isPressed by remember { mutableStateOf(false) }
+    var keyDown by remember { mutableStateOf(false) }
+    val isPressed = LocalKeyboardInputPreferences.current.keyHighlightEnabled && keyDown
     val currentOnClick by rememberUpdatedState(onClick)
     val currentOnPress by rememberUpdatedState(onPress)
     // 和字母键一样松手也给「按键抬起震动」（用户 11-23：九键抬起震动无效）。
@@ -1253,10 +1254,10 @@ internal fun T9CandidateItem(
             ) else Color.Transparent)
             .pointerInput(Unit) {
                 detectTapGestures(onPress = {
-                    isPressed = true
+                    keyDown = true
                     currentOnPress?.invoke()
                     tryAwaitRelease()
-                    isPressed = false
+                    keyDown = false
                     currentOnRelease?.invoke()
                 }, onTap = { currentOnClick() })
             },
@@ -1426,7 +1427,8 @@ internal fun ResetKey(
     shadowShapeRadius: Dp = 8.dp,
     compactMode: Boolean = false,
 ) {
-    var isPressed by remember { mutableStateOf(false) }
+    var keyDown by remember { mutableStateOf(false) }
+    val isPressed = LocalKeyboardInputPreferences.current.keyHighlightEnabled && keyDown
     val currentOnClick by rememberUpdatedState(onClick)
     val currentOnPress by rememberUpdatedState(onPress)
     // 和字母键一样松手也给「按键抬起震动」（用户 11-23：九键抬起震动无效）。
@@ -1455,10 +1457,10 @@ internal fun ResetKey(
             .fillMaxSize()
             .pointerInput(Unit) {
                 detectTapGestures(onPress = {
-                    isPressed = true
+                    keyDown = true
                     currentOnPress?.invoke()
                     tryAwaitRelease()
-                    isPressed = false
+                    keyDown = false
                     currentOnRelease?.invoke()
                 }, onTap = { currentOnClick() })
             }

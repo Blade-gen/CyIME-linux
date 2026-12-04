@@ -66,7 +66,7 @@ internal fun Modifier.keyGlow(
     val liquidCap = applyMaterial && liquid && preferences.frostedGlass.enabled && !LocalHoneycombKeys.current &&
         com.kingzcheung.xime.ui.theme.LiquidGlass.enabled(androidx.compose.ui.platform.LocalContext.current)
     val paintedCap = when {
-        liquidCap -> Modifier.liquidGlassCap(cap, LocalKeyCornerRadius.current)
+        liquidCap -> Modifier.liquidGlassCap(cap, LocalKeyCornerRadius.current, preferences.keyHighlightEnabled)
         applyMaterial -> cap.visualMaterial(VisualStyles.current, LocalKeyCornerRadius.current, materialLevel)
         else -> cap
     }
@@ -145,10 +145,13 @@ internal fun Modifier.keyGlow(
             SlideGlowStep.NONE -> Unit
         }
     }
-    val animatedCap = if (motionEnabled) Modifier.graphicsLayer {
-        val scale = keyGlowScale(elapsed.value)
-        scaleX = scale
-        scaleY = scale
+    val animatedCap = if (motionEnabled) {
+        // 回弹在 235 ms 结束，剩下的炫光帧不再重复更新缩放图层。
+        val scale = remember(elapsed) { derivedStateOf(structuralEqualityPolicy()) { keyGlowScale(elapsed.value) } }
+        Modifier.graphicsLayer {
+            scaleX = scale.value
+            scaleY = scale.value
+        }
     } else Modifier
     val painted = observed.then(gapSource).then(animatedCap).then(paintedCap)
     if (!glowEnabled) return@composed painted

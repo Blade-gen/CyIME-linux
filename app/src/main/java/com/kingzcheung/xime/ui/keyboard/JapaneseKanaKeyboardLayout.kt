@@ -240,6 +240,7 @@ internal fun KanaFlickButton(
     // 松手给「按键抬起震动」，和字母键一样（用户 11-23）。
     val release = keyReleaseOrShared(null, onPress != null)
     var pressed by remember { mutableStateOf(false) }
+    val pressedLook = LocalKeyboardInputPreferences.current.keyHighlightEnabled && pressed
     var flickPreview by remember { mutableStateOf<KeyFlickPreview?>(null) }
     val density = LocalDensity.current
     val suppressCursorMove = LocalSuppressCursorMove.current
@@ -303,11 +304,11 @@ internal fun KanaFlickButton(
             .clip(RoundedCornerShape(LocalKeyCornerRadius.current))
             .background(frostedKeyColor(
                 background, foreground, frostedGlass,
-                legacyStateColor = if (pressed) background.copy(alpha = 0.7f) else background,
-                pressed = pressed,
+                legacyStateColor = if (pressedLook) background.copy(alpha = 0.7f) else background,
+                pressed = pressedLook,
                 opacityScale = glassFunctionKeyScale(background),
                 functionDepth = glassFunctionKeyDepth(background),
-            )).keyHeldHighlight(pressed)),
+            )).keyHeldHighlight(pressedLook)),
         contentAlignment = Alignment.Center,
     ) {
         val contentScale = keyContentScale(maxWidth.value, maxHeight.value)

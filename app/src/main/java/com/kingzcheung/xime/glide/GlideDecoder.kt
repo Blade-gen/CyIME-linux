@@ -50,6 +50,8 @@ class GlideDecoder(
     syllables: List<String>? = null,
     /** 轨迹至少多长（键宽）才认；九键另给（[T9Glide.MIN_PATH]）。 */
     private val minPath: Float = MIN_PATH_KEYS,
+    /** 仅 26 键全拼提供，短词和主词表命中无需打开扩展表。 */
+    private val phrases: (() -> GlidePhrases?)? = null,
 ) {
     private val syllableGlide = syllables?.let { SyllableGlide(keyboard, it, words) }
     /** [shape] 是合并相邻重复字母后的写法，形状相同的词只比一次。 */
@@ -219,10 +221,48 @@ class GlideDecoder(
             val geometry = if (long) longGeometry ?: own.coerceAtMost(MAX_SHAPE).also { longGeometry = it } else own
             results += GlideCandidate(code, geometry + UNLISTED_PRIOR * PRIOR_WEIGHT + rank * SYLLABLE_RANK_COST, geometry, listed = false)
         }
-        return results.sortedWith(compareBy<GlideCandidate> { it.cost }.thenBy { it.word }).take(limit)
+        val ordered = results.sortedWith(compareBy<GlideCandidate> { it.cost }.thenBy { it.word })
+        val first = ordered.firstOrNull()
+        if (phrases == null || first == null || first.listed || first.word.length !in GlidePhrases.LENGTHS) {
+            return ordered.take(limit)
+        }
+        val nearby = phrases()?.matches(first.word).orEmpty()
+        if (nearby.isEmpty()) return ordered.take(limit)
+        val best = matchPhrase(qx, qy, first.word, nearby) ?: return ordered.take(limit)
+        // 与长编码共用几何分，保留原首选和其它备选。短语只有拼音，仍然交给 Rime 选字。
+        val promoted = first.copy(word = best, cost = first.cost - SYLLABLE_RANK_COST)
+        return (listOf(promoted) + ordered.filterNot { it.word == best }).take(limit)
+    }
+
+    /** 整笔 32 点会抹掉长串的局部折返。只复核近邻短语，要求与原码的路径接近且绝对偏差不过大。 */
+    private fun matchPhrase(x: FloatArray, y: FloatArray, first: String, matches: List<String>): String? {
+        val unit = keyboard.keyUnit
+        val (sx, sy) = resampleTo(x, y, PHRASE_SAMPLES)
+        fun cost(code: String): Float {
+            val px = FloatArray(code.length)
+            val py = FloatArray(code.length)
+            for (i in code.indices) {
+                val p = keyboard.centers[code[i]] ?: return Float.POSITIVE_INFINITY
+                px[i] = p.first / unit
+                py[i] = p.second / unit
+            }
+            val (tx, ty) = resampleTo(px, py, sx.size)
+            return dtw(sx, sy, tx, ty)
+        }
+        var bound = min(MAX_PHRASE_SHAPE, cost(first) + PHRASE_SLACK)
+        var best: String? = null
+        for (phrase in matches) {
+            if (phrase in known) continue
+            val score = cost(phrase)
+            if (score < bound) { best = phrase; bound = score }
+        }
+        return best
     }
 
     companion object {
+        private const val PHRASE_SAMPLES = 64
+        private const val MAX_PHRASE_SHAPE = 0.60f
+        private const val PHRASE_SLACK = 0.10f
         const val SAMPLES = 32
         const val MAX_WORD = 40
         // 连划多个词的中文编码可以比单个词表模板更长。
@@ -323,7 +363,7 @@ class GlideDecoder(
          * 最后的结果只会更大，这个词反正进不了前几名，排出的候选与算完一样。
          */
         private fun dtw(ax: FloatArray, ay: FloatArray, bx: FloatArray, by: FloatArray, bound: Float = MAX_SHAPE): Float {
-            val n = SAMPLES
+            val n = ax.size
             val band = max(1, BAND)
             var previous = FloatArray(n + 1) { Float.POSITIVE_INFINITY }
             var current = FloatArray(n + 1) { Float.POSITIVE_INFINITY }

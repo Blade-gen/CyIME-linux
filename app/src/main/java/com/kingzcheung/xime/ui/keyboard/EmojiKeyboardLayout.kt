@@ -1,5 +1,7 @@
 package com.kingzcheung.xime.ui.keyboard
 
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+
 import com.kingzcheung.xime.ui.common.wheelPages
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -325,14 +327,18 @@ fun EmojiButton(
     onLongClick: ((LayoutCoordinates) -> Unit)? = null,
 ) {
     val cell = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val presses = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val held = presses.collectIsPressedAsState()
     Box(
         modifier = modifier
             .then(if (cellHeightDp == null) Modifier.aspectRatio(1f) else Modifier)
             .then(if (onLongClick != null) Modifier.onPlaced { cell[0] = it } else Modifier)
             .clip(RoundedCornerShape(4.dp))
-            .tolerantClick(onLongClick = onLongClick?.let { callback -> { cell[0]?.let(callback) } },
+            .tolerantClick(showRipple = false, interactionSource = presses,
+                onLongClick = onLongClick?.let { callback -> { cell[0]?.let(callback) } },
                 onClick = onClick)
-            .keyGlow(Modifier.clip(RoundedCornerShape(4.dp)), liquid = false),
+            .keyGlow(Modifier.clip(RoundedCornerShape(4.dp)).keyHeldHighlight(
+                LocalKeyboardInputPreferences.current.keyHighlightEnabled && held.value), liquid = false),
         contentAlignment = Alignment.Center
     ) {
         Text(

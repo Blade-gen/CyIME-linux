@@ -7,7 +7,7 @@ import com.kingzcheung.xime.runtime.adaptation.PerformanceTiers
 
 /**
  * 性能预设页管的几项。都是已有设置，预设只是一组值，不另存一份。
- * 前四项每档都写；后面几项（11-03 用户「档位要更强」加的，11-11 加键缝动效）只关不开：中配、低配把它们关掉，高配不动，
+ * 按键反馈和语音释放时间每档都写；后面几项（11-03 用户「档位要更强」加的，11-11 加键缝动效）只关不开：中配、低配把它们关掉，高配不动，
  * 所以选高配不会替用户打开没开过的效果（见 [PerformanceProfile.turnsOff]）。
  */
 data class PerformanceSettings(
@@ -25,8 +25,9 @@ data class PerformanceSettings(
     val glidePreview: Boolean = false,
     /** 手写边写边识别。 */
     val handwritingLive: Boolean = false,
-    /** 键缝动效的总开关（按键效果）；默认关，只有低配档会把它关掉。 */
+    /** 键缝动效的总开关（按键效果）；默认关，中低配关闭。 */
     val keyGapLight: Boolean = false,
+    val keyHighlight: Boolean = true,
 )
 
 /**
@@ -42,20 +43,20 @@ object PerformanceProfile {
     private const val KEY_AUTO_TIER = "device_performance_auto_tier"
 
     val presets: Map<PerformanceTier, PerformanceSettings> = mapOf(
-        PerformanceTier.LOW to PerformanceSettings(keyAnimation = false, keyGlow = false,
+        PerformanceTier.LOW to PerformanceSettings(keyAnimation = false, keyGlow = false, keyHighlight = false,
             speechRefinerIdleMinutes = 1, speechEngineIdleMinutes = 1),
-        PerformanceTier.MEDIUM to PerformanceSettings(keyAnimation = true, keyGlow = false,
+        PerformanceTier.MEDIUM to PerformanceSettings(keyAnimation = false, keyGlow = false,
             speechRefinerIdleMinutes = 5, speechEngineIdleMinutes = 30),
         PerformanceTier.HIGH to PerformanceSettings(keyAnimation = true, keyGlow = true,
             speechRefinerIdleMinutes = 30, speechEngineIdleMinutes = 0),
     )
 
-    /** 档位只关不开的几项（见 [PerformanceSettings]）：高配不动，中配关液态玻璃，低配全关。 */
+    /** 档位只关不开的几项（见 [PerformanceSettings]）：高配不动，中配关液态玻璃和键缝动效，低配全关。 */
     enum class Extra { LIQUID_GLASS, PRESS_BUBBLE, GLIDE_PREVIEW, HANDWRITING_LIVE, KEY_GAP_LIGHT }
 
     val turnsOff: Map<PerformanceTier, Set<Extra>> = mapOf(
         PerformanceTier.HIGH to emptySet(),
-        PerformanceTier.MEDIUM to setOf(Extra.LIQUID_GLASS),
+        PerformanceTier.MEDIUM to setOf(Extra.LIQUID_GLASS, Extra.KEY_GAP_LIGHT),
         PerformanceTier.LOW to Extra.entries.toSet(),
     )
 
@@ -67,9 +68,9 @@ object PerformanceProfile {
         Extra.KEY_GAP_LIGHT -> keyGapLight
     }
 
-    private fun PerformanceSettings.core() = PerformanceSettings(keyAnimation, keyGlow, speechRefinerIdleMinutes, speechEngineIdleMinutes)
+    private fun PerformanceSettings.core() = PerformanceSettings(keyAnimation, keyGlow, speechRefinerIdleMinutes, speechEngineIdleMinutes, keyHighlight = keyHighlight)
 
-    /** 选这一档之后这几项是什么样：前四项换成这档的值，[turnsOff] 里的关掉，其余照旧。 */
+    /** 选这一档之后这几项是什么样：按键反馈和语音释放时间换成这档的值，[turnsOff] 里的关掉，其余照旧。 */
     fun applied(current: PerformanceSettings, tier: PerformanceTier): PerformanceSettings {
         val preset = checkNotNull(presets[tier])
         val off = turnsOff.getValue(tier)
@@ -92,6 +93,7 @@ object PerformanceProfile {
             pressBubble = SettingsPreferences.shouldShowPressBubble(context),
             glidePreview = input.glidePreview,
             handwritingLive = input.handwritingRecognizeWhileWriting,
+            keyHighlight = KeyEffectPreferences.highlightEnabled(prefs),
             keyGapLight = KeyGapLightPreferences.enabled(prefs))
     }
 
@@ -117,7 +119,7 @@ object PerformanceProfile {
         return Math.round(points).toInt().coerceIn(0, 100)
     }
 
-    /** 当前值对应的档位；null = 自定义。前四项要和这档一样，这档要关的几项要关着；高配不管后面几项。 */
+    /** 当前值对应的档位；null = 自定义。按键反馈和语音释放时间要和这档一样，这档要关的几项要关着；高配不管后面几项。 */
     fun matching(settings: PerformanceSettings): PerformanceTier? =
         presets.entries.firstOrNull { (tier, preset) ->
             preset.core() == settings.core() && turnsOff.getValue(tier).none { settings.isOn(it) }
@@ -244,6 +246,7 @@ object PerformanceProfile {
 
     private fun write(context: Context, settings: PerformanceSettings) {
         val prefs = SettingsPreferences.getPrefsPublic(context)
+        prefs.edit().putBoolean(KeyEffectPreferences.HIGHLIGHT, settings.keyHighlight).apply()
         KeyEffectPreferences.setAnimationEnabled(prefs, settings.keyAnimation)
         KeyEffectPreferences.setGlowEnabled(prefs, settings.keyGlow)
         SettingsPreferences.setSttIdleLadder(context, settings.speechRefinerIdleMinutes, settings.speechEngineIdleMinutes)

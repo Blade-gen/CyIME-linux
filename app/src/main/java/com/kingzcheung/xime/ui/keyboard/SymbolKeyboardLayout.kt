@@ -339,7 +339,8 @@ private fun SymbolButton(
     scriptBase: Boolean = false,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
+    val keyDown by interactionSource.collectIsPressedAsState()
+    val isPressed = LocalKeyboardInputPreferences.current.keyHighlightEnabled && keyDown
     Box(
         modifier = modifier
             .tolerantClick(
@@ -386,8 +387,8 @@ private fun SymbolCategoryTab(
                 role = Role.Tab
                 onClick { onClick(); true }
             }
-            .tolerantClick(interactionSource = interactionSource, onClick = onClick)
-            .background(if (pressed) lerp(fill, textColor, .15f) else fill),
+            .tolerantClick(showRipple = false, interactionSource = interactionSource, onClick = onClick)
+            .background(if (LocalKeyboardInputPreferences.current.keyHighlightEnabled && pressed) lerp(fill, textColor, .15f) else fill),
         contentAlignment = Alignment.Center,
     ) {
         Text(name, color = if (isSelected) textColor else textColor.copy(alpha = 0.65f),

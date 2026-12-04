@@ -95,6 +95,41 @@ class PressOrderTest {
         assertEquals("ni", typed.toString())
     }
 
+    /** 旧手指轻微移动、抬起都不能把新键的气泡换回旧键。记录每次预览，避免漏掉帧内的回闪。 */
+    @Test fun earlierFingerDoesNotRepublishItsBubbleOnMoveOrUp() {
+        val previews = mutableListOf<String>()
+        fun keyWithPreview(name: String) = Letter(name) { actions ->
+            actions.copy(onPreview = { state ->
+                previews += if (state.isPressed) state.pressedText.orEmpty() else "-$name"
+            })
+        }
+        show(keyWithPreview("n"), keyWithPreview("i"))
+        touches { step ->
+            down(0, at(0)); step()
+            down(1, at(1)); step()
+            moveTo(0, at(0, dx = slop / 2)); step()
+            up(0); step()
+            up(1)
+        }
+        assertEquals(listOf("n", "i", "-n", "-i"), previews)
+        assertEquals("ni", typed.toString())
+    }
+
+    @Test fun crossingSlopStillReplacesThePressBubbleWithTheSwipeChoice() {
+        val previews = mutableListOf<SwipeState>()
+        show(Letter("n") { it.copy(upText = "^", onUp = { text -> typed.append(text) },
+            onPreview = { state -> previews += state }) })
+        touches { step ->
+            down(0, at(0)); step()
+            moveTo(0, at(0, dy = -(50f * density + 10f))); step()
+            up(0)
+        }
+        assertEquals("n", previews.first().pressedText)
+        assertEquals("^", previews.first { it.isSwiping }.swipeText)
+        assertEquals(SwipeState(), previews.last())
+        assertEquals("^", typed.toString())
+    }
+
     /** Same key under two thumbs (the 10-30 fix): still two letters, and a neighbour in between keeps its place. */
     @Test fun sameKeyHandover() {
         show("u", "r")

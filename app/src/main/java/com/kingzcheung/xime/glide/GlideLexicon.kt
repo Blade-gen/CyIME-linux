@@ -17,6 +17,20 @@ object GlideLexicon {
     private const val FILE = "english.txt"
     private const val PINYIN_FILE = "glide_pinyin.txt"
     private const val PINYIN_WORDS_FILE = "glide_pinyin_words.txt"
+    private var phraseTable: GlidePhrases? = null
+
+    @Synchronized private fun phrases(context: Context): GlidePhrases {
+        phraseTable?.let { return it }
+        // 扩展表缺失或损坏时，仍可使用原来的词表和音节搜索，不在每次预览时重试。
+        val table = try {
+            context.assets.open("glide_phrases.bin").use { GlidePhrases.read(it) }
+        } catch (_: java.io.IOException) {
+            GlidePhrases.EMPTY
+        }
+        phraseTable = table
+        return table
+    }
+
     @Volatile private var pinyinWords: List<String>? = null
     /** 九键编码 → 词表第几项（按 [T9Glide.codes] 的顺序）与同一条线的编码；全拼和各双拼方案各一份。 */
     private val t9Codes = HashMap<Any, T9Codes>()
@@ -84,6 +98,7 @@ object GlideLexicon {
      */
     fun chineseDecoder(context: Context, keyboard: GlideKeyboard, doublePinyin: DoublePinyinScheme?): GlideDecoder =
         cachedDecoder(if (doublePinyin == null) "py" else "sp", doublePinyin, keyboard,
+            phrases = if (doublePinyin == null) context.applicationContext.let { app -> { phrases(app) } } else null,
             syllables = { glideSyllables(pinyin(context), doublePinyin) }) { pinyinCodes(pinyin(context), doublePinyin) }
 
     /**
@@ -314,10 +329,11 @@ object GlideLexicon {
 
     private fun cachedDecoder(kind: String, source: Any?, keyboard: GlideKeyboard,
         maxEndpoint: Float = GlideDecoder.MAX_ENDPOINT, syllables: (() -> List<String>)? = null,
-        minPath: Float = GlideDecoder.MIN_PATH_KEYS, words: () -> List<String>): GlideDecoder =
+        minPath: Float = GlideDecoder.MIN_PATH_KEYS, phrases: (() -> GlidePhrases?)? = null,
+        words: () -> List<String>): GlideDecoder =
         synchronized(this) {
             cached[kind]?.takeIf { (cachedSource, decoder) -> cachedSource == source && decoder.revision == keyboard.revision }?.second
-                ?: GlideDecoder(keyboard, words(), maxEndpoint, syllables?.invoke(), minPath).also { cached[kind] = source to it }
+                ?: GlideDecoder(keyboard, words(), maxEndpoint, syllables?.invoke(), minPath, phrases).also { cached[kind] = source to it }
         }
 
     fun keyboard(keys: Map<Char, LetterKeyRect>): GlideKeyboard {
