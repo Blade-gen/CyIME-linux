@@ -2576,7 +2576,14 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                                 service.rimeEngine.setOption("_cyime_autocap", wordsSentenceCap)
                                 wordsAutoCapped = wordsSentenceCap
                             }
+                            // 上文（同九键 t9LeftContext）：只在屏上没有编码、要开始新一轮组词时读一次光标前 16 个字。
+                            val letterContext = if (isChinese && isLetter && !state.isAsciiMode && candState.inputText.isEmpty() &&
+                                service.t9PartialSegments.isEmpty() && !service.isSecretEditor())
+                                runCatching { service.currentInputConnection?.getTextBeforeCursor(16, 0)?.toString() }.getOrNull()
+                            else null
                             val result = if (capitalsInRime || wordsSentenceCap) service.rimeEngine.processQueuedKeyAndGetResult(char.uppercase()[0].code, 0)
+                                else if (isChinese && isLetter && candState.inputText.isEmpty())
+                                    service.rimeEngine.processQueuedLetterKeyAndGetResult(keyCode, mask, letterContext)
                                 else service.rimeEngine.processQueuedKeyAndGetResult(keyCode, mask)
                             if (result.processed) {
                                 if (isShiftedChinese && !capitalsInRime && result.committedText != char) {

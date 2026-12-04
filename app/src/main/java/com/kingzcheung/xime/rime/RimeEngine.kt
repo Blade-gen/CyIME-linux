@@ -566,6 +566,21 @@ class RimeEngine {
         processKeyAndGetResult(keycode, mask)
     }
 
+    /**
+     * 字母布局（14/26 键、字母双拼）同九键：开始新一轮组词的这个键，先把光标前已上屏的字交给词组模型作上文
+     * （t9/context_weight 决定它在整句重排里占多少；停手后模型拼句也用它）。[leftContext] 在排队前读好，
+     * null = 不知道（密码框、读不到、上一轮还没打完）。只在引擎里确实没有组合时才换，打到一半不读、不换。
+     */
+    @androidx.annotation.WorkerThread
+    fun processQueuedLetterKeyAndGetResult(keycode: Int, mask: Int, leftContext: String?): RimeProcessResult = locked {
+        if (isInitialized && nativeHasSession() && nativeGetInput().isNullOrEmpty() &&
+            nativeT9GetRemainingDigits().isNullOrEmpty()) {
+            t9LeftContext = leftContext
+            nativeSetT9LeftContext(leftContext)
+        }
+        processKeyAndGetResult(keycode, mask)
+    }
+
     /** Return the state after all deletion cleanup, with the revision that can actually be published. */
     internal fun deleteCompositionAndGetResult(): RimeProcessResult = locked { deleteCompositionKey() }
 

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include <rime/gear/poet.h>
+#include <utf8.h>
 #include <rime/gear/script_translator.h>
 #include <rime/gear/translator_commons.h>
 #include <t9_ngram_model.h>
@@ -334,7 +335,8 @@ void T9RescoreSentences(const T9ScriptQuery& q, const T9NgramModel* ngram, bool 
                         deque<an<Sentence>>* sentences, bool slip_only,
                         vector<std::pair<double, an<Sentence>>>* runners_up,
                         const deque<an<Sentence>>* built, double built_rime_weight, bool* stray_decided,
-                        const vector<int>* built_fuzzy, double fuzzy_penalty) {
+                        const vector<int>* built_fuzzy, double fuzzy_penalty,
+                        const string& left_context, double context_weight) {
   // translator/max_sentences gave the n-best to choose from; the menu keeps one sentence, as with
   // max_sentences: 1 (followed by Rime's best when that one is a correction).
   auto corrected = [&](const an<Sentence>& sentence) {
@@ -390,7 +392,37 @@ void T9RescoreSentences(const T9ScriptQuery& q, const T9NgramModel* ngram, bool 
     // last-word states per position carries the chain. A single unigram-chosen split read 他也会来的 as
     // 他也|会|来|的 (-26.4) against 他也|回来|的 (-25.4); its best split 他|也会|来|的 (-20.75) still trails
     // 他也|回来的 (-20.69), but the text's other readings add up (-20.56 against -20.67).
-    auto score = [&](const Sentence& sentence) {
+    // Committed text before the composition ("\x1e" + text from the app, as for nine keys; absent = unknown): its last
+    // two model words are the history of the first word, as in the joint decoder (T9DecodeJoint). Nothing or a non-Han
+    // character right before the composition is a sentence start. Used only with t9/context_weight > 0: the score is
+    // then the score without context moved that share of the way towards the score with it, so the context only
+    // decides between sentences the model already finds about as likely.
+    bool context_known = false;
+    int32_t context_prev2 = ::T9NgramModel::kUnseen, context_prev1 = ::T9NgramModel::kUnseen;
+    if (context_weight > 0 && !left_context.empty() && left_context[0] == '\x1e') {
+      const string history = left_context.substr(1);
+      auto run = history.end();
+      size_t chars = 0;
+      bool bounded = false;
+      while (chars < 16 && run != history.begin()) {
+        auto at = run;
+        const uint32_t c = utf8::unchecked::prior(at);
+        if (!((c >= 0x3400 && c <= 0x4DBF) || (c >= 0x4E00 && c <= 0x9FFF) || c == 0x3007)) { bounded = true; break; }
+        run = at;
+        ++chars;
+      }
+      if (!chars) {
+        context_prev1 = ngram->Bos();
+      } else {
+        vector<int32_t> parts;
+        ngram->Decompose(string(run, history.end()), &parts);
+        context_prev1 = parts.back();
+        context_prev2 = parts.size() >= 2 ? parts[parts.size() - 2] : bounded ? ngram->Bos() : ::T9NgramModel::kUnseen;
+        if (context_prev1 == ::T9NgramModel::kUnseen) context_prev2 = ::T9NgramModel::kUnseen;
+      }
+      context_known = true;
+    }
+    auto score_text = [&](const Sentence& sentence, bool with_context) {
       const string& text = sentence.text();
       vector<size_t> at{0};
       for (size_t i = 0; i < text.size();) {
@@ -447,9 +479,11 @@ void T9RescoreSentences(const T9ScriptQuery& q, const T9NgramModel* ngram, bool 
         kept_model = ngram;
         kept_start = ngram_sentence_start;
       }
-      const bool keep = wholes.empty();
+      // Scores after a context are not kept by prefix (the kept states assume no history).
+      const bool keep = wholes.empty() && !with_context;
       vector<vector<State>> states(n + 1);
-      states[0].push_back({0, root, root, false});
+      if (with_context) states[0].push_back({0, context_prev2, context_prev1, true});
+      else states[0].push_back({0, root, root, false});
       size_t first = 1;
       string prefix;
       for (; keep && first <= n; ++first) {
@@ -498,6 +532,12 @@ void T9RescoreSentences(const T9ScriptQuery& q, const T9NgramModel* ngram, bool 
         if (words.size() > 1) total += poet->PositionAdjust(words.back().text, false, true);
       }
       return total;
+    };
+    auto score = [&](const Sentence& sentence) {
+      const double plain = score_text(sentence, false);
+      // Initials only (yggd 有关规定) keep their own order: after a sentence start the context put 一个个都 first.
+      if (!context_known || initials) return plain;
+      return plain + context_weight * (score_text(sentence, true) - plain);
     };
     if (initials) {
       // Initials only (2026-11-13): whole dictionary words and sentences made of words are ordered by the same

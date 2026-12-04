@@ -3082,7 +3082,7 @@ index 459f31da..ba242aba 100644
  
  }  // namespace rime
 diff --git a/src/rime/gear/script_translator.cc b/src/rime/gear/script_translator.cc
-index 99e45117..79c143c3 100644
+index 99e45117..bce1766c 100644
 --- a/src/rime/gear/script_translator.cc
 +++ b/src/rime/gear/script_translator.cc
 @@ -7,10 +7,14 @@
@@ -4227,7 +4227,7 @@ index 99e45117..79c143c3 100644
 +                       t9_sentence_graph_, SentencesToMake(), sentence_cutoff_threshold_, exact_sentence_, rime_best,
 +                       &sentences_, t9_slip_whole_words_, t9_menu_sentences_ > 1 ? &menu_runners_up_ : nullptr,
 +                       model_built.empty() ? nullptr : &model_built, t9_model_sentences_rime_weight_,
-+                       &stray_decided, &built_fuzzy, std::max(0.0, t9_model_sentences_fuzzy_penalty_));
++                       &stray_decided, &built_fuzzy, std::max(0.0, t9_model_sentences_fuzzy_penalty_), t9_left_context_, t9_context_weight_);
 +    initials_ranked_ = initials_choice;
 +  }
 +  // With stray initials (Syllabifier::MarkStrayInitials) the typed reading only stands through initials weighed as

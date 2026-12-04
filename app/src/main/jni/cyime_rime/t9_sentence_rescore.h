@@ -47,6 +47,8 @@ class Sentence;
 // `built_fuzzy` (beside `built`, t9/model_sentences_fuzzy_penalty): the syllables of each built sentence read only
 // through a fuzzy spelling; each costs `fuzzy_penalty`. When such a sentence leads, the one that leads without them
 // follows it, before the typed choice.
+// `left_context` ("\x1e" + committed text, empty = unknown) and `context_weight` (t9/context_weight, 0 = off): the
+// score of a sentence moves that share of the way from its score alone to its score after the committed text.
 // T9InitialsOnly: every letter of `input` is a consonant (no key of it can be a whole syllable of pinyin letters).
 bool T9InitialsOnly(const string& input);
 
@@ -60,7 +62,8 @@ void T9RescoreSentences(const T9ScriptQuery& q, const T9NgramModel* ngram, bool 
                         vector<std::pair<double, an<Sentence>>>* runners_up = nullptr,
                         const deque<an<Sentence>>* built = nullptr, double built_rime_weight = 0.0,
                         bool* stray_decided = nullptr, const vector<int>* built_fuzzy = nullptr,
-                        double fuzzy_penalty = 0.0);
+                        double fuzzy_penalty = 0.0, const string& left_context = string(),
+                        double context_weight = 0.0);
 
 // 14-key: a whole-input word read through the initial of the final merged key (都是 for DOUA, the A key read
 // as s) normally follows the sentence of the typed letters (都啊). With the word model it goes first when its

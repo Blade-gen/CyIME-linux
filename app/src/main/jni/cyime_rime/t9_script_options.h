@@ -145,6 +145,8 @@ struct T9ScriptOptions {
   double t9_final_g_word_margin_ = 0;
   bool t9_ngram_merge_segmentations_ = false;
   string t9_left_context_;
+  // t9/context_weight: share of the committed text's say in T9RescoreSentences (letter layouts; 0 = off).
+  double t9_context_weight_ = 0;
   string t9_neighbors_;
   size_t t9_more_sentences_min_keys_ = 0;
   bool t9_cache_with_correction_ = false;
