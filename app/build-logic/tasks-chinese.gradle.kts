@@ -122,6 +122,7 @@ val prepareChineseDictionaries by tasks.registering {
     inputs.property("greekLetters", 1)
     inputs.property("unicodeCodes", 2)
     inputs.property("doublePinyinSentences", 3)
+    inputs.property("doublePinyinCandidatePolicy", 1)
     inputs.property("shortcutOrder", 1)
     inputs.property("englishWordsDictionary", 2)
     inputs.file(file("src/main/assets/english_contractions.txt"))
@@ -995,14 +996,15 @@ val prepareChineseDictionaries by tasks.registering {
             "Upstream rime_ice translator list changed"
         }
         // The 14-key and 注音 schemas (assets/rime_chinese) repeat these sentence rules; keep them the same list.
-        for (schema in listOf("pinyin_14jian", "double_pinyin_flypy_14jian", "cyime_zhuyin")) check(file("src/main/assets/rime_chinese/$schema.schema.yaml").readText()
-            .contains("  sentence_position_final_only: [${particles.joinToString(", ")}]\n")) {
+        // Compare complete lines so Windows checkouts and files without a final newline work too.
+        for (schema in listOf("pinyin_14jian", "double_pinyin_flypy_14jian", "cyime_zhuyin")) check(file("src/main/assets/rime_chinese/$schema.schema.yaml").readLines()
+            .contains("  sentence_position_final_only: [${particles.joinToString(", ")}]")) {
             "$schema.schema.yaml sentence_position_final_only differs from app/data particle lists"
         }
         // The nine-key decoder's sentence-final particles (t9/final_particles) are the same list without measure words.
         val finalOnly = finalParticles.readLines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
-        check(file("src/main/assets/rime_chinese/t9_pinyin.schema.yaml").readText()
-            .contains("  final_particles: [${finalOnly.joinToString(", ")}]\n")) {
+        check(file("src/main/assets/rime_chinese/t9_pinyin.schema.yaml").readLines()
+            .contains("  final_particles: [${finalOnly.joinToString(", ")}]")) {
             "t9_pinyin.schema.yaml final_particles differs from ${finalParticles.name}"
         }
         val omissionId = "cyime_omission"
@@ -1251,6 +1253,7 @@ val prepareChineseDictionaries by tasks.registering {
             listOf("\$1", "\$2", "\$1\$1\$2", "\$1\$2\$2", "\$2\$1").joinToString("") { "    - fuzz/^([a-z])([a-z])\$/$it/\n" })
         check(doublePinyin.readText().split("  dependencies:\n").size == 2) { "Upstream double_pinyin_flypy dependencies changed" }
         doublePinyin.writeText(doublePinyin.readText().replace("  dependencies:\n", "  dependencies:\n    - $pauseId\n    - $flypyCnEnDict\n") +
+            "\ncyime:\n  candidate_policy: true\n" +
             "\ncyime_omission_schema: $pauseId\n\ncyime_pause_correction:\n  margin: 3.0\n  max_keys: 24\n")
         // 14-key full pinyin after a pause (2026-11-20, 九键14键纠错方案 A): 14 keys had no correction at all. The input
         // is merged keys (QETUOADGJZCB, l and m alone), so this prism spells every syllable with merged keys only and

@@ -66,6 +66,35 @@ class CustomKeyboardLayoutTest {
         assertTrue(rules.contains("derive/^([jqxy])u/\$1v/"))
         assertEquals(layout.name, (entry(entry(node, "schema") as YamlMap, "name") as YamlScalar).content)
     }
+    @Test fun upgradedWeKeyKeepsOrdinaryTapsAndSeparatesExactWFromE() {
+        val base = File("build/generated/chinese-assets/rime_ice/rime_ice.schema.yaml").readText()
+        val layout = CustomKeyboardLayout.fresh().merge("w")
+        val previous = layout.schema(base).lineSequence().filterNot {
+            it.startsWith("  cyime_exact_letters:") || it.startsWith("    - \"derive/^(.{") && it.contains("})w(.*)")
+        }.joinToString("\n")
+        val current = checkNotNull(CustomKeyboardLayouts.refreshedSchema(base, previous, layout))
+        assertNotEquals(previous, current)
+        assertEquals(layout.schema(base), current)
+        assertEquals(current, CustomKeyboardLayouts.refreshedSchema(base, current, layout))
+        assertEquals("w", layout.gestures(emptyMap()).getValue("we").tap?.value)
+        assertEquals("ww", layout.encode("we"))
+
+        val speller = (Yaml.default.parseToYamlNode(current) as YamlMap).get<YamlMap>("speller")!!
+        val pair = speller.get<YamlScalar>("cyime_exact_letters")!!.content
+        assertEquals(2, pair.length)
+        assertEquals('w', pair.first())
+        val exact = pair.last()
+        assertFalse(exact in speller.get<YamlScalar>("alphabet")!!.content)
+        // 只模拟本布局追加的派生。先把 e 派生为 w 再给 w 加别名，会把 e 错收进左滑结果。
+        val rules = speller.get<YamlList>("algebra")!!.items.takeLast(7).map { (it as YamlScalar).content }
+        fun spellings(input: String) = rules.fold(setOf(input)) { previousCodes, rule ->
+            val (_, pattern, replacement) = rule.split('/')
+            previousCodes + previousCodes.map { Regex(pattern).replace(it, replacement) }
+        }
+        assertEquals(setOf("e", "w"), spellings("e"))
+        assertEquals(setOf("w", exact.toString()), spellings("w"))
+        assertEquals(setOf("wei", "wwi", "${exact}ei", "${exact}wi"), spellings("wei"))
+    }
     @Test fun legacyTransliterationIsReplacedByPerGroupDerivation() {
         val layout = CustomKeyboardLayout.fresh().merge("q").merge("e")
         val legacy = "speller:\n  algebra:\n    - erase/^xx$/\n" + CustomKeyboardLayout.legacyRule(layout) + "\ntranslator:\n  dictionary: rime_ice\n"

@@ -55,7 +55,7 @@ internal fun DoublePinyinAuxCodeSetting(keyboardPrefs: KeyboardInputPreferences)
         ?.takeIf { selected == null }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag("double-pinyin-aux-code")) {
         Text("形码表", style = MaterialTheme.typography.bodyLarge)
-        Text("选了以后 26 键按「辅」再打两个形码字母（全拼、双拼都能用），实体键盘 ` 后也是形码",
+        Text("选择形码表后即可用形码筛字。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (lock != null) SettingsLockNote(lock.message)
         Column(Modifier.selectableGroup()) {

@@ -4,15 +4,44 @@ import android.view.KeyEvent
 import com.kingzcheung.xime.rime.AuxCodeSession
 import com.kingzcheung.xime.rime.AuxCodeTables
 import com.kingzcheung.xime.rime.RimeProcessResult
+import com.kingzcheung.xime.rime.merged14Groups
+import com.kingzcheung.xime.settings.CustomKeyboardLayouts
+import com.kingzcheung.xime.settings.DoublePinyinSchemes
+import com.kingzcheung.xime.settings.EngineProfile
+import com.kingzcheung.xime.settings.InputLanguage
+import com.kingzcheung.xime.settings.InputLayout
+import com.kingzcheung.xime.settings.InputMode
+import com.kingzcheung.xime.settings.InputProfile
 import com.kingzcheung.xime.settings.InputScheme
 import com.kingzcheung.xime.settings.LayoutKind
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.settings.SpellingPatches
+import java.util.concurrent.FutureTask
+
+/** 只有本机键位表生成的双拼才解释尾码。导入方案即使声明双拼，也由自己的拼写规则处理。 */
+internal data class DirectAuxLayout(val shape: String, val pairs: List<String>, val fourteen: Boolean) {
+    companion object {
+        fun resolve(profile: InputProfile, shape: String?): DirectAuxLayout? {
+            if (shape == null || profile.language != InputLanguage.CHINESE || profile.mode != InputMode.KEYBOARD ||
+                profile.scheme != InputScheme.DOUBLE_PINYIN) return null
+            val id = (profile.engineProfile as? EngineProfile.Rime)?.schemaId ?: return null
+            if (DoublePinyinSchemes.find(id) == null) return null
+            return when {
+                profile.layout.kind == LayoutKind.ALPHABETIC -> DirectAuxLayout(shape, emptyList(), false)
+                profile.layout == InputLayout.MERGED14 -> DirectAuxLayout(shape, merged14Groups, true)
+                profile.layout.kind == LayoutKind.MERGED ->
+                    CustomKeyboardLayouts.find(profile.layout.id)?.mergedGroups?.takeIf { it.isNotEmpty() }
+                        ?.let { DirectAuxLayout(shape, it, false) }
+                else -> null
+            }
+        }
+    }
+}
 
 /**
- * 统一辅助码的按键（用户 12-01：进 1.16）。四种键盘都是“打完一个字的拼音，按「辅」，补这个字的码”：
+ * 统一辅助码的按键（用户 12-01：进 1.16）。间接辅助用「辅」，直接辅助保留原始双拼按键串并在引擎里并行解码：
  *
- * - 26 键选了形码表（双拼方案 › 辅助码）：「辅」后打两个形码字母自动收起，数字 1–5 是声调。
+ * - 26 键或自建双拼合并键选了形码表（双拼方案 › 辅助码）：「辅」后打两个形码字母自动收起，数字 1–5 是声调。
  * - 26 键没选形码表、九键、14 键：「辅」后键区换成 笔画 + 声调 小键盘（AuxCodePad），点「完成」或再按「辅」收起。
  * - 实体键盘：` 当「辅」，后面字母是形码（没选形码表时 h s p n z 是笔画），1–5 是声调；
  *   开了「数字键直接打声调」时，打字中直接按 1–5 给刚打完的字补声调。
@@ -25,6 +54,7 @@ internal class AuxCodeController(private val service: XimeInputMethodService) {
     private var tables: AuxCodeTables? = null
     private var tablesShape: String? = null
     private val allowedCache = HashMap<String, String?>()
+    private var shapePairs = emptyList<String>()
 
     /** 候选栏拼音后面显示的辅助码（“辅 ky·ˋ_”）；没有时为空。 */
     @Volatile var label: String = ""
@@ -49,7 +79,7 @@ internal class AuxCodeController(private val service: XimeInputMethodService) {
         const val ENABLED_KEY = "aux_code_enabled"
         /** 实体键盘「数字键直接打声调」，默认关：开了以后打字中 1–5 是声调，不再选第几个候选。 */
         const val TONE_DIGITS_KEY = "aux_code_tone_digits"
-        /** 双拼自动识别，默认关：选了形码表时，双拼 26 键不按「辅」直接在拼音后面打两个形码字母也认。 */
+        /** 直接辅助沿用原双拼自动识别的设置。默认间接，开启后仍可按「辅」明确指定。 */
         const val AUTO_KEY = "aux_code_auto"
 
         fun enabled(prefs: android.content.SharedPreferences): Boolean =
@@ -78,7 +108,10 @@ internal class AuxCodeController(private val service: XimeInputMethodService) {
         return AuxCodeTables.load(service, shape).also { tables = it; tablesShape = shape; allowedCache.clear() }
     }
 
-    @Synchronized private fun allowed(codes: String): String? = allowedCache.getOrPut(codes) { tables().allowed(codes) }
+    @Synchronized private fun allowed(codes: String): String? {
+        val currentTables = tables()
+        return allowedCache.getOrPut(codes) { currentTables.allowed(codes, shapePairs) }
+    }
 
     @Volatile private var warmed = false
 
@@ -94,8 +127,10 @@ internal class AuxCodeController(private val service: XimeInputMethodService) {
     /** 「辅」后用小键盘：九键、14 键，或 26 键没选形码表。实体键盘从不用。 */
     private fun usesPad(hardware: Boolean): Boolean {
         if (hardware) return false
-        val kind = service.uiState.value.inputProfile.layout.kind
-        return kind != LayoutKind.ALPHABETIC || shapeSchema() == null
+        val profile = service.uiState.value.inputProfile
+        if (profile.layout.kind == LayoutKind.ALPHABETIC) return shapeSchema() == null
+        // 14 键和九键仍能随时按「辅」进入笔画/声调。只有自建合并键走字母形码。
+        return profile.layout == InputLayout.MERGED14 || DirectAuxLayout.resolve(profile, shapeSchema()) == null
     }
 
     private fun toneDigitsOn(): Boolean = prefs().getBoolean(TONE_DIGITS_KEY, false)
@@ -112,7 +147,9 @@ internal class AuxCodeController(private val service: XimeInputMethodService) {
      * 按键队列里每个键先问这里；返回 true 表示辅助码用掉了这个键，[publish] 已经交出了新候选。
      * 没开辅助码、也没在补码时只比几个字符串就返回 false。
      */
-    fun handle(key: String, hardwareEvent: KeyEvent?, publish: (RimeProcessResult?) -> Unit): Boolean {
+    fun handle(key: String, hardwareEvent: KeyEvent?, exactSwipe: Boolean = false,
+               publish: (RimeProcessResult?) -> Unit): Boolean {
+        prepareDirect()
         val hardware = hardwareEvent != null
         val digit = key.singleOrNull()?.takeIf { it in '1'..'5' }
         val candidate = key == KEY || key.startsWith(PAD_PREFIX) || (key == SpellingPatches.AUX_CODE_TRIGGER && hardware) ||
@@ -126,7 +163,7 @@ internal class AuxCodeController(private val service: XimeInputMethodService) {
         var consumed = false
         var closeAfter = false
         val result = service.rimeEngine.editAuxCode { input ->
-            consumed = operate(key, digit, hardware, input)
+            consumed = operate(key, digit, hardware, input, exactSwipe)
             if (!consumed) {
                 // 补码时按了别的键（空格、回车、标点、候选）：先收起，键照常处理。
                 if (session.isOpen) { session.close(); closeAfter = true }
@@ -139,12 +176,21 @@ internal class AuxCodeController(private val service: XimeInputMethodService) {
         return consumed
     }
 
-    private fun operate(key: String, digit: Char?, hardware: Boolean, input: String): Boolean {
+    private fun operate(key: String, digit: Char?, hardware: Boolean, input: String, exactSwipe: Boolean): Boolean {
         session.prune(input)
         when {
             key == KEY || key == SpellingPatches.AUX_CODE_TRIGGER -> {
                 if (!session.toggle(input)) return input.isEmpty() && key == KEY
                 padOpen = session.isOpen && usesPad(hardware)
+                if (session.isOpen && !padOpen) {
+                    val profile = service.uiState.value.inputProfile
+                    val pairs = if (profile.layout.kind == LayoutKind.MERGED && profile.layout != InputLayout.MERGED14)
+                        DirectAuxLayout.resolve(profile, shapeSchema())?.pairs.orEmpty() else emptyList()
+                    if (shapePairs != pairs) {
+                        shapePairs = pairs
+                        allowedCache.clear()
+                    }
+                }
                 return true
             }
             key == DONE -> { session.close(); return true }
@@ -175,7 +221,8 @@ internal class AuxCodeController(private val service: XimeInputMethodService) {
                     c.isDigit() -> return true
                     letter in 'a'..'z' && !padOpen -> {
                         if (tables().hasShapes) {
-                            session.add(letter)
+                            val tap = !hardware && !exactSwipe && shapePairs.any { it.first() == letter }
+                            session.add(if (tap) AuxCodeSession.mergedShape(letter) else letter)
                             if (session.shapeCount() >= 2) session.close()
                             return true
                         }
@@ -206,34 +253,47 @@ internal class AuxCodeController(private val service: XimeInputMethodService) {
         }
     }
 
-    /** 已经交给引擎的自动识别形码表（形码表 id）；null = 没交（关着）。 */
-    @Volatile private var autoSent: String? = null
+    // 只有按键队列可发布表。后台任务只计算字节，不会在切到导入方案/关闭直接辅助后把旧表写回来。
+    private var directSchema: String? = null
+    private var directLayout: DirectAuxLayout? = null
+    private var pendingTable: FutureTask<ByteArray>? = null
 
-    /**
-     * 双拼自动识别（开关默认关）：每段输入的第一个字母时看一次要不要把形码表交给引擎，之后每键不再问。
-     * 读表放后台；表到之前照常打字，只是还没有形码读法。
-     */
-    private fun syncAuto() {
+    fun prepareDirect(refresh: Boolean = false) {
         val state = service.uiState.value
-        val want = if (!state.isAsciiMode && state.inputProfile.scheme == InputScheme.DOUBLE_PINYIN &&
-            state.inputProfile.layout.kind == LayoutKind.ALPHABETIC && prefs().getBoolean(AUTO_KEY, false))
-            shapeSchema() else null
-        if (want == autoSent) return
-        autoSent = want
-        if (want == null) { service.rimeEngine.setAuxAuto(ByteArray(0)); return }
-        Thread({
-            runCatching {
-                val table = tables().takeIf { tablesShape == want }?.autoTable().orEmpty()
-                if (autoSent == want) service.rimeEngine.setAuxAuto(table.toByteArray(Charsets.UTF_8))
-            }
-        }, "aux-code-auto").apply { isDaemon = true; start() }
+        val schema = if (state.isAsciiMode) "" else state.currentSchemaId
+        if (!refresh && schema == directSchema) return
+        val want = if (schema.isNotEmpty() && prefs().getBoolean(AUTO_KEY, false))
+            DirectAuxLayout.resolve(state.inputProfile, shapeSchema()) else null
+        val previous = directSchema
+        directSchema = schema
+        if (previous != null && directLayout == want) return
+        pendingTable?.cancel(false)
+        pendingTable = null
+        service.rimeEngine.setAuxAuto(ByteArray(0))
+        directLayout = want
+        if (want == null) return
+        val assets = service.assets
+        val task = FutureTask { AuxCodeTables.directTable({ assets.open(it) }, want.shape, want.pairs, want.fourteen) }
+        pendingTable = task
+        Thread(task, "aux-code-auto").apply { isDaemon = true; start() }
     }
 
     /** 每次交出候选前（按键队列里）：输入变了就同步，删到条件前面或上屏了就去掉。没在用辅助码时什么都不做。 */
     fun onResult(result: RimeProcessResult) {
-        if (result.inputText.length == 1) syncAuto()
+        if (result.inputText.length == 1) prepareDirect(refresh = true)
+        pendingTable?.let { task ->
+            // 第三键就能是形码。两键完成后，先装好表再允许后续键和按下预计算进入引擎。
+            if (task.isDone || result.inputText.length >= 2) {
+                pendingTable = null
+                runCatching { task.get() }.onSuccess { service.rimeEngine.setAuxAuto(it) }
+                    .onFailure {
+                        directLayout = null
+                        android.util.Log.w("AuxCode", "Cannot load the direct shape table", it)
+                    }
+            }
+        }
         if (session.isEmpty) {
-            if (!warmed && result.inputText.isNotEmpty()) warm()
+            if (!warmed && directLayout == null && result.inputText.isNotEmpty()) warm()
             return
         }
         if (session.prune(result.inputText)) refreshState()

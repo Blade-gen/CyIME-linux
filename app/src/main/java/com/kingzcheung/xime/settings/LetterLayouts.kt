@@ -8,8 +8,8 @@ import androidx.compose.runtime.setValue
 /**
  * One letter arrangement per language for input typed letter by letter: English (direct and words),
  * Japanese romaji, and Chinese double pinyin and code tables (五笔 and imported tables such as 音形
- * share the Chinese choice; pinyin itself carries its layout in the schema). The choices are the letter layouts Chinese pinyin
- * offers (QWJRTK, Cyletix10, Colemak and the user's own), and rows, names, swipe positions and
+ * share the Chinese choice; pinyin itself carries its layout in the schema). The choices include saved
+ * arrangements even when their Chinese pinyin entries are off. Rows, names, swipe positions and
  * moved-letter colours all come from that same [CustomKeyboardLayout]. Layouts with merged keys are
  * left out: a two-letter key cannot type one letter directly, and romaji and double pinyin have no
  * decoder that splits it (double pinyin types merged keys on its 14-key versions and on its versions
@@ -23,6 +23,14 @@ object LetterLayouts {
         language == InputLanguage.ENGLISH && (scheme == InputScheme.DIRECT || scheme == InputScheme.WORDS) ||
             language == InputLanguage.JAPANESE && scheme == InputScheme.ROMAJI ||
             language == InputLanguage.CHINESE && scheme in LETTER_CODED_CHINESE
+
+    /** 导入方案即使主动声明全拼，也没有内置拼音那套随布局切换的词库副本。 */
+    fun appliesTo(profile: InputProfile): Boolean {
+        if (appliesTo(profile.language, profile.scheme)) return true
+        if (profile.language != InputLanguage.CHINESE || profile.scheme != InputScheme.PINYIN) return false
+        val engine = profile.engineProfile as? EngineProfile.Rime ?: return false
+        return InputProfiles.builtin(engine.schemaId).scheme == InputScheme.EXTERNAL
+    }
 
     /** Chinese schemes typed letter by letter on 26 keys besides pinyin: double pinyin and code tables (五笔、仓颉、音形等导入的码表). */
     private val LETTER_CODED_CHINESE = setOf(InputScheme.DOUBLE_PINYIN, InputScheme.WUBI, InputScheme.WUBI_PINYIN,
@@ -49,9 +57,10 @@ object LetterLayouts {
     fun chosen(language: InputLanguage): CustomKeyboardLayout? =
         chosen[language]?.let(CustomKeyboardLayouts::find)?.takeIf(::typable)
 
-    /** Exactly the letter layouts the Chinese entries offer, plus the one already chosen. */
+    /** Keep enabled presets in order. A saved arrangement needs no enabled Chinese decoder to type letters. */
     fun choices(entries: List<SchemaInfo>, language: InputLanguage): List<CustomKeyboardLayout> =
         (entries.filter { it.language == InputLanguage.CHINESE }.mapNotNull { CustomKeyboardLayouts.find(it.schemaId) } +
+            CustomKeyboardLayouts.saved.filterNot { it.id in BuiltinLetterLayouts.ids } +
             listOfNotNull(chosen(language))).filter(::typable).distinctBy { it.id }
 
     fun load(context: Context) {
@@ -95,7 +104,7 @@ object LetterLayouts {
     fun selectFor(context: Context, entry: SchemaInfo, layoutId: String) {
         val base = entry.baseProfile
         if (base.layout.kind == LayoutKind.ALPHABETIC &&
-            (appliesTo(base.language, base.scheme) || sectionChoices(base.language).isNotEmpty()))
+            (appliesTo(base) || sectionChoices(base.language).isNotEmpty()))
             select(context, base.language, layoutId)
     }
 

@@ -1,5 +1,9 @@
 package com.kingzcheung.xime.settings
 
+import com.charleskorn.kaml.Yaml
+import com.charleskorn.kaml.YamlList
+import com.charleskorn.kaml.YamlMap
+import com.charleskorn.kaml.YamlScalar
 import com.kingzcheung.xime.rime.flypySyllable
 import org.junit.Assert.*
 import org.junit.Test
@@ -380,6 +384,29 @@ class DoublePinyinSchemeTest {
         assertEquals("小鹤双拼九键", DoublePinyinScheme.FLYPY.t9Schema().substringAfter("  name: \"").substringBefore('"'))
     }
 
+    @Test fun t9FlickLettersAndTappedDigitsUseTheirOwnEnglishDictionaries() {
+        // school 和 724665 是同一个词的两种输入。数字词典不能反查拂动送来的原始字母。
+        fun YamlMap.list(key: String) = get<YamlList>(key)!!.items.map { (it as YamlScalar).content }
+        for (scheme in DoublePinyinScheme.BUILTINS + custom) {
+            val root = Yaml.default.parseToYamlNode(scheme.t9Schema()) as YamlMap
+            val dependencies = root.get<YamlMap>("schema")!!.list("dependencies")
+            val engine = root.get<YamlMap>("engine")!!
+            val translators = engine.list("translators")
+            assertTrue(scheme.id, dependencies.containsAll(listOf("melt_eng", "cyime_t9_english")))
+            assertTrue(scheme.id, "table_translator@melt_eng" in translators)
+            // 细胞词库通过 @before last 插在数字英文词库前面。
+            assertEquals("t9_english_translator@t9_english", translators.last())
+            assertTrue("cyime_candidate_policy" in engine.list("filters"))
+            val letters = root.get<YamlMap>("melt_eng")!!
+            assertEquals("melt_eng", letters.get<YamlScalar>("dictionary")!!.content)
+            assertEquals("false", letters.get<YamlScalar>("enable_completion")!!.content)
+            assertEquals("false", letters.get<YamlScalar>("enable_sentence")!!.content)
+            val digits = root.get<YamlMap>("t9_english")!!
+            assertEquals("cyime_t9_english", digits.get<YamlScalar>("dictionary")!!.content)
+            assertEquals("true", digits.get<YamlScalar>("enable_user_dict")!!.content)
+        }
+    }
+
     @Test fun mixedEnglishTableFollowsTheScheme() {
         val flypy = "# Rime table\n#@/db_name\tcn_en_flypy.txt\n# 此行之后不能写注释\nX光\tXgl\n4S店\tsiSdm\nJ.K.罗琳\tJKlolb\n上网\tuhwh\n坏\tz\n"
         val table = custom.cnEnTable(flypy).lines()
@@ -690,9 +717,22 @@ class DoublePinyinSchemeTest {
             assertFalse(text.contains("enable_correction") || text.contains("cyime_neighbor_correction"))
             val rules = text.substringAfter("  algebra:\n").lines().takeWhile { it.startsWith("    - ") }
                 .map { it.removePrefix("    - \"").removeSuffix("\"").replace("\\\"", "\"").replace("\\\\", "\\") }
-            assertEquals(scheme.algebra() + scheme.separatorRules() + listOfNotNull("derive/;/l/".takeIf { scheme.usesSemicolon }) + listOf(0, 1).flatMap { p -> groups.filter { it.length == 2 }.map { "derive/^(.{$p})[${it[1]}](.*)$/\$1${it[0]}\$2/" } }, rules)
+            val baseRules = scheme.algebra() + scheme.separatorRules() + listOfNotNull("derive/;/l/".takeIf { scheme.usesSemicolon })
+            assertEquals(baseRules, rules.take(baseRules.size))
+            val pairs = groups.filter { it.length == 2 }
+            val taps = listOf(0, 1).flatMap { p -> pairs.map { "derive/^(.{$p})[${it[1]}](.*)$/\$1${it[0]}\$2/" } }
+            assertEquals(taps, rules.takeLast(taps.size))
+            val aliases = text.substringAfter("  cyime_exact_letters: \"").substringBefore('"')
+                .chunked(2).associate { it.first() to it.last() }
+            assertEquals(pairs.map { it.first() }.toSet(), aliases.keys)
+            assertEquals(pairs.size, aliases.values.toSet().size)
+            assertTrue(aliases.values.none { it.isLetterOrDigit() || it in "';#" })
+            // 点按取组首字母，右滑仍用原字母。只有真正的左字母才允许精确别名。
+            fun choices(c: Char) = setOfNotNull(c, merged(c), aliases[c])
             for (syllable in DoublePinyinScheme.SYLLABLES) {
-                val expected = codes(scheme, syllable).flatMap(::onL).flatMap { setOf(it, "${merged(it[0])}${it[1]}", "${it[0]}${merged(it[1])}", "${merged(it[0])}${merged(it[1])}") }.toSet()
+                val expected = codes(scheme, syllable).flatMap(::onL).flatMap { code ->
+                    choices(code[0]).flatMap { first -> choices(code[1]).map { last -> "$first$last" } }
+                }.toSet()
                 assertEquals(syllable, expected, spellings(rules, syllable).filterNot { '\'' in it }.toSet())
             }
         }

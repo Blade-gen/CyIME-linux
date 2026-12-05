@@ -37,20 +37,19 @@ internal fun AuxCodeSettingsContent(back: () -> Unit) {
     val keyboardPrefs = com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences()
     var enabled by remember { mutableStateOf(prefs.getBoolean(AuxCodeController.ENABLED_KEY, false)) }
     var toneDigits by remember { mutableStateOf(prefs.getBoolean(AuxCodeController.TONE_DIGITS_KEY, false)) }
-    var auto by remember { mutableStateOf(prefs.getBoolean(AuxCodeController.AUTO_KEY, false)) }
+    var direct by remember { mutableStateOf(prefs.getBoolean(AuxCodeController.AUTO_KEY, false)) }
     KeyboardSettingsScaffold("辅助码", back, preview = true, modifier = Modifier.testTag("aux-code-settings")) { modifier ->
         Column(modifier.settingsVerticalScroll().padding(horizontal = 16.dp).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("输入单字拼音后，按「辅」添加声调、起始笔画或形码，筛选匹配的候选字。" +
-                "可为句中任意字添加辅助码，不影响整句输入。",
+            Text("自带双拼可直接输入形码，也可按「辅」再补码。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             // 「Shift 键分词」开着时打开辅助码会让它失效：先锁住，写明是谁锁的；已经开着的照常能关。
             val lock = InputGestureLocks.lockFor(keyboardPrefs, InputGestureLock.Option.DOUBLE_PINYIN_AUX_CODE, true)
                 ?.takeIf { !enabled }
             Column(Modifier.settingsSearchAnchor("辅助码")) {
-                SettingsSection(title = "辅助码") {
-                    SettingsToggleItem(Icons.TwoTone.FilterAlt, "辅助码",
-                        "输入时，26 键和 14 键的 Shift 键、九键的左下角按键变为「辅」。九键和 14 键可按「辅」打开笔画与声调面板。",
+                SettingsSection(title = "笔画与声调") {
+                    SettingsToggleItem(Icons.TwoTone.FilterAlt, "笔画与声调辅助",
+                        "按「辅」补声调或笔画",
                         checked = enabled, lockMessage = lock?.message, onCheckedChange = { on ->
                             prefs.edit().putBoolean(AuxCodeController.ENABLED_KEY, on).apply()
                             enabled = on
@@ -61,14 +60,15 @@ internal fun AuxCodeSettingsContent(back: () -> Unit) {
             Column(Modifier.settingsSearchAnchor("形码")) {
                 SettingsSection(title = "形码") {
                     DoublePinyinAuxCodeSetting(keyboardPrefs)
-                    // 双拼自动识别（12-01，默认关）：不按「辅」，拼音后面直接打两个形码字母也认；第一候选读得完时不变。
-                    SettingsToggleItem(Icons.TwoTone.AutoAwesome, "双拼自动识别",
-                        "使用 26 键双拼时，可在拼音后直接输入两个形码字母，无需按「辅」。候选栏会增加匹配形码的候选字，响应可能稍慢。",
-                        checked = auto,
-                        lockMessage = if (!keyboardPrefs.doublePinyinAuxCode && !auto) "请先选择形码表" else null,
+                    // 沿用旧版“双拼自动识别”的选择，升级不改变输入习惯。
+                    SettingsToggleItem(Icons.TwoTone.AutoAwesome, "双拼直接辅助",
+                        if (direct) "直接辅助 · 拼音后接形码"
+                        else "间接辅助 · 按「辅」再补码",
+                        checked = direct,
+                        lockMessage = if (!keyboardPrefs.doublePinyinAuxCode && !direct) "请先选择形码表" else null,
                         onCheckedChange = { on ->
                             prefs.edit().putBoolean(AuxCodeController.AUTO_KEY, on).apply()
-                            auto = on
+                            direct = on
                         })
                 }
             }
@@ -86,11 +86,12 @@ internal fun AuxCodeSettingsContent(back: () -> Unit) {
             SettingsSection(title = "使用方法") {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
-                        "26 键已选形码表时，输入拼音后按「辅」，再输入两个形码字母。面板自动收起后可继续输入。",
-                        "开启双拼自动识别后，可在拼音后直接输入两个形码字母，无需按「辅」。选词后，对应的形码会一并清除。",
+                        "小鹤双拼配小鹤形码打「对」，直接辅助输入 dvy，间接辅助输入 dv、按「辅」、再输入 y。",
+                        "直接辅助支持自带双拼的 26 键、14 键和自建合并键。输入完整的双拼词时，优先保留原词。",
+                        "导入方案使用自己的辅助码和设置，不受这个开关影响。",
                         "使用九键、14 键或未选择形码表的 26 键时，按「辅」选择笔画（横、竖、撇、点、折）或声调（1–4 声），再点「完成」。",
                         "实体键盘上，按 ` 后输入形码字母或声调数字 1–5。未选择形码表时，h、s、p、n、z 分别对应横、竖、撇、点、折。",
-                        "辅助码显示在候选栏的拼音后，例如“辅 nz·ˇ”。按退格键时优先删除辅助码。",
+                        "按「辅」补的码显示在拼音后，例如“辅 nz·ˇ”。退格优先删除补码。",
                     ).forEach { line ->
                         Text("· $line", style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)

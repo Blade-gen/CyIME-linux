@@ -44,19 +44,24 @@ object DoublePinyinSchemes {
     /**
      * 双拼方案在自建合并键布局（如自己排的 20 键）上的版本，和 14 键版本一样是组合配置：
      * 这个双拼方案和那个布局都启用时自动提供，在那个布局上切换时保持当前双拼方案。
-     * 内置、自建双拼和写明双拼的导入方案（#160）都有；导入方案的版本要登记过（[noteImportedLayoutVariants]）才算。
+     * 内置、自建双拼和导入的中文拼写方案都有；导入方案的版本要登记过（[noteImportedLayoutVariants]）才算。
      */
     fun isOnLayout(id: String) = DoublePinyinScheme.splitLayoutVariant(id)?.first?.let { isBuiltin(it) || isCustom(it) } == true ||
         id in importedOnLayout
 
     /** 导入方案在合并键布局上的版本（#160）：发现方案时、生成时登记，按键路径上只查这个集合，不读文件。 */
-    @Volatile private var importedOnLayout: Set<String> = emptySet()
+    @Volatile private var importedOnLayout: Map<String, InputScheme> = emptyMap()
 
-    /** 发现方案时调用：名字是「方案_布局」、写明双拼、原方案不是内置或自建双拼的，就是导入方案的布局版本。 */
+    internal fun importedLayoutBase(id: String): String? =
+        if (id in importedOnLayout) DoublePinyinScheme.splitLayoutVariant(id)?.first else null
+
+    internal fun importedLayoutScheme(id: String): InputScheme? = importedOnLayout[id]
+
+    /** 只认生成器写出的布局版本，外部方案仍由自己的拼写规则解码。 */
     internal fun noteImportedLayoutVariants(entries: List<SchemaMeta>) {
-        importedOnLayout = entries.filter { entry -> entry.scheme == InputScheme.DOUBLE_PINYIN &&
+        importedOnLayout = entries.filter { entry -> entry.generatedLayout &&
             DoublePinyinScheme.splitLayoutVariant(entry.schemaId)?.first?.let { !isBuiltin(it) && !isCustom(it) } == true }
-            .map { it.schemaId }.toSet()
+            .associate { it.schemaId to it.scheme }
     }
     /** 布局版本所在的自建布局 id；不是布局版本时为 null。 */
     fun layoutOf(id: String): String? = DoublePinyinScheme.splitLayoutVariant(id)?.takeIf { isOnLayout(id) }?.second
@@ -114,6 +119,9 @@ object DoublePinyinSchemes {
     private fun writeIfChanged(file: File, text: String) {
         if (!file.isFile || file.readText() != text) writeAtomically(file, text)
     }
+
+    private fun ownsLayoutFile(file: File, id: String): Boolean =
+        runCatching { file.bufferedReader().use { it.readLine() } }.getOrNull() == DoublePinyinScheme.GENERATED_MARK + id
 
     /**
      * 写出一个方案的 Rime 配置（含九键、14 键版本）；内容没变时不写，避免触发重新部署。
@@ -175,7 +183,9 @@ object DoublePinyinSchemes {
         val base26 by lazy { if (scheme.id == BASE) flypyBase else scheme.schema(flypyBase) }
         for (layout in wanted) {
             val id = DoublePinyinScheme.layoutVariantId(scheme.id, layout.id)
-            writeIfChanged(File(rimeDir, "$id.schema.yaml"), scheme.layoutSchema(base26, id, layout.name, layout.mergedGroups))
+            val file = File(rimeDir, "$id.schema.yaml")
+            if (!file.exists() || ownsLayoutFile(file, id))
+                writeIfChanged(file, scheme.layoutSchema(base26, id, layout.name, layout.mergedGroups))
         }
         val keep = wanted.map { it.id }.toSet()
         layoutVariantFiles(rimeDir, scheme.id).filter { (_, layoutId) -> layoutId !in keep }.forEach { (file, _) -> file.delete() }
@@ -185,58 +195,83 @@ object DoublePinyinSchemes {
     private fun layoutVariantFiles(rimeDir: File, schemeId: String): List<Pair<File, String>> =
         rimeDir.listFiles().orEmpty().mapNotNull { file ->
             val id = file.name.removeSuffix(".schema.yaml").takeIf { file.name.endsWith(".schema.yaml") } ?: return@mapNotNull null
-            DoublePinyinScheme.splitLayoutVariant(id)?.takeIf { it.first == schemeId }?.let { file to it.second }
+            DoublePinyinScheme.splitLayoutVariant(id)?.takeIf { it.first == schemeId && ownsLayoutFile(file, id) }
+                ?.let { file to it.second }
         }
 
-    /** 写明是双拼的导入方案（#160）：生成它在合并键布局上的版本要用的几项。 */
-    internal class ImportedDoublePinyin(val id: String, val name: String, val semicolon: Boolean)
+    internal class ImportedLayoutSource(val id: String, val name: String, val scheme: InputScheme,
+        val semicolon: Boolean, val reservedKeys: String)
 
     /**
-     * 一份方案文本是不是写明双拼的导入方案：方案段 input_scheme 是 double_pinyin、语言是中文或没写。
-     * CyIME 生成的文件不算。[id] 和文件里的 schema_id 不一致时也不算。
+     * 方案自己选全拼 / 双拼（如万象 Pro）时没有固定的 input_scheme。按原方案的语言和拼写能力
+     * 建组合，不把它改成内置双拼，也不给纯数字键盘、反查词表或 Lua 专用方案虚构拼写器。
      */
-    internal fun importedDoublePinyin(id: String, text: String): ImportedDoublePinyin? {
+    internal fun importedLayoutSource(id: String, text: String, chosen: InputLanguage? = null): ImportedLayoutSource? {
         val body = text.trimStart('\uFEFF')
         if (body.startsWith(DoublePinyinScheme.GENERATED_MARK)) return null
         val block = SchemaManager.extractSchemaBlock(body) ?: return null
         val entry = runCatching { SchemaManager.yaml.decodeFromString(SchemaYaml.serializer(), block).schema }.getOrNull() ?: return null
-        if (entry.schemaId != id || entry.inputScheme?.trim() != InputScheme.DOUBLE_PINYIN.id) return null
-        if (entry.language?.trim()?.lowercase()?.startsWith("zh") == false) return null
-        return ImportedDoublePinyin(id, entry.name.ifBlank { id }, Regex("(?m)^\\s+alphabet:.*;").containsMatchIn(body))
+        if (entry.schemaId != id || !Regex("[a-zA-Z0-9_][a-zA-Z0-9_.-]*").matches(id)) return null
+        val profile = InputProfiles.builtin(id)
+        val scheme = entry.inputScheme?.trim()?.let(InputScheme::fromId) ?: profile.scheme
+        if (scheme !in setOf(InputScheme.EXTERNAL, InputScheme.DOUBLE_PINYIN, InputScheme.PINYIN,
+                InputScheme.WUBI, InputScheme.WUBI_PINYIN, InputScheme.CANGJIE)) return null
+        val declared = entry.language?.trim()?.replace('_', '-')?.substringBefore('-')?.lowercase()
+        val language = when {
+            declared != null -> InputLanguage.fromId(declared)
+            profile.language != InputLanguage.UNSPECIFIED -> profile.language
+            chosen != null -> chosen
+            scheme == InputScheme.DOUBLE_PINYIN -> InputLanguage.CHINESE
+            else -> SchemaLanguageChoice.guess(SchemaMeta(id, entry.name))
+        }
+        if (language != InputLanguage.CHINESE) return null
+        val speller = SchemaManager.topLevelSection(body, "speller").orEmpty()
+        val alphabet = Regex("""(?m)^\s+alphabet:[ \t]*([^\r\n#]*)""").find(speller)?.groupValues?.get(1)
+        if (alphabet != null && alphabet.none { it in 'a'..'z' }) return null
+        if (scheme != InputScheme.DOUBLE_PINYIN) {
+            val engine = SchemaManager.topLevelSection(body, "engine") ?: return null
+            if (!Regex("""\b(script|table)_translator(?=[\s,#\]]|$)""").containsMatchIn(engine) ||
+                SchemaManager.topLevelSection(body, "translator") == null) return null
+        }
+        return ImportedLayoutSource(id, entry.name.ifBlank { id }, scheme,
+            scheme == InputScheme.DOUBLE_PINYIN && alphabet?.contains(';') == true, MergedLetterSpelling.reservedKeys(speller))
     }
 
-    /** rime 目录里写明双拼的导入方案；CyIME 自带、生成的方案和各布局版本不算。 */
-    private fun importedDoublePinyin(context: Context, rimeDir: File): List<ImportedDoublePinyin> =
+    private fun importedLayoutSources(context: Context, rimeDir: File): List<ImportedLayoutSource> =
         rimeDir.listFiles { f -> f.isFile && f.name.endsWith(".schema.yaml") }.orEmpty().sortedBy { it.name }.mapNotNull { file ->
             val id = file.name.removeSuffix(".schema.yaml")
             if (DoublePinyinScheme.splitLayoutVariant(id) != null ||
-                com.kingzcheung.xime.rime.RimeConfigHelper.isAppSchema(context, id)) return@mapNotNull null
-            runCatching { importedDoublePinyin(id, file.readText()) }.getOrNull()
+                SchemaLanguageChoice.isAppProvided(context, id) || CellDictionaryEnglish.isDependency(id)) return@mapNotNull null
+            runCatching { importedLayoutSource(id, file.readText(), SchemaLanguageChoice.get(context, id)) }.getOrNull()
         }
 
     /**
-     * #160：写明双拼的导入方案在每个有合并键的自建布局上各写一个版本（见 DoublePinyinScheme.importedLayoutSchema）。
-     * 原方案删了或不再写明双拼、布局删了或不再有合并键时，删掉旧版本；只删带 CyIME 生成标记的文件，词库和学习记录不动。
+     * 原方案、布局删了或不再适用时，只清理自己的组合文件，保留用户的同名方案、词库和学习记录。
      */
     private fun writeImportedLayoutVariants(context: Context, rimeDir: File, layouts: List<CustomKeyboardLayout>) {
-        val wanted = layouts.filter { it.mergedGroups.isNotEmpty() }
-        val keep = mutableSetOf<String>()
         // 没有合并键布局时不用读各方案文件，只清旧版本。
-        if (wanted.isNotEmpty()) for (schema in importedDoublePinyin(context, rimeDir)) for (layout in wanted) {
+        val sources = if (layouts.any { it.mergedGroups.isNotEmpty() }) importedLayoutSources(context, rimeDir) else emptyList()
+        syncImportedLayoutFiles(rimeDir, layouts, sources)
+    }
+
+    internal fun syncImportedLayoutFiles(rimeDir: File, layouts: List<CustomKeyboardLayout>, sources: List<ImportedLayoutSource>) {
+        val wanted = layouts.filter { it.mergedGroups.isNotEmpty() }
+        val keep = mutableMapOf<String, InputScheme>()
+        for (schema in sources) for (layout in wanted) {
             val id = DoublePinyinScheme.layoutVariantId(schema.id, layout.id)
             try {
-                writeIfChanged(File(rimeDir, "$id.schema.yaml"), DoublePinyinScheme.importedLayoutSchema(
-                    schema.id, schema.name, id, layout.name, layout.mergedGroups, schema.semicolon))
-                keep += id
+                val file = File(rimeDir, "$id.schema.yaml")
+                if (file.exists() && !ownsLayoutFile(file, id)) continue
+                keep[id] = schema.scheme
+                writeIfChanged(file, DoublePinyinScheme.importedLayoutSchema(schema.id, schema.name, id, layout.name,
+                    layout.mergedGroups, schema.semicolon, schema.reservedKeys, schema.scheme))
             } catch (e: Exception) { Log.w(TAG, "Cannot generate $id", e) }
         }
         for (file in rimeDir.listFiles().orEmpty()) {
             val id = file.name.removeSuffix(".schema.yaml").takeIf { file.isFile && file.name.endsWith(".schema.yaml") } ?: continue
             val base = DoublePinyinScheme.splitLayoutVariant(id)?.first ?: continue
             if (isBuiltin(base) || isCustom(base) || id in keep) continue
-            val generated = runCatching { file.bufferedReader().use { it.readLine() } }.getOrNull()
-                ?.startsWith(DoublePinyinScheme.GENERATED_MARK) == true
-            if (generated) file.delete()
+            if (ownsLayoutFile(file, id)) file.delete()
         }
         importedOnLayout = keep
     }
@@ -288,11 +323,13 @@ object DoublePinyinSchemes {
         retireOldCorrectionIndexes(rimeDir)
         runCatching { forgetOldCorrectionIndexes(context, rimeDir) }
             .onFailure { Log.w(TAG, "Cannot drop old correction indexes from the schema list", it) }
-        if (!File(rimeDir, "$BASE.schema.yaml").isFile) return
         val layouts = mergedLayouts(context)
-        for (scheme in DoublePinyinScheme.ALL_BUILTINS + runCatching { load(context) }.getOrDefault(emptyList())) {
-            try { writeSchema(rimeDir, scheme, layouts) }
-            catch (e: Exception) { Log.w(TAG, "Cannot generate ${scheme.id}", e) }
+        // 只有本机双拼依赖小鹤模板，导入方案引用自己的原文件。
+        if (File(rimeDir, "$BASE.schema.yaml").isFile) {
+            for (scheme in DoublePinyinScheme.ALL_BUILTINS + runCatching { load(context) }.getOrDefault(emptyList())) {
+                try { writeSchema(rimeDir, scheme, layouts) }
+                catch (e: Exception) { Log.w(TAG, "Cannot generate ${scheme.id}", e) }
+            }
         }
         runCatching { writeImportedLayoutVariants(context, rimeDir, layouts) }
             .onFailure { Log.w(TAG, "Cannot generate layout variants of imported schemas", it) }
@@ -304,20 +341,27 @@ object DoublePinyinSchemes {
      */
     fun syncLayouts(context: Context) {
         val rimeDir = SchemaManager.getRimeDir(context)
+        // 下面生成完会同时刷新导入组合登记；先记住正在用的原方案，避免删除布局后找不到它。
+        val current = SettingsPreferences.getCurrentSchema(context)
+        val original = if (isOnLayout(current)) baseId(current) else null
         synchronized(this) {
-            if (!File(rimeDir, "$BASE.schema.yaml").isFile) return
-            val base = File(rimeDir, "$BASE.schema.yaml").readText()
             val layouts = mergedLayouts(context)
-            for (scheme in DoublePinyinScheme.BUILTINS + runCatching { load(context) }.getOrDefault(emptyList())) {
-                try { writeLayoutVariants(rimeDir, scheme, base, layouts) }
-                catch (e: Exception) { Log.w(TAG, "Cannot generate layout variants of ${scheme.id}", e) }
+            val template = File(rimeDir, "$BASE.schema.yaml")
+            if (template.isFile) {
+                val base = template.readText()
+                for (scheme in DoublePinyinScheme.BUILTINS + runCatching { load(context) }.getOrDefault(emptyList())) {
+                    try { writeLayoutVariants(rimeDir, scheme, base, layouts) }
+                    catch (e: Exception) { Log.w(TAG, "Cannot generate layout variants of ${scheme.id}", e) }
+                }
             }
             runCatching { writeImportedLayoutVariants(context, rimeDir, layouts) }
                 .onFailure { Log.w(TAG, "Cannot generate layout variants of imported schemas", it) }
         }
-        val current = SettingsPreferences.getCurrentSchema(context)
-        if (isOnLayout(current) && !File(rimeDir, "$current.schema.yaml").isFile)
-            SettingsPreferences.setCurrentSchema(context, baseId(current))
+        if (original != null && !File(rimeDir, "$current.schema.yaml").isFile &&
+            File(rimeDir, "$original.schema.yaml").isFile && SettingsPreferences.getCurrentSchema(context) == current) {
+            SettingsPreferences.setCurrentSchema(context, original)
+            InputModes.selectProfile(context, original)
+        }
     }
 
     /** 在方案栏显示或隐藏一个双拼方案；内置的 26 键双拼默认显示（见 CyimeInputDefaults.withDoublePinyin），各九键版本默认不启用，在双拼方案页自己打开。 */

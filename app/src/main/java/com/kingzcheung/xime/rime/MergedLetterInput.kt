@@ -2,6 +2,12 @@ package com.kingzcheung.xime.rime
 
 /** Uppercase is an internal ambiguous-key token; lowercase always means one exact letter. */
 internal object MergedLetterInput {
+    /** 自建布局左滑：只送给 JNI 的标记，入 Rime 前剥掉。点按、Shift 和 14 键都不使用。 */
+    fun exactLetterKeyCode(letter: Char): Int {
+        require(letter in 'a'..'z')
+        return letter.code or 0x40000000
+    }
+
     val groups = setOf("qw", "er", "ty", "ui", "op", "as", "df", "gh", "jk", "zx", "cv", "bn")
 
     fun tapValue(group: String, configuredValue: String, enabled: Boolean, shifted: Boolean): String =

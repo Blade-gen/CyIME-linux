@@ -185,7 +185,12 @@ data class CustomKeyboardLayout(
             val speller = Regex("(?ms)^speller:.*?(?=^[a-zA-Z_][a-zA-Z_0-9]*:|\\z)").find(text)
                 ?: error("中文26键缺少拼写器配置")
             check(speller.value.contains("  algebra:")) { "中文26键缺少编码规则" }
-            text = text.replaceRange(speller.range, typoRulesAsFuzz(speller.value).trimEnd() + "\n" + mergedRules() + "\n")
+            val exact = MergedLetterSpelling(mergedGroups, MergedLetterSpelling.reservedKeys(speller.value))
+            val rules = typoRulesAsFuzz(speller.value).replaceFirst("speller:",
+                "speller:\n  cyime_exact_letters: \"${exact.aliases}\"")
+            // 最长全拼音节六个字母（如 zhuang），同一音节可以混用点按和精确字母。
+            val exactRules = exact.derives(0..5).joinToString("") { "    - \"$it\"\n" }
+            text = text.replaceRange(speller.range, rules.trimEnd() + "\n" + exactRules + mergedRules() + "\n")
             text = text.replace(Regex("(?m)^  prism:.*$"), "  prism: $id")
             if (!text.contains("  prism: $id")) text = text.replace("translator:\n", "translator:\n  prism: $id\n")
             val letters = "abcdefghijklmnopqrstuvwxyz"
@@ -238,6 +243,7 @@ object CustomKeyboardLayouts {
     const val REVISION = "custom_keyboard_layout_revision"
     const val STATUS = "custom_keyboard_layout_status"
     private var cached: List<CustomKeyboardLayout> by mutableStateOf(emptyList())
+    internal val saved: List<CustomKeyboardLayout> get() = cached
     fun find(id: String) = cached.firstOrNull { it.id == id } ?: BuiltinLetterLayouts.find(id)
     /** 方案用的自建布局：布局自己的拼音方案，或双拼在这个布局上的版本（见 DoublePinyinSchemes.isOnLayout）。 */
     fun forSchema(id: String) = find(id) ?: DoublePinyinSchemes.layoutOf(id)?.let { cached.firstOrNull { layout -> layout.id == it } }

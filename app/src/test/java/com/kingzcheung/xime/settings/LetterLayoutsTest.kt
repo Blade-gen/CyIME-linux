@@ -27,6 +27,18 @@ class LetterLayoutsTest {
     }
 
     /** 双拼（小鹤、自然码、自定义）和英文、日语罗马字一样，能用中文拼音提供的字母布局；14 键版本照旧只有 14 键。 */
+    @Test fun importedPinyinCanChangeLetterOrderWithoutSwitchingToTheBundledDictionary() {
+        val external = SchemaInfo("example_zh", "我的全拼", "", "", "", language = InputLanguage.CHINESE,
+            scheme = InputScheme.PINYIN)
+        assertEquals(InputProfileSelection.LayoutSwitch(external, true),
+            InputProfileSelection.switchLayout(entries + external, external, ColemakLayout.ID))
+        LetterLayouts.setForTest(InputLanguage.CHINESE, ColemakLayout.ID)
+        assertEquals(ColemakLayout.ID, external.profile.layout.id)
+        assertEquals(EngineProfile.Rime("example_zh"), external.profile.engineProfile)
+        assertEquals(InputLayout.QWERTY, entry("rime_ice").profile.layout)
+        assertFalse(InputProfileSelection.sameScheme(entry("rime_ice"), external))
+    }
+
     @Test fun doublePinyinTypesOnTheChineseLetterLayouts() {
         val all = entries + listOf("double_pinyin_flypy", "double_pinyin_flypy_14jian", DoublePinyinScheme.ZIRANMA_ID)
             .map { SchemaInfo(it, if (it == DoublePinyinScheme.ZIRANMA_ID) "自然码" else "小鹤双拼", "", "", "") }

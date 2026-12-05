@@ -22,39 +22,60 @@ internal class AuxCodeTables(
     val hasShapes: Boolean get() = shapes.isNotEmpty()
 
     /** [codes] 对得上的字，连成一串；一个都没有返回 null（这条不写，免得整句出不来）。 */
-    fun allowed(codes: String): String? {
+    fun allowed(codes: String, merged: List<String> = emptyList()): String? {
         val tone = codes.lastOrNull { it in '1'..'5' }?.let { 1 shl (it - '0') } ?: 0
         val stroke = codes.filter { it in "HSPNZ" }
-        val shape = codes.filter { it in 'a'..'z' }
+        val shape = codes.filter { AuxCodeSession.isShape(it) }.map { key ->
+            if (key in 'ａ'..'ｚ') merged.firstOrNull { it.startsWith(AuxCodeSession.glyph(key)) }.orEmpty()
+            else key.toString()
+        }
         if (tone == 0 && stroke.isEmpty() && shape.isEmpty()) return null
         if (shape.isNotEmpty() && shapes.isEmpty()) return null
         val out = StringBuilder()
         for ((char, toneBits) in tones) {
             if (tone != 0 && toneBits and tone == 0) continue
             if (stroke.isNotEmpty() && strokes[char]?.any { it.startsWith(stroke) } != true) continue
-            if (shape.isNotEmpty() && shapes[char]?.any { it.startsWith(shape) } != true) continue
+            if (shape.isNotEmpty() && shapes[char]?.any { code ->
+                    code.length >= shape.size && shape.indices.all { code[it] in shape[it] }
+                } != true) continue
             out.append(char)
         }
         return out.takeIf { it.isNotEmpty() }?.toString()
     }
 
     /**
-     * 双拼自动识别交给引擎的形码表：每行“码\t字”，两码一行，再加每个首字母一行（只打了一码时用）。
-     * 约 700 行、50 KB，开关打开后只传一次。没选形码表时为空。
+     * 直接辅助按实际键值查表。自建 ty 点按 t 包含两种读法，左滑精确 t 用内部 T，右滑 y 仍是 y。
+     * 14 键原本就用大写表示合并键，小写全是精确字母。标头告诉引擎大写能不能直接来自输入串。
      */
-    fun autoTable(): String {
+    fun autoTable(groups: List<String> = emptyList(), fourteen: Boolean = false): String {
         if (shapes.isEmpty()) return ""
+        val keys = ('a'..'z').associateWith { letter ->
+            val pair = groups.firstOrNull { it.length == 2 && letter in it }
+            when {
+                pair == null -> letter.toString()
+                fourteen -> "$letter${pair.first().uppercaseChar()}"
+                letter == pair.first() -> "$letter${letter.uppercaseChar()}"
+                else -> "$letter${pair.first()}"
+            }
+        }
         val byCode = java.util.TreeMap<String, StringBuilder>()
         for ((char, codes) in shapes) {
-            val added = HashSet<String>(4)
+            val added = HashSet<String>(8)
+            fun appendOnce(key: String) {
+                if (added.add(key)) byCode.getOrPut(key) { StringBuilder() }.append(char)
+            }
             for (code in codes) {
                 if (code.isEmpty()) continue
-                for (key in listOf(code.take(2), code.take(1))) {
-                    if (added.add(key)) byCode.getOrPut(key) { StringBuilder() }.append(char)
+                for (first in keys.getValue(code[0])) {
+                    appendOnce(first.toString())
+                    if (code.length >= 2) for (second in keys.getValue(code[1])) appendOnce("$first$second")
                 }
             }
         }
-        return buildString { for ((code, chars) in byCode) append(code).append('\t').append(chars).append('\n') }
+        return buildString {
+            if (fourteen) append("#14\n")
+            for ((code, chars) in byCode) append(code).append('\t').append(chars).append('\n')
+        }
     }
 
     companion object {
@@ -77,15 +98,28 @@ internal class AuxCodeTables(
                         strokes.getOrPut(f[0]) { ArrayList(1) }.add(f[1].uppercase())
                 }
             }
-            val shapes = HashMap<String, MutableList<String>>(32768)
-            if (shapeSchema != null) open("rime_chinese/$shapeSchema.dict.yaml").bufferedReader().useLines { lines ->
+            return AuxCodeTables(tones, strokes, if (shapeSchema == null) emptyMap()
+                else readShapes(open, shapeSchema) { it in tones })
+        }
+
+        // 直接辅助只用形码，小鹤表约 58 KB。别让首个字等待笔画、声调等大表。
+        fun directTable(open: (String) -> java.io.InputStream, shapeSchema: String,
+                        groups: List<String>, fourteen: Boolean): ByteArray {
+            val shapes = readShapes(open, shapeSchema) { it.codePointCount(0, it.length) == 1 }
+            return AuxCodeTables(emptyMap(), emptyMap(), shapes).autoTable(groups, fourteen).toByteArray()
+        }
+
+        private fun readShapes(open: (String) -> java.io.InputStream, schema: String,
+                               accept: (String) -> Boolean): Map<String, List<String>> {
+            val shapes = HashMap<String, MutableList<String>>(16384)
+            open("rime_chinese/$schema.dict.yaml").bufferedReader().useLines { lines ->
                 lines.forEach { line ->
                     val f = line.split('\t', limit = 3)
-                    if (f.size >= 2 && f[0].isNotEmpty() && f[0] in tones && f[1].isNotEmpty() && f[1].all { it in 'a'..'z' })
+                    if (f.size >= 2 && accept(f[0]) && f[1].isNotEmpty() && f[1].all { it in 'a'..'z' })
                         shapes.getOrPut(f[0]) { ArrayList(1) }.add(f[1])
                 }
             }
-            return AuxCodeTables(tones, strokes, shapes)
+            return shapes
         }
 
         /** “字\tlíng/yuán” → (字, 声调位)。没有调号的读音算轻声。 */

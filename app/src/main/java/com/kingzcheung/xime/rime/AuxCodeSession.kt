@@ -63,7 +63,7 @@ internal class AuxCodeSession {
         val current = codesAt(offset)
         val next = when {
             code in '1'..'5' -> current.filterNot { it in '1'..'5' } + code
-            code in 'a'..'z' -> if (current.count { it in 'a'..'z' } >= shapeLength) return false else current + code
+            isShape(code) -> if (current.count(::isShape) >= shapeLength) return false else current + code
             code in "HSPNZ" -> current + code
             else -> return false
         }
@@ -82,7 +82,7 @@ internal class AuxCodeSession {
         return true
     }
 
-    fun shapeCount(): Int = openOffset?.let { o -> codesAt(o).count { it in 'a'..'z' } } ?: 0
+    fun shapeCount(): Int = openOffset?.let { o -> codesAt(o).count(::isShape) } ?: 0
 
     /** 退格：开着的那条先退一个码，退空就收起；没开着时只退正好在输入结尾的那条。没东西可退返回 false，退格照常删拼音。 */
     fun backspace(input: String): Boolean {
@@ -127,7 +127,11 @@ internal class AuxCodeSession {
     }
 
     companion object {
+        // 只在会话中用全角标记合并键点按，不能与精确左滑、笔画大写码混淆。
+        fun isShape(code: Char) = code in 'a'..'z' || code in 'ａ'..'ｚ'
+        fun mergedShape(letter: Char) = 'ａ' + (letter - 'a')
         fun glyph(code: Char): String = when (code) {
+            in 'ａ'..'ｚ' -> ('a' + (code - 'ａ')).toString()
             'H' -> "一"; 'S' -> "丨"; 'P' -> "丿"; 'N' -> "丶"; 'Z' -> "乛"
             '1' -> "ˉ"; '2' -> "ˊ"; '3' -> "ˇ"; '4' -> "ˋ"; '5' -> "·"
             else -> code.toString()

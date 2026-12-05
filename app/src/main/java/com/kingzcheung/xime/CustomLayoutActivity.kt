@@ -197,7 +197,7 @@ internal fun CustomLayoutManager(themeId: String, dark: Boolean, createNew: Bool
                         onDelete = { deleteId = layout.id })
                 }
             }
-            SettingsNote("可调整字母排列和键宽，保留原词库。中文启用的字母布局也能用于英文和日文罗马字。")
+            SettingsNote("可调整字母排列和键宽，保留原词库。自建的单字母布局可用于英文直接输入、英文单词和日文罗马字。")
             if (message.isNotBlank()) SettingsNote(message)
         }
     } else {

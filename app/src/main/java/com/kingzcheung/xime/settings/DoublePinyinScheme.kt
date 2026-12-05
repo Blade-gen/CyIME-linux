@@ -225,6 +225,7 @@ data class DoublePinyinScheme(
             |    CyIME 双拼方案（由键位表生成）的九键版本：每个字按它的两个双拼键所在的数字键输入。
             |  dependencies:
             |    - cyime_t9_english
+            |    - melt_eng
             |
             |switches:
             |  - name: ascii_mode
@@ -256,10 +257,12 @@ data class DoublePinyinScheme(
             |  translators:
             |    - punct_translator
             |    - script_translator
+            |    - table_translator@melt_eng
             |    - t9_english_translator@t9_english
             |  filters:
             |    - cyime_candidate_policy
             |    - t9_filter
+            |    - simplifier@cyime_symbols
             |    - uniquifier
             |
             |speller:
@@ -286,6 +289,11 @@ data class DoublePinyinScheme(
             |cyime:
             |  candidate_policy: true
             |
+            |cyime_symbols:
+            |  option_name: cyime_symbol_names
+            |  opencc_config: cyime_symbols.json
+            |  inherit_comment: false
+            |
             |punctuator:
             |  import_preset: default
             |
@@ -300,6 +308,16 @@ data class DoublePinyinScheme(
             |editor:
             |  bindings:
             |    space: confirm
+            |
+            |# 拂动直接送字母（school），点按送数字（724665）。字母只查完整单词，避免数字前缀触发英文补全。
+            |melt_eng:
+            |  dictionary: melt_eng
+            |  enable_completion: false
+            |  enable_sentence: false
+            |  enable_user_dict: false
+            |  initial_quality: 1.1
+            |  comment_format:
+            |    - xform/.*//
             |
             |t9_english:
             |  dictionary: cyime_t9_english
@@ -354,12 +372,14 @@ data class DoublePinyinScheme(
                 "  description: |\n    CyIME 双拼方案（由键位表生成）在自建布局「$layoutName」上的版本，词库与 26 键双拼相同。\n"))
         check(schemaBlock.contains("  schema_id: $layoutVariantId\n")) { "双拼方案缺少 schema_id" }
         text = text.replaceRange(header.range, schemaBlock)
-        val merged = semicolonOnL() + mergedDerives(groups)
         // 原有规则一字不动，合并键的派生接在最后（作用在已经换好的双拼编码上）。
         val speller = Regex("(?ms)^speller:\\n.*?(?=^[a-zA-Z_][a-zA-Z_0-9]*:|\\z)").find(text) ?: error("双拼方案缺少 speller 段")
+        val exact = MergedLetterSpelling(groups, MergedLetterSpelling.reservedKeys(speller.value))
+        val merged = semicolonOnL() + exact.derives(0..1) + mergedDerives(groups)
         val algebra = Regex("(?m)^  algebra:[^\\n]*\\n(?:    [^\\n]*\\n)*").find(speller.value) ?: error("双拼方案缺少 algebra")
         val appended = speller.value.replaceRange(algebra.range, algebra.value + merged.joinToString("") { "    - \"$it\"\n" })
-        text = text.replaceRange(speller.range, appended)
+        text = text.replaceRange(speller.range, appended.replaceFirst("speller:",
+            "speller:\n  cyime_exact_letters: \"${exact.aliases}\""))
         val translator = Regex("(?ms)^translator:\\n.*?(?=^[a-zA-Z_][a-zA-Z_0-9]*:|\\z)").find(text) ?: error("双拼方案缺少 translator 段")
         val prism = Regex("(?m)^  prism: \\S+.*$")
         check(prism.containsMatchIn(translator.value)) { "双拼方案缺少 prism" }
@@ -499,38 +519,47 @@ data class DoublePinyinScheme(
         const val K14_SUFFIX = "_14jian"
         fun k14Id(id: String) = id + K14_SUFFIX
         /** 合并键的派生：双拼两键编码里每一位，组里后面的字母都能用组里第一个字母（点按送的那个）代替。 */
-        internal fun mergedDerives(groups: List<String>): List<String> = (0..1).flatMap { position ->
+        internal fun mergedDerives(groups: List<String>, positions: IntRange = 0..1): List<String> = positions.flatMap { position ->
             groups.filter { it.length > 1 }.map { group -> "derive/^(.{$position})[${group.drop(1)}](.*)$/\$1${group[0]}\$2/" }
         }
 
         /**
-         * 导入的双拼方案（#160，方案段写了 input_scheme: double_pinyin）在自建合并键布局上的版本。
-         * 整份引用原方案（Rime 引用时连它的 .custom.yaml 一起带上），只改方案 id、名字和 prism，
-         * 拼写规则最后接合并键派生；和内置双拼的布局版本一样不开纠错、编码显示打的键。原方案文件一字不动，它更新后这里跟着变。
+         * 引用原方案和它的 .custom.yaml，使用独立 prism；保留原词库、用户词典、辅助码及编码类型。
+         * 双拼的后两位可能是直接辅助码（dv+y）；万象等还可以在方案内部切换到最长六位的全拼。
          */
         fun importedLayoutSchema(baseId: String, baseName: String, variantId: String, layoutName: String,
-            groups: List<String>, semicolon: Boolean): String {
+            groups: List<String>, semicolon: Boolean, reservedKeys: String = "",
+            scheme: InputScheme = InputScheme.DOUBLE_PINYIN): String {
             val name = "\"" + baseName.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
-            val derives = (if (semicolon) listOf("derive/;/l/") else emptyList()) + mergedDerives(groups)
+            val exact = MergedLetterSpelling(groups, reservedKeys)
+            val positions = if (scheme == InputScheme.DOUBLE_PINYIN) 0..3 else 0..5
+            val derives = (if (semicolon) listOf("derive/;/l/") else emptyList()) +
+                exact.derives(positions) + mergedDerives(groups, positions)
             return buildString {
                 append("$GENERATED_MARK$variantId\n")
-                append("schema:\n  schema_id: $variantId\n  name: $name\n  language: zh\n  input_scheme: double_pinyin\n")
+                append("schema:\n  schema_id: $variantId\n  name: $name\n  language: zh\n  input_scheme: ${scheme.id}\n")
                 append("  description: |\n    导入方案在自建布局「${layoutName.replace('\n', ' ')}」上的版本（由 CyIME 生成），词库与原方案相同。\n")
                 append("__include: $baseId.schema:/\n")
                 append("__patch:\n")
                 append("  - schema/schema_id: $variantId\n")
                 append("    schema/name: $name\n")
                 append("    translator/prism: $variantId\n")
-                append("    translator/enable_correction: false\n")
-                append("    translator/preedit_format: []\n")
+                if (scheme == InputScheme.DOUBLE_PINYIN) {
+                    append("    translator/enable_correction: false\n")
+                    append("    translator/preedit_format: []\n")
+                }
+                append("    speller/cyime_exact_letters: \"${exact.aliases}\"\n")
                 append("    speller/algebra/+:\n")
                 derives.forEach { append("      - \"$it\"\n") }
             }
         }
 
-        /** 自建合并键布局上的版本：双拼方案 id + 布局 id（custom_pinyin_…）。 */
+        /** 用户可以新建布局，也可以直接在内置字母排列上合并按键，保存后沿用它的布局 ID。 */
         fun layoutVariantId(id: String, layoutId: String) = "${id}_$layoutId"
-        private val LAYOUT_VARIANT = Regex("(.+)_(custom_pinyin_[a-f0-9]{32})")
+        private val LAYOUT_VARIANT by lazy {
+            val presets = BuiltinLetterLayouts.ids.joinToString("|") { Regex.escape(it) }
+            Regex("(.+)_(custom_pinyin_[a-f0-9]{32}|$presets)")
+        }
         /** 拆出 (双拼方案 id, 布局 id)；不是布局版本的 id 为 null。 */
         fun splitLayoutVariant(id: String): Pair<String, String>? =
             LAYOUT_VARIANT.matchEntire(id)?.let { it.groupValues[1] to it.groupValues[2] }
