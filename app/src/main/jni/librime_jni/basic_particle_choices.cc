@@ -32,6 +32,34 @@ BasicParticleChoices::BasicParticleChoices(const Ticket& ticket)
       }
     }
   }
+  // 26-key double pinyin with abbreviations enabled: "来了 lai:ld le:l".
+  // Use the scheme's real key spans for selection, but the dictionary's original syllables for learning.
+  if (auto encoded = config->GetList("cyime_particle_shortcuts/encoded")) {
+    for (size_t i = 0; i < encoded->size(); ++i) {
+      auto value = encoded->GetValueAt(i);
+      if (!value) continue;
+      std::istringstream line(value->str());
+      Choice word;
+      line >> word.text;
+      string raw;
+      for (string part; line >> part;) {
+        const auto split = part.find(':');
+        if (split == string::npos || !split || split + 1 >= part.size() ||
+            part.find_first_not_of("abcdefghijklmnopqrstuvwxyz") != split ||
+            part.find_first_not_of("abcdefghijklmnopqrstuvwxyz;", split + 1) != string::npos) {
+          raw.clear();
+          break;
+        }
+        const auto start = raw.size();
+        raw += part.substr(split + 1);
+        word.spans.AddSpan(start, raw.size());
+        word.syllables.push_back(part.substr(0, split));
+        if (!word.reading.empty()) word.reading += ' ';
+        word.reading += word.syllables.back();
+      }
+      if (!raw.empty()) choices_[raw].push_back(std::move(word));
+    }
+  }
   string alphabet;
   if (!config->GetString("translator/user_dict", &language_)) {
     config->GetString("translator/dictionary", &language_);

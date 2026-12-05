@@ -39,19 +39,22 @@ private fun resolveThemeImagePath(context: Context, src: String): File {
  * 找不到再回退到内置 assets/<src>。
  */
 fun openThemeImageStream(context: Context, src: String): InputStream? {
-    val userFile = resolveThemeImagePath(context, src)
-    val rimeBase = File(context.filesDir, "rime").canonicalFile
-    val filesBase = context.filesDir.canonicalFile
-    val withinBase = userFile.path.startsWith(rimeBase.path + File.separator) ||
-        userFile.path.startsWith(filesBase.path + File.separator)
-    if (userFile.isFile && withinBase) {
-        return FileInputStream(userFile)
-    }
+    themeImageFile(context, src)?.let { return FileInputStream(it) }
     return try {
         context.assets.open(src)
     } catch (e: Exception) {
         null
     }
+}
+
+/** 动画解码器直接持有文件源，与静态背景使用相同的目录边界。 */
+internal fun themeImageFile(context: Context, src: String): File? {
+    val userFile = resolveThemeImagePath(context, src)
+    val rimeBase = File(context.filesDir, "rime").canonicalFile
+    val filesBase = context.filesDir.canonicalFile
+    val withinBase = userFile.path.startsWith(rimeBase.path + File.separator) ||
+        userFile.path.startsWith(filesBase.path + File.separator)
+    return userFile.takeIf { it.isFile && withinBase }
 }
 
 data class KeyboardColorScheme(

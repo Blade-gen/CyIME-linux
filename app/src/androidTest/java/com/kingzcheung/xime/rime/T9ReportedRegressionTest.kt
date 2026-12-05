@@ -188,8 +188,14 @@ class T9ReportedRegressionTest {
                 val before = snapshot().map { it[0] }
                 assertTrue(before.size > 4)
                 val revision = engine.readQueuedComposition()!!.engineRevision
-                assertEquals("no learning record to forget", 2, engine.forgetCandidateAtRevision(0, revision, global = true))
-                assertEquals("stale revision rejected", 0, engine.forgetCandidateAtRevision(0, revision, global = true))
+                for (global in listOf(false, true)) {
+                    assertEquals("another candidate occupies this position", 0,
+                        engine.forgetCandidateAtRevision(0, revision, before[1], global))
+                    assertTrue(engine.isCandidateRevisionCurrent(revision))
+                    assertEquals(before, snapshot().map { it[0] })
+                }
+                assertEquals("no learning record to forget", 2, engine.forgetCandidateAtRevision(0, revision, before.first(), global = true))
+                assertEquals("stale revision rejected", 0, engine.forgetCandidateAtRevision(0, revision, before.first(), global = true))
                 val after = snapshot().map { it[0] }
                 assertTrue("unlearned word is not hidden", before.first() in after)
                 assertEquals(after, engine.getAllCandidates(100).map { it.text })
@@ -241,6 +247,100 @@ class T9ReportedRegressionTest {
                 val afterForgetting = snapshot().map { it.toList() }
                 assertNotEquals("forget must invalidate even without tick increment", afterLearning, afterForgetting)
                 assertEquals("warm forgotten result equals cold translator", afterForgetting, coldSnapshot())
+
+                // Only the isolated fixture is writable. Reopen it to exercise persisted
+                // learning, then check the actual rows rather than assuming rank == count.
+                fun learnedRows(stage: String): Map<String, String> {
+                    val file = File(fixture, "$stage.userdb.txt")
+                    assertTrue(engine.exportUserDict(file.path))
+                    return file.readLines().filter { !it.startsWith("#") && it.count { ch -> ch == '\t' } == 2 }
+                        .associate { it.substringBeforeLast('\t') to it.substringAfterLast('\t') }
+                }
+                // Keep the existing model and real left-context API. No user
+                // entry is needed for a model to prefer the wrong character.
+                fun contextualFirst(left: String?, digits: String): String {
+                    engine.clearQueuedT9Composition()
+                    for (key in digits) {
+                        val start = SystemClock.uptimeMillis()
+                        assertTrue(engine.processQueuedT9KeyAndGetResult(key.code, left)?.state?.processed == true)
+                        SystemClock.sleep((50L - (SystemClock.uptimeMillis() - start)).coerceAtLeast(0L))
+                    }
+                    return snapshot().first().first()
+                }
+                val withWordModel = File(fixture, "t9_ngram.lm").isFile
+                if (withWordModel) {
+                    assertEquals("封", contextualFirst("解", "3364"))
+                    assertNotEquals("葑", contextualFirst("了解", "3364"))
+                    assertEquals("磺", contextualFirst("硫", "48264"))
+                    assertNotEquals("葑", contextualFirst(null, "3364"))
+                }
+                assertTrue(engine.t9Memorize("葑", "feng"))
+                repeat(3) { assertTrue(engine.t9Memorize("指导", "zhi dao")) }
+                val saved = learnedRows("saved")
+                assertTrue(saved.containsKey("feng \t葑"))
+                assertTrue(saved.containsKey("zhi dao \t指导"))
+                engine.destroy()
+                engine.initialize(fixture.path, fixture.path)
+                assertTrue(engine.ensureSession())
+                assertTrue(engine.switchSchema("t9_pinyin"))
+                engine.setOption("ascii_mode", false)
+                input("3364")
+                val rows = snapshot().map { it.first() }
+                assertEquals(saved, learnedRows("reopened"))
+                val position = rows.indexOf("葑")
+                assertTrue("one-off pick remains available", position > 0)
+                val rev = engine.readQueuedComposition()!!.engineRevision
+                assertEquals(1, engine.forgetCandidateAtRevision(position, rev, "葑", global = true))
+                assertEquals(saved - "feng \t葑", learnedRows("forgotten"))
+                if (withWordModel) {
+                    assertEquals("封", contextualFirst("解", "3364"))
+                    // 在截图相同的前文下确认重复选择能学到首位，原地忘记立刻恢复，重开后不反弹。
+                    repeat(2) { assertTrue(engine.t9Memorize("葑", "feng")) }
+                    assertEquals("葑", contextualFirst("解", "3364"))
+                    val learnedRev = engine.readQueuedComposition()!!.engineRevision
+                    assertEquals(1, engine.forgetCandidateAtRevision(0, learnedRev, "葑", global = false))
+                    assertEquals("封", snapshot().first().first())
+                    val remaining = learnedRows("forgotten-inline")
+                    assertEquals(saved - "feng \t葑", remaining)
+                    engine.destroy()
+                    engine.initialize(fixture.path, fixture.path)
+                    assertTrue(engine.ensureSession())
+                    assertTrue(engine.switchSchema("t9_pinyin"))
+                    engine.setOption("ascii_mode", false)
+                    assertEquals("封", contextualFirst("解", "3364"))
+                    assertEquals(remaining, learnedRows("restarted"))
+
+                    // The same isolated dictionary also backs full pinyin. Check the immediate
+                    // native menu before any pause refinement, including a cancelled composition.
+                    engine.clearQueuedT9Composition()
+                    assertTrue(engine.switchSchema("rime_ice"))
+                    engine.setOption("ascii_mode", false)
+                    fun letterFirst(left: String?, keys: String): String {
+                        engine.clearQueuedComposition()
+                        var first = ""
+                        keys.forEachIndexed { index, key ->
+                            val start = SystemClock.uptimeMillis()
+                            val result = if (index == 0)
+                                engine.processQueuedLetterKeyAndGetResult(key.code, 0, left)
+                            else engine.processQueuedKeyAndGetResult(key.code, 0)
+                            assertTrue(result.processed)
+                            first = result.candidates.firstOrNull()?.text.orEmpty()
+                            SystemClock.sleep((50L - (SystemClock.uptimeMillis() - start)).coerceAtLeast(0L))
+                        }
+                        return first
+                    }
+                    val neutral = letterFirst(null, "feng")
+                    assertEquals("封", letterFirst("解", "feng"))
+                    assertNotEquals("封", letterFirst("了解", "feng"))
+                    assertEquals(neutral, letterFirst("解。", "feng"))
+                    assertEquals(neutral, letterFirst(null, "feng"))
+                    assertEquals("磺", letterFirst("硫", "huang"))
+                    assertEquals("嗦", letterFirst("啰", "suo"))
+                    assertEquals("花费", letterFirst("这次旅行的总", "huafei"))
+                    assertEquals("话费", letterFirst("我刚给手机充了", "huafei"))
+                    assertTrue(engine.selectCandidateByGlobalIndex(0))
+                    assertEquals("话费", engine.commit())
+                }
             }
             android.util.Log.i("T9ReportedRegression", violations.joinToString("\n"))
             if (!baseline && !measureOnly) assertTrue(violations.joinToString("\n"), violations.isEmpty())

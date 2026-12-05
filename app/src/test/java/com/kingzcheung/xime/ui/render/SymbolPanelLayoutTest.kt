@@ -38,14 +38,14 @@ class SymbolPanelLayoutTest {
 
     private fun tap(tag: String) = rule.onNodeWithTag(tag, useUnmergedTree = true).performTouchInput { down(center); up() }
 
-    private fun show(actions: MutableList<String>, backs: IntArray = IntArray(1)) {
+    private fun show(actions: MutableList<String>, backs: IntArray = IntArray(1), heightDp: Int = 260) {
         com.kingzcheung.xime.ui.keyboard.AppFonts.initialize(rule.activity)
         rule.setContent {
             MaterialTheme {
                 SymbolKeyboardLayout(onSelect = { actions += it }, onSelectExact = { actions += "exact:$it" },
                     onBack = { backs[0]++ }, onNumber = {},
                     backgroundColor = Color(0xFFE9EBEF), textColor = Color.Black, accentColor = Color(0xFF3D7BFF),
-                    keyBgColor = Color.White, modifier = Modifier.size(420.dp, 260.dp).testTag("symbols"))
+                    keyBgColor = Color.White, modifier = Modifier.size(420.dp, heightDp.dp).testTag("symbols"))
             }
         }
     }
@@ -77,6 +77,17 @@ class SymbolPanelLayoutTest {
         tap("symbol-space")
         tap("symbol-delete")
         rule.runOnIdle { assertEquals(listOf("enter", "space", "delete"), actions) }
+    }
+
+    @Test fun shortPanelKeepsAllThreeFunctionKeysReachable() {
+        val actions = mutableListOf<String>()
+        show(actions, heightDp = 128)
+        val column = listOf("symbol-delete", "symbol-lock", "symbol-space").map { bounds(it) }
+        assertTrue(column.first().height > 0f)
+        column.forEach { assertEquals(column.first().height, it.height, 1f) }
+        assertTrue(column.last().bottom <= bounds("symbol-enter").top + 1f)
+        tap("symbol-space")
+        rule.runOnIdle { assertEquals(listOf("space"), actions) }
     }
 
     @Test fun rightColumnStaysPutWhileTheSymbolsScroll() {

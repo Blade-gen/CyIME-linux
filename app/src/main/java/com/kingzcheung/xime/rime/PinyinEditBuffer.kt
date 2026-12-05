@@ -208,6 +208,15 @@ internal fun offsetAfterPreeditLetters(text: String, letters: Int): Int {
     return text.length
 }
 
+/** 自动音节空格仅用于显示，手动分词在编辑缓冲里和按键一样占一位。 */
+internal fun editT9Keys(text: String, caret: Int, key: String): Pair<String, Int> {
+    val keys = text.filterNot { it == ' ' }.map(::t9KeyOf).joinToString("")
+    val before = text.take(caret).count { it != ' ' }
+    return if (key == "delete") {
+        if (before == 0) keys to 0 else keys.removeRange(before - 1, before) to before - 1
+    } else (keys.take(before) + key + keys.drop(before)) to before + 1
+}
+
 /** The reading after its first [keys] keys, keeping its own syllable boundaries. */
 internal fun dropReadingKeys(reading: String, keys: Int): String {
     val start = offsetAfterCodeKeys(reading.replace(' ', '\''), keys)
@@ -218,8 +227,12 @@ internal fun dropReadingKeys(reading: String, keys: Int): String {
 internal fun pinyinPreviewText(preedit: String): String = preedit.trim()
     .replace(Regex("(?<=[a-zA-ZüÜ'])\\s+(?=[a-zA-ZüÜ'])"), "'")
 
-internal fun editablePreeditText(text: String, schema: String, isAscii: Boolean): String =
-    if (!isAscii && com.kingzcheung.xime.settings.InputProfiles.describe(schema).capabilities.editablePinyin) pinyinPreviewText(text) else text
+internal fun editablePreeditText(text: String, schema: String, isAscii: Boolean): String {
+    if (isAscii) return text
+    val profile = com.kingzcheung.xime.settings.InputProfiles.describe(schema)
+    if (profile.layout.kind == com.kingzcheung.xime.settings.LayoutKind.T9) return text
+    return if (profile.capabilities.editablePinyin) pinyinPreviewText(text) else text
+}
 
 internal val merged14Groups = listOf("qw", "er", "ty", "ui", "op", "as", "df", "gh", "jk", "l", "zx", "cv", "bn", "m")
 internal fun merged14Representative(c: Char): Char = merged14Groups.firstOrNull { c in it }?.first() ?: c

@@ -4,6 +4,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class CursorStepAccumulatorTest {
+    @Test fun crossingSlopTakesOneStepAndKeepsOvershootForTheNextEvent() {
+        val cursor = CursorStepAccumulator(10f)
+        assertEquals(-2, cursor.startDrag(-38f, 24f))
+        assertEquals(-1, cursor.move(-6f))
+        assertEquals(1, CursorStepAccumulator(10f).startDrag(25f, 24f))
+    }
+
     @Test
     fun `small moves accumulate without requiring one large swipe`() {
         val cursor = CursorStepAccumulator(10f)

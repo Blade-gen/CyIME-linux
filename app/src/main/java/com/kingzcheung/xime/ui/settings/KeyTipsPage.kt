@@ -48,10 +48,12 @@ internal fun keyTipGroups(settings: KeyboardInputPreferences): List<KeyTipGroup>
             KeyTip("从 Shift 拖到候选上松手", "这条候选有英文就上屏英文。"),
             KeyTip("长按空格移光标时按住 Shift", "选中文字。"),
         )),
-        KeyTipGroup("Ctrl(左下角 !@# 键)", buildList {
+        KeyTipGroup("Ctrl（!@# 键）", buildList {
+            add(KeyTip("按住 !@# 点回车", "发送消息（Ctrl + Enter）。先选词，再按住 !@#，用另一根手指点回车。也可以从 !@# 拖到回车上松手。"))
+            add(KeyTip("回车变成空格怎么办？", "有些应用会把换行显示为空格。想直接发送，可在「键盘布局」开启「回车发送」，需要应用支持。",
+                listOf("回车发送")))
             add(KeyTip("按住 !@#", "长按 $hold 秒后切换为 Ctrl，字母键显示对应快捷键。"))
             add(KeyTip("按住 !@# 拖到字母上松手", "发送 Ctrl 与字母的组合键，例如 Ctrl+C 复制。"))
-            add(KeyTip("按住 !@# 点回车", "发送消息，同 Ctrl+回车。"))
             add(KeyTip("按住 !@# 点删除", "删掉前一个词，同 Ctrl+删除。"))
             add(KeyTip("按住 !@# 长按空格拖动", "选中文字，同按住 Shift。"))
             add(KeyTip("点击 !@#", "$hold 秒内松手打开符号面板；时长在「按键与手势 › 符号键变 Ctrl 的时长」里调。",

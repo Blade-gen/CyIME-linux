@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -134,6 +135,9 @@ internal fun crispShadowColor(backgroundColor: Color): Color {
     }
 }
 
+// 只跳过键面绘制，保留读屏所需的文字语义、键帽底色、触控范围和手势反馈。
+internal fun Modifier.keyFace(hidden: Boolean): Modifier = if (hidden) drawWithContent { } else this
+
 @Composable
 fun KeyButton(
     text: String,
@@ -159,6 +163,7 @@ fun KeyButton(
     shadowShapeRadius: Dp = 8.dp,
     /** 手势由外层接管时（符号键按住当 Ctrl），按下的样子由外层给。 */
     externalPressed: Boolean = false,
+    isTypingKey: Boolean = false,
 ) {
     var ownPressed by remember { mutableStateOf(false) }
     val release = keyReleaseOrShared(onRelease, onPress != null)
@@ -227,7 +232,8 @@ fun KeyButton(
             maxWidth.value, maxHeight.value, density.fontScale,
             LocalKeyboardInputPreferences.current.keyTextScale)
         val keyHeight = maxHeight
-        Box(Modifier.fillMaxSize().graphicsLayer {
+        val hideFace = isTypingKey && LocalKeyboardInputPreferences.current.blindTyping
+        Box(Modifier.fillMaxSize().keyFace(hideFace).graphicsLayer {
             alpha = 1f - (flickPreview?.progress ?: 0f)
         }, contentAlignment = Alignment.Center) {
             Text(
@@ -348,6 +354,7 @@ fun SwipeableKeyButton(
      * 拖到这个键上或另一根手指点它发 Ctrl+这个字母，键面换成这个字母的用途。null 时按键自己的字母（26/14 键）。
      */
     ctrlShortcutLetter: Char? = null,
+    isTypingKey: Boolean = letterGroup != null,
 ) {
     val customLayout = LocalCustomLayout.current
     val letterGeometry = LocalLetterGeometry.current
@@ -513,7 +520,12 @@ fun SwipeableKeyButton(
         longPressItems = longPressItems.orEmpty(),
         longPressCenterItems = longPressCenterItems,
         longPressFixedOrder = longPressFixedOrder,
-        onLeft = letters?.let { { onLetterSelection?.invoke(it.first); Unit } } ?: onSwipeLeft,
+        onLeft = letters?.let { pair -> {
+            onLetterSelection?.let { select ->
+                com.kingzcheung.xime.service.CustomMergedSwipe.dispatch(customLayout, letterGroup, pair.first, select)
+            }
+            Unit
+        } } ?: onSwipeLeft,
         // 「字母键显示大写」只改显示：方向提示跟键帽一样大写，送出的仍是 letters 原样。
         leftText = letters?.first?.let { if (inputPreferences.uppercaseKeyLabels) it.uppercase() else it } ?: swipeLeftText,
         onRight = letters?.let { { onLetterSelection?.invoke(it.second); Unit } } ?: onSwipeRight,
@@ -761,7 +773,7 @@ fun SwipeableKeyButton(
         val downLine = if (longSwipeDownLabels && hintsVisible && !dpHidesCorners && dpHint == null &&
             !downCornerLabel.isNullOrBlank()) fitSwipeDownLine(downCornerLabel, maxWidth.value - 6f, maxHeight.value * 0.42f,
             effectiveSwipeFontSize.value, density.fontScale) else null
-        Box(Modifier.fillMaxSize().graphicsLayer {
+        Box(Modifier.fillMaxSize().keyFace(isTypingKey && inputPreferences.blindTyping).graphicsLayer {
             alpha = (1f - if (ctrlLetter != null) ctrlFade.value else 0f) * (if (showDisc) 1f else 1f - flickFade.strongest)
         }, contentAlignment = if (layoutMode == ButtonLayout.COMPACT) Alignment.TopStart else Alignment.Center) {
             if (layoutMode == ButtonLayout.COMPACT) {
@@ -914,7 +926,7 @@ fun SwipeableKeyButton(
                         textAlign = TextAlign.End,
                         maxLines = 1,
                         lineHeight = 1.sp,
-                        modifier = Modifier
+                        modifier = Modifier.keyFace(inputPreferences.blindTyping && badgeText.singleOrNull()?.isDigit() == true)
                             .align(Alignment.TopEnd)
                             .padding(top = 6.dp, end = 6.dp)
                     )
@@ -1302,7 +1314,8 @@ fun SwipeableIconKeyButton(
                 fontWeight = FontWeight.Normal,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
-                modifier = Modifier.offset(y = -hintOffset),
+                modifier = Modifier.offset(y = -hintOffset)
+                    .keyFace(LocalKeyboardInputPreferences.current.blindTyping && swipeText.singleOrNull()?.isDigit() == true),
                 fontFamily = keyLabelFontFamily
             )
         }

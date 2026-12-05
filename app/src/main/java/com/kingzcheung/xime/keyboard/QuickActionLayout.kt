@@ -3,7 +3,7 @@ package com.kingzcheung.xime.keyboard
 /**
  * 工具栏、菜单和键盘底部按钮栏共用一组快捷入口：同一入口最多出现在一处，其余为“未使用”。
  * 工具栏沿用旧的已保存顺序；“设置”不能被移出，否则用户无法回到设置页。
- * [bottom]：键盘下方那排按钮（用户 12-01，开关「键盘下方加一排按钮」，默认关、默认空）。
+ * [bottom]：键盘下方那排按钮（用户 12-01，开关「键盘底部按钮」，默认关、默认空）。
  */
 data class QuickActionLayout(val toolbar: List<String>, val menu: List<String>, val bottom: List<String> = emptyList()) {
     /**

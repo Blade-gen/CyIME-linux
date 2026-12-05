@@ -119,6 +119,7 @@ internal fun ConnectedClipboardBoard(
     val boardQuery by manager.boardQuery.collectAsState()
     // 常用语、图片、表单返回和搜索都有明确的打开位置，不能被上次普通浏览覆盖。
     val normalBoard = liveQuery == null && boardQuery.isBlank() && !initialImages && !incognito
+    val pendingCopy by manager.pendingBoardCopy.collectAsState()
     val resume = remember(manager) {
         manager.boardPosition?.takeIf { normalBoard && returnTab == null && clipboardTabs(groups).any { tab -> tab.key == it.tabKey } }
     }
@@ -214,6 +215,8 @@ internal fun ConnectedClipboardBoard(
         },
         groups = groups, initialTabKey = returnTab,
         initialPosition = resume,
+        newCopyAt = pendingCopy.takeIf { normalBoard && returnTab == null },
+        onCopyLocated = manager::acknowledgeBoardCopy,
         onRememberPosition = if (normalBoard) manager::rememberBoardPosition else null,
         // Source changes must not reuse grid animation state from the text-only board.
         galleryPhotosEnabled = galleryPhotosEnabled,
@@ -357,6 +360,8 @@ internal fun ClipboardBoardView(
     /** Tab key to open on instead of 全部 / 图片 (back from the add / edit form). */
     initialTabKey: String? = null,
     initialPosition: ClipboardBoardPosition? = null,
+    newCopyAt: Long? = null,
+    onCopyLocated: (Long) -> Unit = {},
     onRememberPosition: ((ClipboardBoardPosition) -> Unit)? = null,
     /** Puts records into a group (null: out of their group); they are not fixed. */
     onAssignGroup: (Set<String>, String?) -> Unit = { _, _ -> },
@@ -384,6 +389,11 @@ internal fun ClipboardBoardView(
     var chosenTab by remember(initialImages) { mutableStateOf<ClipboardTab>(
         tabs.firstOrNull { it.key == (initialTabKey ?: initialPosition?.tabKey) }
             ?: ClipboardTab.Category(if (initialImages) ClipboardFilter.IMAGE else ClipboardFilter.ALL)) }
+    var manuallyChosen by remember(initialImages) { mutableStateOf(false) }
+    fun chooseTab(item: ClipboardTab) {
+        manuallyChosen = true
+        chosenTab = item
+    }
     // A renamed group keeps its tab; a deleted group or hidden category falls back to 全部.
     val tab = tabs.resolve(chosenTab)
     var menu by remember { mutableStateOf(false) }
@@ -431,6 +441,20 @@ internal fun ClipboardBoardView(
             // 「全部」只留最新几张没固定的图片（用户 11-17）；「图片」页照旧全部显示。
             if ((tab as? ClipboardTab.Category)?.filter == ClipboardFilter.ALL) withRecentImageCount(shown, pins, recentImageCount)
             else shown
+        }
+    }
+    // 等数据库列表带回这次复制，再决定是否恢复旧分类。主动点选的分类和专用入口优先。
+    val newCopy = remember(newCopyAt, textItems) {
+        newCopyAt?.let { at -> textItems.firstOrNull { it.timestamp == at && !it.sensitive && !it.isKept } }
+    }
+    val latestKey = newCopy?.let { ClipboardCard.Text(it).key }
+    LaunchedEffect(newCopy, tab.key) {
+        val card = ClipboardCard.Text(newCopy ?: return@LaunchedEffect)
+        if (!clipboardMatches(card, tab, groups)) {
+            // 当前主动浏览别的分类时不抢位置，留到下次普通打开再定位。
+            if (initialPosition == null || manuallyChosen || selecting) return@LaunchedEffect
+            chosenTab = tabs.first() // 全部
+            pinsExpanded = false
         }
     }
     val keyboard = LocalClipboardKeyboardNavigation.current
@@ -540,6 +564,13 @@ internal fun ClipboardBoardView(
             val index = saved.indexIn(gridKeys)
             if (index >= 0 && (index > 0 || saved.offset > 0)) gridState.scrollToItem(index, saved.offset)
             pending = null
+        }
+        // 位置恢复完成、卡片实际可见才算看过。停留在旧记录又收起时，下次仍能跳到新复制。
+        val latestVisible by remember(gridState, latestKey) { derivedStateOf {
+            latestKey != null && gridState.layoutInfo.visibleItemsInfo.any { it.key == latestKey }
+        } }
+        LaunchedEffect(pending, newCopy, latestVisible) {
+            if (pending == null && latestVisible && newCopy != null) onCopyLocated(newCopy.timestamp)
         }
         val savePosition by rememberUpdatedState(onRememberPosition)
         val expandedPins by rememberUpdatedState(pinsExpanded)
@@ -661,6 +692,14 @@ internal fun ClipboardBoardView(
                         enabled = selected.isNotEmpty(), label = if (compactControls) null else "删除",
                         modifier = Modifier.onGloballyPositioned { deleteBounds[0] = it.boundsInRoot() })
                 } else {
+                    // 保留深处的阅读位置，也能一步回到最新记录。
+                    val latestIndex = remember(gridKeys, latestKey) { latestKey?.let(gridKeys::indexOf) ?: -1 }
+                    if (latestIndex >= 0 && !latestVisible && pending == null && searchQuery == null) {
+                        CompactClipboardAction(Icons.Default.VerticalAlignTop, "查看刚复制的内容", {
+                            pending = null
+                            scope.launch { gridState.scrollToItem(latestIndex) }
+                        }, "clipboard-latest", label = "最新")
+                    }
                     Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         searchQuery?.takeIf { searchChip }?.let { query ->
@@ -668,7 +707,7 @@ internal fun ClipboardBoardView(
                                 Modifier.testTag("clipboard-search-chip"))
                         }
                         tabs.forEach { item ->
-                            CompactClipboardFilter(item.label, tab.key == item.key, { chosenTab = item },
+                            CompactClipboardFilter(item.label, tab.key == item.key, { chooseTab(item) },
                                 Modifier.testTag("clipboard-filter:${item.key}"))
                         }
                     }
@@ -709,7 +748,7 @@ internal fun ClipboardBoardView(
                     !gridState.canScrollBackward
                 }
                 .clipboardCategorySwipe(!selecting && !menu && itemMenu == null && groupMenu == null && deleting == null) { delta ->
-                    chosenTab = tabs.afterSwipe(tab, delta)
+                    chooseTab(tabs.afterSwipe(tab, delta))
                 }) {
                 val expansion = LocalClipboardPanelExpansion.current
                 val density = LocalDensity.current

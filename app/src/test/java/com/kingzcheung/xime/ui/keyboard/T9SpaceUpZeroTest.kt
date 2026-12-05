@@ -38,6 +38,10 @@ import org.robolectric.annotation.Config
 class T9SpaceUpZeroTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
+    // 横拖场景会留下全局防误触时间，不能影响另一次独立测试里的上滑和点按。
+    @org.junit.Before @org.junit.After
+    fun resetGuard() = SpaceAfterCursorGuard.resetForTest()
+
     private val keys = mutableListOf<String>()
     private val moves = mutableListOf<Int>()
     private val controller = mock<T9InputController> {
@@ -101,6 +105,22 @@ class T9SpaceUpZeroTest {
         show(KeyboardInputPreferences(t9SpaceSwipeUpZero = true))
         swipeSpaceUp(sideways = 12f)
         assertTrue("往旁边多于往上不打 0：$keys", "0" !in keys)
+    }
+
+    @Test fun quickDragBeforeHoldMovesCursorWithAssociationsAndNeverTypesZero() {
+        candidate.value = CandidateState(associationCandidates = listOf("的", "了", "一下"))
+        show(KeyboardInputPreferences(t9SpaceSwipeUpZero = true, bottomPunctuationSwipeUp = true))
+        rule.onNodeWithTag("space-key", true).performTouchInput {
+            down(center)
+            moveBy(Offset(-38.dp.toPx(), 0f), 50)
+            // 横拖已经开始，即使抬手时越过了 0 的触发线，也不能顺带输入 0。
+            moveBy(Offset(0f, -48.dp.toPx()), 50)
+            up()
+        }
+        rule.runOnIdle {
+            assertTrue("空格横拖应左移光标：$moves", moves.sum() < 0)
+            assertTrue("横拖不插空格或 0：$keys", keys.none { it == "0" || it == "space" })
+        }
     }
 
     @Test fun noZeroWhileTyping() {

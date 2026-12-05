@@ -73,7 +73,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -314,6 +313,8 @@ fun KeyboardView(
     // 先保存离开键盘的记忆，再按进入键盘的记忆同步引擎。
     var lastAsciiContext by remember { mutableStateOf<AsciiKeyboardContext?>(null) }
     val inSettingsPreview = onPreviewArrangePositioned != null
+    val arrangePreview = if (inSettingsPreview && (page as? KeyboardPage.Overlay)?.route == OverlayRoute.ToolbarCustomize)
+        remember { ArrangePreviewBounds() } else null
     LaunchedEffect(viewState, inSettingsPreview) {
         val prevContext = lastAsciiContext
         val curContext = viewState.asciiContext()
@@ -404,6 +405,7 @@ fun KeyboardView(
     SideEffect {
         splitKeyboardGap.updateExposed(!(candidatePageExpanded || overlayVisible))
         splitKeyboardGap.updateFilled(inputPreferences.fillBlankAreas)
+        splitKeyboardGap.updateFooterHeight(with(resizeControlDensity) { state.bottomRowDp.dp.roundToPx().toFloat() })
         splitKeyboardGap.updateCorners(splitCornerPx, state.isFloatingMode || splitRoundedTop,
             state.isFloatingMode || splitRoundedBottom)
     }
@@ -612,8 +614,12 @@ fun KeyboardView(
         val previewPaddingDp = remember(sessionKey) { mutableIntStateOf(initialPadding) }
         // 调节界面里转动的角度：只在本次调节里改，确认才写回，取消即丢。
         val resizeRotation = remember(sessionKey) { mutableFloatStateOf(if (state.isFloatingMode) state.floatingRotation else 0f) }
-        val renderedBottomPaddingDp = if (resizeActive && !state.isFloatingMode)
-            previewPaddingDp.intValue else state.keyboardBottomPaddingDp
+        // 按钮栏已包含底部留白，各键盘页和展开候选不再各自留第二行。
+        val renderedBottomPaddingDp = when {
+            resizeActive && !state.isFloatingMode -> previewPaddingDp.intValue
+            state.bottomRowDp > 0 -> 0
+            else -> state.keyboardBottomPaddingDp
+        }
         // 调节键盘时底部留白在被拖动改高度，不当移光标区。
         val bottomLiftCursorOn = inputPreferences.bottomLiftCursor && !resizeActive && !state.isFloatingMode
 
@@ -709,7 +715,7 @@ fun KeyboardView(
             }.onSizeChanged { size ->
             if (!barScaleFrozen && size.width > 0 && size.height > 0) {
                 candidateBarScaleState.floatValue = candidateBarScale(size.width / resizeControlDensity.density,
-                    candidateBarScalePanelHeightDp(size.height / resizeControlDensity.density, renderedBottomPaddingDp, toolPanelAboveDp))
+                    candidateBarScalePanelHeightDp(size.height / resizeControlDensity.density, renderedBottomPaddingDp + state.bottomRowDp, toolPanelAboveDp))
             }
         }) {
         if (backgroundMotion != null && backgroundImageSlot != null) {
@@ -1747,6 +1753,8 @@ fun KeyboardView(
                         }
                     }
                 } else Modifier)
+                    .then(if (arrangePreview == null || onPreviewArrangePositioned == null) Modifier
+                        else Modifier.onGloballyPositioned { arrangePreview.positioned(it, true, onPreviewArrangePositioned) })
                     .clipboardPanelExpandGesture().drawWithContent {
                     drawContent()
                     InputLatencyTrace.finish(candidateState.value.traceEventId, "draw-submitted")
@@ -1778,6 +1786,7 @@ fun KeyboardView(
                     selectedTextColor = candidateSelectedTextColor,
                     isDarkTheme = state.isDarkTheme,
                     preeditBackgroundColor = keyBgColor,
+                    preservePreeditSeparators = state.inputProfile.layout.kind == com.kingzcheung.xime.settings.LayoutKind.T9,
                 ),
                 callbacks = CandidateBarCallbacks(
                     onVisibleCandidatesChanged = {
@@ -1786,7 +1795,9 @@ fun KeyboardView(
                         visibleBarUsesExpanded = expandedDataMode
                     },
                     onVisibleAssociationsChanged = { visibleBarAssociations = it },
-                    onReorderToolbar = if (inlineEditor.active) null else callbacks.onUpdateToolbarButtons,
+                    onReorderToolbar = if (inlineEditor.active) null else callbacks.onUpdateToolbarButtons?.let { save ->
+                        { ids -> save(reorderVisibleToolbar(state.toolbarButtons, ids)) }
+                    },
                     onCancelInput = {
                         if (sentenceApplying && sentenceEdit?.t9SameReading == true) return@CandidateBarCallbacks
                         if (cs.isDeletionRecovery && cs.deletionRecovery !== candidateState.value.associationCandidates) return@CandidateBarCallbacks
@@ -1831,20 +1842,19 @@ fun KeyboardView(
                             return@select
                         }
                         if (liveGlide != null || englishGlide != null) return@select
-                        if (!showHandwritingCandidates && !callbacks.isCandidateSnapshotCurrent(cs)) return@select
+                        val global = !showHandwritingCandidates && expandedDataMode && !cs.showsCalculator
+                        // 单字筛选后的栏内位置要先还原成所见列表的全局位置，再核对这一个词。
+                        val original = if (global) railExpanded.getOrNull(index)?.first ?: return@select else index
+                        val selected = if (showHandwritingCandidates || callbacks.isCandidateSnapshotCurrent(cs)) original
+                            else callbacks.candidateMenu.updatedTapIndex(cs, original, global) ?: return@select
                         closePreeditEditor()
                         if (showHandwritingCandidates && index in handwritingCandidates.indices) {
                             selectHandwriting(index)
-                        } else if (expandedDataMode && !cs.showsCalculator) {
-                            // 展开态候选栏数据源=全量列表（筛选态为其单字子列表）：
-                            // 位置索引经 railExpanded 换算全局索引再走全局链路
-                            val globalIndex = railExpanded.getOrNull(index)?.first
-                            if (globalIndex != null) {
-                                callbacks.onGlobalCandidateSelect?.let { clearCandidateStroke(); it(globalIndex) }
-                            }
+                        } else if (global) {
+                            callbacks.onGlobalCandidateSelect?.let { clearCandidateStroke(); it(selected) }
                         } else {
                             clearCandidateStroke()
-                            callbacks.onCandidateSelect(index)
+                            callbacks.onCandidateSelect(selected)
                         }
                     },
                     onCandidateStripScrolled = {
@@ -1875,7 +1885,10 @@ fun KeyboardView(
                         } else if (!word.isNullOrEmpty()) {
                             val parts = sentenceParts(callbacks, cs, word, first = (railEntry?.first ?: index) == 0, state.inputProfile, inputPreferences.sentenceDragEdit)
                             deletePending = DeletePendingWord(word, pin = pinChoice(callbacks, cs, word), parts = parts) {
-                                if (!callbacks.isCandidateSnapshotCurrent(cs)) return@DeletePendingWord
+                                if (!callbacks.isCandidateSnapshotCurrent(cs)) {
+                                    android.widget.Toast.makeText(keyboardContext, "选词状态已变化，请重试", android.widget.Toast.LENGTH_SHORT).show()
+                                    return@DeletePendingWord
+                                }
                                 if (railEntry != null) {
                                     callbacks.onGlobalCandidateDelete?.invoke(railEntry.first)
                                 } else {
@@ -1922,6 +1935,7 @@ fun KeyboardView(
                         }
                     },
                     onLogoClick = {
+                        if (arrangePreview != null) return@CandidateBarCallbacks
                         toolbarFeedback()
                         viewModel.showOverlay(OverlayRoute.Menu)
                     },
@@ -1941,6 +1955,7 @@ fun KeyboardView(
                         }
                     },
                     onHideKeyboard = {
+                        if (arrangePreview != null) return@CandidateBarCallbacks
                         toolbarFeedback()
                         callbacks.onHideKeyboard?.invoke()
                         viewModel.resetKeyboard(state.isAsciiMode, state.currentSchemaId)
@@ -2085,7 +2100,7 @@ fun KeyboardView(
                     finally { if (request == syllableRequest) syllableRequest++ }
                 }
                 val railPinyinOptions =
-                    if (isT9Layout) t9Controller.firstOptions.map { it.pinyin }
+                    if (isT9Layout) t9Controller.firstOptions.map { it.label }
                     else syllableChoices?.labels.orEmpty()
                 val railPinyinNear = if (isT9Layout) t9Controller.firstOptions.map { it.near } else emptyList()
                 val railSelectedPinyinIndex =
@@ -2186,9 +2201,9 @@ fun KeyboardView(
                                 return@CandidatePageCallbacks
                             }
                             if (!expandedReady || !candidateState.value.expandedCandidatesLoaded) return@CandidatePageCallbacks
-                            if (!callbacks.isCandidateSnapshotCurrent(cs)) return@CandidatePageCallbacks
-                            // entry.globalIndex 即跨页全局索引（引擎侧 select_candidate）
-                            callbacks.onGlobalCandidateSelect?.let { clearCandidateStroke(); it(entry.globalIndex) }
+                            val selected = if (callbacks.isCandidateSnapshotCurrent(cs)) entry.globalIndex
+                                else callbacks.candidateMenu.updatedTapIndex(cs, entry.globalIndex, true) ?: return@CandidatePageCallbacks
+                            callbacks.onGlobalCandidateSelect?.let { clearCandidateStroke(); it(selected) }
                         },
                         onCandidateLongPress = { entry ->
                             if (sentenceEdit != null) return@CandidatePageCallbacks
@@ -2200,7 +2215,10 @@ fun KeyboardView(
                                 onHapticFeedback?.invoke()
                                 val parts = sentenceParts(callbacks, cs, word, first = entry.globalIndex == 0, state.inputProfile, inputPreferences.sentenceDragEdit)
                                 deletePending = DeletePendingWord(word, pin = pinChoice(callbacks, cs, word), parts = parts) {
-                                    if (!callbacks.isCandidateSnapshotCurrent(cs)) return@DeletePendingWord
+                                    if (!callbacks.isCandidateSnapshotCurrent(cs)) {
+                                        android.widget.Toast.makeText(keyboardContext, "选词状态已变化，请重试", android.widget.Toast.LENGTH_SHORT).show()
+                                        return@DeletePendingWord
+                                    }
                                     callbacks.onGlobalCandidateDelete?.invoke(entry.globalIndex)
                                 }
                             }
@@ -2735,13 +2753,12 @@ fun KeyboardView(
             // 按住空格说话时键区右上角浮出的锁按钮（SpaceVoiceLock）：最上面一层，不接触摸、不占布局。
             SpaceVoiceLockLayer(spaceVoiceLock, accentColor, keyBgColor, Modifier.matchParentSize().zIndex(30f))
             }
-            // 键盘下方那排按钮（用户 12-01，默认关）：键盘已按 bottomRowDp 加高，按键区高度不变。
-            // 这一排贴着卡片底边（导航条那一条上面）；底部留白照旧在按键区里，也就是按键和这一排之间。
+            // 横条和快捷按钮共用卡片底部，系统导航区仍由宿主避让。
             if (state.bottomRowDp > 0) {
                 // 外壳单独一个函数（KeyboardBottomRowHost）：写在这个大 lambda 里会让它在正式包里超过 256 个寄存器（R8 会写错指令，见 proguard-rules.pro）。
                 // 这一排的按钮就地算，不留成整段都活着的局部变量（省寄存器）。
                 KeyboardBottomRowHost(state, inlineEditor, state.bottomButtons.mapNotNull(::quickAction), candidateTextColor, dividerColor, accentColor,
-                    candidateSelectedTextColor, keyBgColor, voiceAmplitudeState, callbacks.onUpdateQuickActions)
+                    candidateSelectedTextColor, keyBgColor, voiceAmplitudeState, callbacks)
             }
 
             val configuration = LocalConfiguration.current
@@ -2795,7 +2812,7 @@ fun KeyboardView(
                 modifier = (handwritingOverlaySlot?.let { slot ->
                     Modifier.align(Alignment.BottomCenter).absoluteOffset(x = slot.offsetXDp.dp).width(slot.widthDp.dp)
                         .height((slot.heightDp - candidateBarHeightDp(candidateBarScaleState.floatValue * candidateZoom)).coerceAtLeast(0f).dp)
-                } ?: Modifier.fillMaxSize().belowCandidateBar(aboveCandidateBarPx,
+                } ?: Modifier.fillMaxSize().padding(bottom = state.bottomRowDp.dp).belowCandidateBar(aboveCandidateBarPx,
                     (candidateBarHeightDp(candidateBarScaleState.floatValue * candidateZoom) + state.preeditStripDp).dp))
                     .testTag("keyboard-overlay"),
                 visibility = overlayVisibility,
@@ -2910,12 +2927,9 @@ fun KeyboardView(
                         onUpdateQuickActions = callbacks.onUpdateQuickActions,
                         onDismiss = { viewModel.closeOverlay() },
                         bottomPaddingDp = renderedBottomPaddingDp,
-                        modifier = panelMaterial.fillMaxWidth().fillMaxHeight().then(if (onPreviewArrangePositioned == null)
-                            Modifier else Modifier.onGloballyPositioned {
-                                val r = it.boundsInWindow()
-                                onPreviewArrangePositioned(android.graphics.Rect(r.left.toInt(), r.top.toInt(),
-                                    kotlin.math.ceil(r.right).toInt(), kotlin.math.ceil(r.bottom).toInt()))
-                            })
+                        modifier = panelMaterial.fillMaxWidth().fillMaxHeight().then(
+                            if (arrangePreview == null || onPreviewArrangePositioned == null) Modifier
+                            else Modifier.onGloballyPositioned { arrangePreview.positioned(it, false, onPreviewArrangePositioned) })
                     )
                     is OverlayRoute.Edit -> {
                         val editAction: (String) -> Unit = { action ->
@@ -2947,22 +2961,22 @@ fun KeyboardView(
                         onOpenSearch = callbacks.onEmojiSearchOpen?.let { open -> { toolbarFeedback(); open() } },
                         onDeleteFace = callbacks.onDeleteKaomoji,
                         pickedKaomoji = pickedKaomoji,
-                        // 按键音和振动走主键盘同一条路（onKeyPressDown），跟设置里的按键音、振动一致；
-                        // 以前这里只震不响（11-29「有的没有音效、有的没有震动」）。删除键按下就给，同 26 键删除键。
-                        onDeletePress = {
-                            val down = callbacks.onKeyPressDown
-                            if (down != null) down("delete") else onHapticFeedback?.invoke()
-                        },
+                        onAction = { callbacks.onKeyPress(it, false) },
+                        onKeyPressDown = callbacks.onKeyPressDown,
+                        onKeyRelease = callbacks.onKeyRelease,
+                        enterKeyText = state.enterKeyText,
+                        keyBgColor = keyBgColor,
+                        specialKeyBackgroundColor = specialKeyBgColor,
+                        specialKeyTextColor = specialKeyTextColor,
+                        shadowEnabled = kbShadow.enabled,
+                        shadowElevation = kbShadow.elevation.dp,
+                        shadowShapeRadius = kbShadow.shapeRadius.dp,
                         onEmojiSelect = { emoji ->
-                            if (emoji == "delete") {
-                                callbacks.onKeyPress("delete", false)
-                            } else {
                             // 点表情、颜文字同点符号面板的格子：松手出字时给按键音和振动。
                             val down = callbacks.onKeyPressDown
                             if (down != null) down(emoji) else onHapticFeedback?.invoke()
                             // 顔文字和表情插件的成品文本须保留原字符，不受标点全半角影响。
                             (callbacks.onCommitExactText ?: callbacks.onCommitText)?.invoke(emoji)
-                            }
                         },
                         onImageEmojiSelect = callbacks.onCommitImage,
                         onBack = { viewModel.closeOverlay() },
@@ -3623,7 +3637,7 @@ private fun KeyboardBottomRowHost(
     candidateSelectedTextColor: Color,
     keyBgColor: Color,
     voiceAmplitudeState: State<Float>,
-    onUpdateQuickActions: ((QuickActionLayout) -> Unit)?,
+    callbacks: KeyboardCallbacks,
 ) {
     val editingInline = inlineEditor.active
     val bottomLayout = QuickActionLayout(state.toolbarButtons, state.menuButtons, state.bottomButtons)
@@ -3643,7 +3657,8 @@ private fun KeyboardBottomRowHost(
             voiceAmplitude = voiceAmplitudeState.value,
             voiceState = state.voiceRecognitionState,
             // 长按两秒拖动换位后保存；这个键盘上没显示的（别的键盘专用、语音关着时的麦克风）按原位置放回。
-            onReorder = if (editingInline) null else onUpdateQuickActions?.let { save ->
+            onCursorMove = if (LocalKeyboardInputPreferences.current.bottomLiftCursor) callbacks.onCursorMove else null,
+            onReorder = if (editingInline) null else callbacks.onUpdateQuickActions?.let { save ->
                 { ids: List<String> ->
                     save(QuickActionLayout.restoreHidden(
                         QuickActionLayout(bottomLayout.toolbar, bottomLayout.menu, ids), bottomLayout,

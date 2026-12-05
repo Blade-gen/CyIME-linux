@@ -333,6 +333,8 @@ data class CandidateMenuCallbacks(
      * 服务层走 select_candidate 全局索引（区别于候选栏的当前页内索引）。
      */
     val onGlobalCandidateSelect: ((Int) -> Unit)? = null,
+    /** Revalidate only a short tap when the rendered list has since been replaced. */
+    val updatedTapIndex: (com.kingzcheung.xime.service.CandidateState, Int, Boolean) -> Int? = { _, _, _ -> null },
     /** 候选展开页长按删除自造词：globalIndex 为跨页全量候选列表中的索引。 */
     val onGlobalCandidateDelete: ((Int) -> Unit)? = null,
     /** 长按卡片的「固定」：这个词在当前编码下是否已固定；null＝不能固定（不显示按钮）。 */

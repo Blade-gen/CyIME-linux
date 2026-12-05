@@ -40,6 +40,8 @@ internal class ShiftSlideTargets(
     var ctrlUsed = false
         private set
     fun beginCtrl(shortcut: (Char) -> Unit) {
+        // 已松手的字母不能被随后按下的 Ctrl 变成快捷键。
+        KeyPressOrder.flushDeferredTaps()
         ctrl = true
         ctrlFaces = false
         ctrlShortcut = shortcut

@@ -107,25 +107,68 @@ class PredictionManager(
      */
     fun cancelForDeletePress(): Boolean = latest.invalidateAndHold()
 
+    // 部分宿主在提交和随后的选区回执中都返回提交前的快照。只给这一次回执留一个核对机会。
+    private data class DelayedRead(val before: String, val insertedLength: Int)
+    private var delayedRead: DelayedRead? = null
+
+    internal fun committedToEditor(delivered: String, before: String?) {
+        val tail = delivered.takeLast(MAX_CONTEXT_LENGTH)
+        val known = _lastCommittedText
+        // “哈哈”后再打“哈”，旧快照也以“哈”结尾。旧快照和已知上文相同才按重复字追加。
+        if (before != null && before.endsWith(tail) && before != known) {
+            // 同一输入框内换了位置，即使两个位置最后几个字相同，也不跨位置学习。
+            if (!before.endsWith((known + tail).takeLast(MAX_CONTEXT_LENGTH))) learningHistory.clear()
+            replaceCommittedText(before)
+        } else {
+            // 可能在联想消失后移动过光标。只沿用与回读一致的学习链，草稿仅作显示上下文。
+            if (!before.isNullOrEmpty() && before != _lastCommittedText) {
+                learningHistory.clear()
+                replaceCommittedText(before + tail)
+            } else {
+                appendCommittedText(delivered)
+            }
+            val previous = before?.takeIf { it.isNotEmpty() } ?: known
+            if (previous.isNotEmpty() && delivered.isNotEmpty()) delayedRead = DelayedRead(previous, delivered.length)
+        }
+    }
+
     fun appendCommittedText(text: String) {
+        delayedRead = null
         learningHistory.contextUpdated()
         _lastCommittedText = (_lastCommittedText + text).takeLast(MAX_CONTEXT_LENGTH)
     }
     
     fun replaceCommittedText(text: String) {
+        delayedRead = null
         learningHistory.contextUpdated()
         _lastCommittedText = text.takeLast(MAX_CONTEXT_LENGTH)
     }
 
-    fun matchesCommittedContext(textBeforeCursor: String): Boolean =
-        textBeforeCursor.takeLast(MAX_CONTEXT_LENGTH) == _lastCommittedText
+    internal fun matchesCommittedContext(textBeforeCursor: String, oldCaret: Int, newCaret: Int): Boolean {
+        val pending = delayedRead
+        delayedRead = null
+        val actual = textBeforeCursor.takeLast(MAX_CONTEXT_LENGTH)
+        if (actual == _lastCommittedText) return true
+        if (pending == null || oldCaret < 0 || newCaret - oldCaret != pending.insertedLength ||
+            pending.before.length != minOf(oldCaret, MAX_CONTEXT_LENGTH)) return false
+        if (actual == pending.before) return true
+        // 刚切换到已有草稿的输入框，第一次可读的完整上文可能比本地记住的更长。
+        if (_lastCommittedText.isNotEmpty() && actual.endsWith(_lastCommittedText) &&
+            actual == (pending.before + _lastCommittedText.takeLast(pending.insertedLength)).takeLast(MAX_CONTEXT_LENGTH)) {
+            _lastCommittedText = actual
+            return true
+        }
+        return false
+    }
 
     fun clearCommittedText() {
+        delayedRead = null
         _lastCommittedText = ""
         learningHistory.clear()
     }
     
     fun deleteLastChar() {
+        delayedRead = null
         learningHistory.clear()
         if (_lastCommittedText.isNotEmpty()) {
             _lastCommittedText = _lastCommittedText.dropLastCharacter()
@@ -195,15 +238,15 @@ class PredictionManager(
             learningHistory.clear()
             return
         }
-        val (preceding, previous) = learningHistory.accept(_lastCommittedText, text)
-        learn(text, preceding, previous)
+        learn(text, learningHistory.accept(_lastCommittedText, text))
     }
 
     /** 学习记录一律存简体，切回简体后繁体时打的也能联想出来。 */
-    private fun learn(text: String, preceding: String, previous: String) {
+    private fun learn(text: String, neighbours: LearningNeighbours) {
+        val (preceding, previous, wordContext) = neighbours
         val bridge = traditionalBridge()
         if (bridge == null && AssociationManager.isInitialized()) {
-            AssociationManager.recordInput(text, preceding, previous)
+            AssociationManager.recordInput(text, preceding, previous, wordContext)
             return
         }
         // 首次弹出时联想表可能还在加载。先在主线程固定这次上屏的边界，再等共用初始化，
@@ -213,8 +256,9 @@ class PredictionManager(
             if (!AssociationManager.isInitialized() && !AssociationManager.initialize(context)) return@launch
             if (generation != AssociationManager.learningGeneration ||
                 com.kingzcheung.xime.settings.IncognitoState.active || !SettingsPreferences.isSmartPredictionEnabled(context)) return@launch
-            if (bridge == null) AssociationManager.recordInput(text, preceding, previous)
-            else AssociationManager.recordInput(bridge.toSimplified(text), bridge.toSimplified(preceding), bridge.toSimplified(previous))
+            if (bridge == null) AssociationManager.recordInput(text, preceding, previous, wordContext)
+            else AssociationManager.recordInput(bridge.toSimplified(text), bridge.toSimplified(preceding),
+                bridge.toSimplified(previous), bridge.toSimplified(wordContext))
         }
     }
     
@@ -269,19 +313,23 @@ class PredictionManager(
     }
 }
 
+internal data class LearningNeighbours(val preceding: String, val previous: String, val wordContext: String)
+
 /**
- * 只保存已允许学习的末两字和上一个短词。显示用的宿主上文可能来自粘贴、别的输入法或无痕模式，
+ * 只保存已允许学习的末两字和最近两个短词。显示用的宿主上文可能来自粘贴、别的输入法或无痕模式，
  * 只能比对位置，绝不能从中截取学习数据。普通上屏先更新一次显示上下文，随即调用 [accept]。
  * 粘贴和移动光标只更新显示，下一次更新时须切断此前的接续，即使两段恰好同字结尾。
  */
 internal class LearningHistory {
     private var tail = ""
     private var previousWord = ""
+    private var wordPair = ""
     private var pending = false
 
     fun clear() {
         tail = ""
         previousWord = ""
+        wordPair = ""
         pending = false
     }
 
@@ -290,18 +338,21 @@ internal class LearningHistory {
         pending = true
     }
 
-    fun accept(context: String, text: String): Pair<String, String> {
+    fun accept(context: String, text: String): LearningNeighbours {
         val start = context.length - text.length
         val matches = pending && text.isNotEmpty() && context.endsWith(text) &&
             context.regionMatches(start - tail.length, tail, 0, tail.length)
         val preceding = if (matches) tail else ""
         val previous = if (matches && context.regionMatches(start - previousWord.length, previousWord, 0,
                 previousWord.length)) previousWord else ""
+        val wordContext = if (previous.isNotEmpty() &&
+            context.regionMatches(start - wordPair.length, wordPair, 0, wordPair.length)) wordPair else ""
         pending = false
         // 上屏内容比宿主返回的窗口还长时，仍可让下次上屏接在它的末两字后面。
         tail = if (text.length >= 2) text.takeLast(2) else (preceding + text).takeLast(2)
         previousWord = if (text.length <= 2 * TypedPhraseTable.MAX_LENGTH) text else ""
-        return preceding to previous
+        wordPair = TypedPhraseTable.wordContext(previous, previousWord)
+        return LearningNeighbours(preceding, previous, wordContext)
     }
 }
 

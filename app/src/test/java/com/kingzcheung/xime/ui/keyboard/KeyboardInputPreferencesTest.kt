@@ -6,6 +6,7 @@ import com.kingzcheung.xime.settings.FrostedGlassConfig
 import com.kingzcheung.xime.settings.FrostedGlassPreferences
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.settings.KeyEffectPreferences
+import com.kingzcheung.xime.settings.KeyFaceLight
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
@@ -516,6 +517,22 @@ class KeyboardInputPreferencesTest {
         assertEquals(true, SettingsPreferences.isSplitKeyboardShown(context, 853))
         SettingsPreferences.setSplitKeyboardEnabled(context, false)
         for (width in listOf(393, 853)) assertEquals(false, SettingsPreferences.isSplitKeyboardShown(context, width))
+    }
+
+    @Test fun `switching key lighting preserves legacy bounce and manual overrides`() {
+        for (glow in listOf(false, true)) for (animation in listOf(null, false, true)) {
+            for (mode in KeyFaceLight.entries) {
+                values.clear()
+                values[KeyEffectPreferences.GLOW] = glow
+                if (animation != null) values[KeyEffectPreferences.ANIMATION] = animation
+                KeyEffectPreferences.setFaceLight(prefs, mode)
+                val input = KeyboardInputPreferences.read(context)
+                assertEquals(animation ?: glow, input.keyAnimationEnabled)
+                assertEquals(mode != KeyFaceLight.OFF, input.keyHighlightEnabled)
+                assertEquals(mode == KeyFaceLight.GLOW, input.keyGlowEnabled)
+                assertEquals(mode, KeyFaceLight.from(input.keyHighlightEnabled, input.keyGlowEnabled))
+            }
+        }
     }
 
     @Test fun `legacy combined preference preserves both effects until edited independently`() {

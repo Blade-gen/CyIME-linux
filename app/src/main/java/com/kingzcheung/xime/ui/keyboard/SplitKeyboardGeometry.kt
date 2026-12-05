@@ -223,6 +223,8 @@ internal class SplitKeyboardGap {
     private var areaTop by mutableFloatStateOf(Float.NaN)
     /** 工具栏／候选栏也分到两侧时，中缝从栏顶开始；NaN 表示栏仍是整条。 */
     private var barTop by mutableFloatStateOf(Float.NaN)
+    /** 底部快捷按钮与滑动区共用的整行高度，单位 px。中缝只能让出这行上方的触摸。 */
+    private var footerHeightPx by mutableFloatStateOf(0f)
     /** 面板、候选展开等盖住字母键盘时，中缝不能再挖空它们。 */
     var exposed by mutableStateOf(true)
         private set
@@ -243,6 +245,12 @@ internal class SplitKeyboardGap {
         val next = top ?: Float.NaN
         if (barTop == next || (barTop.isNaN() && next.isNaN())) return
         barTop = next
+        onChanged?.invoke()
+    }
+
+    fun updateFooterHeight(heightPx: Float) {
+        if (footerHeightPx == heightPx) return
+        footerHeightPx = heightPx
         onChanged?.invoke()
     }
 
@@ -353,7 +361,7 @@ internal class SplitKeyboardGap {
 
     /**
      * 中缝矩形：各行缝的公共部分，两半因此是两块矩形面板（键在面板内照常错位）。
-     * 上沿补到键区顶边，下沿补到 [bottom]（卡片底边，含底部留白）。
+     * 上沿补到键区顶边，下沿补到整宽底栏上沿；没有底栏时延伸至卡片底边 [bottom]。
      */
     fun hole(bottom: Float): Rect? {
         if (!exposed || filled || rows.isEmpty()) return null
@@ -363,7 +371,9 @@ internal class SplitKeyboardGap {
         if (right - left < 1f) return null
         val top = all.minOf { it.top }.let { if (areaTop.isNaN()) it else minOf(it, areaTop) }
             .let { if (barTop.isNaN()) it else minOf(it, barTop) }
-        return Rect(left, top, right, maxOf(all.maxOf { it.bottom }, bottom))
+        // 刚打开底栏时各行可能仍是上一帧的坐标，也不能把底栏的触摸交给后方应用。
+        val end = if (footerHeightPx > 0f) bottom - footerHeightPx else maxOf(all.maxOf { it.bottom }, bottom)
+        return if (end > top) Rect(left, top, right, end) else null
     }
 }
 

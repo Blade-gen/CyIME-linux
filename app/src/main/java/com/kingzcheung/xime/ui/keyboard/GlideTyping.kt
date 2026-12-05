@@ -12,9 +12,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.areAnyPressed
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.indexOfLastPressed
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.kingzcheung.xime.glide.GlideTracker
@@ -38,6 +45,19 @@ internal class GlideTrail {
 }
 
 internal data class GlideTrace(val xs: FloatArray, val ys: FloatArray, val ts: LongArray)
+
+/** 鼠标小幅起拖就应取消长按，仍须跨键才接管。按键与滑行必须用同一阈值。 */
+internal fun AwaitPointerEventScope.glideStartSlop(down: PointerInputChange): Float =
+    if (down.type == PointerType.Mouse) minOf(viewConfiguration.touchSlop, 2.dp.toPx())
+    else viewConfiguration.touchSlop
+
+/** 只跟随单独按住的鼠标主键。正常松开时按钮已经清空，系统取消的合成抬起已被消费。 */
+internal fun PointerEvent.allowsGlide(down: PointerInputChange, change: PointerInputChange = down): Boolean {
+    if (down.type != PointerType.Mouse) return true
+    if (change.type != down.type || change.isConsumed) return false
+    return if (change.pressed) buttons.isPrimaryPressed && buttons.indexOfLastPressed() == 0
+    else type == PointerEventType.Release && !buttons.areAnyPressed
+}
 
 /**
  * 滑行实时预览的后台识别：每笔一份（[gesture]），[english] 是这一笔开头取的英文上下文规则。
@@ -101,10 +121,11 @@ internal fun Modifier.glideTyping(
         while (next != null) {
             val down: PointerInputChange = next ?: break
             next = null
+            if (!currentEvent.allowsGlide(down)) break
             val keys = letterGeometry.snapshot()
             if (keys.size < 26) break
             val origin = currentOrigin()
-            val tracker = GlideTracker(keys, viewConfiguration.touchSlop,
+            val tracker = GlideTracker(keys, glideStartSlop(down),
                 down.position.x + origin.x, down.position.y + origin.y, down.uptimeMillis, holdMs)
             val local = arrayListOf(down.position)
             var traced = false
@@ -120,6 +141,10 @@ internal fun Modifier.glideTyping(
                     val change = event.changes.firstOrNull { it.id == down.id }
                     if (change == null || tracker.abandoned || (!tracker.claimed && change.isConsumed)) {
                         next = awaitNextDown(event)
+                        break
+                    }
+                    if (!event.allowsGlide(down, change)) {
+                        change.consume()
                         break
                     }
                     // 抬手也是最后一个轨迹点：短滑行可能在这里才到达相邻字母。

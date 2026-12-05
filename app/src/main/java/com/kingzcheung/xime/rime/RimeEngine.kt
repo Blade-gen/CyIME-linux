@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.rime
 
+import com.kingzcheung.xime.settings.EnglishWordMemory
 import com.kingzcheung.xime.util.FileLogger
 import android.util.Log
 import java.io.File
@@ -274,6 +275,11 @@ class RimeEngine {
     }
 
     private val candidateRevision = java.util.concurrent.atomic.AtomicLong(1L)
+    private val candidateRefinements = CandidateRefinements()
+
+    /** Only a tap may use this hint, and it must still verify the candidate in the new menu. */
+    internal fun refinedRevision(revision: Long): Long? =
+        candidateRefinements.resolve(revision, candidateRevision.get())
 
     /** 按下时先算的那一键，见 [KeySpeculation]。只在锁内用。 */
     private val keySpeculation = KeySpeculation(object : KeySpeculation.Ops<RimeProcessResult> {
@@ -684,17 +690,36 @@ class RimeEngine {
     private external fun nativeSetAuxAuto(table: ByteArray)
 
     /** 双拼辅助码自动识别的形码表（[AuxCodeTables.autoTable]）；关掉传空。表留在引擎里，会话重建后自动补上。 */
-    internal fun setAuxAuto(table: ByteArray) { locked { nativeSetAuxAuto(table) } }
+    @Volatile private var directAuxInstalled = false
+    internal fun setAuxAuto(table: ByteArray) {
+        if (table.isEmpty() && !directAuxInstalled) return
+        locked {
+            nativeSetAuxAuto(table)
+            directAuxInstalled = table.isNotEmpty()
+        }
+    }
     private external fun nativeGetAuxCode(): ByteArray?
 
     private var phraseReadings: Map<Pair<String, String>, String>? = null
     private var mergedEditReading: Pair<String, String>? = null
 
     private fun displayPreedit(input: String, preedit: String, candidates: Array<RimeCandidate>?): String {
-        val top = candidates?.firstOrNull()
-        val spelling = top?.comment.orEmpty()
         val schema = nativeGetCurrentSchema().orEmpty()
         val profile = com.kingzcheung.xime.settings.InputProfiles.describe(schema)
+        val reading = displayReading(input, preedit, candidates, schema, profile)
+        if (profile.layout.kind != com.kingzcheung.xime.settings.LayoutKind.T9 || input.isEmpty() ||
+            (profile.scheme != com.kingzcheung.xime.settings.InputScheme.PINYIN &&
+                profile.scheme != com.kingzcheung.xime.settings.InputScheme.DOUBLE_PINYIN)) return reading
+        val separators = nativeT9ManualSeparators()
+        if (separators == null) t9InitialBeforeSplit = null
+        return t9MarkedPreedit(input, reading, separators,
+            profile.scheme == com.kingzcheung.xime.settings.InputScheme.DOUBLE_PINYIN, t9InitialBeforeSplit)
+    }
+
+    private fun displayReading(input: String, preedit: String, candidates: Array<RimeCandidate>?,
+        schema: String, profile: com.kingzcheung.xime.settings.InputProfile): String {
+        val top = candidates?.firstOrNull()
+        val spelling = top?.comment.orEmpty()
         if (profile.scheme == com.kingzcheung.xime.settings.InputScheme.STROKE)
             return if (strokeGlyphPreedit && !nativeIsAsciiMode()) strokeGlyphs(preedit) else preedit
         if (profile.layout.kind == com.kingzcheung.xime.settings.LayoutKind.T9 &&
@@ -704,6 +729,7 @@ class RimeEngine {
                 .t9PhraseReadings(File(userDataDir)).also { phraseReadings = it }
             readings[top.text to input]?.let { return it }
         }
+        if (profile.hasExactT9Letters(input, preedit)) return input
         // A nine-key caret inside the code leaves the raw keys after it in Rime's preedit.
         t9CaretReading?.let { (code, reading) ->
             if (code == input && reading.isNotEmpty() && preedit != reading &&
@@ -1462,22 +1488,12 @@ class RimeEngine {
      */
     fun prefetchCandidates(schemaId: String): List<String> {
         if (!isInitialized || schemaId.isEmpty()) return emptyList()
-        // Skipped while the engine is busy (typing, deploying): the next keyboard show tries again.
-        var usesModel = false
-        val names = tryLocked(emptyList<String>()) {
-            val dicts = listOfNotNull(getSchemaDictionary(schemaId)) + getSchemaPacks(schemaId)
-            val prism = getSchemaString(schemaId, "translator/prism") ?: schemaId
-            // 词组模型只给配了 t9/ngram_model 的方案（九键、14 键、注音）；26 键全拼不读它，不再每次弹键盘把一两百 MB 读回内存。
-            usesModel = !getSchemaString(schemaId, "t9/ngram_model").isNullOrEmpty()
-            // Most valuable first: every key reads the syllable prism and the main table.
-            listOf("$prism.prism.bin") + dicts.map { "$it.table.bin" }
-        }
-        val files = names.mapNotNull { name ->
-            listOf(userDataDir, sharedDataDir).filter { it.isNotEmpty() }
-                .map { java.io.File(it, "build/$name") }.firstOrNull { it.isFile }?.path
-        }
-        val model = java.io.File(userDataDir, "t9_ngram.lm").takeIf { usesModel && userDataDir.isNotEmpty() && it.isFile }
-        return (files + listOfNotNull(model?.path)).distinct()
+        // 只读方案不应撤销按住时的预计算。拿不到锁由调用方重试，文件检查留到锁外。
+        val resources = tryLocked<PrefetchResources?>(null, keepSpeculation = true) {
+            PrefetchResources(getSchemaDictionary(schemaId), getSchemaString(schemaId, "translator/prism"),
+                getSchemaPacks(schemaId), getSchemaString(schemaId, "t9/ngram_model"))
+        } ?: return emptyList()
+        return resources.paths(userDataDir, sharedDataDir)
     }
 
     /**
@@ -1488,7 +1504,7 @@ class RimeEngine {
     @androidx.annotation.WorkerThread
     fun releaseT9ModelIfUnused(schemaId: String) {
         if (!isInitialized || schemaId.isEmpty()) return
-        val usesModel = tryLocked(true) { !getSchemaString(schemaId, "t9/ngram_model").isNullOrEmpty() }
+        val usesModel = tryLocked(true, keepSpeculation = true) { !getSchemaString(schemaId, "t9/ngram_model").isNullOrEmpty() }
         if (!usesModel) nativeReleaseT9ModelPages()
     }
 
@@ -1593,24 +1609,31 @@ class RimeEngine {
         }
     }
 
-    /** Explicit restore only: never overwrite an open LevelDB or discard an active composition. */
-    internal fun restoreUserData(restore: () -> Result<Unit>): Result<Unit> = locked {
-        if (isInitialized && (nativeIsMaintaining() || nativeGetInput().orEmpty().isNotEmpty())) {
-            return@locked Result.failure(IllegalStateException("请先结束当前输入，等待词库准备完成后再恢复"))
+    internal fun restoreUserData(restore: () -> Result<Unit>): Result<Unit> =
+        withClosedUserData("正在恢复备份…", restore)
+
+    /** Exclude cold initialization as well as key processing while transferring closed LevelDBs. */
+    internal fun withClosedUserData(status: String, transfer: () -> Result<Unit>): Result<Unit> =
+        locked(keepSpeculation = true) {
+            synchronized(initLock) {
+                if (keySpeculation.hasPending || isInitialized && (nativeIsMaintaining() ||
+                        !nativeGetInput().isNullOrEmpty() || !nativeT9GetRemainingDigits().isNullOrEmpty())) {
+                    return@locked Result.failure(IllegalStateException("请先结束当前输入，等待词库准备完成后再操作"))
+                }
+                val restart = isInitialized
+                if (restart) {
+                    notifyDeploymentStatus(true, status)
+                    nativeDestroy()
+                    sessionReplaced()
+                    isInitialized = false
+                    candidateRevision.incrementAndGet()
+                }
+                try { transfer() }
+                finally {
+                    if (restart) initialize(userDataDir, sharedDataDir)
+                }
+            }
         }
-        val restart = isInitialized
-        if (restart) {
-            notifyDeploymentStatus(true, "正在恢复备份…")
-            nativeDestroy()
-            sessionReplaced()
-            isInitialized = false
-            candidateRevision.incrementAndGet()
-        }
-        try { restore() }
-        finally {
-            if (restart) initialize(userDataDir, sharedDataDir)
-        }
-    }
 
     // ═══════════════════════════════════════════════════════════
     // T9 Processor 公共 API
@@ -1759,6 +1782,7 @@ class RimeEngine {
     private external fun nativeUpdateLastBuildTime()
     private external fun nativeSetPageSize(schemaId: String, pageSize: Int)
     private external fun nativeDestroy()
+    private external fun nativeT9ManualSeparators(): IntArray?
     private external fun nativeT9SelectCandidate(pinyin: String, text: String?, textLength: Int): Boolean
     private external fun nativeT9Memorize(text: String, pinyin: String): Boolean
     private external fun nativeSetIncognito(on: Boolean)
@@ -1860,9 +1884,18 @@ class RimeEngine {
             nativeGetInput().isNullOrEmpty() && nativeT9GetRemainingDigits().isNullOrEmpty()
     }
 
+    // 仅缓存按下分词前的单个首字母；分词没生效或已撤销时不参与显示。
+    private var t9InitialBeforeSplit: Char? = null
+
     /** A queued T9 key must wait for readers and flush as one transaction, never drop a key on tryLock. */
     @androidx.annotation.WorkerThread
     internal fun processQueuedT9Key(keycode: Int): Boolean = locked {
+        if ((keycode == '1'.code || keycode == '\''.code) && isInitialized && nativeHasSession()) {
+            val snapshot = nativePinyinEditSnapshot()
+            if (snapshot.firstOrNull()?.singleOrNull()?.let { it in '2'..'9' } == true) {
+                t9InitialBeforeSplit = snapshot.getOrNull(4)?.singleOrNull()
+            }
+        }
         val processed = processKey(keycode, 0)
         if (isInitialized && nativeHasSession()) nativeT9FlushRimeInput()
         processed
@@ -1940,10 +1973,11 @@ class RimeEngine {
     @androidx.annotation.WorkerThread
     internal fun selectCandidateAtRevision(index: Int, revision: Long, global: Boolean = false): RimeProcessResult? = locked {
         if (!isCandidateRevisionCurrent(revision) || !isInitialized || !nativeHasSession() || nativeIsMaintaining()) return@locked null
+        val selected = if (global) nativeSelectCandidateByGlobalIndex(index) else nativeSelectCandidate(index)
+        // Context::Select rejects a missing candidate before changing the composition.
+        if (!selected) return@locked null
         candidateRevision.incrementAndGet()
         val caret = reselectCaret.also { reselectCaret = -1 }
-        val selected = if (global) nativeSelectCandidateByGlobalIndex(index) else nativeSelectCandidate(index)
-        if (!selected) return@locked null
         if (caret > 0) resumeCaretAfterPartialReselect(caret, reselectInput)
         withDisplayPreedit(nativeGetProcessResult(true))
     }
@@ -1989,14 +2023,32 @@ class RimeEngine {
     }
 
     /**
-     * 长按删除 = 忘掉这条候选的学习记录：词库里本来有的词回到原位，自造词消失，整句忘掉句里学过的词。
-     * 返回 0 失败（含候选已过期）、1 已忘掉、2 没有学习记录（排序不变）。
+     * 原文、序号和版本在同一把锁下核对。核对失败时也不能改英文记忆文件。
+     * 0 失败或已过期，1 已忘掉仍有候选，2 没有学习记录，3 已忘掉未再看到，4 英文词后移。
      */
     @androidx.annotation.WorkerThread
-    internal fun forgetCandidateAtRevision(index: Int, revision: Long, global: Boolean = false): Int = locked {
-        if (!isCandidateRevisionCurrent(revision) || !isInitialized || !nativeHasSession() || nativeIsMaintaining()) return@locked 0
+    internal fun forgetCandidateAtRevision(
+        index: Int, revision: Long, expectedText: String, global: Boolean = false,
+        forgetTypedEnglish: Boolean = false, demoteDictionaryEnglish: Boolean = false,
+    ): Int = locked {
+        if (index < 0 || expectedText.isEmpty() || !isCandidateRevisionCurrent(revision) ||
+            !isInitialized || !nativeHasSession() || nativeIsMaintaining()) return@locked 0
+        val actual = if (global) nativeGetCandidateBatch(index, 1).firstOrNull()?.firstOrNull()
+            else nativeGetCandidates()?.getOrNull(index)
+        if (actual != expectedText) return@locked 0
         candidateRevision.incrementAndGet()
-        nativeForgetCandidate(index, global)
+        // 回车记过的英文词由 Lua 从文件给出。忘掉后如果词库也有，照原规则一次就把它排到后面。
+        val typed = forgetTypedEnglish && EnglishWordMemory.forget(File(userDataDir), expectedText)
+        val result = if (typed) {
+            nativeRefreshComposition()
+            if (nativeGetCandidates()?.contains(expectedText) == true) 1 else 3
+        } else nativeForgetCandidate(index, global)
+        if ((result == 2 || typed && result == 1) && demoteDictionaryEnglish &&
+            EnglishWordMemory.demote(File(userDataDir), expectedText)) {
+            nativeRefreshComposition()
+            return@locked 4
+        }
+        result
     }
 
     /**
@@ -2271,7 +2323,7 @@ class RimeEngine {
         val after = nativeGetProcessResult(true)
         // 重排没有改变候选与编码时不升版本、不重新发布：此前看到的候选仍然有效，点击不会被当作过期丢弃。
         if (before.preeditText == after.preeditText && before.candidates.contentEquals(after.candidates)) return@locked null
-        candidateRevision.incrementAndGet()
+        candidateRefinements.record(revision, candidateRevision.incrementAndGet())
         withDisplayPreedit(after)
     }
     private external fun nativeReloadSessionAfterMaintenance(): Boolean
@@ -2283,7 +2335,7 @@ class RimeEngine {
         if (!isCandidateRevisionCurrent(revision) || !isInitialized || !nativeHasSession() || nativeIsMaintaining())
             return@locked false
         if (!nativeRefineOmission()) return@locked false
-        candidateRevision.incrementAndGet()
+        candidateRefinements.record(revision, candidateRevision.incrementAndGet())
         true
     }
 
@@ -2375,6 +2427,37 @@ internal inline fun backspaceComposition(
     if (result.inputText.isNotEmpty()) return result
     clear()
     return reread(result)
+}
+
+/** 与 librime 的 DictionaryComponent 和 T9ResolveOnce 按同一顺序找资源，只预读数据目录内的文件。 */
+internal class PrefetchResources(
+    private val dictionary: String?,
+    private val prism: String?,
+    private val packs: List<String>,
+    private val model: String?,
+) {
+    fun paths(userDir: String, sharedDir: String): List<String> {
+        val roots = listOf(userDir, sharedDir).filter { it.isNotEmpty() }.distinct().map { File(it).canonicalFile }
+        val files = linkedSetOf<String>()
+        fun add(name: String?, suffix: String, deployed: Boolean) {
+            if (name.isNullOrEmpty() || name.startsWith('/') || '\\' in name || ':' in name ||
+                '\u0000' in name || ".." in name.split('/')) return
+            for (root in roots) {
+                val dir = if (deployed) File(root, "build") else root
+                val file = File(dir, name + suffix)
+                if (!file.exists()) continue
+                if (file.isFile && file.canonicalFile.startsWith(dir)) files += file.path
+                return
+            }
+        }
+        if (!dictionary.isNullOrEmpty()) {
+            add(prism ?: dictionary, ".prism.bin", deployed = true)
+            add(dictionary, ".table.bin", deployed = true)
+            packs.forEach { add(it, ".table.bin", deployed = true) }
+        }
+        add(model, ".lm", deployed = false)
+        return files.toList()
+    }
 }
 
 /** 重选整句里的词时，在前多少个候选里找这个词。 */

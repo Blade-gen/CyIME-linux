@@ -125,6 +125,44 @@ class DictionaryPrefetchTest {
         assertEquals(policy.maxIntervalMs, policy.intervalMs)
     }
 
+    @Test fun hiddenSwitchToModelSkipsOnlyThePreviousSchemasCooldown() {
+        val policy = PrefetchPolicy()
+        val model = listOf(PrefetchPolicy.FileState("model", 105 * mb, 0f, full = true))
+        policy.plan(0, files(0f), 4 * gb, gb, schema = "before")
+        assertFalse(policy.shouldCheck(5_000, ok, "before"))
+        assertTrue(policy.shouldCheck(5_000, ok, "after"))
+        assertFalse(policy.shouldCheck(5_000, ok.copy(powerSave = true), "after"))
+        assertEquals(listOf("model"), policy.plan(5_000, model, 4 * gb, gb, schema = "after"))
+        assertEquals(policy.minIntervalMs, policy.intervalMs)
+        assertFalse(policy.shouldCheck(6_000, ok, "after"))
+        assertTrue(policy.plan(20_000, model, 4 * gb, gb, schema = "after").isEmpty())
+        assertTrue(policy.plan(22_000, model, gb, gb, schema = "other").isEmpty())
+    }
+
+    @Test fun interruptedRefillDoesNotThrottleTheRemainingModelOrOverrideMemoryPressure() {
+        val policy = PrefetchPolicy()
+        val cold = files(0f)
+        policy.plan(0, cold, 4 * gb, gb)
+        policy.onRefillInterrupted()
+        assertTrue(policy.shouldCheck(100, ok))
+        val remaining = cold.map { if (it.path == "model") it else it.copy(resident = 1f) }
+        assertEquals(listOf("model"), policy.plan(100, remaining, 4 * gb, gb))
+        policy.onMemoryPressure(150)
+        policy.onRefillInterrupted()
+        assertFalse(policy.shouldCheck(200, ok))
+    }
+
+    @Test fun staleResultsDoNotStartAnOldRefill() = runBlocking {
+        val canceled = retryWhileEmpty(emptyList(), { false }) { error("no lookup after hide") }
+        assertTrue(canceled.isEmpty())
+        var current = true
+        val stale = retryWhileEmpty(listOf(1L), { current }) {
+            current = false
+            listOf("old-model")
+        }
+        assertTrue(stale.isEmpty())
+    }
+
     @Test fun powerSaveLowMemoryLowRamAndHeatBlock() {
         val policy = PrefetchPolicy()
         assertFalse(policy.shouldCheck(0, PrefetchPolicy.Conditions(powerSave = true)))

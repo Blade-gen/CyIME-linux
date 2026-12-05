@@ -88,6 +88,7 @@ internal fun NumberKeyRow(
             val commitShift: ((String) -> Unit)? = shift?.let { symbol -> { _: String -> onInput(symbol) } }
             SwipeableKeyButton(
                 text = key,
+                isTypingKey = key.singleOrNull()?.isDigit() == true,
                 onClick = { onInput(key) },
                 onSwipe = commitShift,
                 onSwipeDown = commitShift,

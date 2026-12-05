@@ -155,6 +155,45 @@ class NgramFusionPhraseTest {
         assertTrue(cache.snapshot().phrases.isEmpty())
     }
 
+    @Test fun sameLastWordUsesBothTrustedCommitsAfterReload() = runBlocking<Unit> {
+        assertTrue(AssociationManager.initialize(app))
+        AssociationManager.importLearningData(app, PersonalLearningData(), merge = false)
+        try {
+            val manager = PredictionManager(app, this, {})
+            fun type(vararg words: String) {
+                manager.clearCommittedText()
+                for (word in words) {
+                    manager.appendCommittedText(word)
+                    manager.recordInput(word)
+                }
+            }
+            repeat(8) { type("公司", "明天", "开会") }
+            repeat(2) { type("学校", "明天", "放假") }
+            manager.clearCommittedText()
+            manager.committedToEditor("公司", "昨天公司")
+            manager.recordInput("公司")
+            manager.committedToEditor("明天", "昨天公司明天")
+            manager.recordInput("明天")
+            manager.committedToEditor("出发", "今天公司明天出发")
+            manager.recordInput("出发")
+            val learned = AssociationManager.learningData(app).phrases
+            assertFalse(learned.any { it.text == "出发" })
+            assertTrue(PersonalContinuation("明天", "开会", 8) in learned)
+            assertTrue(PersonalContinuation("学校明天", "放假", 2) in learned)
+            AssociationManager.saveUserData()
+            val restored = NgramFusionEngine(app, UserNgramCache(app))
+            assertTrue(restored.initialize())
+            for ((context, expected) in listOf("我们公司明天" to "开会", "我们学校明天" to "放假", "明天" to "开会")) {
+                val row = restored.fuseCandidates(context, afterWholeWord = true).take(10).map { it.text }
+                println("$context → $row")
+                assertEquals("$context → $row", expected, row.firstOrNull())
+            }
+        } finally {
+            AssociationManager.saveUserData()
+            AssociationManager.release()
+        }
+    }
+
     @Test fun firstCommitsWhileTheTableIsColdKeepTheirOriginalWordBoundary() = runBlocking<Unit> {
         AssociationManager.importLearningData(app, PersonalLearningData(), merge = false)
         AssociationManager.release()

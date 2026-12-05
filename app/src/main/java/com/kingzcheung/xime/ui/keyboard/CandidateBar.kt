@@ -161,6 +161,7 @@ data class CandidateBarVisuals(
     val opaqueComments: Boolean = false,
     val textShadow: androidx.compose.ui.graphics.Shadow? = null,
     val glassControlBackground: Color? = null,
+    val preservePreeditSeparators: Boolean = false,
 )
 
 private val NoSentenceSelection: androidx.compose.runtime.State<com.kingzcheung.xime.service.SentenceEditSession?> =
@@ -686,7 +687,10 @@ fun CandidateBar(
                 androidx.compose.ui.unit.lerp(edgeSlot ?: 40.dp, idleToolbarCell, blend)
             }
         }
-        androidx.compose.runtime.CompositionLocalProvider(LocalCandidateRowHeight provides candidateRowHeight) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalCandidateRowHeight provides candidateRowHeight,
+            LocalArrangingToolbar provides ((page as? KeyboardPage.Overlay)?.route == OverlayRoute.ToolbarCustomize),
+        ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1118,7 +1122,7 @@ internal fun ToolbarActionButton(
                 selected = action.active
                 if (voiceActive) stateDescription = if (voiceState == RecognitionState.PROCESSING) "正在转录" else "正在聆听，点击结束"
             }
-            .then(if (inlineEditor?.active == true) Modifier else if (pressMenu != null) Modifier.toolbarPressMenu({ currentPressMenu }, pressMenuState, source, pressMenuScope,
+            .then(if (inlineEditor?.active == true || LocalArrangingToolbar.current) Modifier else if (pressMenu != null) Modifier.toolbarPressMenu({ currentPressMenu }, pressMenuState, source, pressMenuScope,
                 onLongPress = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) },
                 onClick = { currentClick() })
             else Modifier.clickable(interactionSource = source, indication = null, onClick = action.onClick)),
@@ -1158,7 +1162,7 @@ private fun ToolbarBlankSlot(id: String, tint: Color, modifier: Modifier) {
         .graphicsLayer { alpha = if (inlineEditor?.dragging == id) 0f else 1f }
         .clearAndSetSemantics { }.testTag("toolbar-blank:$id"),
         contentAlignment = Alignment.Center) {
-        if (inlineEditor?.active == true) {
+        if (inlineEditor?.active == true || LocalArrangingToolbar.current) {
             BlankSlotIcon(tint.copy(alpha = .7f), Modifier.inlineQuickActionMotion(id).size(28.dp))
         }
     }
@@ -2352,7 +2356,9 @@ internal fun PreeditLabel(text: String, visuals: CandidateBarVisuals,
         .then(if (onEdit != null) tap.record().clickable(role = Role.Button,
             onClickLabel = "编辑拼音", onClick = { onEdit(tap.lettersBefore(slop)) }) else Modifier),
         contentAlignment = Alignment.CenterStart) {
-        val shownText = if (onEdit != null) com.kingzcheung.xime.rime.pinyinPreviewText(text) else text
+        // 九键编码已区分自动空格和手动分词，气泡里不要再合并成同一种符号。
+        val shownText = if (onEdit != null && !visuals.preservePreeditSeparators)
+            com.kingzcheung.xime.rime.pinyinPreviewText(text) else text
         val caretAlpha = preeditCaretAlpha(!hidden && com.kingzcheung.xime.service.PREEDIT_CARET in shownText)
         // 折行时在隔音符后面垫零宽空格：tou'ming'du 整串没有空格，不垫就只能从音节中间断开。
         val displayText = if (maxLines > 1) shownText.replace("'", "'\u200B") else shownText

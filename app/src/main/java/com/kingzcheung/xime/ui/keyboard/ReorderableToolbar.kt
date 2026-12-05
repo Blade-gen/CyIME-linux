@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -30,7 +32,32 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-/** 长按两秒后拖动换位，松手保存；普通点按与横向浏览沿用原行为。 */
+/** 设置预览只放行编辑面板及它上方的实际工具栏，按窗口坐标合并，适应缩放和拉高。 */
+internal class ArrangePreviewBounds {
+    private var toolbar: LayoutCoordinates? = null
+    private var panel: LayoutCoordinates? = null
+
+    fun positioned(coords: LayoutCoordinates, isToolbar: Boolean, report: (android.graphics.Rect) -> Unit) {
+        if (isToolbar) toolbar = coords else panel = coords
+        val body = panel?.takeIf { it.isAttached }?.boundsInWindow() ?: return
+        val bar = toolbar?.takeIf { it.isAttached }?.boundsInWindow()
+        val top = if (bar == null || bar.isEmpty) body.top else minOf(bar.top, body.top)
+        report(android.graphics.Rect(body.left.toInt(), top.toInt(),
+            kotlin.math.ceil(body.right).toInt(), kotlin.math.ceil(body.bottom).toInt()))
+    }
+}
+
+internal val LocalArrangingToolbar = staticCompositionLocalOf { false }
+
+/** 只改屏幕上可见的格子，保留其他布局专用按钮的槽位。 */
+internal fun reorderVisibleToolbar(saved: List<String>, order: List<String>): List<String> {
+    val visible = order.toSet()
+    if (visible.size != order.size || saved.count { it in visible } != order.size) return saved
+    val next = order.iterator()
+    return saved.map { if (it in visible) next.next() else it }
+}
+
+/** 日常长按两秒后换位，排列页可直接横拖。放不下时仍保留横向浏览，长按后换位。 */
 @Composable
 internal fun ReorderableToolbar(
     actions: List<ToolbarAction>, accent: Color, onReorder: ((List<String>) -> Unit)?,
@@ -84,25 +111,38 @@ internal fun ReorderableToolbar(
             delay(30)
         }
     }
+    val arranging = LocalArrangingToolbar.current
+    val minSlotPx = with(LocalDensity.current) { 36.dp.roundToPx() }
     BoxWithConstraints(modifier.testTag("toolbar-order-row").onGloballyPositioned { rowBounds = it.boundsInRoot() }
-        .pointerInput(onReorder != null) {
+        .pointerInput(onReorder != null, arranging, minSlotPx) {
             if (save != null) awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 if (down.isConsumed) return@awaitEachGesture
                 var completed = false
-                val timer = scope.launch {
-                    delay(2000L)
-                    // 按着的是带长按列表的按钮、列表正开着：手指在选语言，不拖走按钮
-                    if (ToolbarPressMenuGate.open) return@launch
+                val direct = arranging && latestIds.size * minSlotPx <= size.width
+                fun startDrag() {
+                    if (ToolbarPressMenuGate.open) return
+                    order = latestIds
                     pointer = rowBounds.topLeft + down.position
                     dragged = order.firstOrNull { bounds[it]?.contains(pointer) == true }
                     if (dragged != null) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                }
+                val timer = if (direct) null else scope.launch {
+                    delay(if (arranging) viewConfiguration.longPressTimeoutMillis else 2000L)
+                    startDrag()
                 }
                 try {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (change.isConsumed) break
+                        if (direct && dragged == null && change.pressed) {
+                            val travel = change.position - down.position
+                            if (travel.getDistance() <= viewConfiguration.touchSlop) continue
+                            // 纵向让给整条工具栏的面板拉高手势。
+                            if (abs(travel.x) <= abs(travel.y)) break
+                            startDrag()
+                        }
                         if (dragged != null) {
                             change.consume()
                             pointer = rowBounds.topLeft + change.position
@@ -113,7 +153,7 @@ internal fun ReorderableToolbar(
                     if (completed && order != latestIds) save?.invoke(order)
                     else if (!completed) order = latestIds
                 } finally {
-                    timer.cancel()
+                    timer?.cancel()
                     dragged = null
                 }
             }
@@ -121,7 +161,6 @@ internal fun ReorderableToolbar(
         // 每个图标占等宽一格，整格可点；放不下时按最小格宽横向滚动。
         // 不满时不用 horizontalScroll 且按 weight(1f) 均分，避免 dp→px 取整多出 1~2px 造成微幅横滑。
         val count = displayedOrder.size.coerceAtLeast(1)
-        val minSlotPx = with(LocalDensity.current) { 36.dp.roundToPx() }
         val needsScroll = count * minSlotPx > constraints.maxWidth
         val slotWidth = maxOf(maxWidth / count, 36.dp)
         Row(

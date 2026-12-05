@@ -62,12 +62,26 @@ class KeyConsistencyContractTest {
     )
 
     private fun Layout.enter(state: CandidateState = state()) =
-        rawCompositionCommitText(engineInput, state.shownPreedit(profile), t9, merged)
+        rawCompositionCommitText(engineInput, state.rawCommitPreedit(profile, engineInput), t9, merged)
 
     private fun Layout.asTyped(state: CandidateState = state()) = compositionCommitPrefix(true, engineInput,
-        state.shownPreedit(profile), t9, merged, "", false, null) { error("$name：符号键不该上屏首选") }
+        state.rawCommitPreedit(profile, engineInput), t9, merged, "", false, null) { error("$name：符号键不该上屏首选") }
 
     private fun Layout.space(state: CandidateState = state()) = state.candidates[state.spaceCandidateIndex(profile)]
+
+    @Test fun flickedDoublePinyinLettersSurviveExpandedOrDelayedReadingsAndStillAllowChineseSelection() {
+        val flypy = profile(InputScheme.DOUBLE_PINYIN, InputLayout.T9, "double_pinyin_flypy_t9")
+        val flick = Layout("小鹤拂动", flypy, "school", "sao huo ol", "school",
+            listOf("扫货", "school"), listOf("sao huo", ""))
+        assertEquals("school", flick.enter())
+        assertEquals("school", flick.asTyped(flick.copy(shown = "sao huo o").state()))
+        assertEquals("扫货", flick.space())
+        assertEquals("school", flick.space(flick.state(1)))
+        assertEquals("School", flick.copy(engineInput = "School").enter())
+        assertEquals("你好school", flick.copy(shown = "你好 school").enter())
+        assertEquals("nihao", flick.copy(engineInput = "6442", shown = "ni hao").enter())
+        assertEquals("nihao", flick.copy(engineInput = "n442", shown = "ni hao").enter())
+    }
 
     @Test fun enterSymbolsDigitsLanguageAndPanelsAllCommitTheReadingShownOnScreen() {
         for (layout in layouts) with(layout) {

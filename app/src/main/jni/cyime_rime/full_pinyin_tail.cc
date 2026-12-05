@@ -10,6 +10,7 @@
 #include <vector>
 #include <utf8.h>
 #include <rime/dict/dictionary.h>
+#include <rime/dict/prism.h>
 #include <rime/gear/translator_commons.h>
 #include "t9_script_options.h"
 
@@ -49,7 +50,7 @@ const TailRow* FindTails(const vector<TailRow>& rows, uint64_t key) {
 
 void OfferFullPinyinTails(Dictionary* dict, const string& input,
                          const an<PhraseSyllabifier>& syllabifier,
-                         deque<an<Sentence>>* sentences) {
+                         deque<an<Sentence>>* sentences, bool double_pinyin) {
   if (sentences->empty() || sentences->size() >= 3) return;
   const auto lead = sentences->front();
   const auto& words = lead->components();
@@ -64,10 +65,26 @@ void OfferFullPinyinTails(Dictionary* dict, const string& input,
   vector<string> readings;
   if (!dict->Decode(lead->code(), &readings) || readings.empty()) return;
   size_t pos = 0;
-  for (const auto& spelling : readings) {
+  for (size_t i = 0; i < readings.size(); ++i) {
     if (pos && pos < input.size() && input[pos] == '\'') ++pos;
-    if (input.compare(pos, spelling.size(), spelling) != 0) return;
-    pos += spelling.size();
+    if (!double_pinyin) {
+      if (input.compare(pos, readings[i].size(), readings[i]) != 0) return;
+      pos += readings[i].size();
+      continue;
+    }
+    // Check both keys against the active scheme. Initials, fuzzy spellings and corrections
+    // must not generate extra sentences. The tail model still uses the original dictionary reading.
+    const auto& prism = dict->prism();
+    int key;
+    if (pos + 2 > input.size() || !prism || !prism->GetValue(input.substr(pos, 2), &key)) return;
+    auto match = prism->QuerySpelling(key);
+    for (; !match.exhausted(); match.Next()) {
+      if (match.syllable_id() != lead->code()[i]) continue;
+      const auto props = match.properties();
+      if (props.type == kNormalSpelling && !props.is_correction) break;
+    }
+    if (match.exhausted()) return;
+    pos += 2;
   }
   if (pos != input.size() || readings.back().size() > 6) return;
   uint64_t key = 0;

@@ -22,6 +22,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.kingzcheung.xime.rime.RimeCandidate
@@ -95,6 +97,27 @@ class ExpandedCandidateScrollTest {
             rule.activity.window.decorView.draw(canvas)
         }
         File(out, name + ".png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun groupedT9SyllablesUseOneSlotAndReturnTheSameIndexOnExpandedPage() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        AppFonts.initialize(app)
+        KeyboardThemes.initFromConfig(app)
+        var picked = -1
+        rule.setContent {
+            CandidatePage(
+                state = CandidatePageState(
+                    candidates = listOf("宿舍", "属蛇", "书社", "速射").mapIndexed { index, word ->
+                        CandidateEntry(word, globalIndex = index)
+                    }, railPinyinOptions = listOf("qiu", "shu/su", "pi", "qi"), railSelectedPinyinIndex = 1,
+                    matchT9Geometry = true, backgroundColor = Color.White, textColor = Color.Black, railAccentColor = Color.Blue),
+                callbacks = CandidatePageCallbacks(onCandidateSelect = {}, onRailPinyinSelect = { picked = it }),
+                modifier = Modifier.size(320.dp, 200.dp).testTag("panel"))
+        }
+        rule.waitForIdle()
+        shot("nine-fuzzy-expanded")
+        rule.onNodeWithText("shu/su", useUnmergedTree = true).assertIsDisplayed().performTouchInput { click() }
+        rule.runOnIdle { assertEquals(1, picked) }
     }
 
     @Test fun predictionsArriveBeforeFirstCandidateBatch_panelStaysAtStart() {

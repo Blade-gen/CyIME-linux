@@ -89,6 +89,13 @@ object SettingsPreferences {
         getPrefs(context).edit().putBoolean(KEY_SYMBOL_RETURN_AFTER_PICK, enabled).apply()
     }
 
+    const val KEY_EMOJI_RETURN_AFTER_PICK = "emoji_return_after_pick"
+    fun isEmojiReturnAfterPickEnabled(context: Context): Boolean =
+        getPrefs(context).getBoolean(KEY_EMOJI_RETURN_AFTER_PICK, false)
+    fun setEmojiReturnAfterPickEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_EMOJI_RETURN_AFTER_PICK, enabled).apply()
+    }
+
     /**
      * 回车发送：应用自己把回车设成发送时（微信「回车键发送消息」等），普通回车直接发送、键面写发送；
      * 默认关 = 回车换行、Ctrl+回车发送（用户 11-05）。见 EnterKeyAction。
@@ -1641,7 +1648,7 @@ object SettingsPreferences {
      * 没选过时，关过贴底的老用户算「留出导航按钮」，其余算「自动」。
      */
     enum class KeyboardBottomPosition(val label: String, val description: String) {
-        AUTO("自动", "按导航方式自动选择"),
+        AUTO("自动", "按机型和导航按钮自动留位，不重复加高"),
         FLUSH("贴到最底", "键盘贴到屏幕最底边"),
         KEEP_BUTTONS("留出导航按钮", "给底部的导航按钮留出位置"),
     }

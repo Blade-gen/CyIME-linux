@@ -18,8 +18,10 @@
 #include <rime/gear/translator_commons.h>
 #include <opencc/Config.hpp>
 #include <opencc/Converter.hpp>
+#include "candidate_learning.h"
 #include "candidate_policy.h"
 #include "candidate_pins.h"
+#include "portable_user_db.h"
 #include "jni_text.h"
 #include "pinyin_syllable_selection.h"
 #include "t9_processor.h"
@@ -239,6 +241,33 @@ public:
         return "";
     }
 
+    // A derived prism spelling constrains the selected key without changing
+    // Context::input(), English capitals, Shift or the user's dictionary keys.
+    bool processMarkedKey(int keycode, int mask) {
+        namespace exact = cyime::exact_letter;
+        if (keycode < (exact::kFlag | 'a') || keycode > (exact::kFlag | 'z'))
+            return rime->process_key(session_id_, keycode, mask);
+        const char letter = static_cast<char>(keycode & ~exact::kFlag);
+        auto session = rime::Service::instance().GetSession(static_cast<rime::SessionId>(session_id_));
+        auto* ctx = session ? session->context() : nullptr;
+        std::string pairs;
+        if (mask || !ctx || ctx->get_option("ascii_mode") || !session->schema() ||
+            !session->schema()->config()->GetString(exact::kAliases, &pairs))
+            return rime->process_key(session_id_, letter, mask);
+        const auto previous = ctx->get_property(exact::kProperty);
+        const auto pending = exact::Insert(previous, ctx->input(), ctx->caret_pos(), letter,
+                                           exact::Alias(pairs, letter));
+        if (pending.empty()) return rime->process_key(session_id_, letter, mask);
+        const auto original = ctx->input();
+        ctx->set_property(exact::kProperty, pending);
+        const bool processed = rime->process_key(session_id_, letter, mask);
+        // A processor can eat a key without inserting it. Do not leave a lock
+        // for a later tap of that same letter.
+        if (ctx->input() == original && ctx->get_property(exact::kProperty) == pending)
+            ctx->set_property(exact::kProperty, previous);
+        return processed;
+    }
+
     bool processKey(int keycode, int mask) {
         if (!rime || !session_id_) {
             LOGE("processKey: rime or session not available");
@@ -250,7 +279,7 @@ public:
         // rather than letting it compete until the new candidate batch exists.
         if (mask == 0 && ((keycode >= '2' && keycode <= '9') || keycode == 0xff08))
             rime::T9CancelSentenceScores();
-        bool result = rime->process_key(session_id_, keycode, mask);
+        bool result = processMarkedKey(keycode, mask);
         LOGD("processKey result: %d", result);
         return result;
     }
@@ -268,7 +297,7 @@ public:
         }
 
         ensureCandidateComments();
-        result.processed = rime->process_key(session_id_, keycode, mask);
+        result.processed = processMarkedKey(keycode, mask);
         readCurrentState(result);
         return result;
     }
@@ -1355,7 +1384,7 @@ public:
     
     // 长按删除 = 忘掉这条候选的学习记录：用户词库里删掉它的记录（次数和权重都不留），
     // 词库里本来就有的词回到原来的位置，自造词消失；以后再选它从头学起。
-    // 拼出来的整句没有自己的记录，改为忘掉句里学过的词。所有方案一致，不再屏蔽文字。
+    // 整句按文字和完整读音忘掉，保留单独选过的组成词。所有方案一致，不再屏蔽文字。
     // 返回 0 失败、1 已忘掉（词还在候选里）、2 没有学习记录（排序不变）、3 已忘掉且不再出现（自造词）。
     // Developer tool: takes back what automated typing taught the user dictionary of the current schema
     // (rows "text<TAB>commits"); returns the number of commits taken back, or -1.
@@ -1463,12 +1492,13 @@ public:
         const auto pageSize = std::max(1, session->schema()->page_size());
         const size_t nativeIndex = global ? static_cast<size_t>(index) : seg.selected_index / pageSize * pageSize + index;
         const auto shown = seg.menu->GetCandidateAt(nativeIndex);
-        if (!shown) return 0;
+        if (!shown || shown->text().empty()) return 0;
         const std::string text = shown->text();
         const std::string code = cyime::pins::ActiveCode(context);
         const bool pinned = !code.empty() && cyime::pins::IsPinned(code, text);
         const int result = forgetLearning(index, global);
-        if (!pinned || !cyime::pins::UnpinCode(code, text)) return result;
+        if (!pinned || result == 0) return result;
+        if (!cyime::pins::UnpinCode(code, text)) return 0;
         context->RefreshNonConfirmedComposition();
         return stillOffered(context, text) ? 1 : 3;
     }
@@ -1487,13 +1517,26 @@ public:
         auto candidate = segment.menu->GetCandidateAt(nativeIndex);
         if (!candidate) return 0;
         auto genuine = rime::Candidate::GetGenuineCandidate(candidate);
-        auto phrase = rime::As<rime::Phrase>(genuine);
-        if (!phrase) return 2;  // symbols, dates and other generated candidates learn nothing
-        auto sentence = rime::As<rime::Sentence>(genuine);
+        if (!genuine) return 0;
+        const auto phrase = rime::As<rime::Phrase>(genuine);
+        const auto sentence = rime::As<rime::Sentence>(genuine);
+        // A positive count on a *part* is not evidence of a learned sentence.
         const bool learned = sentence ?
-            std::any_of(sentence->components().begin(), sentence->components().end(),
-                        [](const rime::DictEntry& e) { return e.commit_count > 0; }) :
-            phrase->entry().commit_count > 0;
+            sentence->size() == 1 && sentence->components().front().commit_count > 0 :
+            phrase && phrase->entry().commit_count > 0;
+        rime::DictEntry rebuilt;
+        if (!phrase) {
+            // Mirror T9Processor::QueryRimeConsumedDigits when a Lua filter
+            // reconstructed a phrase. Never infer a syllable from the digits.
+            const auto* t9 = rime::T9ProcessorRequire();
+            if (!t9 || genuine->text() != candidate->text()) return 2;
+            const auto reading = rime::NormalizePinyinComment(genuine->comment());
+            if (reading.empty()) return 2;
+            const auto code = t9->FindPhraseCode(genuine->text(), reading);
+            if (code.empty()) return 2;
+            rebuilt.text = genuine->text();
+            rebuilt.code.assign(code.begin(), code.end());
+        }
         // The same user dictionary the translator learns into (shared through the component pool).
         // Its records are erased, so picking the word again learns from the start. Records that are not
         // there are left alone: nothing is written for a word never learned (a deletion mark would make
@@ -1506,21 +1549,28 @@ public:
         const std::string text = candidate->text();
         // CyLM (九键长句) learns every commit too: without this the forgotten sentence came back first from CyLM's
         // learned layer even after the user dictionary forgot it, since its components then had no commits.
-        const bool cylmForgot = rime::T9CylmForget(text, 300) > 0;
+        const int cylmForgot = rime::T9CylmForget(text, 300);
+        if (cylmForgot < 0) return 0;  // Busy: leave Rime and pins intact for a retry.
         bool forgotten = false;
         if (dictionary && userDictionary && dictionary->Load() && userDictionary->Load() &&
             !userDictionary->readonly()) {
             userDictionary->Attach(dictionary->primary_table(), dictionary->prism());
-            forgotten = forgetWords(userDictionary.get(), genuine);
+            // Fetch/Erase must see the previous commit, including a pending
+            // write batch shared with the translator (as in unlearn above).
+            userDictionary->CommitPendingTransaction();
+            forgotten = phrase ? cyime::learning::ForgetPhrase(*userDictionary, *dictionary, *phrase)
+                               : userDictionary->Forget(rebuilt);
             // Committing a phrase also credits each of its words (records without commits of their own).
             // Those rank the words up and build the same sentence again in its place, so the forget looked
             // like it did nothing (11-02: 妁双侧 came back after forgetting it). Forget them as well.
-            for (int round = 0; forgotten && round < 2; ++round) {
+            if (forgotten && phrase && !sentence && !phrase->code().empty()) {
                 context->RefreshNonConfirmedComposition();
-                const auto& menu = context->composition().empty() ? nullptr : context->composition().back().menu;
+                const auto menu = context->composition().empty() ? nullptr : context->composition().back().menu;
                 const auto again = menu ? menu->GetCandidateAt(nativeIndex) : nullptr;
-                if (!again || again->text() != text ||
-                    !forgetWords(userDictionary.get(), rime::Candidate::GetGenuineCandidate(again))) break;
+                const auto split = again && again->text() == text ?
+                    rime::As<rime::Sentence>(rime::Candidate::GetGenuineCandidate(again)) : nullptr;
+                if (split && split->text() == phrase->text() && split->code() == phrase->code())
+                    cyime::learning::ForgetCredits(*userDictionary, *dictionary, *split);
             }
         }
         if (forgotten) {
@@ -1585,19 +1635,6 @@ public:
         if (!rime || !session_id_ || text.empty()) return false;
         auto session = rime::Service::instance().GetSession(static_cast<rime::SessionId>(session_id_));
         return session && cyime::pins::SetPinnedAt(session->context(), text, place, SessionSchemaId(session.get()));
-    }
-
-    // Erases the user dictionary records of the words `candidate` is made of (its own entry, or a
-    // sentence's components), including the credit records a committed phrase leaves for its words.
-    static bool forgetWords(rime::UserDictionary* userDictionary, const rime::an<rime::Candidate>& candidate) {
-        bool forgotten = false;
-        if (auto sentence = rime::As<rime::Sentence>(candidate)) {
-            for (const auto& component : sentence->components())
-                forgotten = userDictionary->Forget(component) || forgotten;
-        } else if (auto phrase = rime::As<rime::Phrase>(candidate)) {
-            forgotten = userDictionary->Forget(phrase->entry());
-        }
-        return forgotten;
     }
 
     // Whether `text` is still a candidate of the refreshed menu: a dictionary word stays, a self-made word is gone.
@@ -2331,8 +2368,9 @@ Java_com_kingzcheung_xime_rime_RimeEngine_nativePrefetchFile(
     std::vector<unsigned char> resident(pages, 0);
     const bool known = map != MAP_FAILED && mincore(map, size, resident.data()) == 0;
     if (map != MAP_FAILED) munmap(map, size);
-    // The kernel caps one WILLNEED request at its readahead window, so a long range goes in pieces.
-    static constexpr size_t kChunk = 2 << 20;
+    // WILLNEED may silently truncate a range. On SM-S9180 a 2 MiB stride left
+    // every other MiB cold even 250 ms later. Keep each hint within 128 KiB.
+    static constexpr size_t kChunk = 128 << 10;
     auto willneed = [fd](size_t offset, size_t length) {
         for (size_t at = offset; at < offset + length; at += kChunk)
             posix_fadvise(fd, static_cast<off_t>(at), static_cast<off_t>(std::min(kChunk, offset + length - at)),
@@ -2408,17 +2446,20 @@ Java_com_kingzcheung_xime_rime_RimeEngine_nativeResidentFraction(
     void* map = mmap(nullptr, size, PROT_READ, MAP_SHARED, fd, 0);
     close(fd);
     if (map == MAP_FAILED) return -1;
+    // mincore returns one byte per page without faulting the file into RAM.
+    // A full model check needs one syscall, not tens of thousands of them.
+    const size_t pages = (size + page - 1) / page;
+    std::vector<unsigned char> state(pages);
+    const bool ok = mincore(map, size, state.data()) == 0;
+    munmap(map, size);
+    if (!ok) return -1;
     const size_t step = static_cast<size_t>(std::max(1, static_cast<int>(stride)));
     size_t sampled = 0, resident = 0;
-    bool ok = true;
-    for (size_t at = 0; at < size; at += step * page) {
-        unsigned char v = 0;
-        if (mincore(static_cast<char*>(map) + at, 1, &v) != 0) { ok = false; break; }
+    for (size_t i = 0; i < pages; i += step) {
         ++sampled;
-        resident += v & 1;
+        resident += state[i] & 1;
     }
-    munmap(map, size);
-    return ok && sampled ? static_cast<jfloat>(resident) / static_cast<jfloat>(sampled) : -1;
+    return static_cast<jfloat>(resident) / static_cast<jfloat>(sampled);
 }
 
 // 初始化 Rime 引擎
@@ -4086,6 +4127,35 @@ Java_com_kingzcheung_xime_rime_RimeEngine_nativeT9Memorize(
 }
 
 JNIEXPORT jboolean JNICALL
+Java_com_kingzcheung_xime_settings_PortableUserDbBridge_merge(
+    JNIEnv* env, jobject, jstring root, jstring local, jstring snapshot) {
+    try {
+        auto text = CandidateUtf8(env, snapshot);
+        auto dir = CandidateUtf8(env, root);
+        auto name = CandidateUtf8(env, local);
+        if (env->ExceptionCheck() || dir.empty() || name.empty() || text.empty()) return JNI_FALSE;
+        return cyime::portable::Merge(dir, name, text) ? JNI_TRUE : JNI_FALSE;
+    } catch (...) { return JNI_FALSE; }
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_kingzcheung_xime_settings_PortableUserDbBridge_read(
+    JNIEnv* env, jobject, jstring root, jstring local, jstring wire, jint limit) {
+    try {
+        std::string text;
+        auto dir = CandidateUtf8(env, root);
+        auto name = CandidateUtf8(env, local);
+        auto target = CandidateUtf8(env, wire);
+        if (env->ExceptionCheck() || dir.empty() || name.empty() || target.empty() || limit <= 0 ||
+            !cyime::portable::Read(dir, name, target, static_cast<size_t>(limit), &text)) return nullptr;
+        auto bytes = env->NewByteArray(static_cast<jsize>(text.size()));
+        if (bytes) env->SetByteArrayRegion(bytes, 0, static_cast<jsize>(text.size()),
+                                           reinterpret_cast<const jbyte*>(text.data()));
+        return bytes;
+    } catch (...) { return nullptr; }
+}
+
+JNIEXPORT jboolean JNICALL
 Java_com_kingzcheung_xime_rime_RimeEngine_nativeExportUserDict(JNIEnv* env, jobject, jstring file) {
     const char* text = env->GetStringUTFChars(file, nullptr);
     const std::string copy(text ? text : "");
@@ -4207,6 +4277,20 @@ Java_com_kingzcheung_xime_rime_RimeEngine_nativeT9GetRemainingDigits(
     if (!proc) return env->NewStringUTF("");
     std::string digits = proc->GetRemainingDigits();
     return env->NewStringUTF(digits.c_str());
+}
+
+JNIEXPORT jintArray JNICALL
+Java_com_kingzcheung_xime_rime_RimeEngine_nativeT9ManualSeparators(JNIEnv* env, jobject) {
+    const auto* proc = rime::T9ProcessorRequire();
+    if (!proc) return nullptr;
+    const auto positions = proc->ManualSeparatorPositions();
+    if (positions.empty()) return nullptr;
+    const auto size = static_cast<jsize>(positions.size());
+    auto result = env->NewIntArray(size);
+    if (!result) return nullptr;
+    const std::vector<jint> values(positions.begin(), positions.end());
+    env->SetIntArrayRegion(result, 0, size, values.data());
+    return result;
 }
 
 // 获取左侧面板状态（格式：STATE;PINYIN;DIGIT_LEN;SEL_DIGITS;PANEL_DIGITS;LEFT_LOCKED）

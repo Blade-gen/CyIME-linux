@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PinyinEditBufferTest {
+    @Test fun nineKeyEditsPreserveManualSeparatorsButSkipAutomaticSpaces() {
+        assertEquals("64" to 2, editT9Keys("ni'", 3, "delete"))
+        assertEquals("64" to 2, editT9Keys("ni h", 4, "delete"))
+        assertEquals("64'" to 3, editT9Keys("ni'h", 4, "delete"))
+        assertEquals("64'42" to 5, editT9Keys("ni'h", 4, "2"))
+        assertEquals("64426" to 2, editT9Keys("ni'hao", 3, "delete"))
+    }
+
     @Test fun limitsEditingToPhoneticChineseModes() {
         listOf("rime_ice", "t9_pinyin", "pinyin_14jian", "double_pinyin_flypy").forEach { assertTrue(PinyinEditBuffer.supports(it)) }
         listOf("japanese", "japanese_kana", "wubi86", "english").forEach { assertFalse(PinyinEditBuffer.supports(it)) }

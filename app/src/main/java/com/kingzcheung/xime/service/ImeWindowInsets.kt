@@ -13,6 +13,35 @@ import com.kingzcheung.xime.platform.AndroidPlatform
 import com.kingzcheung.xime.platform.DeviceVendor
 
 private const val INSETS_TAG = "ImeWindowInsets"
+private val imeRomLabel by lazy { AndroidPlatform.rom?.label }
+
+/** 只给固定键盘卡片正下方兜底。窗口其余位置必须透明，窄键盘两侧也不能挡住应用。 */
+internal class ImeNavigationUnderlay : android.graphics.drawable.Drawable() {
+    private val paint = android.graphics.Paint()
+    var color: Int
+        get() = paint.color
+        set(value) { paint.color = value; invalidateSelf() }
+
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha; invalidateSelf() }
+    override fun setColorFilter(filter: android.graphics.ColorFilter?) { paint.colorFilter = filter; invalidateSelf() }
+
+    private var card: android.graphics.Rect? = null
+
+    fun setCard(value: android.graphics.Rect?) {
+        if (card == value) return
+        card = value?.let { android.graphics.Rect(it) }
+        invalidateSelf()
+    }
+
+    override fun draw(canvas: android.graphics.Canvas) {
+        val area = card ?: return
+        if (area.isEmpty || area.bottom <= bounds.top || area.bottom >= bounds.bottom) return
+        canvas.drawRect(area.left.toFloat(), area.bottom.toFloat(), area.right.toFloat(), bounds.bottom.toFloat(), paint)
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+}
 
 /** 获取导航栏高度（dp）。 */
 internal fun tryGetNavBarHeightDp(context: Context, imeWindow: Window?): Int {
@@ -110,6 +139,8 @@ internal data class BottomNavReading(
     /** 手势导航时系统给的手势条高度。 */
     val gestureBarPx: Int = 0,
     val density: Float = 1f,
+    val vendor: DeviceVendor = DeviceVendor.OTHER,
+    val keyboardButton: Boolean? = null,
 )
 
 /** 判断结果和命中的是决策表第几步（诊断行里写出来）。 */
@@ -131,13 +162,19 @@ internal fun classifyBottomNav(r: BottomNavReading): BottomNavDecision {
     val slack = (4 * r.density).roundToInt()
     val gestureBarMax = (GESTURE_BAR_MAX_DP * r.density).roundToInt()
     fun at(kind: BottomNavKind, step: Int) = BottomNavDecision(kind, step)
+    // OriginOS / ColorOS 也会把整块键盘按钮区报成导航框。只有按钮开关明确开启，
+    // 或厂商手势开关和完整的可点区、强制手势区相互印证时才保留，单凭品牌不加高度。
+    val vendorButtons = (r.vendor == DeviceVendor.VIVO || r.vendor == DeviceVendor.OPPO) &&
+        !r.landscape && r.tappablePx > gestureBarMax && r.tappablePx >= r.navPx - slack &&
+        (r.keyboardButton == true || r.keyboardButton == null && r.vendorGesture == true &&
+            r.mandatoryPx >= r.tappablePx - slack)
     return when {
         r.largeScreen && r.navPx > 0 -> at(BottomNavKind.TASKBAR, 1)
         r.vendorGesture == false && r.navigationMode != 2 ||
             r.verifiedVendor && r.vendorGesture != true && (r.navigationMode == 0 || r.navigationMode == 1) ->
             at(BottomNavKind.BUTTONS, 2)
         r.imeButtonsPx > 0 -> at(BottomNavKind.IME_BUTTONS, 3)
-        r.tappablePx > r.navPx + slack || r.samsungHideButton && !r.landscape -> at(BottomNavKind.SYSTEM_BUTTONS, 4)
+        r.tappablePx > r.navPx + slack || vendorButtons || r.samsungHideButton && !r.landscape -> at(BottomNavKind.SYSTEM_BUTTONS, 4)
         r.navigationMode == 2 && r.vendorGesture != false || r.vendorGesture == true -> at(BottomNavKind.GESTURE, 5)
         r.navPx <= 0 && r.tappablePx <= 0 -> at(BottomNavKind.GESTURE, 7)
         r.tappablePx > 0 && r.tappablePx >= r.navPx - slack -> at(BottomNavKind.BUTTONS, 6)
@@ -184,6 +221,10 @@ internal fun readBottomNav(insets: WindowInsets, context: Context, window: Windo
         verifiedVendor = gestureStripVerifiedVendor(vendor),
         largeScreen = context.resources.configuration.smallestScreenWidthDp >= 600,
         samsungHideButton = hideButton,
+        vendor = vendor,
+        keyboardButton = if (vendor == DeviceVendor.VIVO || vendor == DeviceVendor.OPPO)
+            readSetting { android.provider.Settings.Secure.getInt(resolver, "show_keyboard_button") }?.let { it == 1 }
+        else null,
         landscape = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE,
         gestureBarPx = gestureBarHeightPx(context, hintHidden = gestureHint == 0),
         density = context.resources.displayMetrics.density,
@@ -280,19 +321,87 @@ private fun imeNavButtonHeightInDecorPx(decor: View): Int {
     return runCatching { find(decor) }.getOrDefault(0)
 }
 
-/** 系统可以先派发 insets，再摆放输入法导航按钮。只在这一帧重查，取到真实位置后再修正。 */
+/**
+ * 系统切换输入法时可以先派发 insets，过几帧才添加、移动或移除导航按钮，且不再派发。
+ * 按钮是键盘的兄弟视图，键盘自己的宽高没变也要查。只在窗口布局时比对，读数没变不更新状态。
+ */
 internal fun View.observeKeyboardBottomInsets(window: Window?, update: (WindowInsets) -> Unit) {
     var pending: OneShotPreDrawListener? = null
+    var lastInsets: WindowInsets? = null
+    var lastButtons = -1
+    var lastHostGap = -1
+
+    fun read(dispatched: WindowInsets? = null) {
+        // 全屏 IME 自己处理系统栏。父布局可能已消费子视图的那一份，不能让它覆盖窗口原值。
+        val current = rootWindowInsets ?: dispatched ?: lastInsets ?: return
+        val buttons = window?.let(::imeNavButtonHeightPx) ?: 0
+        val hostGap = bottomGapInWindowPx(window)
+        if (dispatched == null && buttons == lastButtons && current == lastInsets && hostGap == lastHostGap) return
+        lastHostGap = hostGap
+        lastInsets = current
+        lastButtons = buttons
+        update(current)
+    }
+
+    val layout = android.view.ViewTreeObserver.OnGlobalLayoutListener {
+        // 窗口显示标记可能晚于这次布局；键盘已经挂载并显示时就以实测值为准。
+        if (isShown) read()
+    }
+    addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) {
+            v.viewTreeObserver.addOnGlobalLayoutListener(layout)
+        }
+        override fun onViewDetachedFromWindow(v: View) {
+            v.viewTreeObserver.removeOnGlobalLayoutListener(layout)
+            pending?.removeListener()
+            pending = null
+            lastInsets = null
+            lastButtons = -1
+            lastHostGap = -1
+        }
+    })
+    if (isAttachedToWindow) viewTreeObserver.addOnGlobalLayoutListener(layout)
     setOnApplyWindowInsetsListener { view, insets ->
         pending?.removeListener()
-        val beforeLayout = window?.let(::imeNavButtonHeightPx)
-        update(insets)
+        read(insets)
         if (window != null) pending = view.doOnPreDraw {
             pending = null
-            if (imeNavButtonHeightPx(window) != beforeLayout) update(insets)
+            read()
         }
         view.onApplyWindowInsets(insets)
     }
+}
+
+/** 部分系统先把 IME 内容区抬到按钮条上方，rootWindowInsets 仍报告整条。只抵扣已经让出的部分。 */
+internal fun View.bottomGapInWindowPx(window: Window?): Int {
+    if (!isAttachedToWindow || !isLaidOut || height <= 0 || !isShown) return 0
+    val location = IntArray(2)
+    val bottom = if (window != null && window.decorView === rootView && AndroidPlatform.windowMetrics) {
+        // 也可能连输入法窗口本身都已被抬高。只测一次总差，不能再加一遍窗口内的差值。
+        getLocationOnScreen(location)
+        window.windowManager.currentWindowMetrics.bounds.bottom
+    } else {
+        getLocationInWindow(location)
+        rootView.height
+    }
+    return imeWindowBottomGapPx(bottom, location[1] + height)
+}
+
+internal fun remainingBottomInsetPx(requested: Int, gap: Int, reported: Int): Int {
+    // 旋转、进出多窗口时的旧布局高度可能相差半屏，不能当作导航条。
+    val reserved = if (gap in 1..(reported + 1)) gap else 0
+    return (requested - reserved).coerceAtLeast(0)
+}
+
+/** 切屏后容器可能还多出一截。只有实测卡片的高度和底边都属于当前布局，才按卡片顶边避让。 */
+internal fun fixedKeyboardTopPx(hostTop: Int, hostHeight: Int, targetHeight: Int, windowHeight: Int,
+    card: android.graphics.Rect?, cardHeight: Int, bottomSpace: Int): Int {
+    if (targetHeight > 0 && targetHeight != hostHeight) return (windowHeight - targetHeight).coerceAtLeast(0)
+    val top = hostTop.coerceAtLeast(0)
+    if (card == null || cardHeight <= 0 || card.top <= top + 1 ||
+        kotlin.math.abs(card.height() - cardHeight) > 1 ||
+        kotlin.math.abs(card.bottom + bottomSpace - (hostTop + hostHeight)) > 1) return top
+    return card.top
 }
 
 /**
@@ -408,12 +517,13 @@ internal const val GESTURE_ZONE_MIN_DP = 32f
  * 反馈底部问题时要的一行（11-19：以前的反馈几乎都没有机型、系统版本、导航方式），设置页「底部留白校准」显示、可复制。
  */
 internal fun bottomNavDiagnostic(context: Context, r: BottomNavReading,
-    position: SettingsPreferences.KeyboardBottomPosition, adjustmentDp: Int, keptPx: Int): String {
+    position: SettingsPreferences.KeyboardBottomPosition, adjustmentDp: Int, keptPx: Int, reservedPx: Int = 0): String {
     val decision = classifyBottomNav(r)
     fun dp(px: Int) = if (r.density > 0f) (px / r.density).roundToInt() else px
     val landscape = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     return listOf(
         AndroidPlatform.deviceLabel,
+        imeRomLabel ?: r.vendor.label,
         "Android ${android.os.Build.VERSION.RELEASE}",
         android.os.Build.DISPLAY.orEmpty(),
         "CyIME ${com.kingzcheung.xime.BuildConfig.VERSION_NAME}",
@@ -423,7 +533,7 @@ internal fun bottomNavDiagnostic(context: Context, r: BottomNavReading,
         "导航栏 ${dp(r.navPx)} 可点 ${dp(r.tappablePx)} 手势区 ${dp(r.mandatoryPx)} 按钮条 ${dp(r.imeButtonsPx)} 缺口 ${dp(r.cutoutPx)} dp",
         "第${decision.step}步 ${decision.kind.label}",
         "底部位置 ${position.label} 调整 $adjustmentDp dp",
-        "留 ${dp(keptPx)} dp",
+        "系统已留 ${dp(reservedPx)} dp，键盘留 ${dp(keptPx)} dp",
     ).joinToString(" · ")
 }
 

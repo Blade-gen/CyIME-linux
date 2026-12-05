@@ -103,14 +103,15 @@ class EmojiPanelNavigationTest {
         } } }
     }
 
-    @Test fun builtinEmojiStartsBelowExpressionSelectorWithoutASingleGroupTab() {
+    @Test fun builtinEmojiStartsBesideExpressionSelectorWithoutASingleGroupTab() {
         show(com.kingzcheung.xime.data.EmojiData.categories)
         rule.onNodeWithTag("emoji-groups").assertDoesNotExist()
         val panel = rule.onNodeWithTag("emoji-panel").fetchSemanticsNode().boundsInRoot
         val selector = rule.onNodeWithTag("expression-emoji").fetchSemanticsNode().boundsInRoot
         val pages = rule.onNodeWithTag("emoji-pages").fetchSemanticsNode().boundsInRoot
         org.junit.Assert.assertTrue(selector.top >= panel.top)
-        org.junit.Assert.assertTrue(pages.top >= selector.bottom)
+        org.junit.Assert.assertTrue(pages.right <= selector.left)
+        org.junit.Assert.assertEquals(panel.top, pages.top, 1f)
         org.junit.Assert.assertTrue(pages.bottom <= panel.bottom)
         rule.onAllNodesWithText("😀").onLast().performClick()
         rule.waitForIdle()
@@ -143,16 +144,18 @@ class EmojiPanelNavigationTest {
         rule.onNodeWithText("结果11").assertIsDisplayed()
     }
 
-    @Test fun minimumPanelUsesOneControlRowAndKeepsTheSameBottomInsetInBothModes() {
+    @Test fun minimumPanelKeepsBottomCategoriesAndRightActionsInBothModes() {
         show(com.kingzcheung.xime.data.EmojiData.categories, width = 380, height = 184, bottomPadding = 20)
         val panel = rule.onNodeWithTag("emoji-panel").fetchSemanticsNode().boundsInRoot
         val bar = rule.onNodeWithTag("expression-controls").fetchSemanticsNode().boundsInRoot
         val delete = rule.onNodeWithTag("expression-delete").fetchSemanticsNode().boundsInRoot
         val pages = rule.onNodeWithTag("emoji-pages").fetchSemanticsNode().boundsInRoot
-        org.junit.Assert.assertTrue("Controls consume at most one compact row", bar.height <= 40f)
-        org.junit.Assert.assertTrue("Delete is in the category row", delete.top >= bar.top && delete.bottom <= bar.bottom)
-        org.junit.Assert.assertEquals(bar.bottom, pages.top, 1f)
-        org.junit.Assert.assertEquals(panel.bottom - 20f, pages.bottom, 1f)
+        val enter = rule.onNodeWithTag("expression-enter").fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue(delete.left >= pages.right && enter.left >= bar.right)
+        org.junit.Assert.assertEquals(pages.top, delete.top, 1f)
+        org.junit.Assert.assertEquals(pages.bottom, bar.top, 1f)
+        org.junit.Assert.assertEquals(panel.bottom - 20f, bar.bottom, 1f)
+        org.junit.Assert.assertEquals(bar.bottom, enter.bottom, 1f)
         org.junit.Assert.assertTrue("Most space is content", pages.height >= 120f)
         rule.onNodeWithTag("expression-kaomoji").performClick()
         val kaomojiBar = rule.onNodeWithTag("expression-controls").fetchSemanticsNode().boundsInRoot

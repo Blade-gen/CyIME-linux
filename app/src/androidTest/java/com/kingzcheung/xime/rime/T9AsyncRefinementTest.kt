@@ -29,8 +29,15 @@ class T9AsyncRefinementTest {
             assertFalse(engine.isCandidateRevisionCurrent(current))
             assertNull(engine.selectCandidateAtRevision(0, old, global = true))
             val refined = engine.readQueuedComposition()!!.engineRevision
-            assertNotNull(engine.readCandidateBatch(refined, 0, 20))
+            assertEquals(refined, engine.refinedRevision(current))
+            assertNull(engine.refinedRevision(old))
+            val menu = engine.readCandidateBatch(refined, 0, 20)!!
+            assertTrue(menu.isNotEmpty())
+            // JNI rejects a missing index. The next tap must still see the same menu.
+            assertNull(engine.selectCandidateAtRevision(-1, refined, global = true))
+            assertEquals(menu, engine.readCandidateBatch(refined, 0, 20))
             engine.clearQueuedT9Composition()
+            assertNull(engine.refinedRevision(current))
             assertNull(engine.refineQueuedT9Result(refined))
             assertEquals(0, engine.t9RefinementState())
             assertEquals("", engine.getInput())

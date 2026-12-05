@@ -2,7 +2,7 @@ package com.kingzcheung.xime.ui.keyboard
 
 import kotlin.math.abs
 
-/** 「键盘面板滑动光标」横着滑过这么远才开始移光标（dp）；键盘上和空格上同一个距离。 */
+/** 「键盘面板滑动光标」横着滑过这么远才开始移光标（dp）；空格单独用点按容差。 */
 internal const val KEYBOARD_SWIPE_CURSOR_START_DP = 60f
 
 /** 这一下算横着滑：横向位移超过竖向的 4 倍（斜着划、上下划角标不算）。 */

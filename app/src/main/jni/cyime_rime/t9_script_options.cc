@@ -43,6 +43,9 @@ void T9ScriptOptions::LoadT9Options(Config* config, Context* context) {
   config->GetBool("t9/joint_decoder", &t9_joint_);
   config->GetBool("t9/decoded_cache", &t9_decoded_cache_);
   config->GetBool("t9/sentence_rescore", &t9_sentence_rescore_);
+  // Rescoring runs on each key, even when generating extra sentences waits for a pause.
+  if (t9_joint_ || t9_sentence_rescore_)
+    config->GetDouble("t9/context_weight", &t9_context_weight_);
   {
     // CyLM fills the sentence slot when the schema names its files (cylm/lexicon, cylm/model, optional
     // cylm/model2 and cylm/params). Nothing names them by default, so nothing is loaded.
@@ -165,7 +168,6 @@ void T9ScriptOptions::LoadT9Options(Config* config, Context* context) {
     config->GetDouble("t9/whole_word_weight_margin", &t9_whole_word_weight_margin_);
     config->GetBool("t9/ngram_sentence_start", &t9_ngram_sentence_start_);
     config->GetDouble("t9/ngram_eos_weight", &t9_ngram_eos_weight_);
-    config->GetDouble("t9/context_weight", &t9_context_weight_);
     config->GetDouble("t9/particle_eos_weight", &t9_particle_eos_weight_);
     config->GetBool("t9/particle_bigram_after_start", &t9_particle_bigram_after_start_);
     config->GetDouble("t9/particle_alternative_margin", &t9_particle_alternative_margin_);

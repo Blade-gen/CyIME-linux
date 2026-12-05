@@ -23,6 +23,40 @@ class T9GlideClaimTest {
     }
     private fun center(digit: Char) = keys.getValue(digit).center
 
+    @Test fun mouseCanClaimAlongTheLeftRailAndReturnToTheGrid() {
+        val stroke = DigitStroke(keys, center('4'), '4', mouse = true)
+        stroke.move(Offset(-10f, center('4').y))
+        val near = stroke.point
+        stroke.move(Offset(-25f, center('4').y))
+        val limit = stroke.point
+        assertTrue(near.x > limit.x)
+        assertEquals(25f, limit.x, 0.01f)
+        stroke.move(Offset(-500f, center('4').y))
+        assertEquals(limit, stroke.point)
+        assertFalse(stroke.claimed)
+        stroke.move(Offset(-500f, center('7').y))
+        assertTrue(keys.getValue('7').deflate(9f).contains(stroke.point))
+        assertTrue(stroke.claimed)
+        stroke.move(center('8'))
+        assertEquals(center('8'), stroke.point)
+        assertEquals("478", stroke.digits.toString())
+    }
+
+    @Test fun mouseTracksAllEdgesOnAnOffsetGridWithoutTypingOne() {
+        val origin = Offset(137f, 209f)
+        val shifted = keys.mapValues { it.value.translate(origin) }
+        val stroke = DigitStroke(shifted, origin + center('2'), '2', mouse = true)
+        stroke.move(origin + Offset(center('2').x, -100f))
+        assertFalse(stroke.claimed)
+        for (corner in listOf(Offset(500f, -100f), Offset(500f, 300f), Offset(-100f, 300f), Offset(-100f, -100f))) {
+            stroke.move(origin + corner)
+        }
+        assertEquals("2369874", stroke.digits.toString())
+        assertEquals(origin + Offset(25f, 12.5f), stroke.point)
+        stroke.move(origin + center('2'))
+        assertEquals("23698742", stroke.digits.toString())
+    }
+
     // Offset is a value class, so no vararg: the calls below pass the points as a list.
     private fun stroke(points: List<Offset>): DigitStroke {
         val first = keys.entries.first { it.value.contains(points.first()) }.key

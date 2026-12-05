@@ -1,6 +1,7 @@
 package com.kingzcheung.xime.service
 
 import com.kingzcheung.xime.rime.T9InputController.SyllableOption
+import com.kingzcheung.xime.rime.hasExactT9Letters
 import com.kingzcheung.xime.settings.InputLanguage
 import com.kingzcheung.xime.settings.InputMode
 import com.kingzcheung.xime.settings.InputProfile
@@ -93,6 +94,11 @@ fun CandidateState.shownPreedit(profile: InputProfile): String {
     return t9PreeditWithReading(preeditText, highlightedT9Reading() ?: return preeditText) ?: preeditText
 }
 
+/** 回车、符号可能紧跟最后一次拂动，显示帧还少一个字母。显式切换高亮时仍尊重选中的读音。 */
+internal fun CandidateState.rawCommitPreedit(profile: InputProfile, input: String): String =
+    if (highlightedCandidateIndex == 0 && profile.hasExactT9Letters(input, preeditText)) input
+    else shownPreedit(profile)
+
 /** 左栏应标出的音节：「下一项」换了高亮时是高亮候选的第一个音节，否则 null（左栏照旧）。 */
 fun CandidateState.highlightedT9Syllable(profile: InputProfile): String? {
     if (profile.layout.kind != LayoutKind.T9 ||
@@ -105,7 +111,7 @@ internal fun CandidateState.highlightedT9Option(
     profile: InputProfile, options: List<SyllableOption>, digits: String?,
 ): SyllableOption? {
     val first = highlightedT9Syllable(profile) ?: return null
-    val matches = options.filter { it.pinyin == first }
+    val matches = options.filter { it.matches(first) }
     if (matches.size <= 1) return matches.firstOrNull()
     if (profile.scheme != InputScheme.PINYIN || digits.isNullOrEmpty() || digits.any { it !in '2'..'9' } ||
         candidateActions.getOrNull(highlightedCandidateIndex)?.isPluginCandidate == true) return null
@@ -131,7 +137,6 @@ internal fun t9PreeditWithReading(preedit: String, reading: String): String? {
     if (start < 0) return null
     val prefix = preedit.substring(0, start)
     val code = preedit.substring(start)
-    val separator = code.firstOrNull { it == '\'' || it == ' ' } ?: '\''
     val syllables = reading.lowercase().split(' ', '\'').filter { it.isNotEmpty() }
     if (syllables.isEmpty()) return null
     val readingDigits = syllables.joinToString("").map { T9_DIGIT[it] ?: return null }.joinToString("")
@@ -141,10 +146,19 @@ internal fun t9PreeditWithReading(preedit: String, reading: String): String? {
         var letters = readingDigits.length
         code.dropWhile { c -> if (letters == 0) false else { if (c.lowercaseChar() in T9_DIGIT) letters--; true } }
     } else {
-        val segments = code.split('\'', ' ').filter { it.isNotEmpty() }
+        // 简拼按音节替换，但保留每一处分词的来源，包括末尾刚按下的分词。
+        val segments = Regex("[^' ]+").findAll(code).take(syllables.size).toList()
         if (syllables.size > segments.size) return null
-        segments.drop(syllables.size).joinToString(separator.toString())
-    }.trimStart('\'', ' ')
-    val shown = syllables.joinToString(separator.toString())
-    return prefix + if (rest.isEmpty()) shown else "$shown$separator$rest"
+        code.substring(segments.last().range.last + 1)
+    }
+    val breaks = code.filter { it == '\'' || it == ' ' }
+    return buildString {
+        append(prefix)
+        syllables.forEachIndexed { i, syllable ->
+            if (i > 0) append(breaks.getOrNull(i - 1) ?: ' ')
+            append(syllable)
+        }
+        if (rest.isNotEmpty() && rest.first() != ' ' && rest.first() != '\'') append(' ')
+        append(rest)
+    }
 }

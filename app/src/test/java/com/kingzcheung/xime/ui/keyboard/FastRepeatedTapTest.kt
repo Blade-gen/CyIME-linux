@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -34,6 +35,8 @@ class FastRepeatedTapTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
     private val typed = StringBuilder()
+    private var touchSlop = 0f
+    private var chineseGlideTraces = 0
 
     private fun show(schema: String = "", ascii: Boolean = false, width: Int = 360, height: Int = 240,
                      prefs: KeyboardInputPreferences = KeyboardInputPreferences()) {
@@ -45,13 +48,18 @@ class FastRepeatedTapTest {
         val vm = KeyboardViewModel(app)
         val onKeyPress: (String) -> Unit = { key -> typed.append(key) }
         rule.setContent {
+            touchSlop = LocalViewConfiguration.current.touchSlop
             CompositionLocalProvider(LocalKeyboardExplicitWidth provides true,
+                LocalKeyboardInputActions provides KeyboardInputActions(
+                    onLetterSwipeAction = { typed.append(it.removePrefix("text:")) }),
                 LocalKeyboardInputPreferences provides prefs) {
                 MaterialTheme {
                     Box(Modifier.requiredSize(width.dp, height.dp)) {
                         KeyboardLayout(onKeyPress, vm, KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {},
                             glide = GlideCallbacks(
                                 onGlideWord = { _, _ -> }, onGlideCode = { _, _, _ -> },
+                                // 中文滑行抬手交出轨迹时同步调用，不依赖后台词库的识别结果。
+                                onGlidePreviewHold = { chineseGlideTraces++; null },
                             )),
                             KeyboardUiState(currentSchemaId = schema, isAsciiMode = ascii), ascii,
                             Modifier.requiredSize(width.dp, height.dp))
@@ -198,6 +206,73 @@ class FastRepeatedTapTest {
         show("rime_ice", prefs = KeyboardInputPreferences(chineseGlideTyping = true))
         nested(point('n'), point('i'))
         assertEquals("ni", typed.toString())
+    }
+
+    /** #813：每 50 ms 按下一个字母，双指时 y 往上挪过 touchSlop，o 先抬，u 按下后 y 才抬。 */
+    @Test fun rapidYouWithSymbolSwipes() {
+        show("rime_ice", prefs = KeyboardInputPreferences(symbolSwipeDp = 50f,
+            chineseLetterSwipes = mapOf("y.up" to "text:6")))
+        val y = point('y'); val o = point('o'); val u = point('u')
+        // 先确认这颗键真的有上滑动作，避免没有绑定方向的普通触摸也让用例通过。
+        touches { _ ->
+            down(0, y); moveTo(0, y + Offset(0f, -60.dp.toPx()), delayMillis = 50L); up(0)
+        }
+        assertEquals("6", typed.toString())
+        for (overlap in listOf(false, true)) {
+            typed.clear()
+            touches(gap = 25L) { step ->
+                repeat(100) {
+                    down(0, y)
+                    if (overlap) moveTo(0, y + Offset(0f, -(touchSlop + 4f)), delayMillis = 25L)
+                    else { step(); up(0) }
+                    step()
+                    down(1, o); step(); up(1); step()
+                    down(1, u); step()
+                    if (overlap) up(0)
+                    up(1); step()
+                }
+            }
+            assertEquals("overlap=$overlap", "you".repeat(100), typed.toString())
+            assertEquals(0, chineseGlideTraces)
+        }
+    }
+
+    /** #813：真实的 26 键父层不能把两指横跨 y、o、u 的距离拼成一条滑行。 */
+    @Test fun rapidYouWithChineseGlide() {
+        show("rime_ice", prefs = KeyboardInputPreferences(chineseGlideTyping = true))
+        val y = point('y'); val o = point('o'); val u = point('u')
+        for (interval in listOf(10L, 20L, 40L, 50L, 60L)) {
+            for (drift in listOf(false, true)) {
+                typed.clear()
+                touches(gap = interval / 2) { step ->
+                    down(0, y)
+                    if (drift) moveTo(0, y + (u - y) * 0.4f, delayMillis = interval / 2) else step()
+                    step()
+                    down(1, o); step()
+                    up(1); step()
+                    down(1, u); step()
+                    up(0); step()
+                    up(1)
+                }
+                val case = "interval=$interval drift=$drift"
+                assertEquals(case, 0, chineseGlideTraces)
+                assertEquals(case, "you", typed.toString())
+            }
+        }
+    }
+
+    /** 相同键位由同一根手指连续划过，必须真正交给中文滑行且不附带点按。 */
+    @Test fun continuousYouStrokeWithChineseGlide() {
+        show("rime_ice", prefs = KeyboardInputPreferences(chineseGlideTyping = true))
+        val y = point('y'); val o = point('o'); val u = point('u')
+        touches { _ ->
+            down(0, y)
+            moveTo(0, o, delayMillis = 50L)
+            moveTo(0, u, delayMillis = 50L)
+            up(0)
+        }
+        assertEquals(1, chineseGlideTraces)
+        assertEquals("", typed.toString())
     }
 
     /** 14 键点双字母键提交整键：n 在 bn 键上，i 在 ui 键上。 */

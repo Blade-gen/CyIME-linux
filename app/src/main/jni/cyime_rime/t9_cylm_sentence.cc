@@ -6,6 +6,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdlib>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -150,15 +151,25 @@ class CylmWorker {
     std::map<CylmModel*, string> files;
     {
       std::lock_guard<std::mutex> lock(mutex_);
-      learn_.erase(std::remove_if(learn_.begin(), learn_.end(), [&](const auto& item) { return item.second == text; }),
-                   learn_.end());
-      models = learners_;
-      files = learn_file_;
+      if (learners_.empty()) return 0;
     }
-    if (models.empty()) return 0;
+    // Never wait for a decode while holding the queue lock. Both Forget and the
+    // worker take the model lock *before* removing a commit from the queue.
     std::unique_lock<std::timed_mutex> model_lock(ModelMutex(), std::chrono::milliseconds(wait_ms));
     if (!model_lock.owns_lock()) return -1;
     int removed = 0;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      const auto queued = learn_.size();
+      learn_.erase(std::remove_if(learn_.begin(), learn_.end(), [&](const auto& item) { return item.second == text; }),
+                   learn_.end());
+      removed = static_cast<int>(queued - learn_.size());
+      models = learners_;
+      files = learn_file_;
+      // Even an old decode which has released ModelMutex but has not yet
+      // published its result must not satisfy the immediate same-input refresh.
+      invalidated_ = wanted_;
+    }
     for (auto* model : models) {
       const int n = cylm_forget(model, text.c_str());
       if (n <= 0) continue;
@@ -183,7 +194,8 @@ class CylmWorker {
     const bool done = *ready || done_.wait_for(lock, budget, [&] { return finished_ >= id; });
     *wait_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - asked).count();
     *late = !done;
-    if (!done || done_session_ != session || done_in_ != in || done_context_ != context) return string();
+    if (!done || finished_ <= invalidated_ || done_session_ != session || done_in_ != in || done_context_ != context)
+      return string();
     *decode_ms = done_ms_;
     return done_record_;
   }
@@ -192,7 +204,7 @@ class CylmWorker {
   CylmWorker() { std::thread([this] { Run(); }).detach(); }
   // The request id for (session, input, context): the newest one when it matches, else a new one. Under mutex_.
   uint64_t Want(CylmSession* session, const string& in, bool digits, const string& context) {
-    if (wanted_ > 0 && session_ == session && in_ == in && context_ == context) return wanted_;
+    if (wanted_ > invalidated_ && session_ == session && in_ == in && context_ == context) return wanted_;
     // A decode still running for an older key is stopped (it keeps the incremental state of the common prefix),
     // so the newest key does not queue behind it.
     if (started_ > finished_ && running_) cylm_cancel(running_);
@@ -218,16 +230,20 @@ class CylmWorker {
       }
       if (!learn_.empty()) {
         // Learning never overlaps a decode (cylm.h): it runs here, on the decoding thread, before the next key.
-        vector<std::pair<CylmModel*, string>> texts;
-        texts.swap(learn_);
-        const auto files = learn_file_;
         lock.unlock();
-        for (const auto& [model, text] : texts) {
+        {
           std::lock_guard<std::timed_mutex> model_lock(ModelMutex());
-          if (cylm_learn(model, text.c_str(), 1.0) <= 0) continue;
-          ++learned_texts;
-          const auto file = files.find(model);
-          if (++learned_ % 20 == 0 && file != files.end()) cylm_adapt_save(model, file->second.c_str());
+          lock.lock();
+          if (learn_.empty()) continue;  // Forget removed it while we waited.
+          auto [model, text] = std::move(learn_.front());
+          learn_.pop_front();
+          const auto file = learn_file_.find(model);
+          const string path = file == learn_file_.end() ? string() : file->second;
+          lock.unlock();
+          if (cylm_learn(model, text.c_str(), 1.0) > 0) {
+            ++learned_texts;
+            if (++learned_ % 20 == 0 && !path.empty()) cylm_adapt_save(model, path.c_str());
+          }
         }
         lock.lock();
         continue;
@@ -258,10 +274,10 @@ class CylmWorker {
   }
   std::mutex mutex_;
   std::condition_variable wake_, done_;
-  uint64_t wanted_ = 0, started_ = 0, finished_ = 0;
+  uint64_t wanted_ = 0, started_ = 0, finished_ = 0, invalidated_ = 0;
   CylmSession* session_ = nullptr;
   CylmSession* running_ = nullptr;  // the session the worker is decoding now, for cylm_cancel
-  vector<std::pair<CylmModel*, string>> learn_;
+  std::deque<std::pair<CylmModel*, string>> learn_;
   vector<std::function<void()>> tasks_;
   std::map<CylmModel*, string> learn_file_;
   std::set<CylmModel*> learners_;  // models that learn (cylm_learn): 忘记 reaches each; models live for the process

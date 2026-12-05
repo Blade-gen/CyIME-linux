@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.sp
 import com.kingzcheung.xime.ui.keyboard.SpaceHoldAction
 import com.kingzcheung.xime.ui.keyboard.FormulaDelimiter
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import com.kingzcheung.xime.ui.keyboard.CursorGestureMode
 import com.kingzcheung.xime.ui.keyboard.cursorDistanceMillimeters
 import com.kingzcheung.xime.ui.keyboard.normalizeCursorSwipeLines
@@ -537,6 +539,20 @@ internal fun InputExperienceSettings(
                 Text("a b c  A B C  拼音", fontSize = (16f * settings.keyTextScale).sp)
                 Slider(value = settings.keyTextScale, onValueChange = { settings = settings.copy(keyTextScale = kotlin.math.round(it * 20) / 20f) },
                     onValueChangeFinished = { settings.save(context) }, valueRange = 0.8f..1.6f, steps = 15)
+            }
+            divider()
+            Row(Modifier.settingsSearchAnchor("盲打模式", bleed = 16.dp, bleedVertical = 6.dp)
+                .fillMaxWidth()
+                .toggleable(value = settings.blindTyping, role = Role.Switch) {
+                    settings = settings.copy(blindTyping = it)
+                    settings.save(context)
+                }, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("盲打模式", style = MaterialTheme.typography.titleSmall)
+                    Text("隐藏字母、数字和角标，保留功能键", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = settings.blindTyping, onCheckedChange = null)
             }
             divider()
             // 原「字母键显示大写」「中文键盘字母显示大写」两个互锁开关合成三选一（11-01），存的值不变，见 KeyLabelCaseChoice。

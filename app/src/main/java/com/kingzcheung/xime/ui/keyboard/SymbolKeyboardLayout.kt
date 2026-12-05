@@ -53,6 +53,7 @@ import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
@@ -186,6 +187,13 @@ fun SymbolKeyboardLayout(
           Row(Modifier.fillMaxSize()) {
           Box(Modifier.width(symbolAreaWidthDp.dp).fillMaxHeight()) {
             CompositionLocalProvider(LocalKeyboardKeyVisualMetrics provides gridMetrics) {
+            // 成对键有两个全宽字形。按扣掉实际键缝后的宽度限制字号，避免只显示左半个括号。
+            val padding = scaledKeyVisualPadding()
+            val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
+            val labelWidth = symbolAreaWidthDp / columns - padding.calculateLeftPadding(direction).value -
+                padding.calculateRightPadding(direction).value
+            val pairSize = minOf(symbolFontSize.value,
+                (labelWidth - 2f).coerceAtLeast(2f) / (2f * LocalDensity.current.fontScale)).sp
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize()
@@ -229,7 +237,11 @@ fun SymbolKeyboardLayout(
                                             if (returnAfterPick) onBack()
                                         },
                                         modifier = Modifier.weight(1f).height(grid.rowHeightDp.dp).testTag("symbol-key:$symbol"),
-                                        fontSize = if (wide) (symbolFontSize.value * 0.62f).sp else symbolFontSize,
+                                        fontSize = when {
+                                            wide -> (symbolFontSize.value * 0.62f).sp
+                                            symbol.length == 2 && symbol.all { it.code >= 0x2E80 && !it.isSurrogate() } -> pairSize
+                                            else -> symbolFontSize
+                                        },
                                         textColor = textColor,
                                         backgroundColor = keyBgColor,
                                         scriptBase = category.id == "superscriptSubscript",
@@ -247,9 +259,10 @@ fun SymbolKeyboardLayout(
           }
             // 功能列：和符号格同一套键缝、圆角，三格对齐符号的前三排。
             CompositionLocalProvider(LocalKeyboardKeyVisualMetrics provides gridMetrics) {
-            Column(Modifier.width(functionWidthDp.dp).fillMaxHeight()) {
-                val cell = Modifier.fillMaxWidth().height(grid.rowHeightDp.dp)
-                SymbolDeleteKey(
+            // 极矮窗口里符号网格可以滚动，固定功能列必须始终容纳三个键。
+            Column(Modifier.width(functionWidthDp.dp).height((grid.rowHeightDp * 3).dp)) {
+                val cell = Modifier.fillMaxWidth().weight(1f)
+                PanelDeleteKey(
                     onSelect = onSelect, onKeyPressDown = onKeyPressDown, onKeyRelease = onKeyRelease,
                     onHapticFeedback = onHapticFeedback,
                     backgroundColor = specialKeyBackgroundColor, iconColor = specialKeyTextColor,
@@ -375,9 +388,9 @@ fun SymbolKeyboardLayout(
 /** 功能列比一个符号格窄一点（按一格的 0.85 算）。 */
 private const val SymbolFunctionColumnWeight = 0.85f
 
-/** 符号页的删除键：按键音、长按连删、上滑清空、下滑撤回同其他键盘的删除键。 */
+/** 符号和表情页的删除键：按键音、长按连删、上滑清空、下滑撤回同其他键盘的删除键。 */
 @Composable
-private fun SymbolDeleteKey(
+internal fun PanelDeleteKey(
     onSelect: (String) -> Unit,
     onKeyPressDown: ((String) -> Unit)?,
     onKeyRelease: ((String) -> Unit)?,
@@ -388,12 +401,15 @@ private fun SymbolDeleteKey(
     shadowElevation: Dp,
     shadowShapeRadius: Dp,
     modifier: Modifier = Modifier,
+    tag: String = "symbol-delete",
+    onDeleteWhole: (() -> Unit)? = null,
 ) {
     SwipeableIconKeyButton(
         icon = androidx.compose.ui.graphics.vector.rememberVectorPainter(
             androidx.compose.material.icons.Icons.AutoMirrored.Filled.Backspace),
         onClick = { onSelect("delete") },
-        onLongClick = { onSelect("delete") }, distanceDelete = true,
+        onLongClick = if (onDeleteWhole == null) ({ onSelect("delete") }) else null,
+        onLongPressOnce = onDeleteWhole, distanceDelete = true, swipeText = "清空",
         // 按键音和振动在按下时给，长按连删每一下也给，同 26 键删除键（11-21「符号页删除键没有按键声音」）。
         onPress = { if (onKeyPressDown != null) onKeyPressDown("delete") else onHapticFeedback?.invoke() },
         onRelease = { onKeyRelease?.invoke("delete") },
@@ -404,7 +420,10 @@ private fun SymbolDeleteKey(
         onSwipeUp = { onSelect("clear_all") }, onSwipeDown = { onSelect("undo_clear") },
         backgroundColor = backgroundColor,
         iconColor = iconColor,
-        modifier = modifier.testTag("symbol-delete").semantics { contentDescription = "删除" },
+        modifier = modifier.testTag(tag).semantics {
+            contentDescription = "删除"
+            if (onDeleteWhole != null) onLongClick("删除整个颜文字") { onDeleteWhole(); true }
+        },
         shadowEnabled = shadowEnabled,
         shadowElevation = shadowElevation,
         shadowShapeRadius = shadowShapeRadius,

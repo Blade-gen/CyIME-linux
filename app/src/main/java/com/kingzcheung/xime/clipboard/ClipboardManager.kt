@@ -408,6 +408,13 @@ class ClipboardManager private constructor(private val context: Context) {
     val quickSendItems: StateFlow<List<ClipboardItem>> = _quickSendItems.asStateFlow()
 
     private val historyWindow = MutableStateFlow(HISTORY_PAGE)
+    // 只标记已写入本机历史的普通复制。面板补读和 Room 更新可以任意先后，不另存剪贴板正文。
+    private val _pendingBoardCopy = MutableStateFlow<Long?>(null)
+    internal val pendingBoardCopy = _pendingBoardCopy.asStateFlow()
+    internal fun acknowledgeBoardCopy(timestamp: Long) {
+        _pendingBoardCopy.compareAndSet(timestamp, null)
+    }
+
     internal var boardPosition: ClipboardBoardPosition? = null
         private set
 
@@ -882,7 +889,11 @@ class ClipboardManager private constructor(private val context: Context) {
                 val same = dao.findSameText(text)
                 val needsRoom = same == null || (same.fromDevice && !same.isPinned)
                 if (needsRoom && !hasRoomFor(text, key)) return@launch
-                dao.upsert(text, now, key, sensitive = sensitive)
+                dao.upsert(text, now, key, sensitive = sensitive).also {
+                    if (!sensitive && same?.isPinned != true && same?.grouped != true) {
+                        _pendingBoardCopy.value = now
+                    }
+                }
             }
             // A new record: the oldest history beyond 「数量上限」 makes way (fixed and grouped ones stay).
             if (added) trimHistory()

@@ -49,7 +49,7 @@ object InputProfileSelection {
             val own = KeysConfigHelper.ownSectionForSchema(entry.schemaId) ?: LetterLanguage.ofSchema(entry.schemaId)?.keyboard
             return (listOfNotNull(own) + sections).distinct().map { InputProfiles.resolveLayout(it) }
         }
-        if (base.layout.kind != LayoutKind.ALPHABETIC || !LetterLayouts.appliesTo(base.language, base.scheme))
+        if (base.layout.kind != LayoutKind.ALPHABETIC || !LetterLayouts.appliesTo(base))
             return listOf(entry.profile.layout)
         return listOf(base.layout) + LetterLayouts.choices(entries, base.language).map(InputProfiles::customLayout)
     }
@@ -63,8 +63,16 @@ object InputProfileSelection {
     }
 
     /** 同一方案：编码相同且是同一变体（小鹤双拼的 26 键和 14 键条目算同一个，微软双拼不算）。 */
-    fun sameScheme(a: SchemaInfo, b: SchemaInfo): Boolean = a.profile.scheme == b.profile.scheme &&
-        (a.schemeLabel == b.schemeLabel || variantId(a) == variantId(b))
+    fun sameScheme(a: SchemaInfo, b: SchemaInfo): Boolean {
+        if (a.profile.scheme != b.profile.scheme) return false
+        // 方案名可以相同，导入的不同词库不能靠同名互相顶替。布局版本跟随实际引用的原方案。
+        if (DoublePinyinSchemes.baseId(a.schemaId) == DoublePinyinSchemes.baseId(b.schemaId)) return true
+        if (a.scheme == InputScheme.EXTERNAL || a.scheme == InputScheme.DOUBLE_PINYIN ||
+            DoublePinyinSchemes.isOnLayout(a.schemaId) || DoublePinyinSchemes.isOnLayout(b.schemaId) ||
+            InputProfiles.builtin(a.schemaId).scheme == InputScheme.EXTERNAL ||
+            InputProfiles.builtin(b.schemaId).scheme == InputScheme.EXTERNAL) return false
+        return a.schemeLabel == b.schemeLabel
+    }
 
     /**
      * 日语的罗马字和假名都是打假名、再变换汉字，差别只在按键排法：26 键按罗马字打，假名九键按假名打，
@@ -76,9 +84,6 @@ object InputProfileSelection {
             a.profile.scheme in JAPANESE_KANA_SCHEMES && b.profile.scheme in JAPANESE_KANA_SCHEMES
 
     private val JAPANESE_KANA_SCHEMES = setOf(InputScheme.ROMAJI, InputScheme.KANA)
-
-    private fun variantId(entry: SchemaInfo): String = CyimeInputDefaults.companionNeeds(entry.schemaId)
-        ?.firstOrNull { InputProfiles.describe(it).scheme == entry.profile.scheme } ?: entry.schemaId
 
     /** 换到某布局后用的条目；[keepsScheme] 为假表示这个布局没有当前方案，只能换成它有的方案。 */
     data class LayoutSwitch(val entry: SchemaInfo, val keepsScheme: Boolean)
@@ -109,7 +114,7 @@ object InputProfileSelection {
     }
 
     /**
-     * 自建的合并键布局只有 CyIME 给它生成过的方案（中文26键的副本、内置和自建双拼、写明双拼的导入方案的布局版本），
+     * 自建合并键需要有对应的布局版本。
      * 说一句原因（#160：用户以为自己方案写错了）。
      */
     fun switchHint(layout: InputLayout, current: SchemaInfo, target: SchemaInfo,
@@ -118,7 +123,7 @@ object InputProfileSelection {
             if (mergedCustom) "\n$MERGED_LAYOUT_NOTE" else ""
 
     /** 合并键布局能用哪些方案。 */
-    const val MERGED_LAYOUT_NOTE = "合并键布局只能用中文26键和双拼方案"
+    const val MERGED_LAYOUT_NOTE = "这个方案没有对应的合并键规则"
 
     /**
      * 灰着的布局卡片上直接写的原因（用户 11-22：选了五笔点别的布局像被弹回去，以为坏了）。
@@ -135,5 +140,5 @@ object InputProfileSelection {
     fun changeLayout(entries: List<SchemaInfo>, current: SchemaInfo, layoutId: String): SchemaInfo? = entries
         .filter { it.profile.mode == InputMode.KEYBOARD && it.profile.language == current.profile.language &&
             it.profile.scheme == current.profile.scheme && offers(it, layoutId, entries) }
-        .let { group -> group.firstOrNull { it.schemaId == current.schemaId } ?: group.firstOrNull() }
+        .let { group -> group.firstOrNull { it.schemaId == current.schemaId } ?: group.firstOrNull { sameScheme(it, current) } }
 }

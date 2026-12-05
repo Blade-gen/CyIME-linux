@@ -27,15 +27,20 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.keyboard.KeyboardPanelLaunch
+import com.kingzcheung.xime.keyboard.OverlayRoute
 import com.kingzcheung.xime.rime.RimeCandidate
 import com.kingzcheung.xime.rime.T9InputController
 import com.kingzcheung.xime.service.CandidateState
 import com.kingzcheung.xime.service.extractBottomInset
 import com.kingzcheung.xime.service.fixedKeyboardBottomInsetPx
+import com.kingzcheung.xime.service.fixedKeyboardTopPx
 import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.keyboard.AppFonts
@@ -68,6 +73,106 @@ import kotlin.math.roundToInt
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class KeyboardBottomEdgeRenderTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
+
+    @Test fun emojiLockReturnsOnlyAfterSelectingAnEmoji() {
+        val app = rule.activity.application
+        AppFonts.initialize(app)
+        val selections = mutableListOf<String>()
+        var closed = 0
+        var searches = 0
+        val width = mutableIntStateOf(360)
+        val height = mutableIntStateOf(228)
+        val recent = com.kingzcheung.xime.data.RecentUsageStore
+        val actions = mutableListOf<String>()
+        val deleted = mutableListOf<String?>()
+        val faces = ArrayDeque(listOf("(^_^)"))
+        "😄 😃 😀 😁 😆 😅 😂 🤣 🙂 🙃 😉 😌 😍 🥰 😘 😗 😙 😚 😋 😛 😝 😜 🤪 🤨 🧐 🤓 😎 😊"
+            .split(" ").forEach { recent.record(app, recent.KEY_RECENT_EMOJIS, it) }
+        SettingsPreferences.setSymbolReturnAfterPickEnabled(app, true)
+        assertTrue(!SettingsPreferences.isEmojiReturnAfterPickEnabled(app))
+        rule.setContent {
+            com.kingzcheung.xime.ui.keyboard.EmojiKeyboardLayout(
+                onEmojiSelect = { selections.add(it) }, onBack = { closed++ },
+                onAction = { actions.add(it) }, enterKeyText = "发送",
+                pickedKaomoji = faces, onDeleteFace = { deleted.add(it); it },
+                onOpenSearch = { searches++ }, backgroundColor = Color.White, textColor = Color.Black,
+                accentColor = Color(0xFF6744CC), modifier = Modifier.size(width.intValue.dp, height.intValue.dp).testTag("emoji-test"))
+        }
+        fun pick() = rule.onNodeWithText("😊", useUnmergedTree = true).performTouchInput { click() }
+        pick()
+        rule.runOnIdle { assertEquals(0, closed) }
+        rule.onNodeWithTag("emoji-lock").performClick()
+        rule.onNodeWithTag("emoji-search").performClick()
+        rule.onNodeWithTag("expression-delete").performClick()
+        rule.runOnIdle {
+            assertTrue(SettingsPreferences.isEmojiReturnAfterPickEnabled(app))
+            assertEquals(1, searches)
+            assertEquals(0, closed)
+        }
+        fun checkLayout(pages: String) {
+            fun bounds(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            val grid = bounds(pages)
+            val bar = bounds("expression-controls")
+            val buttons = listOf("delete", "emoji", "kaomoji", "enter").map { bounds("expression-$it") }
+            assertTrue(buttons.all { it.left >= grid.right && it.left >= bar.right && it.width > 0 })
+            assertTrue(buttons.zipWithNext().all { (a, b) -> a.bottom <= b.top && a.left == b.left })
+            assertEquals(grid.top, buttons.first().top, 1f)
+            assertEquals(grid.bottom, bar.top, 1f)
+            assertEquals(bar.bottom, buttons.last().bottom, 1f)
+        }
+        checkLayout("emoji-pages")
+        rule.onNodeWithTag("expression-enter").performTouchInput { click() }
+        rule.runOnIdle { assertEquals(listOf("delete", "enter"), actions); assertEquals(0, closed) }
+        save("emoji-open", "emoji-test")
+        pick()
+        rule.runOnIdle {
+            assertEquals(listOf("😊", "😊"), selections)
+            assertEquals(1, closed)
+            width.intValue = 240
+        }
+        rule.onNodeWithTag("emoji-lock").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("expression-delete").assertIsDisplayed()
+        rule.onNodeWithTag("emoji-category:0", true).assertIsDisplayed()
+        rule.runOnIdle {
+            assertTrue(!SettingsPreferences.isEmojiReturnAfterPickEnabled(app))
+            assertTrue(SettingsPreferences.isSymbolReturnAfterPickEnabled(app))
+        }
+        checkLayout("emoji-pages")
+        save("emoji-locked-narrow", "emoji-test")
+        rule.onNodeWithTag("expression-kaomoji").performTouchInput { click() }
+        checkLayout("kaomoji-pages")
+        save("emoji-faces-narrow", "emoji-test")
+        rule.onNodeWithTag("expression-delete").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
+        rule.runOnIdle {
+            assertEquals(listOf("(^_^)"), deleted)
+            assertTrue(faces.isEmpty())
+        }
+        rule.onNodeWithTag("expression-emoji").performClick()
+        rule.runOnIdle { height.intValue = 164 }
+        checkLayout("emoji-pages")
+        save("emoji-short", "emoji-test")
+    }
+
+    @Test fun emojiReturnSettingIsReachableAndIndependentOfSymbols() {
+        val context = rule.activity
+        KeyboardThemes.initFromConfig(context)
+        AppFonts.initialize(context)
+        val title = "选完 Emoji 自动返回"
+        SettingsSearchFocus.open(SettingsSearchIndex.first { it.title == title })
+        rule.setContent {
+            XimeTheme(darkTheme = false, themeId = "soft_blue") {
+                LayoutDisplaySettingsContent(onBack = {})
+            }
+        }
+        val anchor = rule.onNodeWithTag("settings-search-anchor:$title")
+        rule.waitUntil(5_000) { anchor.isDisplayed() }
+        anchor.performTouchInput { click() }
+        rule.runOnIdle {
+            assertTrue(SettingsPreferences.isEmojiReturnAfterPickEnabled(context))
+            assertTrue(!SettingsPreferences.isSymbolReturnAfterPickEnabled(context))
+        }
+        save("emoji-settings")
+    }
 
     @Test fun bottomPositionIsReachableFromSettingsSearch() {
         val context = rule.activity
@@ -165,6 +270,18 @@ class KeyboardBottomEdgeRenderTest {
             }
         }
         val enter = rule.onNodeWithTag("qwerty-enter-key", true)
+        // 让宿主始终保持 300px，模拟切屏后比实际键盘高的旧容器。
+        fun checkReportedTop() {
+            val host = rule.onNodeWithTag("viewport").fetchSemanticsNode().boundsInWindow
+            val card = rule.onNodeWithTag("fixed-keyboard-card", true).fetchSemanticsNode().boundsInWindow
+            val bounds = android.graphics.Rect(card.left.roundToInt(), card.top.roundToInt(),
+                card.right.roundToInt(), card.bottom.roundToInt())
+            val top = fixedKeyboardTopPx(host.top.roundToInt(), 300, 300, host.bottom.roundToInt(),
+                bounds, 244, bottom.intValue)
+            assertEquals(host.bottom - bottom.intValue - 244, top.toFloat(), 0.5f)
+            assertEquals(card.top, top.toFloat(), 0.5f)
+        }
+        checkReportedTop()
         val initial = enter.fetchSemanticsNode().boundsInRoot
         val word = rule.onNodeWithText("南天门", useUnmergedTree = true)
         val initialWord = word.fetchSemanticsNode().boundsInRoot.width
@@ -175,6 +292,7 @@ class KeyboardBottomEdgeRenderTest {
             SettingsPreferences.setCandidateTextSize(app, 14)
         }
         val lowered = enter.fetchSemanticsNode().boundsInRoot
+        checkReportedTop()
         assertEquals(0, bottom.intValue)
         assertEquals(48f, lowered.bottom - initial.bottom, 0.5f)
         assertEquals(initial.height, lowered.height, 0.5f)
@@ -209,6 +327,236 @@ class KeyboardBottomEdgeRenderTest {
         rule.runOnIdle { viewModel.dispatch(KeyboardDispatchAction.ShowCommonSymbol) }
         rule.waitForIdle()
         save("bottom-symbol", "viewport")
+    }
+
+    @Test fun bottomButtonsSettingIsReachableFromSearch() {
+        val app = rule.activity.application
+        KeyboardThemes.initFromConfig(app)
+        AppFonts.initialize(app)
+        val entry = SettingsSearchIndex.first { it.title == "键盘底部按钮" }
+        SettingsSearchFocus.open(entry)
+        rule.setContent { XimeTheme(darkTheme = true, themeId = "soft_blue") {
+            com.kingzcheung.xime.ui.settings.KeyboardPanelSettingsContent(KeyboardPanelLaunch.Panel.ARRANGE) {}
+        } }
+        rule.onNodeWithText(entry.title).assertIsDisplayed().performClick()
+        assertTrue(SettingsPreferences.isBottomRowEnabled(app))
+        save("shared-setting")
+    }
+
+    @Test fun shortcutsShareTheCursorStripAcrossLayoutsAndStayTappableUnderPanels() {
+        val app = rule.activity.application
+        KeysConfigHelper.loadConfig(app)
+        KeyboardThemes.initFromConfig(app)
+        AppFonts.initialize(app)
+        SettingsPreferences.getPrefsPublic(app).edit().putBoolean(
+            com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.BOTTOM_LIFT_CURSOR_KEY, true).apply()
+        val vm = spy(KeyboardViewModel(app))
+        var moves = 0
+        var taps = 0
+        val callbacks = KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {},
+            onCursorMove = { moves += it }, onSettings = { taps++ }, onUpdateQuickActions = {})
+        val t9 = mock<T9InputController> {
+            on { leftPanelState } doReturn T9InputController.LeftPanelState.IDLE
+            on { firstOptions } doReturn emptyList()
+        }
+        doReturn(t9).whenever(vm).bindT9Controller(callbacks)
+        val schema = mutableStateOf("rime_ice")
+        val buttons = mutableStateOf(listOf("edit", "blank1", "settings"))
+        val padding = mutableIntStateOf(56)
+        val height = mutableIntStateOf(252)
+        val enabled = mutableStateOf(false)
+        val candidates = mutableStateOf(CandidateState())
+        rule.setContent {
+            val row = if (enabled.value) maxOf(44, padding.intValue) else 0
+            val state = KeyboardUiState(currentSchemaId = schema.value, isDarkTheme = true, themeId = "lavender_purple",
+                keyboardHeightDp = height.intValue, keyboardBottomPaddingDp = padding.intValue, bottomRowDp = row,
+                bottomButtons = if (enabled.value) buttons.value else emptyList(), isSttEnabled = true,
+                toolbarButtons = if ("edit" in buttons.value) listOf("emoji")
+                    else listOf("schema", "emoji", "edit", "clipboard", "voice"))
+            XimeTheme(darkTheme = state.isDarkTheme, themeId = state.themeId) {
+                KeyboardView(vm, state, callbacks, candidateState = candidates, inputSessionManagedByHost = true,
+                    modifier = Modifier.size(360.dp, (height.intValue + maxOf(row, padding.intValue)).dp).testTag("shared-host"))
+            }
+        }
+        fun node(tag: String) = rule.onNodeWithTag(tag, true)
+        fun bounds(tag: String) = node(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val original = bounds("qwerty-enter-key")
+        rule.runOnIdle { enabled.value = true }
+        assertEquals(original, bounds("qwerty-enter-key"))
+        fun checkShared(name: String, leftId: String = "edit", rightId: String = "settings") {
+            val row = bounds("keyboard-bottom-row")
+            val strip = bounds("bottom-lift-cursor")
+            assertEquals(bounds("shared-host").bottom, row.bottom, 1f)
+            assertEquals(maxOf(44, padding.intValue).toFloat(), row.height, 1f)
+            assertEquals(row.center.x, strip.center.x, 1f)
+            assertEquals(row.center.y, strip.center.y, 1f)
+            val left = bounds("toolbar-visual:$leftId")
+            val right = bounds("toolbar-visual:$rightId")
+            assertEquals(row.width, strip.width, 1f)
+            fun expected(id: String) = row.left + row.width * (buttons.value.indexOf(id) + 0.5f) / buttons.value.size
+            assertEquals(expected(leftId), left.center.x, 1f)
+            assertEquals(expected(rightId), right.center.x, 1f)
+            assertEquals(row.center.y, left.center.y, 1f)
+            assertEquals(row.center.y, right.center.y, 1f)
+            save("shared-$name", "shared-host")
+        }
+        checkShared("26")
+        node("bottom-lift-cursor").performTouchInput {
+            down(centerLeft + Offset(4f, 0f))
+            moveTo(center)
+            moveTo(centerRight - Offset(4f, 0f))
+            up()
+        }
+        rule.runOnIdle { assertTrue(moves > 0); assertEquals(0, taps) }
+        node("toolbar-visual:edit").performTouchInput { click(center) }
+        rule.waitForIdle()
+        assertTrue(bounds("keyboard-overlay").bottom <= bounds("keyboard-bottom-row").top + 1)
+        checkShared("edit")
+        node("toolbar-visual:settings").performTouchInput { click(center) }
+        rule.runOnIdle {
+            assertEquals(1, taps)
+            padding.intValue = 24
+            buttons.value = listOf("edit", "blank1", "settings", "blank2")
+        }
+        for (id in listOf("pinyin_14jian", "t9_pinyin")) {
+            rule.runOnIdle {
+                schema.value = id
+                vm.dispatch(KeyboardDispatchAction.InputSessionStarted(false, id))
+            }
+            checkShared(id)
+        }
+        rule.runOnIdle {
+            buttons.value = listOf("ocr", "blank1", "phrases")
+            padding.intValue = 0
+        }
+        checkShared("ocr-phrases", "ocr", "phrases")
+        rule.runOnIdle {
+            val words = listOf("你好", "你号", "你好呀", "你还", "拟好", "你好啊", "你好吗", "你还有", "你好吧")
+            candidates.value = CandidateState(inputText = "nihao", candidates = words, isComposing = true,
+                expandedCandidatesLoaded = true, expandedCandidates = words.map { RimeCandidate(it, "") })
+            vm.setCandidatePageExpanded(true)
+        }
+        assertTrue(bounds("expanded-enter-key").bottom <= bounds("keyboard-bottom-row").top + 1)
+        checkShared("expanded", "ocr", "phrases")
+        rule.runOnIdle {
+            vm.setCandidatePageExpanded(false)
+            candidates.value = CandidateState()
+            buttons.value = listOf("edit", "ocr", "phrases", "settings")
+            vm.dispatch(KeyboardDispatchAction.ShowNumber)
+        }
+        checkShared("number")
+        rule.runOnIdle { vm.dispatch(KeyboardDispatchAction.ShowCommonSymbol) }
+        checkShared("common-symbol")
+        rule.runOnIdle {
+            buttons.value = listOf("ocr", "blank1", "phrases", "blank2")
+            vm.showOverlay(OverlayRoute.Symbol)
+        }
+        checkShared("symbol-compact", "ocr", "phrases")
+        for (pair in listOf("（）", "《》", "【】")) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            rule.onNodeWithText(pair, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertTrue("成对键须完整显示 $pair", !layouts.single().hasVisualOverflow)
+        }
+        rule.runOnIdle { height.intValue = 272 }
+        checkShared("symbol", "ocr", "phrases")
+        val footer = bounds("keyboard-bottom-row")
+        val enter = bounds("symbol-enter")
+        assertTrue(enter.bottom <= footer.top + 1f)
+        for (key in listOf("symbol-delete", "symbol-lock", "symbol-space")) {
+            assertEquals(enter.right, bounds(key).right, 2f)
+        }
+        val positions = listOf("toolbar-visual:ocr", "toolbar-visual:phrases").map { bounds(it).center }
+        assertEquals(footer.width / 8f, positions[0].x - footer.left, 1f)
+        assertEquals(footer.width * 5f / 8f, positions[1].x - footer.left, 1f)
+        val rowWindow = node("keyboard-bottom-row").fetchSemanticsNode().boundsInWindow
+        val image = captureWindow()
+        val y = rowWindow.top.roundToInt() + 8
+        val blankColor = image.getPixel((rowWindow.left + rowWindow.width * .875f).roundToInt(), y)
+        assertEquals(blankColor, image.getPixel(rowWindow.center.x.roundToInt(), y))
+        assertEquals(blankColor, image.getPixel((rowWindow.left + rowWindow.width * .375f).roundToInt(), y))
+        val before = moves
+        node("keyboard-bottom-row").performTouchInput {
+            down(Offset(width * .375f, center.y))
+            moveTo(center)
+            moveTo(Offset(width * .875f, center.y))
+            up()
+        }
+        rule.runOnIdle { assertTrue(moves > before) }
+        assertEquals(enter, bounds("symbol-enter"))
+        rule.runOnIdle {
+            SettingsPreferences.getPrefsPublic(app).edit().putBoolean(
+                com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.BOTTOM_LIFT_CURSOR_KEY, false).apply()
+        }
+        node("bottom-lift-cursor").assertDoesNotExist()
+        assertEquals(positions, listOf("toolbar-visual:ocr", "toolbar-visual:phrases").map { bounds(it).center })
+        save("shared-buttons-only", "shared-host")
+    }
+
+    @Config(qualifiers = "sw800dp-w800dp-h1200dp-mdpi")
+    @Test fun bottomShortcutsKeepTheirSlotsDuringReorderAndOverflow() {
+        val app = rule.activity.application
+        KeysConfigHelper.loadConfig(app)
+        KeyboardThemes.initFromConfig(app)
+        AppFonts.initialize(app)
+        SettingsPreferences.getPrefsPublic(app).edit().putBoolean(
+            com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences.BOTTOM_LIFT_CURSOR_KEY, true).apply()
+        val vm = spy(KeyboardViewModel(app))
+        val width = mutableIntStateOf(800)
+        val buttons = mutableStateOf(listOf("edit", "ocr", "phrases", "settings"))
+        var saves = 0
+        val callbacks = KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {},
+            onCursorMove = {}, onUpdateQuickActions = { saves++; buttons.value = it.bottom })
+        doReturn(mock<T9InputController>()).whenever(vm).bindT9Controller(callbacks)
+        rule.setContent {
+            val state = KeyboardUiState(keyboardHeightDp = 360, keyboardBottomPaddingDp = 60, bottomRowDp = 60,
+                bottomButtons = buttons.value, toolbarButtons = listOf("emoji"), isDarkTheme = false)
+            XimeTheme(darkTheme = false, themeId = state.themeId) {
+                KeyboardView(vm, state, callbacks, inputSessionManagedByHost = true,
+                    modifier = Modifier.size(width.intValue.dp, 420.dp).testTag("shared-tablet"))
+            }
+        }
+        fun node(tag: String) = rule.onNodeWithTag(tag, true)
+        fun rect(tag: String) = node(tag).fetchSemanticsNode().boundsInRoot
+        val slider = rect("bottom-lift-cursor")
+        assertEquals(400f, slider.center.x, 1f)
+        save("shared-tablet", "shared-tablet")
+        val from = rect("toolbar-visual:edit").center
+        val to = rect("toolbar-visual:settings").center
+        val row = node("keyboard-bottom-row")
+        val origin = rect("keyboard-bottom-row").topLeft
+        row.performTouchInput { down(from - origin) }
+        rule.mainClock.advanceTimeBy(2100)
+        row.performTouchInput { moveTo(to - origin); up() }
+        rule.runOnIdle {
+            assertEquals(1, saves)
+            assertEquals(listOf("ocr", "phrases", "settings", "edit"), buttons.value)
+        }
+        assertEquals(slider, rect("bottom-lift-cursor"))
+        rule.runOnIdle {
+            width.intValue = 240
+            buttons.value = listOf("blank1", "ocr", "phrases", "settings", "blank2")
+        }
+        assertEquals(120f, rect("toolbar-visual:phrases").center.x, 1f)
+        val window = node("keyboard-bottom-row").fetchSemanticsNode().boundsInWindow
+        val image = captureWindow()
+        val midY = window.center.y.roundToInt()
+        // 两侧空格都不应冒出一个假的短横键，三个按钮仍在第二、三、四格。
+        for (x in listOf(24, 216)) {
+            val midX = window.left.roundToInt() + x
+            assertEquals(image.getPixel(midX, midY - 8), image.getPixel(midX, midY))
+        }
+        save("shared-middle", "shared-tablet")
+        rule.runOnIdle { buttons.value = listOf("edit", "ocr", "blank1", "blank2", "phrases", "blank3", "blank4", "settings") }
+        val narrow = rect("bottom-lift-cursor")
+        assertEquals(120f, narrow.center.x, 1f)
+        val initialX = rect("toolbar-visual:phrases").center.x
+        row.performTouchInput { down(Offset(54f, 25f)); moveTo(Offset(30f, 25f)); moveTo(Offset(5f, 25f)); up() }
+        assertTrue(rect("toolbar-visual:phrases").center.x < initialX)
+        rule.waitForIdle()
+        assertEquals(narrow, rect("bottom-lift-cursor"))
+        assertEquals(1, saves)
+        save("shared-narrow", "shared-tablet")
     }
 
     @Test fun floatingDragBarLeavesTheBottomRowTappableAtItsLowerEdge() {
@@ -306,11 +654,16 @@ class KeyboardBottomEdgeRenderTest {
         assertEquals("$id footer paint bottom", card.bottom, paint.bottom, 1f)
     }
 
-    private fun save(name: String, tag: String? = null) {
-        val dir = System.getenv("CYIME_RENDER_OUT") ?: return
+    private fun captureWindow(): Bitmap {
         val root = rule.activity.window.decorView
         val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
         rule.runOnIdle { root.draw(android.graphics.Canvas(bitmap)) }
+        return bitmap
+    }
+
+    private fun save(name: String, tag: String? = null) {
+        val dir = System.getenv("CYIME_RENDER_OUT") ?: return
+        val bitmap = captureWindow()
         val visible = tag?.let {
             val r = rule.onNodeWithTag(it).fetchSemanticsNode().boundsInWindow
             Bitmap.createBitmap(bitmap, r.left.roundToInt(), r.top.roundToInt(), r.width.roundToInt(), r.height.roundToInt())

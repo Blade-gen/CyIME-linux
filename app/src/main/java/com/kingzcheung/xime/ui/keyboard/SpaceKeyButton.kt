@@ -216,11 +216,9 @@ fun SpaceKeyButton(
                 settings.voiceSwipeCancel, settings.cursorGesture) {
                 val step = settings.cursorStepDp * cursorUnitPx
                 val tapTolerance = maxOf(viewConfiguration.touchSlop, 24.dp.toPx())
-                // 开着「键盘面板滑动光标」（长按空格这时是连续空格或语音）：空格也是键盘的一块，不长按直接横滑同样移光标，
-                // 距离、方向判断和在别的键上滑一样（用户 11-22：长按空格给了语音，还想要空格滑动移光标）。
-                // 以前空格自己接住触摸，在空格上横滑什么都不做（不出空格，也不移光标）。
-                val swipeCursorOn = settings.cursorGesture == CursorGestureMode.KEYBOARD
-                val swipeStartPx = KEYBOARD_SWIPE_CURSOR_START_DP.dp.toPx()
+                // 手机九键从空格中央拖到边缘常常不到面板横滑的 60dp。空格自己判断方向，
+                // 超出点按容差就接手，即使手指在长按计时结束前已经开始拖动。
+                val swipeCursorOn = settings.cursorGesture != CursorGestureMode.NONE
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     down.consume()
@@ -330,7 +328,7 @@ fun SpaceKeyButton(
                             // 长按一开始（光标、语音、连续空格）就不再是上滑，照旧交给长按。
                             if (swipeUp != null) {
                                 val up = if (swipeDownward) change.position.y - down.position.y else down.position.y - change.position.y
-                                val vertical = !held && up > abs(change.position.x - down.position.x)
+                                val vertical = !held && !swipeCursor && up > abs(change.position.x - down.position.x)
                                 swipeUpProgress = if (vertical) (up / tapTolerance).coerceIn(0f, 1f) else 0f
                                 val armed = vertical && up > tapTolerance
                                 if (armed != swipeUpArmed) {
@@ -346,34 +344,26 @@ fun SpaceKeyButton(
                                 timer.cancel()
                             }
                             // 只在长按还没到点时接：到点开了语音以后，左右挪照旧是滑到右上角锁定、上滑取消，长按时长和锁定都不变。
-                            if (swipeCursorOn && !held && !swipeCursor && !endsLock && keyboardSwipeCursorStarts(
-                                    change.position.x - down.position.x, change.position.y - down.position.y, swipeStartPx)) {
+                            val totalX = change.position.x - down.position.x
+                            val startSwipe = swipeCursorOn && onMove != null && !held && !swipeCursor && !endsLock &&
+                                keyboardSwipeCursorStarts(totalX, change.position.y - down.position.y, tapTolerance)
+                            if (startSwipe) {
                                 swipeCursor = true
-                                movedBeforeHold = true
-                                timer.cancel()
+                                cursorActive = true
                                 // 按住 Shift 滑是选中；单次大写不算，同键盘上滑（见 SpaceCursorShift）。
                                 SpaceCursorShift.begin(oneShotShift = false)
                                 CursorLineMetrics.request()
-                                gapLightTrigger.cursorAt(change.position.x)
-                            } else if (swipeCursor) {
-                                cursorSteps.stepPx = lineCursorStepPx(view.rootView.width / 2f, settings.cursorSwipeLines,
-                                    CursorLineMetrics.charsPerLine, step, cursorUnitPx)
-                                val steps = cursorSteps.move(dx)
-                                gapLightTrigger.cursorAt(change.position.x)
-                                if (steps != 0) {
-                                    gapLightTrigger.cursorStep()
-                                    onMove?.invoke(steps)
-                                    SpaceAfterCursorGuard.mark(change.uptimeMillis)
-                                }
+                                onCursorMode?.invoke(true)
                             }
                             if (cursorActive) {
                                 cursorSteps.stepPx = lineCursorStepPx(view.rootView.width / 2f, settings.cursorSwipeLines,
                                     CursorLineMetrics.charsPerLine, step, cursorUnitPx)
-                                val steps = cursorSteps.move(dx)
+                                // 首个越界事件也要移动，不能等下一帧（快速一拖可能直接抬手）。
+                                val steps = if (startSwipe) cursorSteps.startDrag(totalX, tapTolerance) else cursorSteps.move(dx)
                                 gapLightTrigger.cursorAt(change.position.x)
                                 if (steps != 0) gapLightTrigger.cursorStep()
                                 if (steps != 0) onMove?.invoke(steps)
-                                val rows = verticalSteps.move(dy).coerceIn(-1, 1)
+                                val rows = if (swipeCursor) 0 else verticalSteps.move(dy).coerceIn(-1, 1)
                                 if (rows != 0) onMoveVertical?.invoke(rows)
                                 if (steps != 0 || rows != 0) SpaceAfterCursorGuard.mark(change.uptimeMillis)
                             }
@@ -396,7 +386,7 @@ fun SpaceKeyButton(
                         }
                     } finally {
                         KeyPressOrder.end(press)
-                        if (cursorActive || swipeCursor) {
+                        if (cursorActive) {
                             SpaceAfterCursorGuard.mark(android.os.SystemClock.uptimeMillis())
                             SpaceCursorShift.end()
                         }
@@ -532,7 +522,8 @@ fun SpaceKeyButton(
                 fontSize = cornerSize.sp, lineHeight = (cornerSize * 1.2f).sp, maxLines = 1, softWrap = false,
                 fontFamily = AppFonts.keyFontFamily,
                 modifier = Modifier.align(Alignment.TopEnd)
-                    .padding(top = 2.dp, end = 5.dp).testTag("space-corner-label"))
+                    .padding(top = 2.dp, end = 5.dp).testTag("space-corner-label")
+                    .keyFace(settings.blindTyping && cornerLabel.singleOrNull()?.isDigit() == true))
         }
     }
 }

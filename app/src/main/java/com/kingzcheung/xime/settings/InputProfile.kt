@@ -169,7 +169,7 @@ object InputProfiles {
 
     private fun capabilities(scheme: InputScheme, id: String) = InputCapabilities(
         editablePinyin = scheme == InputScheme.PINYIN || scheme == InputScheme.DOUBLE_PINYIN || scheme == InputScheme.WORDS ||
-            (scheme == InputScheme.EXTERNAL && id in editableExternalIds),
+            (scheme == InputScheme.EXTERNAL && (DoublePinyinSchemes.importedLayoutBase(id) ?: id) in editableExternalIds),
         editableStrokeCode = scheme == InputScheme.STROKE,
         caseSensitiveCode = scheme == InputScheme.WORDS,
         kanaCase = scheme == InputScheme.ROMAJI,
@@ -177,7 +177,7 @@ object InputProfiles {
     )
 
     private fun describeBackend(id: String): InputProfile {
-        val inputScheme = when {
+        val inputScheme = DoublePinyinSchemes.importedLayoutScheme(id) ?: when {
             id == InputModes.ENGLISH || LetterLanguage.ofSchema(id) != null -> InputScheme.DIRECT
             id == InputModes.ENGLISH_WORDS -> InputScheme.WORDS
             id in pinyinIds || CustomKeyboardLayouts.isCustom(id) -> InputScheme.PINYIN
@@ -224,7 +224,7 @@ object InputProfiles {
 
     /** English (direct and words) and Japanese romaji type on the letter arrangement chosen for their language. */
     fun arranged(profile: InputProfile): InputProfile {
-        if (profile.layout.kind != LayoutKind.ALPHABETIC || !LetterLayouts.appliesTo(profile.language, profile.scheme)) return profile
+        if (profile.layout.kind != LayoutKind.ALPHABETIC || !LetterLayouts.appliesTo(profile)) return profile
         return LetterLayouts.chosen(profile.language)?.let { profile.copy(layout = customLayout(it)) } ?: profile
     }
 

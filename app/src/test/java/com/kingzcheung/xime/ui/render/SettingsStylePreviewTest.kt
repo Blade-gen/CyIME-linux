@@ -86,6 +86,74 @@ class SettingsStylePreviewTest {
         assertEquals(0, received)
     }
 
+    @Test fun arrangePreviewLetsTheToolbarReorderAndRaiseThePanel() {
+        val app = rule.activity.application
+        KeysConfigHelper.loadConfig(app)
+        KeyboardThemes.initFromConfig(app)
+        AppFonts.initialize(app)
+        val vm = spy(KeyboardViewModel(app))
+        var bounds = android.graphics.Rect()
+        var expanded by mutableStateOf(false)
+        var ids by mutableStateOf(listOf("settings", "caption", "emoji", "edit", "clipboard"))
+        var launches = 0
+        val callbacks = KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {},
+            onSettings = { launches++ }, onUpdateToolbarButtons = { ids = it }, onUpdateQuickActions = {})
+        doReturn(mock<T9InputController>()).whenever(vm).bindT9Controller(callbacks)
+        rule.setContent {
+            val panel = rememberClipboardPanelExpansion(true, 0L, ClipboardPanelBounds(300, 540), expanded) { expanded = it }
+            XimeTheme(darkTheme = true, themeId = "lavender_purple") {
+                CompositionLocalProvider(LocalClipboardPanelExpansion provides panel) {
+                    val height = if (expanded) 540 else 300
+                    Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
+                        KeyboardView(vm, KeyboardUiState(currentSchemaId = "rime_ice", isDarkTheme = true,
+                            themeId = "lavender_purple", keyboardHeightDp = height, toolbarButtons = ids), callbacks,
+                            Modifier.width(360.dp).height(height.dp), inputSessionManagedByHost = true,
+                            onPreviewArrangePositioned = { bounds = it })
+                    }
+                }
+            }
+        }
+        rule.runOnIdle { vm.showOverlay(com.kingzcheung.xime.keyboard.OverlayRoute.ToolbarCustomize) }
+        fun node(id: String) = rule.onNodeWithTag(id, useUnmergedTree = true)
+        fun rect(id: String) = node(id).fetchSemanticsNode().boundsInWindow
+        val start = rect("toolbar-visual:settings").center
+        val end = rect("toolbar-visual:edit").center
+        val header = rect("quick-actions-header")
+        assertTrue("service must admit touches on toolbar icons", bounds.contains(start.x.toInt(), start.y.toInt()))
+        assertTrue(bounds.contains(header.center.x.toInt(), header.center.y.toInt()))
+        assertFalse("the settings screen above stays passive", bounds.contains(start.x.toInt(), (start.y - 60).toInt()))
+        node("toolbar-visual:settings").performTouchInput { click() }
+        node("toolbar-visual:settings").performTouchInput {
+            down(center)
+            moveBy(end - start)
+            up()
+        }
+        rule.runOnIdle {
+            assertEquals(listOf("emoji", "caption", "edit", "settings", "clipboard"), ids)
+            assertEquals(0, launches)
+            assertFalse(expanded)
+        }
+        assertEquals(end.x, rect("toolbar-visual:settings").center.x, 1f)
+        assertTrue(rect("quick-action:emoji").top < rect("quick-action:edit").top)
+        node("toolbar-visual:emoji").performTouchInput {
+            down(center)
+            moveBy(androidx.compose.ui.geometry.Offset(0f, -120f))
+            up()
+        }
+        rule.runOnIdle { assertTrue(expanded) }
+        assertTrue(rect("quick-actions-header").top < header.top)
+        assertTrue(bounds.contains(start.x.toInt(), rect("toolbar-visual:settings").center.y.toInt()))
+        save("arrange-toolbar")
+        node("quick-actions-header").performTouchInput {
+            down(center)
+            moveBy(androidx.compose.ui.geometry.Offset(0f, 120f))
+            up()
+        }
+        rule.runOnIdle { assertFalse(expanded) }
+        node("quick-actions-done").performTouchInput { click() }
+        rule.runOnIdle { assertFalse(vm.page.value is com.kingzcheung.xime.keyboard.KeyboardPage.Overlay) }
+    }
+
     @Test fun aPreviousPageCannotOpenOrCancelTheNewPagesTool() {
         val old = Any()
         val active = Any()

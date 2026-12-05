@@ -606,10 +606,13 @@ candidate_transform(T9) 连续失败 {0} 次，禁用当前实例的变换；重
 完成	Done
 换行	New line
 「{0}」不能固定	“{0}” can't be pinned
-已忘掉「{0}」的学习记录，回到词库原来的位置	Forgot what was learned for “{0}”; it's back to its dictionary position
-已删除自造的「{0}」，以后再用会重新记住	Deleted the custom word “{0}”; it will be learned again if you use it
+这条候选不支持忘记	This suggestion can't be forgotten
+选词状态已变化，请重试	The suggestions have changed. Try again.
+未能忘记，请重新长按候选	Couldn't forget this suggestion. Touch and hold it again.
+已忘记「{0}」，词库里已有的字词仍可输入	Forgot “{0}”. Words in the dictionary are still available.
+已忘记「{0}」，以后再选会重新学习	Forgot “{0}”. It will be learned again if you select it.
 「{0}」以后排到后面，再选它就回到原位	“{0}” now ranks lower; choose it again to restore it
-「{0}」没有学习记录，不会删掉，排序不变	“{0}” has no learning data, so it isn't deleted and its rank stays
+「{0}」没有学习记录，排序不变	No learning history for “{0}”. Its rank is unchanged.
 请先选中支持图片的输入框	Select a field that accepts images first
 图片无法读取，请重新选择（最大 32 MiB）	Can't read the image. Please choose again (max 32 MiB)
 此输入框不支持系统图片粘贴，请使用分享图片	This field doesn't support pasting images; use Share image
@@ -2038,6 +2041,8 @@ Ctrl + .：切换中英文标点(英文模式固定半角)。\nCtrl + 回车：�
 手写 › 已安装的手写模型	Handwriting › Installed handwriting models
 按键字号：{0}%	Key label size: {0}%
 a b c  A B C  拼音	=
+盲打模式	Touch typing mode
+隐藏字母、数字和角标，保留功能键	Hide letters, digits and hints but keep function keys
 键帽字母大小写	Key label case
 收起{0}	Collapse {0}
 展开{0}	Expand {0}
@@ -2066,6 +2071,11 @@ a b c  A B C  拼音	=
 长按振动振幅	Hold vibration strength
 按键视觉效果	Key visual effects
 按键反馈	Key press feedback
+键面光效	Key lighting
+按下时键面颜色不变。	Keep the key color unchanged when pressed.
+其他动效	Other effects
+键帽回弹	Key bounce
+点按下方按键预览。	Tap the keys below to preview.
 按下亮起	Highlight on press
 按下变色，松手立即恢复。	Change the key color while held and restore it immediately on release.
 键面保持原样，声音、振动和气泡不变。	Keep keycaps unchanged. Sound, vibration and popups keep their settings.
@@ -2237,7 +2247,19 @@ settings-fold:语言键切换方式	=
 输入成对符号	Type paired symbols
 数字后标点自动半角	Half-width punctuation after digits
 数字后输入「。」「，」「、」先上半角，后续非数字再转全角；关闭则原样上屏，退格一次可转半角	Commit half-width . or , after digits and convert to full-width before non-digits; when off, commit as-is and one Backspace converts to half-width
+选完 Emoji 自动返回	Return after picking an emoji
+选完 Emoji 回打字键盘	Return to typing after picking an emoji
+锁定在表情页	Stay in the emoji panel
+选中表情后回到打字键盘	Go back to typing after one emoji
 回车发送	Enter sends
+应用支持时点按发送，长按换行	Tap to send in supported apps. Hold for a new line.
+回车换行，!@# + 回车发送	Enter for a new line, !@# + Enter to send.
+想发送消息？按住 !@# 再点回车（Ctrl + Enter）	To send, hold !@# and tap Enter (Ctrl + Enter).
+请先查看聊天记录，没发出时可点应用里的发送按钮	Check the chat first. If unsent, use the app’s Send button.
+Ctrl（!@# 键）	Ctrl (the !@# key)
+发送消息（Ctrl + Enter）。先选词，再按住 !@#，用另一根手指点回车。也可以从 !@# 拖到回车上松手。	Send a message (Ctrl + Enter). Select your word first. Hold !@# and tap Enter with another finger, or drag from !@# to Enter and release.
+回车变成空格怎么办？	Why does Enter insert a space?
+有些应用会把换行显示为空格。想直接发送，可在「键盘布局」开启「回车发送」，需要应用支持。	Some apps show line breaks as spaces. To send with a tap, turn on “Enter sends” under “Keyboard layout” in supported apps.
 分体与键宽	Split & key width
 分体键盘	Split keyboard
 右半边也放 G 键	G key on the right half too
@@ -2323,7 +2345,7 @@ settings-fold:语言键切换方式	=
 「柔化」要先打开「材质效果 › 玻璃效果」	“Soft” needs “Material effects › Glass effect” turned on first
 材质效果 › 玻璃效果	Material effects › Glass effect
 键盘底部样式	Keyboard bottom style
-底部圆角与透明导航栏	Rounded bottom and transparent nav bar
+键盘底部圆角	Rounded bottom corners
 空格左侧逗号键	Comma key left of space
 关闭后空格向左加宽。	When off, space extends to the left.
 空格右侧句号键	Period key right of space
@@ -3835,8 +3857,8 @@ Shift、Ctrl、空格、删除键的小技巧	Tips for Shift, Ctrl, Space and De
 应用支持时，回车直接发送消息	Enter sends the message when the app supports it
 应用支持时，回车直接发送消息，长按回车换行	Enter sends the message when the app supports it; hold Enter for a new line
 应用本身另占 {0}	The app itself takes another {0}
-底下空太多就调低，底排被挡住就抬高	Lower it if there's too much space below; raise it if the bottom row is covered
-底部圆角，导航栏透明	Rounded bottom, transparent navigation bar
+只调整键盘留白，系统导航按钮由手机设置控制	Adjust keyboard spacing here. Your phone controls the system navigation buttons.
+底部圆角，系统按钮下保留底色	Round the corners and keep a background behind system buttons
 底部直角，导航栏跟键盘同色	Square bottom, navigation bar matches the keyboard
 开启后剪贴板文字会发送到所选服务	When on, clipboard text is sent to the selected service
 开着滑行时，角标改为长按输入。	With glide typing on, hints are typed by long-press.
@@ -3871,7 +3893,7 @@ Shift、Ctrl、空格、删除键的小技巧	Tips for Shift, Ctrl, Space and De
 按住删除键时连续删除的快慢	How fast text is deleted while holding Delete
 按住时沿键边显示进度	Show progress along the key edge while holding
 按到旁边的键时也能出想打的词	Get the intended word when you hit a neighboring key
-按导航方式自动选择	Chosen automatically from the navigation mode
+按机型和导航按钮自动留位，不重复加高	Detect navigation buttons and account for space already reserved by the system
 按意思自动加标点。本地中文要在「说完后」选整句定稿	Add punctuation by meaning. For local Chinese, choose whole-sentence finalizing under “After speaking”
 按键加亮边，按住时变亮	Keys get a bright edge and light up when pressed
 按键角标、侧栏和数字行的符号	Symbols on keys, side bars and the number row
@@ -3929,7 +3951,7 @@ Shift、Ctrl、空格、删除键的小技巧	Tips for Shift, Ctrl, Space and De
 点语言键切换，长按打开语言列表	Tap the language key to switch; long-press for the language list
 用五笔方案时，手写候选显示五笔编码	With Wubi, handwriting candidates show Wubi codes
 用双拼时，按键上显示声母和韵母	Show initials and finals on keys when using Shuangpin
-用相册里的图片做键盘背景	Use a photo as the keyboard background
+从相册选择照片或 GIF 动图	Choose a photo or an animated GIF
 用键盘背景填满分体中缝和两侧空白	Fill the split gap and side margins with the keyboard background
 离开字幕页后，字幕继续在屏幕底部显示。	After leaving the captions page, captions keep showing at the bottom of the screen.
 空格、删除、重输键上不显示提示字	Hide hint text on Space, Delete and Retype
@@ -4434,8 +4456,7 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 加入别的设备的同步：在那台设备点「显示同步码」，用上面的「扫码连接」扫，或粘贴到这里。不填就新建。	To join another device's sync, tap “Show sync code” there, then scan it with “Scan to connect” above or paste it here. Leave empty to start a new one.
 点「编辑排列」后拖动按钮，点勾号保存。按钮少又想靠边时，拖几个「空位」占住其他格。	Tap “Edit order”, drag buttons, then tap ✓ to save. To push a few buttons to one side, fill the other slots with “Blank”.
 空位	Blank
-键盘下方加一排按钮	Extra button row below the keys
-竖屏、屏幕够高时在按键下面多一排按钮，键盘加高这一排；放什么在「编辑排列」里拖。横屏、悬浮时这几个放进菜单	In portrait, when the screen is tall enough, adds a row of buttons below the keys and makes the keyboard that much taller; choose the buttons in “Edit order”. In landscape or floating mode they move into the menu
+竖屏时与底部留白共用一行	Share the bottom margin in portrait
 入口：键盘下方那排按钮 › {0}	Entry: button row below the keys › {0}
 # 整句模型小档和首次提示（12-02）
 整句模型(小，17 MB)	Sentence model (small, 17 MB)
@@ -4461,7 +4482,7 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 长按并拖动按钮可调整顺序，拖过分隔线可更改显示区域。添加“空位”可调整按钮间距。	Drag and drop to reorder buttons or move them between sections. Add spacers to adjust gaps.
 打开工具栏右侧的菜单后显示	Shown in the menu on the right of the toolbar
 键盘底部按钮	Bottom keyboard buttons
-竖屏且高度足够时显示在按键下方。横屏或使用悬浮键盘时，按钮移至菜单。可添加“空位”调整间距。	Shown below the keys in portrait when space permits. In landscape or floating mode, buttons move to the menu. Add spacers to adjust gaps.
+可添加“空位”调整间距。开启底部留白滑动移光标后，在按钮间的空白处滑动即可。横屏、悬浮或高度不足时，按钮移至菜单。	Add spacers to adjust gaps. When cursor swiping is on, swipe in the space between buttons. In landscape, floating mode or limited space, buttons move to the menu.
 请在工具栏、菜单或键盘底部按钮中保留“设置”	Keep Settings on the toolbar, in the menu or below the keys
 请在工具栏或菜单中保留“设置”	Keep Settings on the toolbar or in the menu
 入口：键盘底部按钮 › {0}	Open from bottom keyboard buttons › {0}
@@ -4860,3 +4881,61 @@ CyIME 默认使用本地输入与识别。主动启用在线语音或其他联�
 仅保留必要模型，使用轻量版整句模型，语音空闲后尽快释放内存	Keep essential models, use the lite sentence model and release idle speech models promptly
 自动记录输入错误	Record typing errors automatically
 分享输入纠错记录	Share typing error reports
+
+# 跨端备份
+包含词库和学习记录	Include dictionaries and learning history
+手机 ZIP 备份总会包含设置、主题、布局和固定的剪贴板记录。不含插件、模型、图片和密码。	Phone ZIP backups include settings, themes, layouts and pinned clipboard items. Plugins, models, images and passwords are excluded.
+手机备份（ZIP）	Phone backup (ZIP)
+跨端备份（JSON）	Cross-device backup (JSON)
+与其他设备共享输入偏好、配色和候选显示。开启「包含词库和学习记录」后，还会导出拼音词库、短语、联想和兼容的 Rime 选词记录。导入时可分项选择，保留本机布局。	Share typing preferences, colors and candidate display settings. Enable “Include dictionaries and learning history” to add pinyin dictionaries, phrases, predictions and compatible Rime selections. Choose what to import and keep this device’s layout.
+导出 JSON	Export JSON
+导入 JSON	Import JSON
+导出中…	Exporting…
+合并跨端备份	Merge cross-device backup
+只更新选中的项目。本机布局、账号和剪贴板保持不变。	Only selected items will be updated. Your layout, accounts and clipboard stay unchanged.
+输入偏好	Typing preferences
+应用备份中兼容的输入设置	Use compatible typing settings
+外观与显示	Appearance
+应用兼容的主题和候选样式	Use compatible colors and candidate styles
+个人数据	Personal data
+合并词库、短语和记忆	Merge dictionaries, phrases and learning
+拼音词库 {0} 个，短语 {1} 条，选词库 {2} 个。	{0} pinyin dictionaries, {1} phrases and {2} Rime selection databases.
+重复的联想记录取较高次数。	Keep the higher count for matching predictions.
+将跳过 {0} 项不兼容或已停用的内容。	{0} unsupported or disabled items will be skipped.
+合并	Merge
+手机 ZIP 和跨端 JSON 保存在网盘「{0}/backups」。JSON 不含剪贴板和密码，文件未加密，请妥善保管。	Find ZIP and JSON files in “{0}/backups”. JSON excludes clipboard data and passwords. Store these unencrypted files securely.
+上传跨端备份（JSON）	Upload cross-device backup (JSON)
+合并完成	Merge complete
+合并完成，新增 {0} 个词库，请到词库管理应用更改	Merged {0} new dictionaries. Apply changes in Dictionary Management.
+已导出跨端备份	Cross-device backup exported
+未全部合并，已导入的内容会保留。{0}	Partial merge. Imported items were kept. {0}
+请检查文件后重试	Check the file and try again
+请选择 CyIME 跨端 JSON 备份	Select a CyIME cross-device JSON backup
+正在导出选词记录…	Exporting Rime selections…
+正在合并选词记录…	Merging Rime selections…
+请先结束当前输入，等待词库准备完成后再操作	Finish composing and wait for dictionaries to be ready.
+选词记录无效，词库名称不符、重复或内容损坏	Invalid Rime selection data. Check for mismatched or duplicate names and damaged content.
+选词记录导出失败，请检查词库是否被占用或超过 32 MB	Could not export Rime selections. Check whether the dictionary is in use or exceeds 32 MB.
+选词记录合并失败，请检查词库或剩余空间后重试	Could not merge Rime selections. Check the dictionary and free space.
+无法创建词库目录	Could not create the dictionary folder
+跨端备份超过 32 MB	Cross-device backup exceeds 32 MB
+备份中没有本机可合并的内容	This backup contains no data compatible with this device.
+备份版本或字段不兼容	Unsupported backup version or fields
+无法写入跨端偏好	Could not save shared preferences
+上传 ZIP	Upload ZIP
+网盘已有同名备份，请稍后重试	A backup with this name already exists. Try again shortly.
+这个方案没有对应的合并键规则	This scheme has no matching merged-key rules
+自带双拼可直接输入形码，也可按「辅」再补码。	For built-in double pinyin, type shape letters directly or press 辅 first.
+笔画与声调	Strokes and tones
+笔画与声调辅助	Stroke and tone hints
+按「辅」补声调或笔画	Press 辅 to add a tone or stroke
+选择形码表后即可用形码筛字。	Choose a table to filter candidates by shape.
+形码表	Shape-code table
+双拼直接辅助	Direct shape input for double pinyin
+直接辅助 · 拼音后接形码	Direct · Type shape letters after pinyin
+间接辅助 · 按「辅」再补码	Indirect · Press 辅 first
+小鹤双拼配小鹤形码打「对」，直接辅助输入 dvy，间接辅助输入 dv、按「辅」、再输入 y。	For 对 with Flypy double pinyin and shapes, type dvy directly, or type dv, press 辅, then type y.
+直接辅助支持自带双拼的 26 键、14 键和自建合并键。输入完整的双拼词时，优先保留原词。	Direct input works on 26-key, 14-key and custom merged layouts with built-in double pinyin. Complete words keep priority.
+导入方案使用自己的辅助码和设置，不受这个开关影响。	Imported schemes keep their own auxiliary codes and settings.
+按「辅」补的码显示在拼音后，例如“辅 nz·ˇ”。退格优先删除补码。	Codes added via 辅 appear after pinyin, such as 辅 nz·ˇ. Backspace removes those codes first.
+可调整字母排列和键宽，保留原词库。自建的单字母布局可用于英文直接输入、英文单词和日文罗马字。	Change key order and width while keeping the dictionary. Single-letter layouts work with English direct input, English words and Japanese romaji.

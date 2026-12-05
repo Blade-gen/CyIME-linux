@@ -14,6 +14,8 @@ package com.kingzcheung.xime.service
  */
 internal class EditorTextMemory(private val capacity: Int = CAPACITY) {
     private var text: String? = null
+    /** 未回执时宿主可能仍给出上屏前的整个窗口，长度不足以识别它。 */
+    private var beforeCommit: String? = null
     /** [text] 从输入框开头算起（上一次真读到的比要的短）。 */
     private var reachesStart = false
     /** [text] 已知时：自己每次上屏后光标该到的位置，最早的在前，最后一个就是现在的位置。 */
@@ -44,6 +46,13 @@ internal class EditorTextMemory(private val capacity: Int = CAPACITY) {
         if (disabled || composing || before == null) return
         val at = currentCaret()
         if (at < 0) return
+        // 短于光标位置和本次请求长度的旧回读不能当成全文缓存，否则收到正确回执后仍会一直读到旧串。
+        if (before.length < minOf(at, requested)) return
+        if (carets.size > 1) {
+            if (beforeCommit?.endsWith(before) == true) return
+            // 尚未读过完整上文时，仅当读回了刚写入的后缀，才用宿主内容补全它。
+            if (beforeCommit == null && !before.endsWith(text.orEmpty().takeLast(before.length))) return
+        }
         // 已知时只刷新文字：还没报到的上屏位置留着，回执到了才知道这个输入框会回执。
         if (text == null) { carets.clear(); carets.addLast(at) }
         text = before.toString().takeLast(capacity)
@@ -55,12 +64,13 @@ internal class EditorTextMemory(private val capacity: Int = CAPACITY) {
         val replacedComposition = composing
         composing = false
         if (!accepted || inserted == null || newCursorPosition != 1 || replacedComposition) { edited(); return }
-        if (inserted.isEmpty()) return
+        if (disabled || inserted.isEmpty()) return
         val at = currentCaret()
         if (at < 0) return
         val known = text
-        if (known == null) { caret = at + inserted.length; return }
-        val joined = known + inserted
+        if (known == null) carets.addLast(at)
+        beforeCommit = known
+        val joined = known.orEmpty() + inserted
         reachesStart = reachesStart && joined.length <= capacity
         text = joined.takeLast(capacity)
         carets.addLast(at + inserted.length)
@@ -88,6 +98,7 @@ internal class EditorTextMemory(private val capacity: Int = CAPACITY) {
     /** 不是 commitText(…, 1) 的任何编辑：丢掉文字，光标位置也不再猜，等宿主下一次报来。 */
     @Synchronized fun edited() {
         text = null
+        beforeCommit = null
         reachesStart = false
         carets.clear()
         caret = UNKNOWN
@@ -104,6 +115,7 @@ internal class EditorTextMemory(private val capacity: Int = CAPACITY) {
                 // 自己某次上屏的回执：比它早的也都到了。
                 if (at > 0) echoesCommits = true
                 repeat(at) { carets.removeFirst() }
+                if (carets.size == 1) beforeCommit = null
                 return
             }
             edited()

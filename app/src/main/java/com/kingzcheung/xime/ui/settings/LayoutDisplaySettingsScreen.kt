@@ -23,6 +23,7 @@ import androidx.compose.material.icons.twotone.DataObject
 import androidx.compose.material.icons.twotone.RecordVoiceOver
 import androidx.compose.material.icons.twotone.Spellcheck
 import androidx.compose.material.icons.twotone.EmojiSymbols
+import androidx.compose.material.icons.twotone.EmojiEmotions
 import androidx.compose.material.icons.twotone.DashboardCustomize
 import androidx.compose.material.icons.twotone.ScreenRotation
 import androidx.compose.material.icons.Icons
@@ -182,9 +183,17 @@ private fun LayoutDisplayPage(
                             symbolReturn = it; SettingsPreferences.setSymbolReturnAfterPickEnabled(context, it)
                         })
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    var emojiReturn by remember { mutableStateOf(SettingsPreferences.isEmojiReturnAfterPickEnabled(context)) }
+                    SettingsToggleItem(Icons.TwoTone.EmojiEmotions, "选完 Emoji 自动返回",
+                        "选中表情后回到打字键盘",
+                        checked = emojiReturn, onCheckedChange = {
+                            emojiReturn = it
+                            SettingsPreferences.setEmojiReturnAfterPickEnabled(context, it)
+                        })
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     var enterSends by remember { mutableStateOf(SettingsPreferences.isEnterSendsEnabled(context)) }
                     SettingsToggleItem(Icons.AutoMirrored.TwoTone.Send, "回车发送",
-                        "应用支持时，回车直接发送消息，长按回车换行",
+                        if (enterSends) "应用支持时点按发送，长按换行" else "回车换行，!@# + 回车发送",
                         checked = enterSends, onCheckedChange = {
                             enterSends = it; SettingsPreferences.setEnterSendsEnabled(context, it)
                         })
@@ -926,7 +935,7 @@ private fun FixedBottomCalibrationSettings() {
         HorizontalDivider(Modifier.padding(horizontal = 16.dp))
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(position, style = MaterialTheme.typography.titleSmall)
-            Text("底下空太多就调低，底排被挡住就抬高",
+            Text("只调整键盘留白，系统导航按钮由手机设置控制",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(onClick = { SettingsPreferences.setKeyboardBottomAdjustmentDp(context, (value - 2).coerceAtLeast(lowest)) },
@@ -1106,7 +1115,7 @@ internal fun KeyboardAppearanceSettings() {
                 SettingsSection(title = "键盘底部样式", content = {
                     var rounded by remember { mutableStateOf(SettingsPreferences.roundedKeyboardBottom(context)) }
                     Row(
-                        Modifier.settingsSearchAnchor("底部圆角与透明导航栏").fillMaxWidth().testTag("rounded-keyboard-bottom-setting")
+                        Modifier.settingsSearchAnchor("键盘底部圆角").fillMaxWidth().testTag("rounded-keyboard-bottom-setting")
                             .toggleable(value = rounded, role = Role.Switch, onValueChange = {
                                 rounded = it
                                 SettingsPreferences.setRoundedKeyboardBottom(context, it)
@@ -1114,9 +1123,9 @@ internal fun KeyboardAppearanceSettings() {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("底部圆角与透明导航栏", style = MaterialTheme.typography.bodyLarge)
+                            Text("键盘底部圆角", style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                if (rounded) "底部圆角，导航栏透明"
+                                if (rounded) "底部圆角，系统按钮下保留底色"
                                 else "底部直角，导航栏跟键盘同色",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,

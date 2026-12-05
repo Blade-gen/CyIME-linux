@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -45,12 +47,12 @@ class PressOrderTest {
     /** The delete key: a tap writes '<', every repeat while held writes '-'. */
     private class Delete(override val name: String = "<") : Spec
 
-    private fun show(vararg keys: Spec) {
+    private fun show(vararg keys: Spec, parent: Modifier = Modifier) {
         rule.setContent {
             slop = LocalViewConfiguration.current.touchSlop
             density = LocalDensity.current.density
             val side = with(LocalDensity.current) { key.toDp() }
-            Row {
+            Row(parent) {
                 for (spec in keys) when (spec) {
                     is Letter -> {
                         val a = spec.configure(KeyGestureActions(text = spec.name, onTap = { typed.append(spec.name) },
@@ -80,6 +82,129 @@ class PressOrderTest {
     }
 
     // ---- what must stay as it is ----
+
+    @Test fun rapidYouInQwertyOrder() {
+        show("y", "u", "i", "o")
+        for (gap in listOf(10L, 20L, 40L, 50L, 60L)) {
+            touches(gap) { step ->
+                for (i in listOf(0, 3, 1)) { down(0, at(i)); step(); up(0); step() }
+                down(0, at(0)); step(); down(1, at(3)); step()
+                up(0); step(); up(1); step(); down(0, at(1)); step(); up(0); step()
+                down(0, at(0)); step(); down(1, at(3)); step()
+                up(1); step(); down(1, at(1)); step(); up(0); step(); up(1)
+            }
+            assertEquals("gap=$gap", "youyouyou", typed.toString())
+            typed.clear()
+        }
+    }
+
+    @Test fun consumedOldFingerDoesNotLoseFreshDownOnSameKey() {
+        val parent = Modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val changes = awaitPointerEvent(PointerEventPass.Initial).changes
+                    if (changes.any { it.changedToDown() }) {
+                        changes.filter { it.previousPressed }.forEach { it.consume() }
+                    }
+                }
+            }
+        }
+        show(Letter("u"), parent = parent)
+        touches(50L) { step ->
+            down(0, at(0)); step(); down(1, at(0)); step()
+            up(0); step(); up(1)
+        }
+        assertEquals("u", typed.toString())
+    }
+
+    @Test fun systemCancelDoesNotTypeOrStealTheNextTap() {
+        show("y", "u")
+        touches(50L) { step ->
+            down(0, at(0)); step(); cancel(); step(); down(0, at(1)); step(); up(0)
+        }
+        assertEquals("u", typed.toString())
+    }
+
+    @Test fun rapidYouWithDriftBelowTheSymbolThreshold() {
+        show(Letter("y") { it.copy(upText = "^", onUp = { text -> typed.append(text) }) },
+            Letter("u"), Letter("i"), Letter("o"))
+        touches(50L) { step ->
+            down(0, at(0)); step(); moveTo(0, at(0, dy = -(slop + 4f))); step()
+            down(1, at(3)); step(); up(1); step()
+            down(1, at(1)); step(); up(0); step(); up(1)
+        }
+        assertEquals("you", typed.toString())
+    }
+
+    @Test fun parentTakingDriftingFingerKeepsTheOtherCompletedLetter() {
+        val parent = Modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val changes = awaitPointerEvent(PointerEventPass.Initial).changes
+                    if (changes.size == 1 && changes[0].position.y < 5f) changes[0].consume()
+                }
+            }
+        }
+        show(Letter("y") { it.copy(upText = "^", onUp = { typed.append(it) }) },
+            Letter("o"), parent = parent)
+        touches(50L) { step ->
+            down(0, at(0)); step(); moveTo(0, at(0, dy = -(slop + 4f))); step()
+            down(1, at(1)); step(); up(1); step()
+            moveTo(0, at(0, dy = -49f)); step(); up(0)
+        }
+        assertEquals("o", typed.toString())
+    }
+
+    @Test fun cancelledRolloverDoesNotReplayInNextGesture() {
+        show(Letter("y") { it.copy(upText = "^", onUp = { typed.append(it) }) }, Letter("o"), Letter("u"))
+        touches(50L) { step ->
+            down(0, at(0)); step(); moveTo(0, at(0, dy = -(slop + 4f))); step()
+            down(1, at(1)); step(); up(1); step(); cancel()
+        }
+        rule.mainClock.advanceTimeBy(1000L)
+        touches(50L) { step -> down(0, at(2)); step(); up(0) }
+        assertEquals("u", typed.toString())
+        assertEquals(0, KeyPressOrder.pendingCount)
+    }
+
+    private fun holdDriftingLetterThroughTap() {
+        show(Letter("y") { it.copy(upText = "^", onUp = { typed.append(it) }) }, Letter("o"), Letter("u"))
+        touches(50L) { step ->
+            down(0, at(0)); step(); moveTo(0, at(0, dy = -(slop + 4f))); step()
+            down(1, at(1)); step(); up(1)
+        }
+        assertEquals("", typed.toString())
+    }
+
+    @Test fun switchingEditorsDiscardsBothSidesOfPendingRollover() {
+        holdDriftingLetterThroughTap()
+        rule.runOnIdle { KeyPressOrder.discardDeferredTaps() }
+        rule.mainClock.advanceTimeBy(1000L)
+        touches(50L) { step -> up(0); step(); down(0, at(2)); step(); up(0) }
+        assertEquals("u", typed.toString())
+    }
+
+    @Test fun heldFingerCannotDelaySubsequentTapsIndefinitely() {
+        holdDriftingLetterThroughTap()
+        rule.mainClock.advanceTimeBy(200L)
+        assertEquals("o", typed.toString())
+        touches(50L) { step -> down(1, at(2)); step(); up(1) }
+        assertEquals("ou", typed.toString())
+        touches { up(0) }
+        assertEquals("ouy", typed.toString())
+    }
+
+    @Test fun deferredTapPrecedesCtrlAndIsNotRepeatedAtTimeout() {
+        holdDriftingLetterThroughTap()
+        rule.runOnIdle {
+            val targets = ShiftSlideTargets()
+            targets.beginCtrl { error("Unexpected shortcut") }
+            try { assertEquals("o", typed.toString()) } finally { targets.finish() }
+        }
+        touches { up(0) }
+        rule.mainClock.advanceTimeBy(1000L)
+        assertEquals("oy", typed.toString())
+    }
 
     /** One finger after the other, nothing overlapping. */
     @Test fun separateTaps() {

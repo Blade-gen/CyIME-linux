@@ -557,6 +557,7 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
   WordGraph graph, system;
   map<int, size_t> system_reach, user_reach, omitted_end;
   map<int, DictEntryList> learned_whole;
+  DictEntryList tentative;
   vector<size_t> starts;
   for (const auto& row : syllables.edges) {
     const bool needs_evicted_edges = previous && previous->omitted_end.count(row.first) &&
@@ -612,6 +613,29 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
       for (const auto& end : user)
         for (const auto& entry : end.second)
           if (entry && entry->commit_count > 0) learned_whole[end.first].push_back(entry);
+    // Compare *dictionary* weights before the merge replaces one of the two
+    // copies with the user's recency weight. Never rewrite the user record.
+    // Only a complete numeric input is ambiguous here, not a locked spelling,
+    // a prefix inside a sentence, or a personal word absent from the dictionary.
+    if (start == 0 && learned_whole.count(total) && is_numeric_input(input)) {
+      const auto whole = system[start].find(static_cast<int>(total));
+      if (whole != system[start].end()) {
+        for (const auto& pick : learned_whole.at(total)) {
+          if (pick->commit_count != 1 || pick->code.empty() || pick->code.size() > 2 ||
+              pick->quality_len + 1e-9 < total || pick->IsPredictiveMatch()) continue;
+          double own = -std::numeric_limits<double>::infinity(), best = own;
+          for (const auto& word : whole->second) {
+            if (word->code.size() != pick->code.size() || word->IsPredictiveMatch() ||
+                word->quality_len + 1e-9 < total || !std::isfinite(word->weight)) continue;
+            if (word->text == pick->text && word->code == pick->code) own = std::max(own, word->weight);
+            else if (word->text != pick->text) best = std::max(best, word->weight);
+          }
+          // A single pick should still promote close alternatives (指导 / 知道).
+          // Require a second pick only across a large frequency gap (葑 / 等).
+          if (std::isfinite(own) && best - own > std::log(20.0)) tentative.push_back(pick);
+        }
+      }
+    }
     auto merged = std::move(system[start]);
     for (const auto& end : merged) T9_WORK_ADD(system_entries, end.second.size());
     for (const auto& end : user) {
@@ -1279,6 +1303,81 @@ bool T9DecodeJoint(const T9ScriptQuery& q, const T9ScriptOptions& o, bool (*is_n
       }
       std::stable_sort(final.begin(), final.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
       if (final.front().second.get() != model_top) displaced_line = model_top;
+    }
+  }
+  // Both the beam's user probability and the whole-input bonus can put a
+  // one-off pick first. Keep it available directly behind the best competing
+  // reading. Change only the output scores, never the reusable prefix states.
+  auto unconfirmed = [&](const auto& ranked) {
+    const auto& line = *ranked.second;
+    return std::any_of(tentative.begin(), tentative.end(), [&](const auto& pick) {
+      return pick->text == line.text && pick->code == line.code;
+    });
+  };
+  if (!tentative.empty() && final.size() > 1) {
+    if (unconfirmed(final.front())) {
+      auto alternative = std::find_if(final.begin() + 1, final.end(), [&](const auto& ranked) {
+        const auto& line = *ranked.second;
+        return !line.corrected && line.matched_length + 1e-9 >= total &&
+               line.code.size() == final.front().second->code.size() &&
+               line.text != final.front().second->text && !unconfirmed(ranked);
+      });
+      // A rare word may already be the natural continuation (硫 + 磺).
+      // Never demote it just because the user accepted that suggestion.
+      auto base_score = [&](const string& text) {
+        const auto& root = *states.at(0).front();
+        const auto id = o.t9_ngram_->Id(text);
+        return root.lm_id == ::T9NgramModel::kUnseen
+                   ? o.t9_ngram_->Start(id, o.t9_ngram_sentence_start_)
+                   : o.t9_ngram_->LogProb3(root.lm_prev, root.lm_id, id);
+      };
+      if (alternative != final.end() && (!o.t9_ngram_ ||
+          base_score(alternative->second->text) > base_score(final.front().second->text))) {
+        displaced_line = final.front().second.get();
+        alternative->first = final.front().first + 1e-6;
+        std::rotate(final.begin(), alternative, alternative + 1);
+      }
+    }
+  }
+  // A typed character can finish the last committed token. A word model
+  // counts 解封 as one token, so P(封 | 解) alone can lose to a stray 解 + 葑.
+  // Only join a standalone final character, never split an existing word
+  // (了解). Compare with the best split reading, including its context.
+  if (o.t9_ngram_ && final.size() > 1 && final.front().second->code.size() == 1 &&
+      !o.t9_left_context_.empty() && o.t9_left_context_[0] == '\x1e' &&
+      o.t9_left_context_.size() > 1 && is_numeric_input(input)) {
+    const auto& model = *o.t9_ngram_;
+    const auto& root = *states.at(0).front();
+    const auto& top = *final.front().second;
+    auto at = o.t9_left_context_.end();
+    utf8::unchecked::prior(at);
+    const string left(at, o.t9_left_context_.end());
+    const auto learned = learned_whole.find(static_cast<int>(total));
+    const bool preferred = learned != learned_whole.end() && !unconfirmed(final.front()) &&
+        std::any_of(learned->second.begin(), learned->second.end(), [&](const auto& e) {
+          return e->text == top.text && e->code == top.code;
+        });
+    if (!preferred && root.lm_id != ::T9NgramModel::kUnseen && root.lm_id == model.Id(left) &&
+        !top.corrected && top.matched_length + 1e-9 >= total) {
+      const double separate = model.Start(root.lm_id, false);
+      const double split = model.LogProb3(root.lm_prev, root.lm_id, model.Id(top.text));
+      // Demand a clear advantage (20:1) over the split interpretation. An
+      // existing compound with the current leader also competes on equal terms.
+      double best = separate + split + std::log(20.0);
+      auto winner = final.end();
+      for (auto it = final.begin(); it != final.end(); ++it) {
+        const auto& line = *it->second;
+        if (line.code.size() != 1 || line.corrected || line.matched_length + 1e-9 < total ||
+            utf8::distance(line.text.begin(), line.text.end()) != 1) continue;
+        const auto joined = model.Id(left + line.text);
+        if (joined == ::T9NgramModel::kUnseen) continue;
+        const double score = model.Start(joined, false);
+        if (score > best) { best = score; winner = it; }
+      }
+      if (winner != final.end() && winner != final.begin()) {
+        winner->first = final.front().first + 1e-6;
+        std::rotate(final.begin(), winner, winner + 1);
+      }
     }
   }
   // Input that can end in a sentence-final particle (吗, 呢, 吧…: one of the first sentences ends with one) is

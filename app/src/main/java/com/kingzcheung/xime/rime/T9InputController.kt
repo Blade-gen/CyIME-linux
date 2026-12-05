@@ -3,6 +3,7 @@ package com.kingzcheung.xime.rime
 import com.kingzcheung.xime.util.FileLogger
 import com.kingzcheung.xime.util.InputLatencyTrace
 import com.kingzcheung.xime.service.KeyLatencyProbe
+import com.kingzcheung.xime.settings.NineKeyFuzzyReadings
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -48,6 +49,46 @@ class T9InputController(
         private const val TAG = "T9InputController"
         const val CLEAR_COMPOSITION_ONLY = "clear_composition"
         const val CLEAR_ALL = "clear_all"
+
+        /** 普通和展开左栏共用同一份点选目标。6464 的 min 既能精确取前三键，也能由 ming 模糊得到。 */
+        internal fun railOptions(
+            options: List<Pair<String, Int>>, digits: String, fuzzy: NineKeyFuzzyReadings?,
+            selectedSpelling: String = "", selectedLength: Int = 0,
+        ): List<SyllableOption> {
+            val base = if (fuzzy?.scheme == null) options.map { SyllableOption(it.first, it.second) } else emptyList()
+            val readings = fuzzy?.options(digits).orEmpty()
+            if (readings.isEmpty()) return base
+
+            // 已明确选过的切分保持原样。其余同音优先精确项，只有模糊项时沿用索引的长码优先顺序。
+            fun priority(option: SyllableOption) = when {
+                option.spelling == selectedSpelling && option.digitLength == selectedLength -> 2
+                !option.near -> 1
+                else -> 0
+            }
+            val shown = LinkedHashMap<String, SyllableOption>()
+            fun add(option: SyllableOption) {
+                val previous = shown[option.pinyin]
+                if (previous == null || priority(option) > priority(previous)) shown[option.pinyin] = option
+            }
+            base.forEach(::add)
+            for (reading in readings) add(SyllableOption(reading.pinyin, reading.digits, reading.spelling, reading.near))
+            // 只合并从同一个完整拼法派生、消费相同按键的近音。748 的 qiu 和 shu 无关；
+            // 6464 的 min 有独立的三键切分，不能被四键的 ming 吞掉。
+            val aliases = mutableMapOf<String, MutableList<String>>()
+            for (reading in readings) {
+                if (!reading.near) continue
+                val other = shown[reading.pinyin] ?: continue
+                if (!other.near || other.digitLength != reading.digits ||
+                    other.spelling == selectedSpelling && other.digitLength == selectedLength) continue
+                val primary = shown[reading.typed] ?: continue
+                if (primary.near || primary.digitLength != reading.digits) continue
+                aliases.getOrPut(primary.pinyin) { mutableListOf() }.add(reading.pinyin)
+                shown.remove(reading.pinyin)
+            }
+            return shown.values.sortedByDescending { it.digitLength }.map { option ->
+                aliases[option.pinyin]?.let { option.copy(aliases = it) } ?: option
+            }
+        }
     }
 
     enum class LeftPanelState { IDLE, INPUT, SELECTION }
@@ -64,9 +105,14 @@ class T9InputController(
         val near: Boolean = false,
         /** 滑行带出的读音（#582）：点了先把数字串换成这一串，见 [offerGlideLine]。 */
         val glideCode: String? = null,
-    )
+        val aliases: List<String> = emptyList(),
+    ) {
+        // 显示串只给左栏。送引擎的始终是本方案真实拼写和原始键数。
+        val label: String = if (aliases.isEmpty()) pinyin else aliases.joinToString("/", prefix = "$pinyin/")
+        fun matches(reading: String) = reading == pinyin || reading in aliases
+    }
 
-    internal var fuzzyReadings: com.kingzcheung.xime.settings.NineKeyFuzzyReadings? = null
+    internal var fuzzyReadings: NineKeyFuzzyReadings? = null
         set(value) {
             if (field === value) return
             field = value
@@ -367,12 +413,7 @@ class T9InputController(
     }
 
     private fun updateReadings(panel: LeftPanelInfo, options: List<Pair<String, Int>>) {
-        val fuzzy = fuzzyReadings
-        val base = if (fuzzy?.scheme == null) options.map { SyllableOption(it.first, it.second) } else emptyList()
-        val rail = if (fuzzy == null) base else {
-            val readings = fuzzy.options(panel.panelDigits).map { SyllableOption(it.pinyin, it.digits, it.spelling, it.near) }
-            if (readings.isEmpty()) base else (base + readings).distinctBy { it.pinyin to it.digitLength }.sortedByDescending { it.digitLength }
-        }
+        val rail = railOptions(options, panel.panelDigits, fuzzyReadings, panel.selectedPinyin, panel.selectedDigitLength)
         firstOptions = withGlideLine(rail, panel)
 
         selectedOption = if (panel.selectedPinyin.isNotEmpty()) {
@@ -390,6 +431,7 @@ class T9InputController(
     private fun withGlideLine(options: List<SyllableOption>, panel: LeftPanelInfo): List<SyllableOption> {
         val line = glideLine?.takeIf { panel.state == LeftPanelState.INPUT && panel.panelDigits == it.typed } ?: return options
         val shown = options.mapTo(HashSet()) { it.pinyin }
+        options.forEach { shown.addAll(it.aliases) }
         val result = options.toMutableList()
         for (reading in line.readings) {
             if (!shown.add(reading.pinyin)) continue

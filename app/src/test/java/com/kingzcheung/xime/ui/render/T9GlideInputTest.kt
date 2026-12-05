@@ -67,21 +67,54 @@ class T9GlideInputTest {
     private fun centerOf(text: String) = rule.onNodeWithText(text, ignoreCase = true, useUnmergedTree = true)
         .fetchSemanticsNode().boundsInRoot.center - board.fetchSemanticsNode().boundsInRoot.topLeft
 
-    @Test fun tapAndCrossKeyStrokeComposeExactlyOnce() {
+    @Test fun mouseDragRespectsSlowStartAndCommitsOnceOnRelease() {
         show(true)
         val five = centerOf("JKL"); val two = centerOf("ABC"); val four = centerOf("GHI")
-        board.performTouchInput { down(five); moveTo(two); moveTo(four) }
+        board.performMouseInput {
+            moveTo(five); press(); moveTo(five + Offset(4f, 0f), 50)
+            advanceEventTime(320)
+            moveTo(two, 50); moveTo(four, 50)
+        }
         assertEquals("", input)
+        board.performMouseInput { release() }
+        rule.waitUntil(5000) { input.isNotEmpty() }
+        assertEquals("524", input)
+    }
+
+    @Test fun mouseCanFinishOnTheLeftRailWithoutLeavingTheDigitGrid() {
+        show(true)
+        val five = centerOf("JKL"); val two = centerOf("ABC"); val four = centerOf("GHI")
+        val rail = rule.onNodeWithTag("t9-left-rail").fetchSemanticsNode().boundsInRoot.center -
+            board.fetchSemanticsNode().boundsInRoot.topLeft
+        board.performMouseInput {
+            moveTo(five); press(); moveTo(two, 50); moveTo(Offset(rail.x, four.y), 50)
+        }
+        assertEquals("", input)
+        capture("mouse-grid-edge.png")
+        board.performMouseInput { release() }
+        rule.waitUntil(5000) { input.isNotEmpty() }
+        assertEquals("524", input)
+    }
+
+    private fun capture(name: String) {
         System.getenv("CYIME_RENDER_OUT")?.let { dir ->
             val root = rule.activity.window.decorView
             val image = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
             rule.runOnIdle { root.draw(android.graphics.Canvas(image)) }
             val bounds = board.fetchSemanticsNode().boundsInWindow
-            File(dir, "nine-glide.png").outputStream().use {
+            File(dir, name).outputStream().use {
                 Bitmap.createBitmap(image, bounds.left.toInt(), bounds.top.toInt(), bounds.width.toInt(),
                     bounds.height.toInt()).compress(Bitmap.CompressFormat.PNG, 100, it)
             }
         }
+    }
+
+    @Test fun tapAndCrossKeyStrokeComposeExactlyOnce() {
+        show(true)
+        val five = centerOf("JKL"); val two = centerOf("ABC"); val four = centerOf("GHI")
+        board.performTouchInput { down(five); moveTo(two); moveTo(four) }
+        assertEquals("", input)
+        capture("nine-glide.png")
         board.performTouchInput { up() }
         // 抬手后在后台按词表比对整条线（来 lai = 524），再按点按同一路径送进去。
         rule.waitUntil(5000) { input.isNotEmpty() }

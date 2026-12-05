@@ -240,6 +240,51 @@ class FixedKeyboardBottomInsetTest {
         assertEquals(line, SettingsPreferences.getKeyboardBottomDiagnostic(activity))
     }
 
+    @Test fun vendorKeyboardBarTracksTheSystemSwitchAndActualControls() {
+        mode(2)
+        for ((maker, key) in listOf("vivo" to "navigation_gesture_on", "iQOO" to "navigation_gesture_on",
+            "OPPO" to "hide_navigationbar_enable", "OnePlus" to "hide_navigationbar_enable", "realme" to "hide_navigationbar_enable")) {
+            ShadowBuild.setManufacturer(maker)
+            val resolver = activity.contentResolver
+            Settings.Secure.putInt(resolver, key, 1)
+            Settings.Secure.putString(resolver, "show_keyboard_button", null)
+            assertEquals(maker, 48, measure(controls = 48, mandatory = 48))
+            assertEquals(maker, 0, measure(controls = 48, mandatory = 16))
+            Settings.Secure.putInt(resolver, "show_keyboard_button", 1)
+            assertEquals(maker, 48, measure(controls = 48, mandatory = 16))
+            assertEquals(maker, 0, measure(controls = 0, mandatory = 16))
+            Settings.Secure.putInt(resolver, "show_keyboard_button", 0)
+            assertEquals(maker, 0, measure(controls = 48, mandatory = 48))
+        }
+    }
+
+    @Test fun alreadyRaisedInputViewTracksTheSpaceBelowIt() {
+        val root = android.widget.FrameLayout(activity)
+        val host = android.view.View(activity)
+        activity.setContentView(root)
+        root.addView(host)
+        val exact = android.view.View.MeasureSpec.EXACTLY
+        root.measure(android.view.View.MeasureSpec.makeMeasureSpec(360, exact),
+            android.view.View.MeasureSpec.makeMeasureSpec(800, exact))
+        root.layout(0, 0, 360, 800)
+        val location = IntArray(2)
+        root.getLocationInWindow(location)
+        val base = root.rootView.height - location[1]
+        for (gap in listOf(48, 16, 0)) {
+            host.layout(0, base - gap - 300, 360, base - gap)
+            assertEquals(gap, host.bottomGapInWindowPx(null))
+        }
+    }
+
+    @Test fun onlySpaceAlreadyReservedOutsideTheKeyboardIsDeducted() {
+        assertEquals(126, remainingBottomInsetPx(126, 0, 126))
+        assertEquals(0, remainingBottomInsetPx(126, 126, 126))
+        assertEquals(87, remainingBottomInsetPx(126, 39, 126))
+        assertEquals(57, remainingBottomInsetPx(96, 39, 126))
+        assertEquals(0, remainingBottomInsetPx(0, 39, 126))
+        assertEquals(126, remainingBottomInsetPx(126, 700, 126))
+    }
+
     @Test fun windowGapIgnoresOnePixelRounding() {
         assertEquals(0, imeWindowBottomGapPx(screenBottomPx = 1752, windowBottomPx = 1752))
         assertEquals(0, imeWindowBottomGapPx(screenBottomPx = 1752, windowBottomPx = 1751))
@@ -273,9 +318,55 @@ class FixedKeyboardBottomInsetTest {
         frame.visibility = android.view.View.VISIBLE
         decor.viewTreeObserver.dispatchOnPreDraw()
         assertEquals(listOf(0, 22), observed)
+        // 后续布局没有新的 insets，也没有键盘自己的尺寸变化。按钮条消失、重现时都要跟上。
+        frame.visibility = android.view.View.GONE
+        decor.viewTreeObserver.dispatchOnGlobalLayout()
+        frame.visibility = android.view.View.VISIBLE
+        decor.viewTreeObserver.dispatchOnGlobalLayout()
+        decor.viewTreeObserver.dispatchOnGlobalLayout()
+        assertEquals(listOf(0, 22, 0, 22), observed)
+        decor.removeView(host)
+        frame.visibility = android.view.View.GONE
+        decor.viewTreeObserver.dispatchOnGlobalLayout()
+        assertEquals(4, observed.size)
+        frame.visibility = android.view.View.VISIBLE
         // 三星 navigation_mode=0 明说三键：第 2 步先于按钮条，整条三键留着，不能只留 22 把三键挡住。
         mode(0)
         assertEquals(48, measure())
+    }
+
+    @Test @Config(sdk = [29, 34])
+    @Suppress("DEPRECATION")
+    fun consumedChildInsetsCannotEraseTheWindowBarAndRealZeroIsAccepted() {
+        val empty = WindowInsets.Builder().build()
+        val bar = WindowInsets.Builder().setSystemWindowInsets(Insets.of(0, 0, 0, 48)).build()
+        var current = bar
+        val host = object : android.view.View(activity) {
+            override fun getRootWindowInsets(): WindowInsets = current
+        }
+        val observed = mutableListOf<Int>()
+        host.observeKeyboardBottomInsets(activity.window) { observed += extractBottomInset(it) }
+        activity.setContentView(host)
+        host.dispatchApplyWindowInsets(empty)
+        host.viewTreeObserver.dispatchOnPreDraw()
+        assertEquals(48, observed.last())
+        current = empty
+        host.viewTreeObserver.dispatchOnGlobalLayout()
+        assertEquals(0, observed.last())
+        current = bar
+        host.viewTreeObserver.dispatchOnGlobalLayout()
+        assertEquals(48, observed.last())
+    }
+
+    @Test fun extraHostSpaceIsNotReportedAboveTheCardButStaleBoundsAreIgnored() {
+        val card = Rect(0, 520, 360, 764)
+        fun top(height: Int = 244, gap: Int = 36, target: Int = 340) =
+            fixedKeyboardTopPx(460, 340, target, 800, card, height, gap)
+        assertEquals(520, top()) // 容器多了 60px，应用只需让到工具栏。
+        assertEquals(460, top(height = 304)) // 打开面板后旧卡片还没重测
+        assertEquals(460, top(gap = 0)) // 导航条刚消失，旧坐标已经过期
+        assertEquals(500, top(target = 300)) // 高度正在切换，预报下一帧
+        assertEquals(460, fixedKeyboardTopPx(460, 340, 340, 800, null, 244, 36))
     }
 
     /** 「贴到最底」说的是不给导航按钮留位：系统在键盘下面画了按钮那条也贴到屏幕底边；另两档照旧留着那条（11-10）。 */

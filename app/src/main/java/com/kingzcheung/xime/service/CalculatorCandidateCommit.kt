@@ -14,6 +14,7 @@ internal fun InputConnection.commitVerifiedCandidate(expression: String, replace
     val flags = InputConnection.GET_TEXT_WITH_STYLES
     return runCatching {
         beginBatchEdit()
+        var batchOpen = true
         try {
             val window = host.readSurroundingWindow(expression.length, 0, flags)?.takeIf { it.startOffset >= 0 }
                 ?: host.getExtractedText(ExtractedTextRequest().apply { this.flags = flags }, 0)
@@ -29,11 +30,14 @@ internal fun InputConnection.commitVerifiedCandidate(expression: String, replace
             if (keepPrefix) return commitText(replacement.substring(expression.length), 1)
             val caret = window.startOffset + end
             if (!setSelection(window.startOffset + start, caret)) return false
-            // Some editors acknowledge selection without applying it, others report it only through ExtractedText.
+            // After releasing the batch, verify the absolute range too: another occurrence may be selected.
             fun expressionIsSelected(): Boolean {
-                val selectedText = runCatching { host.getSelectedText(0) }.getOrNull()
-                if (selectedText != null) return selectedText.toString() == expression
-                val selection = host.getExtractedText(ExtractedTextRequest(), 0) ?: return false
+                if (batchOpen) {
+                    val selectedText = runCatching { host.getSelectedText(0) }.getOrNull()
+                    if (selectedText != null) return selectedText.toString() == expression
+                }
+                val selection = host.getExtractedText(ExtractedTextRequest(), 0)?.takeIf { it.startOffset >= 0 }
+                    ?: host.readSurroundingWindow(0, 0, 0) ?: return false
                 val value = selection.text ?: return false
                 return selection.startOffset >= 0 && selection.selectionStart in 0..value.length &&
                     selection.selectionEnd in selection.selectionStart..value.length &&
@@ -41,7 +45,12 @@ internal fun InputConnection.commitVerifiedCandidate(expression: String, replace
                     selection.startOffset + selection.selectionEnd == caret &&
                     value.subSequence(selection.selectionStart, selection.selectionEnd).toString() == expression
             }
-            if (!expressionIsSelected()) return false
+            if (!expressionIsSelected()) {
+                // Some editors queue setSelection until endBatchEdit. Flush once, never retry the write.
+                batchOpen = false
+                endBatchEdit()
+                if (!expressionIsSelected()) return false
+            }
             var committed = false
             try {
                 committed = commitText(replacement, 1)
@@ -50,7 +59,7 @@ internal fun InputConnection.commitVerifiedCandidate(expression: String, replace
                 if (!committed && expressionIsSelected()) setSelection(caret, caret)
             }
         } finally {
-            endBatchEdit()
+            if (batchOpen) endBatchEdit()
         }
     }.getOrDefault(false)
 }

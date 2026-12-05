@@ -29,6 +29,40 @@ import org.robolectric.annotation.Config
 class NavigationStripBelowCardTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
+    @Test @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun buttonUnderlayCoversOnlyTheGapBelowTheFixedCard() {
+        val bitmap = android.graphics.Bitmap.createBitmap(360, 260, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        val layer = com.kingzcheung.xime.service.ImeNavigationUnderlay()
+        val paper = 0xFFEADCEB.toInt()
+        val keyboard = 0xFF211E29.toInt()
+        layer.setBounds(0, 0, 360, 260)
+        layer.color = keyboard
+        for (left in listOf(0, 40)) {
+            canvas.drawColor(paper)
+            val paint = android.graphics.Paint().apply { color = android.graphics.Color.RED; textSize = 20f }
+            canvas.drawText("Host page text visible under buttons", 8f, 246f, paint)
+            canvas.drawRect(left.toFloat(), 36f, 360f - left, 212f, android.graphics.Paint().apply { color = keyboard })
+            layer.setCard(android.graphics.Rect(left, 36, 360 - left, 212))
+            layer.draw(canvas)
+            assertEquals(paper, bitmap.getPixel(180, 35))
+            for (y in 212..259) assertEquals(keyboard, bitmap.getPixel(180, y))
+            assertEquals(if (left == 0) keyboard else paper, bitmap.getPixel(0, 259))
+            paint.color = android.graphics.Color.WHITE
+            canvas.drawText("⌨", left + 22f, 242f, paint)
+            canvas.drawText("⌄", 312f - left, 242f, paint)
+            System.getenv("CYIME_RENDER_OUT")?.let { dir ->
+                java.io.File(dir, "navigation-underlay-$left.png").outputStream().use {
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+                }
+            }
+        }
+        layer.setCard(null)
+        canvas.drawColor(paper)
+        layer.draw(canvas)
+        assertEquals(paper, bitmap.getPixel(180, 250))
+    }
+
     @Test fun stripFollowsANarrowCardAndFillsTheWidthOtherwise() {
         val follow = mutableStateOf(true)
         val card = mutableStateOf<Rect?>(null)

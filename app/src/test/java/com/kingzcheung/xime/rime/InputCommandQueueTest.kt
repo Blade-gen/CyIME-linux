@@ -30,6 +30,20 @@ class InputCommandQueueTest {
         } finally { queue.close() }
     }
 
+    @Test fun rapidYouNeverDropsQueuedLetters() = runBlocking {
+        val queue = InputCommandQueue(this, Dispatchers.Default)
+        val typed = StringBuilder()
+        val expected = "you".repeat(1000)
+        try {
+            val jobs = expected.map { char ->
+                queue.submit(kind = "letter") { typed.append(char) }
+            }
+            withTimeout(10_000) { jobs.joinAll() }
+            assertEquals(expected, typed.toString())
+            assertFalse(queue.hasPendingCommands)
+        } finally { queue.close() }
+    }
+
     @Test fun nextKeyWaitsThroughSuspendedCommitAndNestedCleanup() = runBlocking {
         val queue = InputCommandQueue(this, Dispatchers.Default)
         val entered = CompletableDeferred<Unit>()

@@ -286,6 +286,7 @@ class PreeditTabTest {
             asset("pinyin/tone_words.tsv").useLines(Charsets.UTF_8) { com.kingzcheung.xime.rime.PinyinTones.parseWords(it) })
         val style = mutableStateOf(SettingsPreferences.PREEDIT_STYLE_LINE)
         val toneData = mutableStateOf<com.kingzcheung.xime.rime.PinyinTones.Data?>(tones)
+        val nineKey = mutableStateOf(false)
         val state = CandidateBarState.ChineseCandidates(listOf("就是这样", "就是", "就"),
             inputText = "jiushizheyang", preeditText = "jiu shi zhe yang", hasMore = true)
         rule.setContent {
@@ -296,8 +297,9 @@ class PreeditTabTest {
                     CompositionLocalProvider(LocalKeyboardPalette provides palette,
                         LocalKeyboardInputPreferences provides KeyboardInputPreferences(preeditStyle = style.value),
                         LocalPreeditToneData provides toneData.value) {
-                        CandidateBar(state = state,
-                            visuals = CandidateBarVisuals(Color.Transparent, palette.candidateText, Color.Gray, palette.accent, palette.selectedText),
+                        CandidateBar(state = if (nineKey.value) state.copy(preeditText = "jiu shi'zhe yang'") else state,
+                            visuals = CandidateBarVisuals(Color.Transparent, palette.candidateText, Color.Gray, palette.accent,
+                                palette.selectedText, preservePreeditSeparators = nineKey.value),
                             callbacks = CandidateBarCallbacks(onCandidateSelect = {}, onCancelInput = {}, onShowMoreCandidates = {}),
                             onEditPreedit = {}, modifier = Modifier.fillMaxWidth())
                     }
@@ -310,8 +312,29 @@ class PreeditTabTest {
         rule.runOnIdle { style.value = SettingsPreferences.PREEDIT_STYLE_BUBBLE }
         rule.onNodeWithTag("candidate-preedit-text", true).assert(hasShown("jiù'shì'zhè'yàng"))
 
+        rule.runOnIdle { nineKey.value = true }
+        rule.onNodeWithTag("candidate-preedit-text", true).assert(hasShown("jiù shì'zhè yàng'"))
         rule.runOnIdle { toneData.value = null }
+        rule.onNodeWithTag("candidate-preedit-text", true).assert(hasShown("jiu shi'zhe yang'"))
+        rule.runOnIdle { nineKey.value = false }
         rule.onNodeWithTag("candidate-preedit-text", true).assert(hasShown("jiu'shi'zhe'yang"))
+    }
+
+    @Test fun nineKeyBubbleRetainsAutomaticSpacesAndManualApostrophesWithEditingEnabled() {
+        val reading = mutableStateOf("d'")
+        rule.setContent {
+            Column(Modifier.fillMaxWidth().background(Color.White).padding(16.dp)) {
+                com.kingzcheung.xime.ui.keyboard.PreeditLabel(
+                    reading.value, CandidateBarVisuals(Color.White, Color.Black, Color.Gray,
+                        preservePreeditSeparators = true), onEdit = {}, maxLines = 2)
+            }
+        }
+        val label = rule.onNodeWithTag("candidate-preedit-text", true)
+        label.assert(hasShown("d'"))
+        render("preedit-manual-end.png")
+        rule.runOnIdle { reading.value = "ni hao'ma'" }
+        label.assert(hasShown("ni hao'ma'"))
+        render("preedit-manual-mixed.png")
     }
 
     /** 气泡多行时会在 ' 后插零宽空格方便折行（U+200B），比的是去掉它之后的显示串。 */

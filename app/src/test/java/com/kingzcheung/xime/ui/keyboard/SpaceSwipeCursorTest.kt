@@ -22,12 +22,17 @@ import org.robolectric.annotation.Config
 
 /**
  * 长按空格给了语音、开着「键盘面板滑动光标」：不长按直接横滑空格移光标（用户 11-22）；
- * 长按到点开了语音以后横着挪不移光标；关着键盘滑动时空格横滑照旧什么都不做。
+ * 长按到点开了语音以后横着挪不移光标；移动光标关闭时不接横滑。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], application = android.app.Application::class)
 class SpaceSwipeCursorTest {
     @get:Rule val rule = createComposeRule()
+
+    // 每个用例从独立的一次触摸开始。Robolectric 复用进程，上一用例移光标的
+    // 200ms 防误触窗口不能吞掉下一用例的第一下空格。
+    @org.junit.Before @org.junit.After
+    fun resetGuard() = SpaceAfterCursorGuard.resetForTest()
 
     private var moved = 0
     private var spaces = 0
@@ -78,6 +83,45 @@ class SpaceSwipeCursorTest {
         assertEquals(0, moved)
         assertEquals(0, spaces)
         assertEquals(0, voiceStarts)
+    }
+
+    @Test fun singleMoveInsidePhoneSpaceKeyDoesNotWaitForAnotherMotionEvent() {
+        setKey(CursorGestureMode.KEYBOARD)
+        rule.onNodeWithTag("space").performTouchInput {
+            down(center)
+            moveBy(Offset(-38.dp.toPx(), 1.dp.toPx()), 50)
+            up()
+        }
+        rule.runOnIdle {
+            assertTrue(moved < 0)
+            assertEquals(0, spaces)
+            assertEquals(0, voiceStarts)
+        }
+    }
+
+    @Test fun smallDriftStillTapsSpace() {
+        setKey(CursorGestureMode.SPACE)
+        rule.onNodeWithTag("space").performTouchInput {
+            down(center)
+            moveBy(Offset(18.dp.toPx(), 0f), 50)
+            up()
+        }
+        rule.runOnIdle {
+            assertEquals(0, moved)
+            assertEquals(1, spaces)
+        }
+    }
+
+    @Test fun sharedBottomGapCountsTheFirstMotionEvent() {
+        rule.setContent {
+            Box(Modifier.size(320.dp, 48.dp).bottomLiftCursor({ moved += it }) { emptyList() })
+        }
+        rule.onNodeWithTag("bottom-lift-cursor").performTouchInput {
+            down(center)
+            moveBy(Offset(-36.dp.toPx(), 0f), 50)
+            up()
+        }
+        rule.runOnIdle { assertTrue(moved < 0) }
     }
 
     @Test fun `after the hold started voice, sliding sideways does not move the cursor`() {

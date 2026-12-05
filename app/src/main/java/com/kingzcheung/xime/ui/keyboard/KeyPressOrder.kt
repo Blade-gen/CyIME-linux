@@ -1,5 +1,11 @@
 package com.kingzcheung.xime.ui.keyboard
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
 /**
  * 几根手指交叠时，按键按按下的先后生效。
  *
@@ -14,10 +20,48 @@ internal object KeyPressOrder {
     /** 一次还没结算的按下。[settleNow] 让它现在就按点按生效；已经不是点按、或者已经生效过时什么都不做。 */
     class Press internal constructor(private val settleNow: () -> Unit) {
         internal var ended = false
-        internal fun settle() { if (!ended) settleNow() }
+        internal var swipeScope: CoroutineScope? = null
+        internal var invalidated = false
+            private set
+        private var following: MutableList<() -> Unit>? = null
+        private var timeout: Job? = null
+
+        internal fun settle() {
+            if (!ended && !invalidated) settleNow()
+            releaseFollowing()
+        }
+
+        internal fun follow(owner: CoroutineScope, scope: CoroutineScope, tap: () -> Unit) {
+            // 先按的手指一直悬着也不能无限等。超时照原来的顺序，让已经抬手的字母先出。
+            if (following == null) {
+                following = ArrayList(2)
+                timeout = owner.launch {
+                    delay(MAX_ROLLOVER_MS)
+                    // 超时后不让同一根手指继续挡住后面的点按。
+                    pending.remove(this@Press)
+                    releaseFollowing()
+                }
+            }
+            following?.add { if (scope.isActive) tap() }
+        }
+
+        internal fun releaseFollowing(discard: Boolean = false) {
+            val taps = following ?: return
+            following = null
+            timeout?.cancel()
+            timeout = null
+            if (!discard) taps.forEach { it() }
+        }
+
+        internal fun discardRollover() {
+            if (following != null) invalidated = true
+            releaseFollowing(discard = true)
+        }
     }
 
     private val pending = ArrayList<Press>(4)
+    // 只等短暂交叠（两次 60 ms 的事件间隔加一帧），不跟随无障碍长按时长。
+    private const val MAX_ROLLOVER_MS = 150L
     /** 开始了还没结束的按下有几个（出没出过字都算），只给按键落点统计用。 */
     private var held = 0
 
@@ -30,9 +74,28 @@ internal object KeyPressOrder {
 
     /** 这次按下结束了：出队，之后不会再被结算。 */
     fun end(press: Press) {
+        press.releaseFollowing(discard = true)
         if (!press.ended) held--
         press.ended = true
         pending.remove(press)
+    }
+
+    /** 两指交叠，先按的字母刚锁定方向、还可能是点按。只让后按且已抬起的字母等它判定。 */
+    fun deferLetterTap(press: Press, scope: CoroutineScope, tap: () -> Unit): Boolean {
+        if (pending.size != 2 || pending[1] !== press || SpaceCursorShift.ctrlHolder != null) return false
+        val older = pending[0]
+        val owner = older.swipeScope ?: return false
+        if (older.invalidated) return false
+        older.follow(owner, scope, tap)
+        return true
+    }
+
+    fun flushDeferredTaps() {
+        pending.firstOrNull()?.releaseFollowing()
+    }
+
+    fun discardDeferredTaps() {
+        pending.forEach { it.discardRollover() }
     }
 
     /** [press] 要生效了：它自己出队，比它早按下的先结算（按按下的先后）。之后仍要调 [end]。 */

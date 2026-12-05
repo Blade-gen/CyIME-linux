@@ -49,6 +49,8 @@ data class SchemaMeta(
     val languageAssignable: Boolean = false,
     /** [language] 是用户选的，不是方案写的。 */
     val languageChosen: Boolean = false,
+    /** 仅 CyIME 生成的方案可以按「原方案 × 自建布局」处理，不能靠用户文件名猜。 */
+    val generatedLayout: Boolean = false,
 ) {
     fun toSchemaInfo() = SchemaInfo(schemaId, name, version, author, description,
         isDownloaded = true, language = language, scheme = scheme)
@@ -657,7 +659,8 @@ object SchemaManager {
         val schemaFile = File(getRimeDir(context), "$schemaId.schema.yaml")
         if (!schemaFile.exists()) return null
         return try {
-            val content = schemaFile.readText()
+            val source = DoublePinyinSchemes.importedLayoutBase(schemaId)
+            val content = if (source != null) File(schemaFile.parentFile, "$source.schema.yaml").readText() else schemaFile.readText()
             // matches "  dictionary: wubi86" or "translator/dictionary: wubi86" or inline {dictionary:wubi86}
             val regex = Regex("""dictionary\s*:\s*['\"]?(\w[\w-]*)['\"]?""")
             regex.find(content)?.groupValues?.getOrNull(1)
@@ -747,6 +750,8 @@ object SchemaManager {
                 language = declared ?: builtinLanguage,
                 scheme = entry.inputScheme?.let(InputScheme::fromId) ?: InputProfiles.builtin(entry.schemaId).scheme,
                 languageAssignable = declared == null && builtinLanguage == InputLanguage.UNSPECIFIED,
+                generatedLayout = text.lineSequence().first() == DoublePinyinScheme.GENERATED_MARK + entry.schemaId &&
+                    DoublePinyinScheme.splitLayoutVariant(entry.schemaId) != null,
             )
         } catch (e: Exception) {
             try { Log.w(TAG, "Failed to parse schema file: ${file.name}, error=${e.message}, skip", e) } catch (_: Exception) {}
@@ -761,7 +766,7 @@ object SchemaManager {
     internal fun extractSchemaBlock(yamlText: String): String? = topLevelSection(yamlText, "schema")
 
     /** Isolate metadata without parsing unrelated Rime sections, preserving flow values and indentless lists. */
-    private fun topLevelSection(text: String, key: String): String? {
+    internal fun topLevelSection(text: String, key: String): String? {
         val lines = text.lines()
         val firstKey = lines.firstOrNull {
             val t = it.trim()

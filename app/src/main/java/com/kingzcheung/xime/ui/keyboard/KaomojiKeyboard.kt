@@ -36,11 +36,8 @@ import kotlin.math.ceil
 internal fun KaomojiKeyboard(onSelect: (String) -> Unit, modifier: Modifier = Modifier,
     textColor: Color = MaterialTheme.colorScheme.onSurface,
     accentColor: Color = MaterialTheme.colorScheme.primary,
-    leadingTabs: @Composable RowScope.() -> Unit = {},
     onCategoryFeedback: (() -> Unit)? = null,
-    onDeleteFace: ((String?) -> String?)? = null,
     picked: ArrayDeque<String> = remember { ArrayDeque() },
-    onDeletePress: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var recent by remember { mutableStateOf(RecentUsageStore.get(context, RecentUsageStore.KEY_RECENT_KAOMOJI)) }
@@ -78,32 +75,7 @@ internal fun KaomojiKeyboard(onSelect: (String) -> Unit, modifier: Modifier = Mo
         onSelect(face)
     }
     Column(modifier.fillMaxSize()) {
-        ExpressionPanelBar(textColor, { picked.clear(); onSelect("delete") }, leadingTabs,
-            onDeleteFace = onDeleteFace?.let { delete -> {
-                val last = picked.lastOrNull()
-                val removed = delete(last)
-                if (last != null && removed == last) picked.removeLast() else picked.clear()
-            } }, onDeletePress = onDeletePress) {
-            LazyRow(Modifier.weight(1f).wheelPages(pager).testTag("kaomoji-categories"), state = tabs,
-                horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                item {
-                    ExpressionTab("我的", pager.currentPage == personalPage, textColor, accentColor, Modifier.testTag("kaomoji-personal")) {
-                        onCategoryFeedback?.invoke(); scope.launch { pager.animateScrollToPage(personalPage) }
-                    }
-                }
-                item {
-                    ExpressionTab("最近", pager.currentPage == recentPage, textColor, accentColor, Modifier.testTag("kaomoji-recent")) {
-                        onCategoryFeedback?.invoke(); scope.launch { pager.animateScrollToPage(recentPage) }
-                    }
-                }
-                itemsIndexed(categories) { index, item ->
-                    ExpressionTab(item.name, pager.currentPage == index + firstCategory, textColor, accentColor, Modifier.testTag("kaomoji-category:$index")) {
-                        onCategoryFeedback?.invoke(); scope.launch { pager.animateScrollToPage(index + firstCategory) }
-                    }
-                }
-            }
-        }
-        HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth().testTag("kaomoji-pages")) { page ->
+        HorizontalPager(pager, Modifier.weight(3f).fillMaxWidth().testTag("kaomoji-pages")) { page ->
         if (page == personalPage) {
             PersonalKaomojiPage(textColor, accentColor, pick, onCategoryFeedback) {
                 recent = RecentUsageStore.get(context, RecentUsageStore.KEY_RECENT_KAOMOJI)
@@ -140,6 +112,26 @@ internal fun KaomojiKeyboard(onSelect: (String) -> Unit, modifier: Modifier = Mo
             }
             }
         }
+        }
+        ExpressionPanelBar(textColor, Modifier.weight(1f)) {
+            LazyRow(Modifier.weight(1f).wheelPages(pager).testTag("kaomoji-categories"), state = tabs,
+                horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                item {
+                    ExpressionTab("我的", pager.currentPage == personalPage, textColor, accentColor, Modifier.testTag("kaomoji-personal")) {
+                        onCategoryFeedback?.invoke(); scope.launch { pager.animateScrollToPage(personalPage) }
+                    }
+                }
+                item {
+                    ExpressionTab("最近", pager.currentPage == recentPage, textColor, accentColor, Modifier.testTag("kaomoji-recent")) {
+                        onCategoryFeedback?.invoke(); scope.launch { pager.animateScrollToPage(recentPage) }
+                    }
+                }
+                itemsIndexed(categories) { index, item ->
+                    ExpressionTab(item.name, pager.currentPage == index + firstCategory, textColor, accentColor, Modifier.testTag("kaomoji-category:$index")) {
+                        onCategoryFeedback?.invoke(); scope.launch { pager.animateScrollToPage(index + firstCategory) }
+                    }
+                }
+            }
         }
     }
 }

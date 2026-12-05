@@ -64,6 +64,9 @@ GAP_GROUPS = [("100 毫秒以内", 0, 4), ("100–150 毫秒", 4, 6), ("150–20
               ("300–600 毫秒", 12, 24), ("更久，或键盘出来后的第一下", 24, 25)]
 DROP_REASONS = {
     "key_not_ready": "按键时键盘还没准备好", "key_pending_commit": "上一次上屏还没被输入框接受",
+    "queued_key_expired": "按键排队后原输入会话已失效",
+    "queued_key_not_ready": "按键出队复查时输入许可已失效",
+    "queued_key_pending_commit": "按键出队时上一次上屏还没被输入框接受",
     "touch_not_ready": "触摸时键盘还没准备好", "touch_before_ready": "键盘刚出来那一下之前的触摸",
     "t9_no_ticket": "九键按键时键盘还没准备好", "glide_pending_commit": "滑行时上一次上屏还没被接受",
     "glide_word_pending_commit": "滑行出词时上一次上屏还没被接受",

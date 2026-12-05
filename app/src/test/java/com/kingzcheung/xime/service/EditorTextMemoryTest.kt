@@ -26,6 +26,36 @@ class EditorTextMemoryTest {
         assertEquals("hello", memory.textBefore(25))
     }
 
+    @Test fun `delayed read cannot replace the text acknowledged by the next selection`() {
+        for (old in listOf("", "明天")) {
+            val memory = EditorTextMemory().apply { started(2, 2, enabled = true) }
+            memory.learn("明天", 64)
+            memory.committed("开会", 1, accepted = true)
+            memory.learn(old, 64)
+            assertNull(memory.textBefore(25))
+            memory.selectionReported(4, 4, -1, -1)
+            assertEquals("明天开会", memory.textBefore(25))
+            memory.selectionReported(2, 2, -1, -1)
+            assertNull(memory.textBefore(25))
+        }
+    }
+
+    @Test fun `a full stale window cannot hide the last commit`() {
+        val old = "甲".repeat(64)
+        for (readFirst in listOf(true, false)) {
+            val memory = EditorTextMemory().apply { started(64, 64, enabled = true) }
+            if (readFirst) memory.learn(old, 64)
+            memory.committed("开会", 1, accepted = true)
+            memory.learn(old, 64)
+            assertNull(memory.textBefore(25))
+            memory.selectionReported(66, 66, -1, -1)
+            if (!readFirst) assertNull(memory.textBefore(25))
+            else assertEquals("甲".repeat(23) + "开会", memory.textBefore(25))
+            memory.learn("甲".repeat(62) + "开会", 64)
+            assertEquals("甲".repeat(23) + "开会", memory.textBefore(25))
+        }
+    }
+
     @Test fun `a read without a known caret is not kept`() {
         val memory = EditorTextMemory().apply { started(0, 3, enabled = true) }
         memory.learn("abc", 64)

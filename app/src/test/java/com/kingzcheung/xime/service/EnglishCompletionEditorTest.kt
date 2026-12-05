@@ -3,6 +3,7 @@ package com.kingzcheung.xime.service
 import android.app.Application
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnectionWrapper
+import android.view.inputmethod.SurroundingText
 import android.widget.EditText
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.*
@@ -15,6 +16,87 @@ import org.robolectric.annotation.Config
 @Config(sdk = [30, 34], application = Application::class)
 class EnglishCompletionEditorTest {
     private val editor = EditText(ApplicationProvider.getApplicationContext())
+
+    /** This editor publishes selection changes only when the outermost batch ends. */
+    private open inner class DeferredSelection : InputConnectionWrapper(editor.onCreateInputConnection(EditorInfo()), false) {
+        private var depth = 0
+        private var pending: Pair<Int, Int>? = null
+
+        override fun beginBatchEdit(): Boolean {
+            depth++
+            return super.beginBatchEdit()
+        }
+
+        override fun setSelection(start: Int, end: Int): Boolean {
+            if (depth == 0) return super.setSelection(start, end)
+            pending = start to end
+            return true
+        }
+
+        override fun endBatchEdit(): Boolean {
+            if (--depth == 0) {
+                pending?.let { (start, end) -> super.setSelection(start, end) }
+                pending = null
+            }
+            return super.endBatchEdit()
+        }
+    }
+
+    @Test fun capitalizedPickReplacesOnlyTheLastPrefixWhenSelectionIsDeferred() {
+        val before = "前面有 android，后面是 "
+        val state = CandidateState(pendingEnglishText = "and", associationCandidates = listOf("and", "Android", "AndroidStudio"))
+        val host = TrackedInputConnection(DeferredSelection())
+        for ((index, suffix) in listOf(2 to "", 3 to " ")) {
+            editor.setText("${before}and后")
+            editor.setSelection(before.length + 3)
+            val accepted = commitAssociationSelection(state, index, { error("must replace") }, host::commitEnglishCompletion, suffix)
+            val expected = before + state.associationCandidates[index - 1] + suffix
+            assertEquals("${expected}后", editor.text.toString())
+            assertTrue(accepted)
+            assertEquals(expected.length, editor.selectionStart)
+            assertEquals(expected.length, editor.selectionEnd)
+            host.commitText("x", 1)
+            assertEquals("${expected}x后", editor.text.toString())
+        }
+    }
+
+    @Test @Config(sdk = [34])
+    fun emptySurroundingWindowDoesNotHideSelectionReportedByExtractedText() {
+        editor.setText("前and后")
+        editor.setSelection(4)
+        val host = object : DeferredSelection() {
+            override fun getSelectedText(flags: Int): CharSequence? = null
+            override fun getSurroundingText(beforeLength: Int, afterLength: Int, flags: Int): SurroundingText? =
+                if (beforeLength == 0 && afterLength == 0) SurroundingText("", 0, 0, 4)
+                else super.getSurroundingText(beforeLength, afterLength, flags)
+        }
+        assertTrue(host.commitEnglishCompletion("and", "Android"))
+        assertEquals("前Android后", editor.text.toString())
+    }
+
+    @Test fun anotherOccurrenceSelectedAtBatchEndIsNotOurPrefix() {
+        editor.setText("and and")
+        editor.setSelection(7)
+        val host = object : DeferredSelection() {
+            override fun endBatchEdit() = super.endBatchEdit().also { editor.setSelection(0, 3) }
+        }
+        assertFalse(host.commitEnglishCompletion("and", "Android"))
+        assertEquals("and and", editor.text.toString())
+        assertEquals(0, editor.selectionStart)
+        assertEquals(3, editor.selectionEnd)
+    }
+
+    @Test fun rejectedWriteAfterDeferredSelectionRestoresCaret() {
+        editor.setText("前and后")
+        editor.setSelection(4)
+        val host = object : DeferredSelection() {
+            override fun commitText(text: CharSequence?, newCursorPosition: Int) = false
+        }
+        assertFalse(host.commitEnglishCompletion("and", "Android"))
+        assertEquals("前and后", editor.text.toString())
+        assertEquals(4, editor.selectionStart)
+        assertEquals(4, editor.selectionEnd)
+    }
 
     @Test fun completionWorksWhenEditorReportsSuccessWithoutDeletingThePrefix() {
         val host = object : InputConnectionWrapper(editor.onCreateInputConnection(EditorInfo()), false) {

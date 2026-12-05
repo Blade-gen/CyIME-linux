@@ -1,6 +1,60 @@
 package com.kingzcheung.xime.rime
 
+import com.kingzcheung.xime.settings.InputProfile
+import com.kingzcheung.xime.settings.InputScheme
+import com.kingzcheung.xime.settings.LayoutKind
 import com.kingzcheung.xime.util.PreeditMergeHelper
+
+/** 全部拂出的字母已有精确键值。双拼首选的读音可能把 school 展开成 sao huo ol。
+ * 点按数字、选音分隔和已选汉字仍走原来的读音及分段合并。 */
+internal fun InputProfile.hasExactT9Letters(input: String, preedit: String): Boolean =
+    layout.kind == LayoutKind.T9 && scheme == InputScheme.DOUBLE_PINYIN &&
+        input.isNotEmpty() && input.all { it in 'a'..'z' || it in 'A'..'Z' } &&
+        preedit.none { it.code > 0x7f }
+
+/**
+ * 引擎把两种分隔都画成空格；左选拼音时又会在原始编码里补撇号。
+ * 只按当前九键缓冲记录的分词位置画撇号，不把显示用的空格写回引擎。
+ */
+internal fun t9MarkedPreedit(
+    input: String, reading: String, separators: IntArray?, doublePinyin: Boolean,
+    initialBeforeSplit: Char? = null,
+): String {
+    if (separators == null || separators.isEmpty()) return reading
+    val keyCount = input.count { it != '\'' && it != ' ' }
+    val shown = reading.trimEnd(' ', '\'').ifEmpty { input.trimEnd('\'') }
+    // 3 → 的(d)，按分词后引擎首选可能变成额(e)。保留按分词时看到的那一个字母。
+    if (keyCount == 1 && separators.singleOrNull() == 1 && initialBeforeSplit != null &&
+        t9KeyOf(initialBeforeSplit) == input.firstOrNull()) return "$initialBeforeSplit'"
+    var boundary = 0
+    var keys = 0
+    val result = StringBuilder(shown.length + separators.size)
+    for (syllable in shown.split(' ', '\'')) {
+        if (syllable.isEmpty()) continue
+        if (result.isNotEmpty() && result.last() != '\'') result.append(' ')
+        if (doublePinyin) {
+            // 双拼的全拼回显长度与键数不同。一个完整音节两个键，分词前的半个音节只占一个。
+            result.append(syllable)
+            keys = minOf(keys + 2, separators.getOrNull(boundary) ?: keyCount)
+            if (separators.getOrNull(boundary) == keys) {
+                result.append('\'')
+                boundary++
+            }
+        } else {
+            for (c in syllable) {
+                result.append(c)
+                if (isPreeditLetter(c)) keys++
+                if (keys < keyCount && separators.getOrNull(boundary) == keys) {
+                    result.append('\'')
+                    boundary++
+                }
+            }
+        }
+    }
+    // 首选可能展开了简拼或省略了末尾的空格。末尾按下的分词键始终在末尾。
+    if (separators.last() == keyCount && result.lastOrNull() != '\'') result.append('\'')
+    return result.toString()
+}
 
 /** T9 模式下 UI 展示状态：包含展示文本、候选列表和 composing 标志 */
 data class T9DisplayState(

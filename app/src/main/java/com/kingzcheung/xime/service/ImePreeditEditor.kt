@@ -42,14 +42,14 @@ internal class ImePreeditEditor(private val service: XimeInputMethodService) {
             val prefix = if (t9) service.t9PartialSegments.joinToString("") { it.text }
                 else snapshot.getOrNull(3).orEmpty()
             val shownReading = snapshot.getOrNull(4).orEmpty().removePrefix(prefix).trim()
-            val display = PinyinEditDisplay(normalized, if (t9) t9EditReading(state.currentSchemaId, input, shownReading) else shownReading, t9, isMerged14 = com.kingzcheung.xime.settings.InputProfiles.describe(state.currentSchemaId).layout == com.kingzcheung.xime.settings.InputLayout.MERGED14, groups = com.kingzcheung.xime.settings.CustomKeyboardLayouts.forSchema(state.currentSchemaId)?.rows?.flatten() ?: if (com.kingzcheung.xime.settings.InputProfiles.describe(state.currentSchemaId).layout == com.kingzcheung.xime.settings.InputLayout.MERGED14) com.kingzcheung.xime.rime.merged14Groups else emptyList())
+            val display = PinyinEditDisplay(normalized, if (t9) t9EditReading(state.currentSchemaId, input, shownReading) else shownReading, t9, includeAutomaticBoundaries = !t9, isMerged14 = com.kingzcheung.xime.settings.InputProfiles.describe(state.currentSchemaId).layout == com.kingzcheung.xime.settings.InputLayout.MERGED14, groups = com.kingzcheung.xime.settings.CustomKeyboardLayouts.forSchema(state.currentSchemaId)?.rows?.flatten() ?: if (com.kingzcheung.xime.settings.InputProfiles.describe(state.currentSchemaId).layout == com.kingzcheung.xime.settings.InputLayout.MERGED14) com.kingzcheung.xime.rime.merged14Groups else emptyList())
             val text = display.text
             // Keep the visible separators in the editor buffer. Merely opening/moving
             // does not rewrite Rime or lock a nine-key translation; a real edit does.
             val session = if (input.isEmpty() || text.isEmpty() || unsupportedCode) null
             else PinyinEditSession(state.inputSessionId, state.currentSchemaId, input,
                 if (t9) "" else input.take(confirmed), prefix, text,
-                if (t9) com.kingzcheung.xime.rime.offsetAfterCodeKeys(text, com.kingzcheung.xime.rime.codeKeysBefore(input, snapshot.getOrNull(1)?.toIntOrNull() ?: input.length)) else display.displayOffset(((snapshot.getOrNull(1)?.toIntOrNull() ?: input.length) - confirmed).coerceIn(0, normalized.length)), t9, if (t9) engine.t9GetRemainingDigits() else "", service.uiState.value.t9RightCandidateSelectedCount)
+                if (t9) com.kingzcheung.xime.rime.mapCodeOffset(input, text, snapshot.getOrNull(1)?.toIntOrNull() ?: input.length) else display.displayOffset(((snapshot.getOrNull(1)?.toIntOrNull() ?: input.length) - confirmed).coerceIn(0, normalized.length)), t9, if (t9) engine.t9GetRemainingDigits() else "", service.uiState.value.t9RightCandidateSelectedCount)
             withContext(Dispatchers.Main) {
                 if (service.uiState.value.inputSessionId == state.inputSessionId &&
                     service.uiState.value.currentSchemaId == state.currentSchemaId) {
@@ -93,15 +93,9 @@ internal class ImePreeditEditor(private val service: XimeInputMethodService) {
                 (key?.length == 1 && key[0] in '2'..'9' || key == "delete" && text.take(caret).any { it != '\'' })
             if (letters == null || replacement != null || selection != null) multiTap.reset()
             if (t9Key) {
-                val keys = text.filter { it != '\'' }.map(::t9Digit).joinToString("")
-                val before = text.take(caret).count { it != '\'' }
-                if (key == "delete") {
-                    text = keys.removeRange(before - 1, before)
-                    caret = before - 1
-                } else {
-                    text = keys.take(before) + key + keys.drop(before)
-                    caret = before + 1
-                }
+                val edited = com.kingzcheung.xime.rime.editT9Keys(text, caret, key)
+                text = edited.first
+                caret = edited.second
             } else if (letters != null && replacement == null && selection == null) {
                 val edited = multiTap.press(text, caret, letters, eventTime)
                 keys = keys?.let { it.take(edited.second - 1) + edited.first[edited.second - 1] + it.drop(caret) }
@@ -196,7 +190,7 @@ internal class ImePreeditEditor(private val service: XimeInputMethodService) {
             if (t9Key) {
                 // Show the engine's reading of the plain keys, caret right after the new key.
                 val display = PinyinEditDisplay(text, t9EditReading(session.schemaId, text,
-                    result.preeditText.removePrefix(session.protectedText).trim()), true)
+                    result.preeditText.removePrefix(session.protectedText).trim()), true, includeAutomaticBoundaries = false)
                 caret = display.displayOffset(caret)
                 text = display.text
             }
@@ -241,16 +235,25 @@ internal class ImePreeditEditor(private val service: XimeInputMethodService) {
             com.kingzcheung.xime.settings.DoublePinyinSchemes.find(session.schemaId), caret, direction)
     }
 
-    private fun t9Digit(c: Char): Char = com.kingzcheung.xime.rime.t9KeyOf(c)
-
     /**
      * 编辑条里九键编码的显示：九键全拼就是引擎的读音（一个字母一个键）；九键双拼的读音是全拼、一个字两个键，
      * 换成双拼键字母（#615），换不出来时显示按过的数字，保证一个字符对一个键。读音里有已选的汉字时原样。
      */
     private fun t9EditReading(schemaId: String, keys: String, reading: String): String {
-        if (!com.kingzcheung.xime.settings.DoublePinyinSchemes.isT9(schemaId)) return reading
+        if (!com.kingzcheung.xime.settings.DoublePinyinSchemes.isT9(schemaId)) return reading.replace(" ", "")
         com.kingzcheung.xime.rime.t9DoublePinyinKeys(keys, reading,
-            com.kingzcheung.xime.settings.DoublePinyinSchemes.find(schemaId))?.let { return it }
+            com.kingzcheung.xime.settings.DoublePinyinSchemes.find(schemaId))?.let { codes ->
+            // 双拼键串按音节还原了分界，仅把手动分词带入编辑缓冲。
+            val breaks = reading.filter { it == ' ' || it == '\'' }
+            return buildString {
+                var index = 0
+                for (c in codes) {
+                    if (c != '\'') append(c)
+                    else if (breaks.getOrNull(index++) == '\'') append(c)
+                }
+                if (reading.endsWith('\'')) append('\'')
+            }
+        }
         val digits = keys.filter { it != '\'' && !it.isWhitespace() }
         return if (digits.isNotEmpty() && digits.all { it in '2'..'9' } && reading.all { it.code < 128 }) digits else reading
     }

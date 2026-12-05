@@ -861,6 +861,7 @@ private fun CandidateRailSymbolKey(
         BoxWithConstraints(contentAlignment = Alignment.Center) {
             val meaning = if (approximate) Modifier.semantics { contentDescription = "相近读音 $text" } else Modifier
             val railWidth = maxWidth
+            val railHeight = maxHeight
             if (isSelected) {
                 Box(
                     modifier = meaning
@@ -869,12 +870,12 @@ private fun CandidateRailSymbolKey(
                         .padding(horizontal = 3.dp, vertical = 1.dp)
                 ) {
                     FittedRailText(text, pillColor, 13.sp, FontWeight.Medium, approximate,
-                        if (isPinyin) railWidth - 12.dp else null, fitTo = fitTo)
+                        if (isPinyin) railWidth - 12.dp else null, fitTo = fitTo, slotHeight = railHeight)
                 }
             } else {
                 FittedRailText(text, if (approximate) approximateRailColor(textColor) else textColor,
                     if (isPinyin) 13.sp else 16.sp, FontWeight.Normal, approximate,
-                    if (isPinyin) railWidth - 12.dp else null, meaning, fitTo = fitTo)
+                    if (isPinyin) railWidth - 12.dp else null, meaning, fitTo = fitTo, slotHeight = railHeight)
             }
         }
     }

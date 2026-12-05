@@ -1,5 +1,6 @@
 // 中英混输: see mixed_input.h.
 #include "mixed_input.h"
+#include "exact_letter_mask.h"
 
 #include <algorithm>
 #include <array>
@@ -304,6 +305,14 @@ struct KeyMap {
       letters[static_cast<unsigned char>(g.first)] = std::string(g.second.begin(), g.second.end());
       merged = true;
     }
+    std::string pairs;
+    if (merged && config->GetString(exact_letter::kAliases, &pairs)) {
+      for (size_t i = 0; i + 1 < pairs.size(); i += 2) {
+        const auto code = static_cast<unsigned char>(pairs[i + 1]);
+        if (code < letters.size() && letters[code].empty() && pairs[i] >= 'a' && pairs[i] <= 'z')
+          letters[code] = std::string(1, pairs[i]);
+      }
+    }
   }
 };
 
@@ -380,12 +389,19 @@ class MixedTranslator : public Translator {
       pieces_.clear();
       MenuFirsts().erase(engine_);
     });
+    // Cancelling a composition and moving the caret changes the reading of the same keys
+    // without a commit. Discard previously ranked prefixes when the next composition starts.
+    if (engine_->schema()->config()->IsMap("full_pinyin"))
+      left_context_ = context->property_update_notifier().connect([this](Context*, const std::string& name) {
+        if (name == "cyime_left_context") MenuFirsts().erase(engine_);
+      });
   }
   ~MixedTranslator() override {
     Produced().erase(engine_);
     MenuFirsts().erase(engine_);
     option_.disconnect();
     commit_.disconnect();
+    left_context_.disconnect();
   }
 
   an<Translation> Query(const std::string& input, const Segment& segment) override {
@@ -396,15 +412,21 @@ class MixedTranslator : public Translator {
   }
 
  private:
-  an<MixedCandidate> Make(const std::string& input, const Segment& segment) {
+  an<MixedCandidate> Make(const std::string& raw, const Segment& segment) {
     if (!engine_->context()->get_option(kOption) || !pinyin_) return nullptr;
     if (!segment.HasTag("abc")) return nullptr;
-    const size_t n = input.size();
+    const size_t n = raw.size();
     if (n < 3 || n > kMaxInput) return nullptr;
+    for (char c : raw) if (!IsLetter(c) && c != '\'') return nullptr;
+    // Keep the spelling used for word search and cached Chinese pieces in
+    // step with the main translation. Identical taps and swipes have different readings.
+    const auto exact = keys_.merged ? exact_letter::Segment(
+        engine_->context()->get_property(exact_letter::kProperty), engine_->context()->input(),
+        segment.start, raw) : std::string();
+    const auto& input = exact.empty() ? raw : exact;
     const bool separated = input.find('\'') != std::string::npos;
     if (separated && (keys_.merged || input.front() == '\'' || input.back() == '\'' ||
                       input.find("''") != std::string::npos)) return nullptr;
-    for (char c : input) if (!IsLetter(c) && c != '\'') return nullptr;
     auto* dict = pinyin_->dict();
     if (!dict || !dict->loaded() || !dict->prism()) return nullptr;
     Lexicon::Get().EnsureLoaded();
@@ -838,7 +860,7 @@ class MixedTranslator : public Translator {
   bool model_checked_ = false;
   unsigned model_generation_ = 0;
   std::unordered_map<std::string, std::vector<std::pair<std::string, bool>>> pieces_;
-  connection option_, commit_;
+  connection option_, commit_, left_context_;
 };
 
 // ---- The order ----
@@ -968,7 +990,9 @@ class MixedOrder : public Filter {
     if (readings.empty()) return;
     auto& firsts = MenuFirsts()[engine_];
     if (firsts.size() >= 256) firsts.clear();
-    firsts[input.substr(segment.start, segment.end - segment.start)] = std::move(readings);
+    const auto exact = keys_merged_ ? engine_->context()->get_property(exact_letter::kProperty) : std::string();
+    firsts[std::string(exact_letter::Lookup(exact, input).substr(segment.start, segment.end - segment.start))] =
+        std::move(readings);
   }
 
   static an<Translation> Rejoin(const std::vector<an<Candidate>>& head, an<Translation> rest) {

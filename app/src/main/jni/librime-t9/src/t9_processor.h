@@ -108,6 +108,17 @@ public:
     // 获取 partial commit 后剩余的数字串
     std::string GetRemainingDigits() const;
 
+    // 只读回显。左栏选音也会给 Rime 插入撇号，不能拿引擎串里的撇号代替分词按键。
+    // 右选上屏的前缀已不在编码里，左选的音节仍在编码里。
+    std::vector<int> ManualSeparatorPositions() const {
+        if (!input_buffer_.has_separator()) return {};
+        const int committed = input_buffer_.consumed_count - input_buffer_.selections_digit_length();
+        std::vector<int> positions;
+        for (int pos : input_buffer_.separator_positions)
+            if (pos > committed) positions.push_back(pos - committed);
+        return positions;
+    }
+
     // 获取首音节候选列表（P3 方案 A：替代 Kotlin T9PinyinMap.firstSyllableOptions）
     // 委托给 T9PinyinMap::Instance().FirstSyllableOptions()
     // out 每项格式 "pinyin|digitLength"，供 JNI 序列化传输

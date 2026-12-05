@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.*
 import com.kingzcheung.xime.camera.CameraPreviewSession
@@ -59,7 +60,6 @@ internal fun OcrCameraPanel(
     onClose: () -> Unit, onConfirmed: (String) -> Unit, modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val onResult by rememberUpdatedState(onConfirmed)
     var confirmed by remember { mutableStateOf(false) }
@@ -107,22 +107,85 @@ internal fun OcrCameraPanel(
         finally { loadingImage = false }
     }
     val frameSize = remember { AtomicReference(IntSize.Zero) }
-    val previewView = remember { PreviewView(context).apply {
-        implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-        scaleType = PreviewView.ScaleType.FILL_CENTER
-    } }
     LaunchedEffect(active) {
         permission = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
     }
     // 轻量版不带拍照识别模型和引擎（OpenCV）：缺哪个先给下载提示，下载完再开相机。null = 还在检查。
     var modelReady by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(active) { modelReady = withContext(Dispatchers.IO) { OcrModelFiles.available(context) && OcrEngine.available(context) } }
+    val bindCamera: DisposableEffectScope.(PreviewView, LifecycleOwner) -> DisposableEffectResult = { previewView, owner ->
+        val alive = AtomicBoolean(true)
+        val busy = AtomicBoolean(false)
+        val main = ContextCompat.getMainExecutor(context)
+        val client = OcrRecognitionClient(context.applicationContext)
+        val stablePreview = OcrPreviewStability()
+        var lastFrame = 0L
+        var completedCapture = captureRequest.get()
+        var job: Job? = null
+        val camera = CameraPreviewSession(context, owner, previewView, Size(1920, 1080), onFrame = { frame ->
+                val now = SystemClock.elapsedRealtime()
+                val requestId = captureRequest.get()
+                val finalFrame = requestId > completedCapture
+                if (alive.get() && (finalFrame || now - lastFrame >= 700) && busy.compareAndSet(false, true)) {
+                    lastFrame = now
+                    val table = tableRequest.get()
+                    if (table != null && !finalFrame) {
+                        // A table is read once, on the shutter: a live preview would re-read every cell each 0.7 s.
+                        main.execute { if (alive.get()) ready = true }
+                        busy.set(false)
+                    } else try {
+                        val bitmap = cropCameraStrip(frame, frameSize.get(), frameRequest.get())
+                        val quality = OcrFrameQuality.assess(bitmap)
+                        main.execute {
+                            if (!alive.get()) { bitmap.recycle(); busy.set(false) }
+                            else {
+                                ready = true
+                                if (quality != OcrFrameQuality.Verdict.READY) {
+                                    stablePreview.update(""); liveText = ""
+                                    message = if (quality == OcrFrameQuality.Verdict.DARK) "光线不足，请对准有光的文字" else "将文字对准中间框"
+                                    if (finalFrame) { completedCapture = requestId; capturing = false }
+                                    bitmap.recycle(); busy.set(false)
+                                    return@execute
+                                }
+                                job = scope.launch {
+                                    try {
+                                        val result = client.recognize(bitmap, table)
+                                        if (alive.get()) {
+                                            if (finalFrame) {
+                                                completedCapture = requestId
+                                                capturing = false
+                                                if (result.isNotBlank() && latestActive && !confirmed) {
+                                                    confirmed = true
+                                                    onResult(result.trim())
+                                                } else message = "框内未识别到文字，请对准后重拍"
+                                            } else if (requestId == captureRequest.get()) {
+                                                liveText = stablePreview.update(result)
+                                                message = if (result.isBlank()) "框内未识别到清晰文字" else "将文字对准中间框"
+                                            }
+                                        }
+                                    } catch (_: TimeoutCancellationException) {
+                                        if (alive.get()) { liveText = ""; stablePreview.update(""); capturing = false; message = "识别超时，请重拍"; completedCapture = requestId }
+                                    } catch (e: CancellationException) { throw e }
+                                    catch (_: Exception) {
+                                        if (alive.get()) { liveText = ""; stablePreview.update(""); capturing = false; message = "识别失败，请重拍"; completedCapture = requestId }
+                                    } finally { bitmap.recycle(); busy.set(false) }
+                                }
+                            }
+                        }
+                    } catch (_: Exception) { busy.set(false) }
+                }
+        }, onError = { ready = false; capturing = false; message = "相机无法启动，请关闭后重试" })
+        onDispose {
+            alive.set(false); ready = false; capturing = false; liveText = ""
+            camera.close(); job?.cancel(); client.close()
+        }
+    }
     Box(modifier.fillMaxSize().background(background).testTag("ocr-camera-panel")) {
         Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { viewSize = it; frameSize.set(it) }) {
+            OcrCameraPreview(modelReady, active, permission, galleryUri != null, bindCamera)
             if (modelReady == false) OcrModelDownloadPrompt(textColor, accent, Modifier.align(Alignment.Center)) { modelReady = true }
-            else if (galleryUri != null || (permission && active)) {
-                if (galleryUri == null) AndroidView({ previewView }, Modifier.fillMaxSize())
-                else {
+            else if (modelReady == true && (galleryUri != null || (permission && active))) {
+                if (galleryUri != null) {
                     val image = galleryImage
                     val pixels = remember(image) { image?.asImageBitmap() }
                     Canvas(Modifier.fillMaxSize().testTag("ocr-gallery-image")
@@ -186,7 +249,7 @@ internal fun OcrCameraPanel(
                 }, enabled = !capturing, modifier = Modifier.align(Alignment.TopEnd).testTag("ocr-return-camera")) {
                     Icon(Icons.Default.CameraAlt, "返回拍照", tint = Color.White)
                 }
-            } else Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+            } else if (modelReady == true && active) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("允许相机后，在键盘内拍照识字", color = textColor)
                 TextButton(onClick = { DocumentOcrActivity.requestCamera(context) }) { Text("允许相机", color = accent) }
             }
@@ -232,7 +295,7 @@ internal fun OcrCameraPanel(
                         finally { strip?.recycle(); client.close(); capturing = false }
                     }
                 } else capturing = false
-            }, enabled = !capturing && !confirmed && active && viewSize.width > 0 && viewSize.height > 0 &&
+            }, enabled = modelReady == true && !capturing && !confirmed && active && viewSize.width > 0 && viewSize.height > 0 &&
                 (if (galleryUri == null) permission && ready else galleryImage != null && !loadingImage),
                 colors = ButtonDefaults.filledTonalButtonColors(containerColor = accent.copy(alpha = .9f), contentColor = background),
                 modifier = Modifier.testTag("ocr-capture")) {
@@ -244,73 +307,26 @@ internal fun OcrCameraPanel(
                 modifier = Modifier.testTag("ocr-gallery")) { Text("相册") }
         }
     }
-    if (galleryUri == null && permission && active && viewSize.width > 0 && viewSize.height > 0) {
-        DisposableEffect(owner, previewView, viewSize) {
-            val alive = AtomicBoolean(true)
-            val busy = AtomicBoolean(false)
-            val main = ContextCompat.getMainExecutor(context)
-            val client = OcrRecognitionClient(context.applicationContext)
-            val stablePreview = OcrPreviewStability()
-            var lastFrame = 0L
-            var completedCapture = captureRequest.get()
-            var job: Job? = null
-            val camera = CameraPreviewSession(context, owner, previewView, Size(1920, 1080), onFrame = { frame ->
-                    val now = SystemClock.elapsedRealtime()
-                    val requestId = captureRequest.get()
-                    val finalFrame = requestId > completedCapture
-                    if (alive.get() && (finalFrame || now - lastFrame >= 700) && busy.compareAndSet(false, true)) {
-                        lastFrame = now
-                        val table = tableRequest.get()
-                        if (table != null && !finalFrame) {
-                            // A table is read once, on the shutter: a live preview would re-read every cell each 0.7 s.
-                            main.execute { if (alive.get()) ready = true }
-                            busy.set(false)
-                        } else try {
-                            val bitmap = cropCameraStrip(frame, frameSize.get(), frameRequest.get())
-                            val quality = OcrFrameQuality.assess(bitmap)
-                            main.execute {
-                                if (!alive.get()) { bitmap.recycle(); busy.set(false) }
-                                else {
-                                    ready = true
-                                    if (quality != OcrFrameQuality.Verdict.READY) {
-                                        stablePreview.update(""); liveText = ""
-                                        message = if (quality == OcrFrameQuality.Verdict.DARK) "光线不足，请对准有光的文字" else "将文字对准中间框"
-                                        if (finalFrame) { completedCapture = requestId; capturing = false }
-                                        bitmap.recycle(); busy.set(false)
-                                        return@execute
-                                    }
-                                    job = scope.launch {
-                                        try {
-                                            val result = client.recognize(bitmap, table)
-                                            if (alive.get()) {
-                                                if (finalFrame) {
-                                                    completedCapture = requestId
-                                                    capturing = false
-                                                    if (result.isNotBlank() && latestActive && !confirmed) {
-                                                        confirmed = true
-                                                        onResult(result.trim())
-                                                    } else message = "框内未识别到文字，请对准后重拍"
-                                                } else if (requestId == captureRequest.get()) {
-                                                    liveText = stablePreview.update(result)
-                                                    message = if (result.isBlank()) "框内未识别到清晰文字" else "将文字对准中间框"
-                                                }
-                                            }
-                                        } catch (_: TimeoutCancellationException) {
-                                            if (alive.get()) { liveText = ""; stablePreview.update(""); capturing = false; message = "识别超时，请重拍"; completedCapture = requestId }
-                                        } catch (e: CancellationException) { throw e }
-                                        catch (_: Exception) {
-                                            if (alive.get()) { liveText = ""; stablePreview.update(""); capturing = false; message = "识别失败，请重拍"; completedCapture = requestId }
-                                        } finally { bitmap.recycle(); busy.set(false) }
-                                    }
-                                }
-                            }
-                        } catch (_: Exception) { busy.set(false) }
-                    }
-            }, onError = { ready = false; capturing = false; message = "相机无法启动，请关闭后重试" })
-            onDispose {
-                alive.set(false); ready = false; camera.close(); job?.cancel(); client.close()
-            }
-        }
+}
+
+// The download prompt has the same size as the preview. Tie the session to the actual
+// PreviewView and its first layout, so completing a download starts a new session in place.
+@Composable
+internal fun OcrCameraPreview(
+    modelReady: Boolean?, active: Boolean, permission: Boolean, fromGallery: Boolean,
+    bind: DisposableEffectScope.(PreviewView, LifecycleOwner) -> DisposableEffectResult,
+) {
+    if (modelReady != true || !active || !permission || fromGallery) return
+    val owner = LocalLifecycleOwner.current
+    val context = LocalContext.current
+    val preview = remember(context) { PreviewView(context).apply {
+        implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        scaleType = PreviewView.ScaleType.FILL_CENTER
+    } }
+    var size by remember(preview) { mutableStateOf(IntSize.Zero) }
+    AndroidView({ preview }, Modifier.fillMaxSize().onSizeChanged { size = it }.testTag("ocr-camera-preview"))
+    if (size.width > 0 && size.height > 0) {
+        DisposableEffect(owner, preview, size) { bind(preview, owner) }
     }
 }
 

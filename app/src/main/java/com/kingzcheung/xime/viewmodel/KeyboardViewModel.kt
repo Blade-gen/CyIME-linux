@@ -131,7 +131,7 @@ data class KeyboardUiState(
     val toolPanelCompact: Boolean = false,
     /** 拼音位置选「整行」时键盘在候选栏上面多出来的那一行（dp），见 preeditStripRowDp；没有时 0。 */
     val preeditStripDp: Int = 0,
-    /** 键盘下方那排按钮这时占的高（dp），键盘已按它加高，见 bottomButtonRowDp；不显示时 0。 */
+    /** 底部按钮与留白共用的整行高度（dp），不显示按钮时为 0。 */
     val bottomRowDp: Int = 0,
     val toolPanelPluginId: String = "",
     val toolPanelTitle: String = "",

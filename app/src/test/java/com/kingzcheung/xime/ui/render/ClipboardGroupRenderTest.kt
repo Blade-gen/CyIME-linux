@@ -1,6 +1,10 @@
 package com.kingzcheung.xime.ui.render
 
+import android.content.ClipData
 import android.content.Context
+import androidx.compose.runtime.collectAsState
+import com.kingzcheung.xime.clipboard.ClipboardManager
+import com.kingzcheung.xime.ui.menubar.ConnectedClipboardBoard
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import com.kingzcheung.xime.ui.theme.XimeTheme
@@ -154,16 +158,70 @@ class ClipboardGroupRenderTest {
         assertEquals(0, pastes)
     }
 
+    @Test fun systemCopyReachesHistoryAndOrdinaryBoardAfterLeavingAnEmptyFilter() {
+        val context = rule.activity
+        KeyboardThemes.initFromConfig(context)
+        val manager = ClipboardManager.getInstance(context)
+        val system = context.getSystemService(android.content.ClipboardManager::class.java)
+        manager.rememberBoardPosition(ClipboardBoardPosition("IMAGE", false, null, 0, 0, 0))
+        val sample = "普通复制示例 1205"
+        system.setPrimaryClip(ClipData.newPlainText("test", sample))
+        rule.waitUntil(10_000) { manager.clipboardItems.value.any { it.text == sample } }
+        assertEquals(sample, manager.getRecentItems().first().text)
+        rule.setContent {
+            XimeTheme(darkTheme = true) {
+                ConnectedClipboardBoard(manager.clipboardItems.collectAsState().value, false, false,
+                    onBack = {}, onQuickSend = {}, onSelectText = {}, onRemoveText = {}, onAddQuick = {},
+                    onSplit = { _, _ -> }, onImageSelect = {}, onImageShare = { _, _ -> }, onSystemPaste = {},
+                    onPullRemote = null, modifier = Modifier.width(360.dp).height(220.dp))
+            }
+        }
+        rule.onNodeWithTag("clipboard-filter:ALL").assertIsSelected()
+        rule.onNodeWithText(sample).assertIsDisplayed()
+        assertEquals(null, manager.pendingBoardCopy.value)
+        System.getenv("CYIME_RENDER_OUT")?.let { saveBoard(File(it, "clipboard-system-copy.png")) }
+    }
+
+    @Test fun freshCopyEscapesRestoredImageTabEvenWhenRoomArrivesLater() {
+        val items = mutableStateOf(text)
+        val remaining = mutableStateOf<Long?>(2000L)
+        rule.setContent {
+            ClipboardGroupTestBoard(360, items.value, pins, groups, null,
+                resume = ClipboardBoardPosition("IMAGE", false, null, 0, 0, 0),
+                newCopyAt = remaining.value, onCopyLocated = { remaining.value = null })
+        }
+        rule.onNodeWithTag("clipboard-filter:IMAGE").assertIsSelected()
+        rule.runOnIdle { items.value = listOf(ClipboardItem(999, "刚复制的普通文字", timestamp = 2000L)) + text }
+        rule.onNodeWithTag("clipboard-filter:ALL").assertIsSelected()
+        rule.onNodeWithTag("clipboard-card:text:999").assertIsDisplayed()
+        assertEquals(null, remaining.value)
+        System.getenv("CYIME_RENDER_OUT")?.let { saveBoard(File(it, "clipboard-new-copy.png")) }
+        rule.onNodeWithTag("clipboard-filter:IMAGE").performScrollTo().assertIsDisplayed().performTouchInput { click() }
+        rule.onNodeWithTag("clipboard-filter:IMAGE").assertIsSelected()
+    }
+
+    @Test fun userChosenTabWinsOverDelayedCopy() {
+        val copyAt = mutableStateOf<Long?>(null)
+        rule.setContent {
+            ClipboardGroupTestBoard(360, text, pins, groups, null,
+                resume = ClipboardBoardPosition("group:g2", false, null, 0, 0, 0), newCopyAt = copyAt.value)
+        }
+        rule.onNodeWithTag("clipboard-filter:IMAGE").performScrollTo().assertIsDisplayed().performTouchInput { click() }
+        rule.runOnIdle { copyAt.value = text.last().timestamp }
+        rule.onNodeWithTag("clipboard-filter:IMAGE").assertIsSelected()
+    }
+
     @Test fun reopenAtSameRecordAfterPasteNewCopiesAndPageReload() {
         val history = (1L..380L).map { ClipboardItem(it, "历史消息 $it", timestamp = 1000L - it) }
         val visible = mutableStateOf(true)
         val items = mutableStateOf(history)
+        val remaining = mutableStateOf<Long?>(2000L)
         var saved: ClipboardBoardPosition? = null
         var paste = ""
         rule.setContent {
             if (visible.value) ClipboardGroupTestBoard(360, items.value, emptySet(), groups, null,
                 onPaste = { paste = it; visible.value = false }, resume = saved, save = { saved = it },
-                list = true, total = 381)
+                list = true, total = 381, newCopyAt = remaining.value, onCopyLocated = { remaining.value = null })
         }
         rule.onNodeWithTag("clipboard-filter:UNGROUPED").performClick()
         rule.onNodeWithTag("clipboard-card:text:1").assertDoesNotExist()
@@ -185,6 +243,16 @@ class ClipboardGroupRenderTest {
         key.assertIsDisplayed()
         assertEquals(top, key.fetchSemanticsNode().boundsInRoot.top, 2f)
         System.getenv("CYIME_RENDER_OUT")?.let { saveBoard(File(it, "clipboard-reopen.png")) }
+        rule.onNodeWithTag("clipboard-latest").assertIsDisplayed()
+        rule.runOnIdle { visible.value = false }
+        rule.waitForIdle()
+        assertEquals(2000L, remaining.value)
+        rule.runOnIdle { visible.value = true }
+        key.assertIsDisplayed()
+        rule.onNodeWithTag("clipboard-latest").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("clipboard-card:text:999").assertIsDisplayed()
+        rule.onNodeWithTag("clipboard-latest").assertDoesNotExist()
+        assertEquals(null, remaining.value)
     }
 
     @Test fun renderGroups() {
@@ -266,13 +334,14 @@ class ClipboardGroupRenderTest {
 internal fun ClipboardGroupTestBoard(width: Int, text: List<ClipboardItem>, pins: Set<String>, groups: ClipboardGroupState,
     tab: String?, onPaste: (String) -> Unit = {}, resume: ClipboardBoardPosition? = null,
     save: ((ClipboardBoardPosition) -> Unit)? = null, list: Boolean = false, total: Int = -1,
-    remove: (List<String>) -> Unit = {}) {
+    newCopyAt: Long? = null, onCopyLocated: (Long) -> Unit = {}, remove: (List<String>) -> Unit = {}) {
     ClipboardBoardView(text, emptyList(), false, false, pins, false, null,
         onBack = {}, onQuickSend = {}, onSelectText = onPaste, onSelectImage = {},
         onSplit = { _, _ -> }, onAddQuick = {}, onPinsChange = {}, onRemove = { cards -> remove(cards.map { it.key }) },
         onPhotoAccess = {}, onPick = {}, onSystemPaste = {}, onShare = { _, _ -> },
         onPullRemote = null, onAddPinned = {}, onEditText = { _, _, _ -> },
         groups = groups, initialTabKey = tab, onManageGroups = {},
-        initialPosition = resume, onRememberPosition = save, listLayout = list, unpinnedTextTotal = total,
+        initialPosition = resume, newCopyAt = newCopyAt, onCopyLocated = onCopyLocated,
+        onRememberPosition = save, listLayout = list, unpinnedTextTotal = total,
         modifier = Modifier.width(width.dp).height(220.dp))
 }

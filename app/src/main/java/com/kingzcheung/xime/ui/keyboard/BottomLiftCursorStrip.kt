@@ -23,10 +23,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -46,10 +50,18 @@ import kotlin.math.abs
 internal fun BottomLiftSpacer(heightDp: Int, cursorEnabled: Boolean, onCursorMove: ((Int) -> Unit)?) {
     if (heightDp <= 0) return
     val base = Modifier.fillMaxWidth().height(heightDp.dp)
-    if (!cursorEnabled || onCursorMove == null) {
-        Spacer(base)
-        return
-    }
+    Spacer(if (cursorEnabled && onCursorMove != null) base.bottomLiftCursor(onCursorMove) else base)
+}
+
+/** 共用底栏时按实际可见的按钮边界留出点击区，滚动、拖动换位后也跟着更新。 */
+@Composable
+internal fun Modifier.bottomLiftCursor(
+    onCursorMove: (Int) -> Unit,
+    buttonsInRoot: (() -> List<Rect>)? = null,
+): Modifier {
+    val currentButtons by rememberUpdatedState(buttonsInRoot)
+    var originX by remember { mutableFloatStateOf(0f) }
+    val shared = buttonsInRoot != null
     val prefs = LocalKeyboardInputPreferences.current
     val currentMove by rememberUpdatedState(onCursorMove)
     val cursorUnitPx = rememberCursorUnitPx()
@@ -75,15 +87,17 @@ internal fun BottomLiftSpacer(heightDp: Int, cursorEnabled: Boolean, onCursorMov
         targetValue = if (phase == BottomLiftPhase.CURSOR || phase == BottomLiftPhase.SELECT) 1f else 0f,
         animationSpec = tween(120), label = "bottom-lift-drag")
 
-    val drawn = base.testTag("bottom-lift-cursor").drawBehind {
+    val drawn = testTag("bottom-lift-cursor").onGloballyPositioned { originX = it.positionInRoot().x }.drawBehind {
         val inset = 6.dp.toPx().coerceAtMost(size.width / 4)
         val radius = CornerRadius(minOf(8.dp.toPx(), size.height / 2))
         val hint = bottomLiftHintAlpha(drag, select)
-        // 平时：淡淡一层底色 + 中间一道短横。
-        drawRoundRect(ink.copy(alpha = 0.05f * hint), topLeft = Offset(inset, 0f),
+        // 共用一排时透出键盘原底色。短横只画在空处，没有足够空间就不画。
+        if (!shared) drawRoundRect(ink.copy(alpha = 0.05f * hint), topLeft = Offset(inset, 0f),
             size = Size(size.width - inset * 2, size.height), cornerRadius = radius)
         val pillW = 28.dp.toPx(); val pillH = minOf(3.dp.toPx(), size.height / 3)
-        drawRoundRect(ink.copy(alpha = 0.24f * hint), topLeft = Offset((size.width - pillW) / 2, (size.height - pillH) / 2),
+        val centerX = bottomLiftHintCenter(size.width, pillW + 6.dp.toPx(), originX, currentButtons?.invoke().orEmpty())
+        if (centerX != null) drawRoundRect(ink.copy(alpha = 0.24f * hint),
+            topLeft = Offset(centerX - pillW / 2, (size.height - pillH) / 2),
             size = Size(pillW, pillH), cornerRadius = CornerRadius(pillH / 2))
         // 按住蓄力：主题色从手指处向两边铺开。
         if (charge > 0f) {
@@ -106,10 +120,17 @@ internal fun BottomLiftSpacer(heightDp: Int, cursorEnabled: Boolean, onCursorMov
         }
     }
 
-    Spacer(drawn.pointerInput(prefs.cursorStepDp, prefs.cursorSwipeLines, cursorUnitPx) {
+    return drawn.pointerInput(prefs.cursorStepDp, prefs.cursorSwipeLines, cursorUnitPx, shared) {
+        val pass = if (shared) PointerEventPass.Initial else PointerEventPass.Main
         val fallbackStepPx = prefs.cursorStepDp * cursorUnitPx
         awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
+            val down = awaitFirstDown(requireUnconsumed = false, pass = pass)
+            if (shared) {
+                val x = originX + down.position.x
+                if (down.isConsumed || currentButtons?.invoke()?.any { x in it.left..it.right } == true) return@awaitEachGesture
+                // 从空位起手交给移光标，避免长按选字同时触发下面那层的拖动排序。
+                down.consume()
+            }
             val slop = viewConfiguration.touchSlop
             val steps = CursorStepAccumulator(fallbackStepPx)
             var lastX = down.position.x
@@ -121,7 +142,7 @@ internal fun BottomLiftSpacer(heightDp: Int, cursorEnabled: Boolean, onCursorMov
                 val decided = withTimeoutOrNull(BOTTOM_LIFT_SELECT_MS) {
                     var result: BottomLiftPhase? = null
                     while (result == null) {
-                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                        val change = awaitPointerEvent(pass).changes.firstOrNull { it.id == down.id }
                         if (change == null || !change.pressed || change.isConsumed) { result = BottomLiftPhase.IDLE; break }
                         val dx = change.position.x - down.position.x
                         val dy = change.position.y - down.position.y
@@ -143,8 +164,13 @@ internal fun BottomLiftSpacer(heightDp: Int, cursorEnabled: Boolean, onCursorMov
                     else HapticFeedbackConstants.CLOCK_TICK)
                 SpaceCursorShift.begin(select = decided == BottomLiftPhase.SELECT)
                 CursorLineMetrics.request()
+                if (decided == BottomLiftPhase.CURSOR) {
+                    steps.stepPx = lineCursorStepPx(rootView.width / 2f, prefs.cursorSwipeLines,
+                        CursorLineMetrics.charsPerLine, fallbackStepPx, cursorUnitPx)
+                    currentMove(steps.startDrag(lastX - down.position.x, slop))
+                }
                 while (true) {
-                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                    val change = awaitPointerEvent(pass).changes.firstOrNull { it.id == down.id } ?: break
                     change.consume()
                     if (!change.pressed) {
                         SpaceAfterCursorGuard.mark(change.uptimeMillis)
@@ -165,5 +191,13 @@ internal fun BottomLiftSpacer(heightDp: Int, cursorEnabled: Boolean, onCursorMov
                 phase = BottomLiftPhase.IDLE
             }
         }
-    })
+    }
+}
+
+/** 提示线只在中间留白时出现。中间有按钮时两侧留白仍可滑动，不在边上画出额外的“按钮”。 */
+internal fun bottomLiftHintCenter(width: Float, needed: Float, originX: Float, buttons: List<Rect>): Float? {
+    if (width < needed) return null
+    val middle = originX + width / 2f
+    return if (buttons.any { it.width > 0f && it.left < middle + needed / 2f && it.right > middle - needed / 2f })
+        null else width / 2f
 }

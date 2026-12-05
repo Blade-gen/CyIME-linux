@@ -38,9 +38,9 @@ internal fun KeyboardPanelSettingsContent(panel: KeyboardPanelLaunch.Panel, onBa
                 "在展开的菜单里直接调整按钮顺序和显示",
                 checked = rememberInlineQuickActionEditing(),
                 onCheckedChange = { SettingsPreferences.setInlineQuickActionEditing(context, it) })
-            // 键盘下方那排按钮（用户 12-01，默认关）：按键下面、导航条上面多一排，放什么在「编辑排列」里拖。
-            SettingsToggleItem(Icons.TwoTone.CallToAction, "键盘下方加一排按钮",
-                "竖屏、屏幕够高时在按键下面多一排按钮，键盘加高这一排；放什么在「编辑排列」里拖。横屏、悬浮时这几个放进菜单",
+            // 键盘下方那排按钮（用户 12-01，默认关）：共用底部留白，放什么在「编辑排列」里拖。
+            SettingsToggleItem(Icons.TwoTone.CallToAction, "键盘底部按钮",
+                "竖屏时与底部留白共用一行",
                 checked = rememberBottomRowEnabled(),
                 onCheckedChange = { SettingsPreferences.setBottomRowEnabled(context, it) })
         }

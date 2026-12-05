@@ -610,7 +610,7 @@ private fun T9KeyboardContent(
                     ?: remember(configVersion) { KeysConfigHelper.getT9SideSymbols() }
                 val displayItems: List<String> = if (showCandidates) {
                     // 相近读音不再加 ≈，改下划线和浅色（T9CandidateItem.approximate，用户 11-13）。
-                    currentFirstOptions.map { it.pinyin }
+                    currentFirstOptions.map { it.label }
                 } else {
                     t9SideSymbols
                 }
@@ -973,6 +973,7 @@ private fun T9ActionColumn(
         val arrowOnly = LocalKeyboardInputPreferences.current.t9SpaceSwipeUpZero && !nextCandidate
         val onCursorMove = LocalKeyboardInputActions.current.onCursorMove
         if (!mergeZero) NineKeyButton(
+            isTypingKey = !nextCandidate && !arrowOnly,
             digit = "", letters = if (nextCandidate) "下一项" else if (arrowOnly) "光标右移" else "0",
             icon = if (nextCandidate || arrowOnly) rememberVectorPainter(Icons.AutoMirrored.Filled.KeyboardArrowRight) else null,
             // 箭头只占图标框中间一小块，按退格等功能图标的视觉高度放大（用户 10-24：太小看不清）。
@@ -1175,6 +1176,7 @@ internal fun T9DigitKey(
 
     SwipeableKeyButton(
         text = t9LetterLabel(letters, uppercaseLetters),
+        isTypingKey = true,
         onClick = { currentOnClick() },
         backgroundColor = backgroundColor,
         textColor = textColor,
@@ -1276,6 +1278,7 @@ internal fun T9CandidateItem(
         val shown = if (preserveWidth) text else punctuationKeyLabel(text)
         // 选中、没选中按同一个宽度缩（选中的高亮框左右各占 3dp），点一下读音不再变小一号。
         val available = maxWidth - 12.dp
+        val railHeight = maxHeight
         val modifierWithMeaning = if (approximate) Modifier.semantics { contentDescription = "相近读音 $text" } else Modifier
         if (isSelected) {
             Box(
@@ -1285,11 +1288,11 @@ internal fun T9CandidateItem(
                     .padding(horizontal = 3.dp, vertical = 1.dp)
             ) {
                 FittedRailText(shown, accentColor, fontSize, FontWeight.Medium, approximate,
-                    if (fitWidth) available else null, fitTo = fitTo)
+                    if (fitWidth) available else null, fitTo = fitTo, slotHeight = railHeight)
             }
         } else {
             FittedRailText(shown, if (approximate) approximateRailColor(textColor) else textColor, fontSize,
-                FontWeight.Normal, approximate, if (fitWidth) available else null, modifierWithMeaning, fitTo = fitTo)
+                FontWeight.Normal, approximate, if (fitWidth) available else null, modifierWithMeaning, fitTo = fitTo, slotHeight = railHeight)
         }
     }
 }
@@ -1297,10 +1300,14 @@ internal fun T9CandidateItem(
 /** 相近读音的字色：同一字色淡一些，配下划线；选中时仍用强调色。 */
 internal fun approximateRailColor(textColor: Color): Color = textColor.copy(alpha = textColor.alpha * 0.62f)
 
-/**
- * 左栏一行字：给了 [maxWidth] 时按实际字体量宽，放不下就缩小字号直到整行放得下（长读音 zhuang 也完整显示，
- * 用户 11-13）；相近读音加下划线。
- */
+// shu/su 一行就够。较长的组合在同一触摸格里按分隔符折一次，避免整列都缩成小字。
+private fun railLines(label: String): String {
+    if (label.length <= 6 || '/' !in label) return label
+    val split = label.indices.filter { label[it] == '/' }.minBy { kotlin.math.abs(2 * (it + 1) - label.length) }
+    return label.substring(0, split + 1) + "\n" + label.substring(split + 1)
+}
+
+/** 读音按实际字体和格子宽高缩放，选中后仍使用同一字号。 */
 @Composable
 internal fun FittedRailText(
     text: String,
@@ -1315,29 +1322,37 @@ internal fun FittedRailText(
      * 原来每个各自缩，zhuang 比 a 小，点中一个又因为高亮框窄了一点再缩一次）。
      */
     fitTo: List<String> = emptyList(),
+    slotHeight: Dp = Dp.Infinity,
 ) {
+    val shown = if (maxWidth != null && fitTo.isNotEmpty()) railLines(text) else text
     val style = TextStyle(fontSize = fontSize, fontFamily = AppFonts.candidateFontFamily, fontWeight = fontWeight)
     val fitted = if (maxWidth == null) fontSize else {
         val measurer = rememberTextMeasurer()
         // 按加粗（选中时的字重）量，选中、没选中同一个字号。
         val measureStyle = style.copy(fontWeight = FontWeight.Medium)
-        val measured = remember(text, fitTo, measureStyle) {
-            fitTo.ifEmpty { listOf(text) }.maxOf {
-                measurer.measure(it, style = measureStyle, maxLines = 1, softWrap = false).size.width
+        val (width, lines) = remember(text, fitTo, measureStyle) {
+            var lines = 1
+            val width = fitTo.ifEmpty { listOf(text) }.maxOf {
+                val item = if (fitTo.isEmpty()) it else railLines(it)
+                if ('\n' in item) lines = 2
+                measurer.measure(item, style = measureStyle, maxLines = 2, softWrap = false).size.width
             }
+            width to lines
         }
-        val usable = with(LocalDensity.current) { maxWidth.toPx() }.coerceAtLeast(1f)
-        fontSize * minOf(1f, usable / measured.coerceAtLeast(1))
+        with(LocalDensity.current) {
+            val fitHeight = if (lines == 2) (slotHeight - 4.dp).toPx().coerceAtLeast(1f) / (2.4f * fontSize.toPx()) else 1f
+            fontSize * minOf(1f, maxWidth.toPx().coerceAtLeast(1f) / width.coerceAtLeast(1), fitHeight)
+        }
     }
     Text(
-        text = text,
+        text = shown,
         modifier = modifier,
         color = color,
         fontSize = fitted,
         lineHeight = fitted * 1.2f,
         fontWeight = fontWeight,
         textAlign = TextAlign.Center,
-        maxLines = 1,
+        maxLines = if ('\n' in shown) 2 else 1,
         softWrap = false,
         fontFamily = AppFonts.candidateFontFamily,
         textDecoration = if (approximate) androidx.compose.ui.text.style.TextDecoration.Underline else null,
@@ -1371,12 +1386,14 @@ internal fun NineKeyButton(
     flickDigitLongPress: Boolean = false,
     /** 按住 !@# 当 Ctrl 时这个键代表的字母（1 键 = W 关闭）。 */
     ctrlShortcutLetter: Char? = null,
+    isTypingKey: Boolean = false,
 ) {
     val digitLongPress = swipes.onSwipeUp.takeIf {
         flickDigitLongPress && digit.isNotEmpty() && LocalKeyboardInputPreferences.current.t9FlickLetters
     }
     SwipeableKeyButton(
         text = letters,
+        isTypingKey = isTypingKey,
         longPressItems = digitLongPress?.let { listOf(digit) },
         onLongPressSelect = digitLongPress?.let { handler -> { _: String -> handler() } },
         longPressTimeoutMillis = digitLongPress?.let { 300L },

@@ -18,7 +18,6 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.data.PersonalKaomoji
-import com.kingzcheung.xime.ui.keyboard.ExpressionTab
 import com.kingzcheung.xime.ui.keyboard.KaomojiKeyboard
 import org.junit.Assert.*
 import org.junit.Rule
@@ -46,11 +45,7 @@ class PersonalKaomojiRenderTest {
             val accent = if (dark.value) Color(0xFF66D9E0) else Color(0xFF00777F)
             MaterialTheme {
                 Box(Modifier.requiredSize(360.dp, 256.dp).background(if (dark.value) Color(0xFF24252C) else Color.White)) {
-                    if (shown.value) KaomojiKeyboard(output::add, textColor = text, accentColor = accent,
-                        leadingTabs = {
-                            ExpressionTab("Emoji", false, text, accent) {}
-                            ExpressionTab("颜文字", true, text, accent) {}
-                        })
+                    if (shown.value) KaomojiKeyboard(output::add, textColor = text, accentColor = accent)
                 }
             }
         }

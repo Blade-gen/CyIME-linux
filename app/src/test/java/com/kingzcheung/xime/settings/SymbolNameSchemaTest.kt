@@ -28,6 +28,16 @@ class SymbolNameSchemaTest {
         assertTrue(gradle.contains("withSymbolNames(withDatetimeHints(it))"))
     }
 
+    @Test fun generatedNineKeyDoublePinyinUsesTheSameSymbolNamesSwitch() {
+        for (scheme in DoublePinyinScheme.BUILTINS) {
+            val text = scheme.t9Schema()
+            assertTrue(scheme.id, text.contains("    - t9_filter\n    - simplifier@cyime_symbols\n    - uniquifier\n"))
+            assertTrue(scheme.id, text.contains("\ncyime_symbols:\n  option_name: cyime_symbol_names\n" +
+                "  opencc_config: cyime_symbols.json\n  inherit_comment: false\n"))
+            assertTrue(scheme.id, !text.contains("- name: cyime_symbol_names"))
+        }
+    }
+
     @Test fun tableKeepsTheWordFirstAndHasNoDuplicateNames() {
         val rows = table.readLines(Charsets.UTF_8).filter { it.isNotEmpty() }
         val names = rows.map { it.substringBefore('\t') }
@@ -39,6 +49,11 @@ class SymbolNameSchemaTest {
             assertEquals(row, name, forms.first())
             assertTrue(row, forms.size >= 2 && forms.none { it.isEmpty() })
             name to forms.drop(1)
+        }
+        val numbers = "零 一 二 三 四 五 六 七 八 九 十 十一 十二 十三 十四 十五 十六 十七 十八 十九 二十".split(' ')
+        numbers.forEachIndexed { index, name ->
+            val circled = if (index == 0) '⓪' else '①' + (index - 1)
+            assertEquals(name, listOf(circled.toString()), byName[name])
         }
         assertEquals(listOf("+"), byName["加号"])
         assertEquals(listOf("="), byName["等号"])

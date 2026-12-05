@@ -92,6 +92,7 @@ internal fun rememberImeKeyboardCallbacks(
             onRetryRejectedCommit = service.keyRouter::retryRejectedCommit,
             onCancelRejectedCommit = service.keyRouter::cancelRejectedCommit,
             onKeyPress = keyPress@{ key, isShifted ->
+                val swipe = CustomMergedSwipe.take()
                 if (service.inputReadiness.ticket() == null) {
                     service.noteInputDropped("key_not_ready")
                     return@keyPress
@@ -126,7 +127,7 @@ internal fun rememberImeKeyboardCallbacks(
                             !service.uiState.value.isAsciiMode &&
                             service.uiState.value.inputProfile.layout == com.kingzcheung.xime.settings.InputLayout.MERGED14)
                         service.keyRouter.handleKeyPress(if (mergedKey) key.take(1) else key, isShifted,
-                            mergedKey = mergedKey)
+                            mergedKey = mergedKey, customSwipe = swipe?.takeIf { it.matches(key, isShifted, service.uiState.value) })
                     }
                 }
             },
@@ -139,6 +140,7 @@ internal fun rememberImeKeyboardCallbacks(
                 } else service.schemaController.handleJapaneseKanaAction(action)
             },
             onKeyPressDown = { key ->
+                service.keyRouter.cancelPendingSendFallback()
                 com.kingzcheung.xime.stats.TypingStats.onKeyDown(key)
                 if (key == "delete") service.predictionManager.cancelForDeletePress()
                 else service.predictionManager.invalidatePendingPredictions()
@@ -490,6 +492,10 @@ internal fun rememberImeKeyboardCallbacks(
                 onUndoPinyinSyllable = syllableSelector::undo,
             ),
             candidateMenu = CandidateMenuCallbacks(
+                updatedTapIndex = { snapshot, index, global ->
+                    snapshot.updatedTapIndex(service.candidateState.value, index, global,
+                        service.rimeEngine.refinedRevision(snapshot.engineRevision))
+                },
                 onCandidateDelete = { index ->
                     service.keyRouter.deleteCandidate(index)
                 },

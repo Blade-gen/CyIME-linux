@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -252,7 +254,11 @@ class MainActivity : ComponentActivity() {
                 val navBarHeight = with(density) {
                     WindowInsets.navigationBars.getBottom(density).toDp()
                 }
-                val scrimHeight = if (navBarHeight > 0.dp) navBarHeight else 32.dp
+                // 系统在输入法窗口外画透明按钮时，设置项也不能从按钮后面透出来。
+                val imeVisible = WindowInsets.ime.getBottom(density) > 0
+                val scrimHeight = if (imeVisible) maxOf(navBarHeight, with(density) {
+                    WindowInsets.tappableElement.getBottom(density).toDp()
+                }) else if (navBarHeight > 0.dp) navBarHeight else 32.dp
 
                 Box(modifier = Modifier.fillMaxSize()) {
                     com.kingzcheung.xime.ui.settings.SettingsWidthLimit {
@@ -307,15 +313,14 @@ class MainActivity : ComponentActivity() {
                             .fillMaxWidth()
                             .height(scrimHeight)
                             .align(Alignment.BottomCenter)
-                            .background(
-                                Brush.verticalGradient(
+                            .then(if (imeVisible) Modifier.background(androidx.compose.material3.MaterialTheme.colorScheme.surface)
+                                else Modifier.background(Brush.verticalGradient(
                                     colors = if (isDarkTheme) {
                                         listOf(Color.Transparent, Color.White.copy(alpha = 0.10f))
                                     } else {
                                         listOf(Color.Transparent, Color.Black.copy(alpha = 0.10f))
                                     }
-                                )
-                            )
+                                )))
                     )
 
                     // 启动广告彩蛋：盖在最上面，5 秒或点「跳过」后收掉。

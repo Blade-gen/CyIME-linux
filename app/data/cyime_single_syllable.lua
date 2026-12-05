@@ -53,6 +53,18 @@ local function abbreviated(cand)
     return false
 end
 
+-- 候选策略已把常用短码放在前三。nin 也能读成完整音节「您」，不能再把 ni n「你呢」压到单字之后。
+local function init(env)
+    local config = env.engine.schema.config
+    local list = config:get_list("cyime_particle_shortcuts/phrases")
+    env.shortcuts = {}
+    for i = 0, (list and list.size or 0) - 1 do
+        local row = list:get_value_at(i)
+        local word = row and row.value:match("^(%S+)%s")
+        if word then env.shortcuts[word] = true end
+    end
+end
+
 local function cyime_single_syllable(input, env)
     if not SYLLABLES[env.engine.context.input] then
         for cand in input:iter() do yield(cand) end
@@ -75,7 +87,8 @@ local function cyime_single_syllable(input, env)
         for i, cand in ipairs(buffer) do
             -- custom_phrase entries (initial_quality 99) are the user's own choice and keep their place, and so do words
             -- the user has picked (user_phrase): learning ranks them like any word (2026-11-24, 学过的要能往前排).
-            if i <= last_single and han_count(cand.text) >= 2 and cand.quality < 50 and abbreviated(cand) and
+            if i <= last_single and not (i <= 3 and env.shortcuts[cand.text]) and
+                han_count(cand.text) >= 2 and cand.quality < 50 and abbreviated(cand) and
                 cand:get_genuine().type ~= "user_phrase" then
                 held[#held + 1] = cand
             else
@@ -105,4 +118,4 @@ local function tags_match(seg, env)
     return SYLLABLES[env.engine.context.input] == true
 end
 
-return { func = cyime_single_syllable, tags_match = tags_match }
+return { init = init, func = cyime_single_syllable, tags_match = tags_match }

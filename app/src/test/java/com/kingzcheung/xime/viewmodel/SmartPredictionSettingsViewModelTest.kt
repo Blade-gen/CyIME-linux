@@ -24,6 +24,22 @@ import java.util.concurrent.TimeUnit
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class SmartPredictionSettingsViewModelTest {
+    @Test fun importingWhileDisabledAlwaysUsesTheCurrentLearningDirectory() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        fun editor(dir: File) = object : android.content.ContextWrapper(app) {
+            override fun getApplicationContext(): android.content.Context = this
+            override fun getFilesDir() = dir
+        }
+        val first = editor(File(app.cacheDir, "first").apply { mkdirs() })
+        val second = editor(File(app.cacheDir, "second").apply { mkdirs() })
+        val data = PersonalLearningData(continuations = listOf(PersonalContinuation("明天", "开会", 2)))
+        AssociationManager.release()
+        AssociationManager.importLearningData(first, data, merge = true)
+        assertTrue(AssociationManager.learningData(second).continuations.isEmpty())
+        AssociationManager.importLearningData(second, PersonalLearningData(), merge = false)
+        assertEquals(data.continuations, AssociationManager.learningData(first).continuations)
+    }
+
     @Test fun txtImportPersists() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         SettingsPreferences.setSmartPredictionEnabled(app, false)
@@ -33,7 +49,9 @@ class SmartPredictionSettingsViewModelTest {
             AssociationManager.importLearningData(app, PersonalLearningData(continuations = listOf(previous)), merge = false)
         }
         val page = SmartPredictionSettingsViewModel(app)
-        val source = File(app.cacheDir, "personal.txt").apply { writeText("明天开会。明天开会") }
+        val source = File(app.cacheDir, "personal.txt").apply {
+            writeText("明天开会。明天开会。北京大学生活动中心。数据结构")
+        }
         // 即使从「替换」入口选到普通文本，也不能抹掉用户已有的搭配。
         page.importLearningData(Uri.fromFile(source), merge = false)
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
@@ -43,14 +61,16 @@ class SmartPredictionSettingsViewModelTest {
         }
         val state = page.uiState.value
         assertTrue(state.toString(), state.learningStatus.contains("文字文件只新增"))
-        assertEquals(2, state.profileSize)
+        val expected = setOf(previous, PersonalContinuation("明天", "开会", 2),
+            PersonalContinuation("北京", "大学生", 1), PersonalContinuation("大学生", "活动", 1),
+            PersonalContinuation("活动", "中心", 1), PersonalContinuation("数据", "结构", 1))
+        assertEquals(expected.size, state.profileSize)
         assertTrue(!AssociationManager.isInitialized())
 
         // 从磁盘重读，避免只验证导入过程里的临时内存。
         val engine = NgramFusionEngine(app, UserNgramCache(app))
         runBlocking { assertTrue(engine.initialize()) }
-        assertEquals(setOf(previous, PersonalContinuation("明天", "开会", 2)),
-            engine.learningData().continuations.toSet())
+        assertEquals(expected, engine.learningData().continuations.toSet())
         assertEquals("开会", engine.fuseCandidates("明天", afterWholeWord = true).first().text)
     }
 }

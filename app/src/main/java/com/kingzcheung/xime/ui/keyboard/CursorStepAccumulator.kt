@@ -22,6 +22,12 @@ internal class CursorStepAccumulator(stepPx: Float) {
 
     private var remainder = 0f
 
+    /** 已确认横拖：越过触发距离时走第一格，同一帧多走的距离接着按格累积。 */
+    fun startDrag(deltaPx: Float, slopPx: Float): Int {
+        val direction = if (deltaPx < 0f) -1 else 1
+        return direction + move(deltaPx - direction * slopPx)
+    }
+
     fun move(deltaPx: Float): Int {
         if (!deltaPx.isFinite()) return 0
         if (remainder * deltaPx < 0f) remainder = 0f

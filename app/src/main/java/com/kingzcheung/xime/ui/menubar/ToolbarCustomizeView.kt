@@ -109,7 +109,7 @@ fun ToolbarCustomizeView(
                             keyTextColor)
                     }
                     QuickActionLayout.BOTTOM_DIVIDER -> Box(dragOrderItem(dragOrder, id, enabled = false)) {
-                        SectionHeader("键盘底部按钮", "竖屏且高度足够时显示在按键下方。横屏或使用悬浮键盘时，按钮移至菜单。可添加“空位”调整间距。",
+                        SectionHeader("键盘底部按钮", "可添加“空位”调整间距。开启底部留白滑动移光标后，在按钮间的空白处滑动即可。横屏、悬浮或高度不足时，按钮移至菜单。",
                             keyTextColor)
                     }
                     QuickActionLayout.UNUSED_DIVIDER -> Box(dragOrderItem(dragOrder, id, enabled = false)) {

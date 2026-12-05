@@ -39,7 +39,7 @@ class T9SuppressionPanelTest {
             // older versions, so a fresh profile shows the empty state and the word stays available.
             val word = engine.getAllCandidates(1).first().text
             val revision = state.engineRevision
-            assertTrue(engine.forgetCandidateAtRevision(0, revision, global = true) != 0)
+            assertTrue(engine.forgetCandidateAtRevision(0, revision, word, global = true) != 0)
             rule.setContent { MaterialTheme { Surface { T9SuppressionPanel() } } }
             rule.waitUntil(10_000) {
                 rule.onAllNodes(androidx.compose.ui.test.hasText("暂无屏蔽的候选")).fetchSemanticsNodes().isNotEmpty()

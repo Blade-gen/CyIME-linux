@@ -10,6 +10,39 @@ import androidx.compose.ui.text.TextRange
 class SettingsSearchTest {
     private fun titles(q: String) = searchSettings(q).map { it.title }
 
+    @Test fun portableSearchLeadsToTheJsonSection() {
+        for (q in listOf("跨端", "JSON", "选词记忆")) {
+            val entry = searchSettings(q).first { it.title == "跨端备份（JSON）" }
+            assertEquals(SettingsRoutes.Backup, entry.target)
+            assertEquals(entry.title, entry.anchor)
+        }
+    }
+
+    @Test fun gifSearchOpensTheImagePicker() {
+        assertTrue("用自己的图片" in titles("gif"))
+    }
+
+    @Test fun emojiReturnHasItsOwnSearchableSwitch() {
+        for (query in listOf("emoji", "表情锁定", "非锁定", "输入界面")) {
+            assertTrue(query, "选完 Emoji 自动返回" in titles(query))
+        }
+    }
+
+    @Test fun enterBehaviorAndPhoneShortcutFindTheSendSwitch() {
+        for (query in listOf("换行变空格", "回车变空格", "发送不了", "发不出去", "Ctrl+Enter")) {
+            assertTrue(query, "回车发送" in titles(query))
+        }
+    }
+
+    @Test fun oldKeyLightNamesPointToTheSingleLightingControl() {
+        for (query in listOf("按下亮起", "键内炫光", "仅亮灭", "按键反馈")) {
+            val entry = searchSettings(query).single { it.target == SettingsRoutes.KeyEffect && it.title == "键面光效" }
+            assertEquals("键面光效", entry.anchor)
+        }
+        assertTrue("键帽回弹" in titles("按键动效"))
+        assertFalse(SettingsSearchIndex.any { it.target == SettingsRoutes.KeyEffect && it.title in listOf("按下亮起", "键内炫光", "按键动效") })
+    }
+
     @Test fun layoutManagementIsReachableWithThePreviousName() {
         for (query in listOf("布局管理", "自定义布局", "布局排序")) {
             assertTrue(searchSettings(query).any { it.title == "布局管理" && it.target == SEARCH_TARGET_CUSTOM_LAYOUT })
@@ -152,6 +185,8 @@ class SettingsSearchTest {
     @Test fun symbolNameCandidatesAreSearchable() {
         assertTrue("打符号名出符号" in titles("加号"))
         assertTrue("打符号名出符号" in titles("符号名"))
+        assertTrue("打符号名出符号" in titles("带圈数字"))
+        assertTrue("打符号名出符号" in titles("①"))
     }
 
     /** 「希腊字母」按字母名和说法能搜到。 */

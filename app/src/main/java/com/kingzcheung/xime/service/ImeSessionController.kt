@@ -377,13 +377,8 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
         val displayComments: List<String>
         val isComposing: Boolean
         if (isT9Schema) {
-            // 同 applyComposition：T9 编码显示永不回退原始数字 input，
-            // preedit 缺失或含未转换数字时保留上一帧字母编码
-            val rawPreedit = when {
-                preeditText.isNotEmpty() && preeditText.none { it.isDigit() } -> preeditText
-                result.inputText.isEmpty() -> ""
-                else -> service.candidateState.value.preeditText
-            }
+            // 只用当前帧，退格或分词后不能把上一次的分隔符带回来。
+            val rawPreedit = if (result.inputText.isEmpty()) "" else preeditText.ifEmpty { result.inputText }
             val display = buildT9DisplayState(
                 service.t9PartialSegments.map { it.text }, rawPreedit, result.inputText, t9FilteredTexts, t9FilteredComments
             )

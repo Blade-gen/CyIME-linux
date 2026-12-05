@@ -11,6 +11,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.ceil
@@ -25,14 +26,23 @@ internal val LocalT9GlideKeys = staticCompositionLocalOf<MutableMap<Char, Rect>?
  *
  * 手指出了数字区不再作废（他 11-23「只能在九宫格里面滑，稍微出界一点点就被直接中断，体验极差」）：
  * 以前一碰到左栏、功能键、1 键（不是滑行键，2 斜着划到 4 就擦过它）或键区外，整笔扔掉。现在出界的点按数字区的边算
- * （[clamp]），抬手才结束；出界那段不会进任何键，只是轨迹贴着边走。
+ * （[clamp]），抬手才结束。鼠标可以沿外沿继续划，显示与识别共用 [point]。
  */
-internal class DigitStroke(private val keys: Map<Char, Rect>, private val start: Offset, first: Char) {
-    private var previous = start
+internal class DigitStroke(
+    private val keys: Map<Char, Rect>,
+    down: Offset,
+    first: Char,
+    private val mouse: Boolean = false,
+) {
     private val keySize = keys.values.minOf { it.minDimension }
     private val step = (keySize / 4f).coerceAtLeast(1f)
     /** 数字区（2～9 键合起来的外框）。 */
     private val grid = keys.values.reduce { a, b -> Rect(minOf(a.left, b.left), minOf(a.top, b.top), maxOf(a.right, b.right), maxOf(a.bottom, b.bottom)) }
+    private val centers = if (mouse) Rect(keys.values.minOf { it.center.x }, keys.values.minOf { it.center.y },
+        keys.values.maxOf { it.center.x }, keys.values.maxOf { it.center.y }) else null
+    private val start = project(down)
+    var point = start
+        private set
     val digits = StringBuilder().append(first)
     /** 手指离按下点最远走了多远（键盘坐标）。 */
     private var reach = 0f
@@ -47,9 +57,25 @@ internal class DigitStroke(private val keys: Map<Char, Rect>, private val start:
     /** 出了数字区的点拉回到数字区的边上；区内（含键缝、1 键的位置）照原样。 */
     fun clamp(point: Offset): Offset = Offset(point.x.coerceIn(grid.left, grid.right), point.y.coerceIn(grid.top, grid.bottom))
 
+    // 两端键中心之间保持 1:1。外半格加上格外 1/4 格，压进键中心外侧的 1/4 格。
+    // 最远仍落在边键的有效区内；横纵独立，贴边时沿边的移动不受限。
+    private fun project(raw: Offset): Offset {
+        val inner = centers ?: return clamp(raw)
+        fun axis(value: Float, low: Float, high: Float, first: Float, last: Float): Float = when {
+            value < first -> first - minOf((first - value) / 3f, (first - low) / 2f)
+            value > last -> last + minOf((value - last) / 3f, (high - last) / 2f)
+            else -> value
+        }
+        return Offset(axis(raw.x, grid.left, grid.right, inner.left, inner.right),
+            axis(raw.y, grid.top, grid.bottom, inner.top, inner.bottom))
+    }
+
     fun move(end: Offset) {
-        reach = maxOf(reach, (end - start).getDistance())
-        val target = clamp(end)
+        val target = project(end)
+        val distancePoint = if (mouse) target else end
+        reach = maxOf(reach, (distancePoint - start).getDistance())
+        val previous = point
+        if (target == previous) return
         val count = ceil((target - previous).getDistance() / step).toInt().coerceAtLeast(1)
         for (i in 1..count) {
             val point = lerp(previous, target, i.toFloat() / count)
@@ -58,7 +84,7 @@ internal class DigitStroke(private val keys: Map<Char, Rect>, private val start:
                 digits.append(hit.key)
             }
         }
-        previous = target
+        point = target
     }
 
     companion object {
@@ -88,6 +114,8 @@ internal fun Modifier.t9GlideTyping(
             while (next != null) {
                 val down: PointerInputChange = next ?: break
                 next = null
+                if (!currentEvent.allowsGlide(down)) break
+                val startSlop = glideStartSlop(down)
                 val offset = origin.value()
                 val first = keys.entries.firstOrNull { it.value.contains(down.position + offset) }
                 val editor = ticket.value()
@@ -95,8 +123,9 @@ internal fun Modifier.t9GlideTyping(
                     next = awaitNextDown(null)
                     continue
                 }
-                val stroke = DigitStroke(keys.toMap(), down.position + offset, first.key)
-                val path = arrayListOf(down.position)
+                val mouse = down.type == PointerType.Mouse
+                val stroke = DigitStroke(keys.toMap(), down.position + offset, first.key, mouse)
+                val path = arrayListOf(if (mouse) stroke.point - offset else down.position)
                 val times = arrayListOf(down.uptimeMillis)
                 var moved = false
                 var claimed = false
@@ -120,13 +149,24 @@ internal fun Modifier.t9GlideTyping(
                             break
                         }
                         if (change == null || change.isConsumed) { next = awaitNextDown(event); break }
+                        if (!event.allowsGlide(down, change)) {
+                            change.consume()
+                            break
+                        }
                         if (!moved && change.uptimeMillis - down.uptimeMillis >= holdMs.value) { next = awaitNextDown(event); break }
-                        moved = moved || (change.position - down.position).getDistance() > viewConfiguration.touchSlop
+                        if (!moved) {
+                            val delta = change.position - down.position
+                            // 鼠标与按键取消长按的分轴判定一致，触摸仍沿用原来的径向距离。
+                            moved = if (mouse)
+                                kotlin.math.abs(delta.x) > startSlop || kotlin.math.abs(delta.y) > startSlop
+                            else delta.getDistance() > startSlop
+                        }
                         for ((position, time) in change.historical.map { it.position to it.uptimeMillis } + (change.position to change.uptimeMillis)) {
-                            if (path.last() != position) {
-                                path += position
+                            stroke.move(position + offset)
+                            val sample = if (mouse) stroke.point - offset else position
+                            if (path.last() != sample) {
+                                path += sample
                                 times += time
-                                stroke.move(position + offset)
                             }
                         }
                         claimed = claimed || stroke.claimed

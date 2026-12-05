@@ -176,6 +176,13 @@ class T9CandidateNavigationTest {
         assertNull(t9PreeditWithReading("你好", "ni"))
     }
 
+    @Test fun highlightKeepsMixedAndTrailingBoundariesAndEnterCommitsOnlyLetters() {
+        assertEquals("mi gao'ma'", t9PreeditWithReading("ni hao'ma'", "mi gao"))
+        assertEquals("mi'gao ma'", t9PreeditWithReading("ni'hao ma'", "mi gao ma"))
+        assertEquals("ni hao'ma'", t9PreeditWithReading("n h'm'", "ni hao ma"))
+        assertEquals("nihaoma", rawCompositionCommitText("64426'62'", "ni hao'ma'", true))
+    }
+
     @Test fun otherLayoutsKeepTheEnginePreedit() {
         val full = InputProfile(InputLanguage.CHINESE, InputScheme.PINYIN, InputLayout.QWERTY, EngineProfile.Rime("rime_ice"))
         assertEquals("pen", pen.copy(candidateFocus = CandidateFocus.at(1, pen)).shownPreedit(full))

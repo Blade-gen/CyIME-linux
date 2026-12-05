@@ -341,7 +341,7 @@ internal class ImeTextCommit(private val service: XimeInputMethodService) {
         val t9 = isT9Schema(engine.getCurrentSchema())
         val partial = if (t9) service.t9PartialSegments.joinToString("") { it.text } else ""
         val action = candidates.candidateActions.firstOrNull()
-        val prefix = compositionCommitPrefix(asTyped, input, candidates.shownPreedit(state.inputProfile), t9,
+        val prefix = compositionCommitPrefix(asTyped, input, candidates.rawCommitPreedit(state.inputProfile, input), t9,
             usesMergedLetterKeys(state.inputProfile.layout), partial,
             englishDelivered = candidates.pendingEnglishText.isNotEmpty(),
             japanesePreview = service.japaneseInputController.conversionPreview()) {

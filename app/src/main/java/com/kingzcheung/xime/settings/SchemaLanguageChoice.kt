@@ -5,7 +5,7 @@ import android.content.Context
 /**
  * 导入的方案没写 `language:`（声笔 sbxm、sbyp 等）时，用户在设置里给它选的语言（GitHub #86）。
  * 只用于方案没声明、CyIME 也不认识的方案；方案自己写了语言时以方案为准。
- * 存在设置里，不改方案文件，也不用重新部署：字母布局、语音、手写都按 [InputProfiles] 里的语言走。
+ * 存在设置里，不改方案文件。中文合并键布局需要编译自己的拼写索引，其他字母布局、语音、手写直接按语言走。
  * 没选过时按方案名先猜一个（[guess]），选过的（包括「不指定」）为准。
  */
 object SchemaLanguageChoice {
@@ -29,8 +29,14 @@ object SchemaLanguageChoice {
         // 「不指定」也要记下来，不然下次又按方案名猜回中文。
         prefs.putString(PREFIX + schemaId, (language ?: InputLanguage.UNSPECIFIED).id)
         prefs.commit()
-        SchemaManager.discoverSchemas(context)
+        val installed = SchemaManager.discoverSchemas(context)
         if (language != null) LanguagePreferences.enableForSchema(context, schemaId)
+        // 手选中文后补齐布局组合，改成其他语言后移除组合；原方案和词库不改。
+        if (installed.any { DoublePinyinSchemes.importedLayoutBase(it.schemaId) == schemaId } ||
+            language == InputLanguage.CHINESE && runCatching { CustomKeyboardLayouts.load(context) }
+                .getOrDefault(emptyList()).any { it.mergedGroups.isNotEmpty() }) {
+            com.kingzcheung.xime.rime.SchemaChangeApplier.request(context)
+        }
     }
 
     /**
