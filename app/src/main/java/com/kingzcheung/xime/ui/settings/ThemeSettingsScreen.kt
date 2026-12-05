@@ -426,7 +426,7 @@ private fun CustomImageThemeSection(currentThemeId: String, imageTheme: Boolean,
         val main = if (hasImage) com.kingzcheung.xime.ui.theme.CustomImageTheme.imageSource(context) else null
         if (main == null) {
             SettingsItem(icon = Icons.TwoTone.Image, title = "用自己的图片",
-                subtitle = "用相册里的图片做键盘背景",
+                subtitle = "从相册选择照片或 GIF 动图",
                 onClick = { pickOne() }, showArrow = true)
         } else {
             SettingsToggleItem(icon = Icons.TwoTone.Image, title = "用自己的图片",

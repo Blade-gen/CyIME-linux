@@ -15,7 +15,7 @@ import java.io.File
  *
  * 配色沿用选图时正在用的主题，图片上压一层该主题的底色（与大漠流金同一做法），
  * 按键、候选字与原主题的对比度相近；深浅色、玻璃都按原主题走。
- * 图片转成 JPEG 存在 rime/themes/，备份恢复一并带上；换图用新文件名，键盘按文件名重新解码。
+ * 普通图片转成 JPEG，GIF 保留原始帧，存在 rime/themes/，备份恢复一并带上；换图用新文件名，键盘按文件名重新解码。
  * 选图后先进调整页（拖动、缩放、吸附边缘），确认才存；摆放存成与键盘尺寸无关的 [ThemeImagePlacement]。
  */
 object CustomImageTheme {
@@ -24,6 +24,8 @@ object CustomImageTheme {
     private const val KEY_SRC = "custom_theme_image_src"
     private const val KEY_BASE = "custom_theme_image_base"
     private const val KEY_PLACEMENT = "custom_theme_image_placement"
+    // 最多 1 张主图 + 8 张轮播，备份整体上限为 256 MiB。
+    private const val MAX_GIF_BYTES = 24 * 1024 * 1024
     private const val FILE_PREFIX = "custom-keyboard-bg-"
     /** 动态背景的轮播图片：同一前缀（[isCustomImage] 照样认、删除图片时一起删），换主图时留着。 */
     private const val SLIDE_PREFIX = FILE_PREFIX + "slide-"
@@ -137,15 +139,49 @@ object CustomImageTheme {
     }
 
     /**
-     * 读入 [uri]（按 EXIF 摆正、长边缩到 2048），存成新的 JPEG，返回它的 themes/… 路径。
+     * 读入 [uri]，GIF 保留原文件，其他图片按 EXIF 摆正、长边缩到 2048 后存成 JPEG，返回它的 themes/… 路径。
      * 还不启用：调整页确认后 [commit]，取消时 [discard]。
      * 在 IO 线程调用；读不出图片时抛异常，原来的图片和设置不变。
      */
     fun importImage(context: Context, uri: Uri): String = importAs(context, uri, FILE_PREFIX)
 
     private fun importAs(context: Context, uri: Uri, prefix: String): String {
-        val bitmap = com.kingzcheung.xime.ocr.loadOcrGalleryImage(context, uri)
         val dir = themesDir(context).apply { mkdirs() }
+        // 相册、文件管理器可能只给 image/*，按文件头识别。GIF 一旦转成 Bitmap 就只剩第一帧。
+        context.contentResolver.openInputStream(uri)?.buffered()?.use { input ->
+            val header = ByteArray(6)
+            // 云相册提供的内容流可能分段返回，不能把第一次短读当成静态图。
+            java.io.DataInputStream(input).readFully(header)
+            if (String(header, Charsets.US_ASCII) in listOf("GIF87a", "GIF89a")) {
+                val file = File.createTempFile(prefix, ".gif", dir)
+                try {
+                    file.outputStream().use { out ->
+                        out.write(header)
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        var total = header.size
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            require(total <= MAX_GIF_BYTES) { "GIF 文件过大" }
+                            out.write(buffer, 0, count)
+                        }
+                    }
+                    // 限制首帧和调整页的解码开销。坏文件不进入编辑页，也不覆盖当前图。
+                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeFile(file.path, bounds)
+                    require(bounds.outWidth > 0 && bounds.outHeight > 0 &&
+                        bounds.outWidth.toLong() * bounds.outHeight <= 2048L * 2048L) { "GIF 尺寸无效或过大" }
+                    val probe = android.graphics.BitmapFactory.Options().apply { inSampleSize = 8 }
+                    requireNotNull(android.graphics.BitmapFactory.decodeFile(file.path, probe)) { "GIF 读取失败" }.recycle()
+                    return "themes/${file.name}"
+                } catch (e: Exception) {
+                    file.delete()
+                    throw e
+                }
+            }
+        }
+        val bitmap = com.kingzcheung.xime.ocr.loadOcrGalleryImage(context, uri)
         // 轮播图片一次选好几张，同一毫秒里也不能重名。
         val name = if (prefix == SLIDE_PREFIX) "$prefix${System.currentTimeMillis()}-${(0..99999).random()}.jpg"
             else "$prefix${System.currentTimeMillis()}.jpg"
@@ -180,7 +216,7 @@ object CustomImageTheme {
         stored.filter { it.removePrefix("themes/").startsWith(SLIDE_PREFIX) && File(themesDir(context), it.removePrefix("themes/")).isFile }
 
     /**
-     * 加几张轮播图片（按 EXIF 摆正、长边缩到 2048，和主图同样存成 JPEG），连同已有的最多 [BackgroundMotionPreferences.MAX_SLIDES] 张。
+     * 加几张轮播图片（和主图用同样的导入规则），连同已有的最多 [BackgroundMotionPreferences.MAX_SLIDES] 张。
      * 读不出的图片跳过；返回加进去的张数。在 IO 线程调用。
      */
     fun addSlides(context: Context, uris: List<Uri>): Int {
@@ -204,7 +240,8 @@ object CustomImageTheme {
         val next = slides(context, stored).firstOrNull() ?: return false
         val dir = themesDir(context)
         // 改成主图的文件名：之后再换主图时 [commit] 会把它当旧主图删掉，不会留成没人管的轮播文件。
-        val name = "$FILE_PREFIX${System.currentTimeMillis()}-${(0..99999).random()}.jpg"
+        val extension = if (next.endsWith(".gif", ignoreCase = true)) "gif" else "jpg"
+        val name = "$FILE_PREFIX${System.currentTimeMillis()}-${(0..99999).random()}.$extension"
         check(File(dir, next.removePrefix("themes/")).renameTo(File(dir, name))) { "无法保存图片" }
         val base = SettingsPreferences.getPrefsPublic(context).getString(KEY_BASE, null) ?: SoftBlueTheme.ID
         // 这张调过摆放就照它调的，没调过铺满居中：顶上来以后和它轮播时看起来一样。

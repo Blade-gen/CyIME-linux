@@ -76,6 +76,16 @@ internal fun Modifier.frostedGlassBackground(
     // Embedded keyboard surfaces sample the same window-space image. Popup windows
     // have their own coordinate origin and must keep their independent backdrop.
     val shared = LocalSharedKeyboardBackdrop.current
+    val gif = LocalKeyboardGif.current?.takeIf {
+        it.src == (if (isDark) background?.srcDark ?: background?.src else background?.src)
+    }
+    // 自选图的玻璃层固定不模糊、不降透明度。玻璃键折射仍使用静态缓存，底图不逐帧做 CPU 模糊。
+    fun DrawScope.drawGif(width: Float, height: Float): Boolean {
+        if (gif == null || background == null) return false
+        gif.draw(this, background, fallbackColor, width, height)
+        drawImageOverlay(background, isDark, androidx.compose.ui.geometry.Size(width, height))
+        return true
+    }
     val root = LocalView.current.rootView
     // 「柔化顶部边缘」：只对输入法窗口里的固定键盘；弹窗另有坐标原点，不跟。
     val feather = LocalGlassTopFeather.current?.takeIf { !translucentSurface && it.windowRoot === root }
@@ -99,8 +109,8 @@ internal fun Modifier.frostedGlassBackground(
                     // 不在这里裁成卡片大小：图层按整窗的 frame 平移、缩放，卡片比窗口窄时（横屏调窄）
                     // 裁过的图挪不了那么远，边上露底色。外面那层 clipToBounds 在变形之后再裁。
                     translate(offset.x, offset.y) {
-                        drawImage(image, dstSize = shared.frame.size, alpha = shared.opacity,
-                            filterQuality = FilterQuality.Medium)
+                        if (!drawGif(shared.frame.size.width.toFloat(), shared.frame.size.height.toFloat()))
+                            drawImage(image, dstSize = shared.frame.size, alpha = shared.opacity, filterQuality = FilterQuality.Medium)
                     }
                 }
             })
@@ -124,8 +134,8 @@ internal fun Modifier.frostedGlassBackground(
                     if (imageSlot == null) clipRect {
                         withSharedBackdropMotion(shared, offset) {
                             translate(offset.x, offset.y) {
-                                drawImage(image, dstSize = shared.frame.size, alpha = shared.opacity,
-                                    filterQuality = FilterQuality.Medium)
+                                if (!drawGif(shared.frame.size.width.toFloat(), shared.frame.size.height.toFloat()))
+                                    drawImage(image, dstSize = shared.frame.size, alpha = shared.opacity, filterQuality = FilterQuality.Medium)
                             }
                         }
                     }
@@ -149,7 +159,8 @@ internal fun Modifier.frostedGlassBackground(
         val image = blurredImage?.takeIf { normalized.backgroundOpacity > 0f }
         val draw: (DrawScope.() -> Unit)? = if (image == null) null else ({
             val layer = pixels.layer(IntSize(size.width.roundToInt(), size.height.roundToInt()))
-            if (layer != null) drawBackdropLayer(layer, normalized.backgroundOpacity)
+            if (gif != null) drawGif(size.width, size.height)
+            else if (layer != null) drawBackdropLayer(layer, normalized.backgroundOpacity)
             else drawImage(image, dstOffset = IntOffset.Zero, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
                 alpha = normalized.backgroundOpacity, filterQuality = FilterQuality.Medium)
         })
@@ -166,7 +177,8 @@ internal fun Modifier.frostedGlassBackground(
         if (opacity > 0f) drawUnderTopFeather(feather?.top?.value?.minus(featherOrigin), feather?.heightPx ?: 0f) {
             val image = blurredImage
             val layer = pixels.layer(IntSize(size.width.roundToInt(), size.height.roundToInt()))
-            if (layer != null) { if (imageSlot == null) drawBackdropLayer(layer, opacity) }
+            if (gif != null) { if (imageSlot == null) drawGif(size.width, size.height) }
+            else if (layer != null) { if (imageSlot == null) drawBackdropLayer(layer, opacity) }
             else if (image == null) drawRect(fallbackColor, alpha = opacity)
             else if (imageSlot == null && coverImage) drawBackdropLayer(BackdropLayer(image,
                 coverRect(IntSize(image.width, image.height), IntSize(size.width.roundToInt(), size.height.roundToInt())),

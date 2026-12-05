@@ -113,12 +113,14 @@ internal fun KeyboardBackdropHost(
     fixedCard: androidx.compose.runtime.State<androidx.compose.ui.geometry.Rect?>? = null,
     /** 动态背景的钟（[rememberKeyboardBackgroundMotion]）；null = 背景不动。里面所有画背景图的地方都读它。 */
     motion: KeyboardBackgroundMotion? = null,
+    gifRunning: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val density = LocalDensity.current
     val windowRoot = LocalView.current.rootView
     // 轮播：共用背景也换成现在轮到的那张（钟是这里提供给子项的，所以直接用参数）。
     @Suppress("NAME_SHADOWING") val background = background.withCurrentSlide(motion)
+    val gif = rememberKeyboardGif(background, isDark, gifRunning)
     val backdropGlass = glass.forBackground(background)
     var origin by remember { mutableStateOf(Offset.Zero) }
     var windowToRoot by remember { mutableStateOf(Offset.Zero) }
@@ -166,6 +168,7 @@ internal fun KeyboardBackdropHost(
     }
     Box(modifier.then(positionModifier)) {
         CompositionLocalProvider(LocalSharedKeyboardBackdrop provides backdrop,
+            LocalKeyboardGif provides gif,
             LocalClipboardBackdropMotion provides clipboardInMotion,
             LocalGlassTopFeather provides feather,
             LocalKeyboardBackgroundMotion provides motion) { content() }
