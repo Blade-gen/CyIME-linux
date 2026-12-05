@@ -208,7 +208,7 @@ internal fun LayoutInputSettingsContent(category: LayoutInputCategory, onBack: (
                         val glideLock = com.kingzcheung.xime.ui.keyboard.InputGestureLocks.lockFor(settings,
                             com.kingzcheung.xime.ui.keyboard.InputGestureLock.Option.T9_FLICK_LETTERS, true)
                         SettingsToggleItem(Icons.TwoTone.OpenWith, "拂动选字母",
-                            "往不同方向滑输入键上的字母，长按输入数字",
+                            "滑动选字母，长按输入数字",
                             checked = settings.t9FlickLetters && glideLock == null, onCheckedChange = {
                                 settings = settings.copy(t9FlickLetters = it); settings.save(context)
                             },
@@ -217,7 +217,7 @@ internal fun LayoutInputSettingsContent(category: LayoutInputCategory, onBack: (
                                 com.kingzcheung.xime.ui.keyboard.InputGestureLock.Option.T9_FLICK_LETTERS, false)
                                 ?.takeIf { settings.t9FlickLetters }?.message)
                         HorizontalDivider()
-                        T9SwipeActionEditor(settings.reverseSymbolSwipe, settings.t9FlickLetters || settings.t9GlideTyping)
+                        T9SwipeActionEditor(settings)
                         HorizontalDivider()
                         Column(Modifier.settingsSearchAnchor("拖到候选选词的距离").padding(horizontal = 16.dp, vertical = 8.dp)) {
                             Text("拖到候选选词的距离：键盘的 ${settings.candidateDragPercent.toInt()}%", style = MaterialTheme.typography.titleSmall)
@@ -523,7 +523,7 @@ internal fun FuzzyPinyinSection() {
     val usingNineKey = remember { runCatching { SpellingPatches.usingNineKey(context) }.getOrDefault(false) }
     Column(Modifier.settingsSearchAnchor("模糊音")) {
         SettingsSection(title = "模糊音", content = {
-            Text("九键左栏中，近音带下划线。同名读音占用的按键数不同。",
+            Text("九键左栏把近音放在同一格。比如点 shu/su，就能同时选“属蛇”和“宿舍”。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             // 用户 11-02：九键按数字也模糊很耗性能，做成开关、默认关，开关和每组下面写实测代价，卡了自己关。
@@ -541,7 +541,7 @@ internal fun FuzzyPinyinSection() {
                         label = "性能开销(已开的 ${enabled.size} 组合计)", tag = "t9-fuzzy-digits")
                 })
             if (usingNineKey && (!usingDoublePinyin || doublePinyin) && !t9Digits && enabled.isNotEmpty()) Text(
-                "现在只在左栏选近音。打开后，按数字也能直接出近音。",
+                "现在点左栏才会合并近音。打开后，直接按数字也会列出近音词。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp).testTag("fuzzy-nine-key-hint"))
             if (showDoublePinyinSwitch) {
@@ -695,63 +695,3 @@ internal fun StrokeGlyphPreeditToggle() {
             scope.launch(Dispatchers.IO) { runCatching { SpellingPatches.apply(context) } }
         })
 }
-
-/**
- * 九键数字键另一方向滑动做的事（#297，森林集那种下滑全选、复制、粘贴）。上方角标那一滑是数字，不动；
- * 这里设的是下方角标那一滑（默认上滑，「反转上下滑方向」时下滑），存在 [com.kingzcheung.xime.settings.LetterSwipeBindings.T9]。
- * 默认都不设，和以前一样。
- */
-@Composable
-private fun T9SwipeActionEditor(reverseSymbolSwipe: Boolean, gestureTaken: Boolean) {
-    val context = LocalContext.current
-    val bindings = com.kingzcheung.xime.settings.LetterSwipeBindings
-    var swipes by remember { mutableStateOf(bindings.loadT9(context)) }
-    var digit by remember { mutableStateOf("2") }
-    var chooseDigit by remember { mutableStateOf(false) }
-    var chooseAction by remember { mutableStateOf(false) }
-    val direction = bindings.directions.getValue(bindings.lowerDirection(reverseSymbolSwipe))
-    val slot = "$digit.lower"
-    Column(Modifier.settingsSearchAnchor("九键滑动动作").padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text("九键滑动动作", style = MaterialTheme.typography.titleSmall)
-        Text(t9SwipeActionSubtitle(direction, gestureTaken),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box {
-                OutlinedButton(onClick = { chooseDigit = true }, modifier = Modifier.testTag("t9-swipe-digit")) { Text(digit) }
-                DropdownMenu(chooseDigit, onDismissRequest = { chooseDigit = false }) {
-                    bindings.t9Digits.forEach { d ->
-                        DropdownMenuItem(text = { Text(d) }, onClick = { digit = d; chooseDigit = false })
-                    }
-                }
-            }
-            Box {
-                OutlinedButton(onClick = { chooseAction = true }, modifier = Modifier.testTag("t9-swipe-action")) {
-                    Text(bindings.actions[swipes[slot]] ?: "不设")
-                }
-                DropdownMenu(chooseAction, onDismissRequest = { chooseAction = false }) {
-                    (mapOf("" to "不设") + bindings.actions).forEach { (id, title) ->
-                        DropdownMenuItem(text = { Text(title) }, onClick = {
-                            swipes = if (id.isEmpty()) swipes - slot else swipes + (slot to id)
-                            bindings.saveT9(context, swipes)
-                            chooseAction = false
-                        })
-                    }
-                }
-            }
-        }
-        t9SwipeActionSummary(swipes)?.let {
-            androidx.compose.material3.Text(it, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-internal fun t9SwipeActionSubtitle(direction: String, gestureTaken: Boolean): String =
-    if (gestureTaken) "拂动选字母或九键滑行开着时，这一滑可能被字母或滑行占用"
-    else "选一个数字键，设${direction}做什么；数字照旧在另一个方向"
-
-/** 已设的动作，一行写完，如「2 复制　3 粘贴」；都没设时为 null。 */
-internal fun t9SwipeActionSummary(swipes: Map<String, String>): String? =
-    com.kingzcheung.xime.settings.LetterSwipeBindings.t9Digits.mapNotNull { d ->
-        swipes["$d.lower"]?.let { com.kingzcheung.xime.settings.LetterSwipeBindings.actions[it] }?.let { "$d $it" }
-    }.takeIf { it.isNotEmpty() }?.joinToString("　")
