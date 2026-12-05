@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CyIME 跨端 JSON v1",
+  "description": "移动端 UTF-8 文件上限 32 MiB。新客户端只发送能实际读取的偏好，忽略未识别字段，不传路径、设备身份及凭据。此结构校验不替代词条、学习数据和快照的内容校验。",
+  "type": "object",
+  "required": ["schema", "preferences", "phrases"],
+  "properties": {
+    "schema": {"const": 1},
+    "source": {"type": ["string", "null"]},
+    "typing": {
+      "type": ["object", "null"],
+      "required": ["Prediction", "Continuous", "MixedInput", "NeighborCorrection"],
+      "properties": {
+        "Prediction": {"type": "boolean"},
+        "Continuous": {"type": "boolean"},
+        "MixedInput": {"type": "boolean"},
+        "NeighborCorrection": {"type": "boolean"}
+      }
+    },
+    "shared": {
+      "description": "移动端只写支持的项目。typing 完整时优先使用它，其他平台可按项提供联想和纠错选项。",
+      "type": "object",
+      "properties": {
+        "Theme": {"enum": ["light", "dark", "system"]},
+        "Accent": {"enum": ["blue", "lavender", "system", "pure_black", "purple_gray", "sakura_pink", "mint_green", "cream_beige", "olivcelso_desert", "sunset_gradient", "aurora_gradient"]},
+        "FontSize": {"type": "integer", "minimum": 12, "maximum": 44},
+        "CandidateComments": {"enum": ["auto", "show", "hide"]},
+        "CandidateCommentContent": {"enum": ["pinyin", "gloss"]},
+        "PreeditPosition": {"enum": ["inline", "candidate"]}
+      },
+      "patternProperties": {
+        "^(Prediction|Continuous|MixedInput|NeighborCorrection|TraditionalOutput|ChinesePunctuation|PairedSymbols|AddressEnglish|SymbolNames|CandidateEmoji|GreekLetters|DatetimeCandidates|PreeditTones|CorrectedSpelling|WideCandidateSpacing|LearnedMarks|LearnedMarkPen|SpaceCommitPrediction|DeleteSkipsPrediction|DeletionHomophones|UnlearnRejected|SwipeUpHints|SwipeDownHints|KeyPopup|KeySound|KeyVibration)$": {"type": "boolean"}
+      }
+    },
+    "phrases": {
+      "type": "array", "maxItems": 1000,
+      "description": "以 Code 和 Text 去重。Weight 用于支持短语排序的移动端。",
+      "items": {
+        "type": "object", "required": ["Code", "Text"],
+        "properties": {
+          "Code": {"type": "string", "pattern": "^[a-z]{1,32}$"},
+          "Text": {"type": "string", "minLength": 1, "maxLength": 64},
+          "Weight": {"type": ["integer", "null"], "minimum": -2147483648, "maximum": 2147483647}
+        }
+      }
+    },
+    "personal": {
+      "type": ["object", "null"], "required": ["learning", "dictionaries"],
+      "properties": {
+        "learning": {"type": ["string", "null"], "description": "cyime-personal-learning v1 JSON 字符串。合并相同组合取较大次数。"},
+        "dictionaries": {
+          "type": "array", "maxItems": 1000,
+          "items": {
+            "type": "object", "required": ["Pack", "Original", "Edited"],
+            "properties": {
+              "Pack": {
+                "type": "object", "required": ["Id", "Name", "Count", "Enabled", "Weight", "ContentId"],
+                "properties": {
+                  "Id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                  "Name": {"type": "string", "minLength": 1, "maxLength": 100},
+                  "Count": {"type": "integer", "minimum": 1, "maximum": 250000},
+                  "Enabled": {"type": "boolean"},
+                  "Weight": {"type": "integer", "minimum": 1, "maximum": 1000000},
+                  "ContentId": {"type": "string", "pattern": "^([a-f0-9]{64})?$"}
+                }
+              },
+              "Original": {"type": "string", "description": "每行按 Tab 分隔词、空格分音节的拼音、词频。第四列 off 表示已停用。"},
+              "Edited": {"type": ["string", "null"], "description": "有编辑时 ContentId 为该文本原始 UTF-8 的 SHA-256，未编辑时为 null 且 ContentId 为空串。"}
+            }
+          }
+        },
+        "rime_userdb": {
+          "type": ["array", "null"], "maxItems": 64,
+          "items": {
+            "type": "object", "required": ["name", "snapshot"],
+            "properties": {
+              "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"},
+              "snapshot": {"type": "string", "description": "Rime 同步文本。必须校验 db_name 与外层同名，拒绝重复库。拼音使用 cyime，Android 本地映射为 rime_ice。"}
+            }
+          }
+        }
+      }
+    }
+  },
+  "if": {"required": ["source"], "properties": {"source": {"enum": ["android", "ios", "harmonyos"]}}},
+  "then": {
+    "properties": {"preferences": {"type": "null"}},
+    "if": {"properties": {"source": {"const": "android"}}},
+    "then": {"required": ["typing"], "properties": {"typing": {"type": "object"}}}
+  },
+  "else": {"properties": {"preferences": {"type": "object"}}},
+  "examples": [
+    {"schema": 1, "source": "harmonyos", "preferences": null, "shared": {"Theme": "system", "Prediction": true}, "phrases": [{"Code": "dz", "Text": "我的地址"}]}
+  ]
+}

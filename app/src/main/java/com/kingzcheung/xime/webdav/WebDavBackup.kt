@@ -2,6 +2,8 @@ package com.kingzcheung.xime.webdav
 
 import android.content.Context
 import com.kingzcheung.xime.settings.BackupManager
+import com.kingzcheung.xime.settings.PortableBackup
+import com.kingzcheung.xime.settings.PortableBackupIO
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -25,9 +27,34 @@ object WebDavBackup {
         return name
     }
 
+    internal fun portableName(now: Date = Date()): String =
+        "CyIME-Android-" + SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.ROOT).format(now) + ".json"
+
+    internal suspend fun uploadPortable(context: Context, includePersonal: Boolean): String {
+        val config = WebDav.config(context)
+        val export = PortableBackupIO.build(context, includePersonal)
+        return uploadPortable(config, export)
+    }
+
+    internal fun uploadPortable(config: WebDav.Config, export: PortableBackupIO.Export): String {
+        val name = portableName()
+        val response = WebDavClient(config).put(DIR + name, export.bytes, "application/json", createOnly = true)
+        if (!response.ok) throw DavException(davStatusMessage(response.status), response.status)
+        return export.message("已上传「$name」")
+    }
+
+    internal fun downloadPortable(config: WebDav.Config, name: String): PortableBackup.Plan {
+        require(name.endsWith(".json", true) && name.none { it == '/' || it == '\\' || it.isISOControl() })
+        val response = WebDavClient(config).request("GET", config.resolve(DIR + name), maxBytes = PortableBackup.MAX_BYTES)
+        if (!response.ok) throw DavException(davStatusMessage(response.status), response.status)
+        return PortableBackup.decode(response.body.decodeToString(throwOnInvalidSequence = true))
+    }
+
     /** 远端的备份，新的在前。 */
-    fun list(context: Context): List<Entry> = WebDavClient(WebDav.config(context)).list(DIR)
-        .filter { it.name.endsWith(".zip", ignoreCase = true) }
+    fun list(context: Context): List<Entry> = list(WebDav.config(context))
+
+    internal fun list(config: WebDav.Config): List<Entry> = WebDavClient(config).list(DIR)
+        .filter { it.name.endsWith(".zip", ignoreCase = true) || it.name.endsWith(".json", ignoreCase = true) }
         .map { Entry(it.name, it.size, it.modifiedAt) }
         .sortedWith(compareByDescending<Entry> { it.modifiedAt }.thenByDescending { it.name })
 

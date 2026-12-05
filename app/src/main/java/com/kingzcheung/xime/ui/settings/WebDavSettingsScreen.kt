@@ -38,6 +38,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.kingzcheung.xime.settings.BackupManager
+import com.kingzcheung.xime.settings.PortableBackup
+import com.kingzcheung.xime.settings.PortableBackupIO
 import com.kingzcheung.xime.ui.i18n.Text
 import com.kingzcheung.xime.webdav.WebDav
 import com.kingzcheung.xime.webdav.WebDavBackup
@@ -70,14 +72,20 @@ fun WebDavSettingsContent(onBack: () -> Unit) {
     var message by remember { mutableStateOf<String?>(null) }
     var backups by remember { mutableStateOf<List<WebDavBackup.Entry>?>(null) }
     var pendingRestore by remember { mutableStateOf<String?>(null) }
+    var pendingPortable by remember { mutableStateOf<PortableBackup.Plan?>(null) }
     var pendingDelete by remember { mutableStateOf<String?>(null) }
 
     fun run(op: String, block: suspend () -> String) {
         busy = op
         message = null
         scope.launch {
-            message = try { block() } catch (error: Exception) { error.message ?: error.javaClass.simpleName }
-            busy = null
+            try {
+                message = block().takeIf { it.isNotEmpty() }
+            } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                val reason = error.message ?: error.javaClass.simpleName
+                message = if (op == "merge") "未全部合并，已导入的内容会保留。$reason" else reason
+            } finally { busy = null }
         }
     }
 
@@ -87,6 +95,12 @@ fun WebDavSettingsContent(onBack: () -> Unit) {
         if (list.isEmpty()) "云端还没有备份" else "云端有 ${list.size} 份备份"
     }
 
+    pendingPortable?.let { plan ->
+        PortableMergeDialog(plan, onDismiss = { pendingPortable = null }) { selected ->
+            pendingPortable = null
+            run("merge") { withContext(Dispatchers.IO) { PortableBackupIO.merge(context, selected) } }
+        }
+    }
     pendingRestore?.let { name ->
         AlertDialog(
             onDismissRequest = { pendingRestore = null },
@@ -176,14 +190,14 @@ fun WebDavSettingsContent(onBack: () -> Unit) {
             })
 
             SettingsSection(title = "云端备份", content = {
-                SettingsToggleItem(icon = Icons.TwoTone.Person, title = "包含个人词库与学习数据",
+                SettingsToggleItem(icon = Icons.TwoTone.Person, title = "包含词库和学习记录",
                     subtitle = "自造词、词频和个人词库", checked = includePersonal,
                     onCheckedChange = { includePersonal = it; BackupChoices.setIncludePersonal(context, it) })
                 SettingsToggleItem(icon = Icons.TwoTone.ContentPaste, title = "包含剪贴板历史",
                     subtitle = "没固定的剪贴板记录也备份", checked = includeClipboardHistory,
                     onCheckedChange = { includeClipboardHistory = it; BackupChoices.setIncludeClipboardHistory(context, it) })
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("和「导出备份」同一个包，放在网盘「${folder.ifBlank { WebDav.DEFAULT_FOLDER }}/backups」里；不含账号密码。",
+                    Text("手机 ZIP 和跨端 JSON 保存在网盘「${folder.ifBlank { WebDav.DEFAULT_FOLDER }}/backups」。JSON 不含剪贴板和密码，文件未加密，请妥善保管。",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Button(enabled = configured && busy == null, modifier = Modifier.weight(1f).testTag("webdav-upload"), onClick = {
@@ -192,10 +206,17 @@ fun WebDavSettingsContent(onBack: () -> Unit) {
                                 backups = null
                                 "已上传「$name」"
                             }
-                        }) { Text("上传备份") }
+                        }) { Text("上传 ZIP") }
                         OutlinedButton(enabled = configured && busy == null, modifier = Modifier.weight(1f).testTag("webdav-list"),
                             onClick = { refreshList() }) { Text("从云端恢复") }
                     }
+                    OutlinedButton(enabled = configured && busy == null, modifier = Modifier.fillMaxWidth().testTag("webdav-portable"), onClick = {
+                        run("uploadJson") {
+                            val result = withContext(Dispatchers.IO) { WebDavBackup.uploadPortable(context, includePersonal) }
+                            backups = null
+                            result
+                        }
+                    }) { Text("上传跨端备份（JSON）") }
                     backups?.forEach { entry ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
@@ -208,7 +229,18 @@ fun WebDavSettingsContent(onBack: () -> Unit) {
                                 ).joinToString(" · "), style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            TextButton(enabled = busy == null, onClick = { pendingRestore = entry.name }) { Text("恢复") }
+                            if (entry.name.endsWith(".json", true)) {
+                                TextButton(enabled = busy == null, onClick = {
+                                    run("readJson") {
+                                        pendingPortable = withContext(Dispatchers.IO) {
+                                            WebDavBackup.downloadPortable(WebDav.config(context), entry.name)
+                                        }
+                                        ""
+                                    }
+                                }) { Text("合并") }
+                            } else {
+                                TextButton(enabled = busy == null, onClick = { pendingRestore = entry.name }) { Text("恢复") }
+                            }
                             TextButton(enabled = busy == null, onClick = { pendingDelete = entry.name }) { Text("删除") }
                         }
                     }

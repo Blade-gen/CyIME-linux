@@ -154,7 +154,7 @@ object BackupManager {
         if (relative.contains('/')) return false
         return relative.endsWith(".userdb.txt") ||
             (relative.startsWith("custom_phrase") && relative.endsWith(".txt")) ||
-            relative == EnglishWordMemory.FILE_NAME || relative == EnglishWordMemory.DEMOTED_FILE_NAME ||
+            relative == "cyime_pins.txt" || relative == EnglishWordMemory.FILE_NAME || relative == EnglishWordMemory.DEMOTED_FILE_NAME ||
             // 设置页「删掉的候选」：旧版本长按删掉、现在还屏蔽着的候选（九键、26 键各一份）
             relative == "t9-suppressed-v1.txt" || relative == "cyime-hidden-candidates.txt" ||
             // 补充词库生成的 user_cyime_cells_* 由补充词库设置重建，不算个人词库

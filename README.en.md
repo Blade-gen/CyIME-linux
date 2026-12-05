@@ -73,7 +73,8 @@ Features marked "off by default" have to be turned on in the settings.
 
 - Clipboard history, pinning, search, custom groups, export to TXT / Markdown / JSON; SMS codes show up in the candidate bar.
 - Pair with CyIME for Windows (not public yet) by QR code to sync the clipboard both ways.
-- Local backup and restore.
+- Use a phone ZIP for Android migration or a [cross-device JSON file](docs/portable-backup.schema.json) to merge typing preferences, appearance and personal data separately. Enable “Include dictionaries and learning history” to export pinyin dictionaries, phrases, predictions and Rime selections.
+- You can also upload and merge JSON backups manually via WebDAV. Files are unencrypted and exclude accounts, clipboard contents and local layouts. Apply imported pinyin dictionaries in Dictionary Management.
 
 **Settings**
 

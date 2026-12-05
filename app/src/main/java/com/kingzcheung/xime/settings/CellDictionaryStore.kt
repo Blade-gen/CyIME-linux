@@ -309,6 +309,49 @@ class CellDictionaryStore(val directory: File) {
         ))
     }
 
+    /** Publish all validated desktop packs in one state change. Existing selections, including
+     * deliberately disabled packs, and the running engine's applied set stay untouched. */
+    internal fun mergePortable(cells: List<PortableBackup.Cell>): Int = synchronized(lock) {
+        if (cells.isEmpty()) return@synchronized 0
+        val old = read()
+        val installed = old.installed.toMutableList()
+        val selected = old.selected.toMutableSet()
+        val added = mutableListOf<File>()
+        // The original phone ID hashes the source file, not the rows in its exported dictionary.
+        val counts = cells.mapTo(hashSetOf()) { it.count }
+        val localRows = old.installed.asSequence().filter { !it.id.startsWith("builtin_") && it.count in counts }
+            .mapNotNull { item ->
+                dictionaryFile(item.id).takeIf { it.isFile }?.useLines { lines ->
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    lines.dropWhile { it != "..." }.drop(1).forEach { digest.update((it + "\n").toByteArray()) }
+                    digest.digest().joinToString("") { "%02x".format(it) }
+                }
+            }.toSet()
+        try {
+            for (cell in cells.distinctBy { it.hash }) {
+                val id = "local_${cell.hash.take(24)}"
+                val file = dictionaryFile(id)
+                val existing = installed.find { it.id == id }
+                if (existing != null) {
+                    require(existing.sha256 == cell.hash && file.isFile) { "已安装词库损坏，请先检查本地词库" }
+                    continue
+                }
+                if (cell.hash in localRows) continue
+                require(!file.exists()) { "存在同名词库文件，已保留原文件" }
+                writeAtomic(file, ScelDictionary.rimeHeader("cell_$id") + cell.rows)
+                added += file
+                installed += InstalledCellDictionary(id, cell.name, "跨端导入", cell.count, sha256 = cell.hash,
+                    weightsKept = true, weightFormat = WEIGHT_FORMAT)
+                if (cell.enabled) selected += id
+            }
+            if (added.isNotEmpty()) save(old.copy(installed = installed, selected = selected))
+            added.size
+        } catch (e: Exception) {
+            added.forEach { it.delete() }
+            throw e
+        }
+    }
+
     fun select(id: String, enabled: Boolean) = synchronized(lock) {
         val old = read()
         require(old.installed.any { it.id == id } && (!enabled || dictionaryFile(id).isFile)) { "请先下载词库" }

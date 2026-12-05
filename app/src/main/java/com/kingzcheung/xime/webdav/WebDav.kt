@@ -108,6 +108,7 @@ internal fun davStatusMessage(status: Int): String = when (status) {
     404 -> "找不到指定地址，请检查服务器地址（HTTP 404）"
     405 -> "服务器不支持此操作，请确认所填地址为 WebDAV 地址（HTTP 405）"
     409 -> "服务器上的文件夹建不了（HTTP 409）"
+    412 -> "网盘已有同名备份，请稍后重试"
     413 -> "文件太大，服务器不收（HTTP 413）"
     507 -> "网盘空间满了（HTTP 507）"
     503 -> "服务器限流：请求太频繁，坚果云免费版每 30 分钟限 600 次，等几分钟再试（HTTP 503）"
@@ -117,7 +118,7 @@ internal fun davStatusMessage(status: Int): String = when (status) {
 internal class WebDavClient(private val config: WebDav.Config, private val http: OkHttpClient = sharedClient) {
 
     fun request(method: String, url: String, body: ByteArray? = null, contentType: String = "application/octet-stream",
-        headers: Map<String, String> = emptyMap()): DavResponse {
+        headers: Map<String, String> = emptyMap(), maxBytes: Int? = null): DavResponse {
         val builder = Request.Builder().url(url)
         if (config.user.isNotEmpty() || config.password.isNotEmpty())
             builder.header("Authorization", okhttp3.Credentials.basic(config.user, config.password, Charsets.UTF_8))
@@ -127,7 +128,14 @@ internal class WebDavClient(private val config: WebDav.Config, private val http:
         builder.method(method, requestBody)
         return try {
             http.newCall(builder.build()).execute().use { response ->
-                DavResponse(response.code, response.body.bytes(), response.header("ETag"))
+                val bytes = if (maxBytes == null) response.body.bytes() else {
+                    val source = response.body.source()
+                    require(response.body.contentLength() <= maxBytes && !source.request(maxBytes + 1L)) {
+                        "跨端备份超过 32 MB"
+                    }
+                    source.readByteArray()
+                }
+                DavResponse(response.code, bytes, response.header("ETag"))
             }
         } catch (error: java.io.IOException) {
             throw DavException("连不上服务器：${error.message ?: error.javaClass.simpleName}")
@@ -147,12 +155,13 @@ internal class WebDavClient(private val config: WebDav.Config, private val http:
     }
 
     /** PUT 一个文件；父目录不在就建好再放一次。 */
-    fun put(relative: String, body: ByteArray, contentType: String): DavResponse {
+    fun put(relative: String, body: ByteArray, contentType: String, createOnly: Boolean = false): DavResponse {
         val url = config.resolve(relative)
-        val first = request("PUT", url, body, contentType)
+        val headers = if (createOnly) mapOf("If-None-Match" to "*") else emptyMap()
+        val first = request("PUT", url, body, contentType, headers)
         if (first.ok || (first.status != 409 && first.status != 404)) return first
         ensureFolder(relative.substringBeforeLast('/', ""))
-        return request("PUT", url, body, contentType)
+        return request("PUT", url, body, contentType, headers)
     }
 
     /** 列出目录里的文件（不含目录本身和子目录）。 */
