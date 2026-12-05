@@ -61,7 +61,7 @@ class CandidateRightKeySettingTest {
         assertEquals(true, SettingsPreferences.isCandidateSwipeExpand(context))
         assertEquals(true, SettingsPreferences.isCandidateCloseOnRight(context))
         rule.onNodeWithText("显示 ‹ 取消键").assertDoesNotExist()
-        rule.onNodeWithText("选了「经典」时只能靠滑展开候选", substring = true).assertExists()
+        rule.onNodeWithText("「经典」仅支持滑动展开候选", substring = true).assertExists()
 
         // 选回「展开」：关闭键回左边，左右滑恢复成选「关闭」前的关着（11-23 平板实测）。
         rule.onNodeWithTag("candidate-right-key:expand").performClick()
@@ -83,7 +83,7 @@ class CandidateRightKeySettingTest {
         assertEquals(com.kingzcheung.xime.settings.CandidateRightKey.HIDE, SettingsPreferences.candidateRightKey(context))
         assertEquals(true, SettingsPreferences.isCandidateSwipeExpand(context))
         assertEquals(false, SettingsPreferences.isCandidateCloseOnRight(context))
-        rule.onNodeWithText("选了「右侧收起」时只能靠滑展开候选", substring = true).assertExists()
+        rule.onNodeWithText("「右侧收起」仅支持滑动展开候选", substring = true).assertExists()
         rule.onNodeWithText("显示 ‹ 取消键").assertExists()
         // 卡片在长列表里，先滚到再点（不滚时点不到，选项不变）。
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("candidate-right-key:close"))

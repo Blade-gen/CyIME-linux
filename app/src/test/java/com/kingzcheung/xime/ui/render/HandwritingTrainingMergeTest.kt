@@ -72,7 +72,7 @@ class HandwritingTrainingMergeTest {
         rule.waitForIdle()
         // 不用翻右上角菜单：顶栏下面一行说怎么写，右边就是「上传」，还没写时不能点
         rule.onNodeWithTag("contribute-status").assertExists()
-        rule.onNodeWithText("照着上面的字写在框里", substring = true).assertExists()
+        rule.onNodeWithText("请在框内书写上方显示的字", substring = true).assertExists()
         rule.onNodeWithTag("contribute-upload").assertIsNotEnabled()
     }
 

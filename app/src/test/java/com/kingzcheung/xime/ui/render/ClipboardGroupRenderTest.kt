@@ -162,6 +162,21 @@ class ClipboardGroupRenderTest {
         val context = rule.activity
         KeyboardThemes.initFromConfig(context)
         val manager = ClipboardManager.getInstance(context)
+        try { systemCopyReachesBoard(manager) } finally { dropClipboardManager(manager) }
+    }
+
+    /**
+     * ClipboardManager 是进程单例，后台协程会盯着分组变化写库；Robolectric 每个测试换一套 SQLite 连接，
+     * 留着它会让后面改分组的测试在旧连接上写库（Illegal connection pointer）。测完停掉并丢弃单例。
+     */
+    private fun dropClipboardManager(manager: ClipboardManager) {
+        (ClipboardManager::class.java.getDeclaredField("scope").apply { isAccessible = true }.get(manager)
+            as kotlinx.coroutines.CoroutineScope).coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        ClipboardManager::class.java.getDeclaredField("instance").apply { isAccessible = true }.set(null, null)
+    }
+
+    private fun systemCopyReachesBoard(manager: ClipboardManager) {
+        val context = rule.activity
         val system = context.getSystemService(android.content.ClipboardManager::class.java)
         manager.rememberBoardPosition(ClipboardBoardPosition("IMAGE", false, null, 0, 0, 0))
         val sample = "普通复制示例 1205"

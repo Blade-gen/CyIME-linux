@@ -78,7 +78,7 @@ class PluginPageRenderTest {
 
         list.performScrollToNode(hasText("卸载"))
         rule.onNodeWithText("联网").assertExists()
-        rule.onNodeWithText("只连你在上面填的接口地址").assertExists()
+        rule.onNodeWithText("仅连接指定的接口地址").assertExists()
         rule.onNodeWithText("卸载").assertIsDisplayed()
         rule.onAllNodesWithText("保存").assertCountEquals(0)
         shot("plugin-page-bottom.png")

@@ -63,7 +63,9 @@ class SmartPredictionSettingsViewModelTest {
         assertTrue(state.toString(), state.learningStatus.contains("文字文件只新增"))
         val expected = setOf(previous, PersonalContinuation("明天", "开会", 2),
             PersonalContinuation("北京", "大学生", 1), PersonalContinuation("大学生", "活动", 1),
-            PersonalContinuation("活动", "中心", 1), PersonalContinuation("数据", "结构", 1))
+            PersonalContinuation("活动", "中心", 1), PersonalContinuation("数据", "结构", 1),
+            // 前两个完整词合起来也作上文（TypedPhraseTable.wordContext）。
+            PersonalContinuation("北京大学生", "活动", 1), PersonalContinuation("大学生活动", "中心", 1))
         assertEquals(expected.size, state.profileSize)
         assertTrue(!AssociationManager.isInitialized())
 

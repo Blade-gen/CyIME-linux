@@ -6,7 +6,7 @@ import org.junit.Test
 class BlurOffReasonTest {
     @Test
     fun powerSaveIsNamedFirst() {
-        assertTrue(blurOffText(powerSave = true, developerOff = true).startsWith("省电模式开着"))
+        assertTrue(blurOffText(powerSave = true, developerOff = true).startsWith("省电模式"))
     }
 
     @Test
@@ -16,6 +16,6 @@ class BlurOffReasonTest {
 
     @Test
     fun otherCasesSayItComesBack() {
-        assertTrue(blurOffText(powerSave = false, developerOff = false).contains("恢复后自动用上"))
+        assertTrue(blurOffText(powerSave = false, developerOff = false).contains("恢复后将自动应用"))
     }
 }
