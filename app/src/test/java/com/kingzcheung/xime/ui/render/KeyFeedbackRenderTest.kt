@@ -2,7 +2,9 @@ package com.kingzcheung.xime.ui.render
 
 import android.app.Application
 import android.graphics.Bitmap
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
@@ -12,6 +14,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.settings.KeyEffectPreferences
+import com.kingzcheung.xime.settings.KeyFaceLight
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.ui.keyboard.AppFonts
 import com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences
@@ -28,12 +31,12 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 @RunWith(AndroidJUnit4::class)
-@Config(sdk = [34], application = Application::class, qualifiers = "w360dp-h960dp-xhdpi")
+@Config(sdk = [34], application = Application::class, qualifiers = "w410dp-h700dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class KeyFeedbackRenderTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
-    @Test fun presetsChangeOnlyVisualFeedbackAndPreviewRespondsToTouch() {
+    @Test fun keyLightingHasOneControlAndPreviewRespondsWithoutChangingOtherEffects() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         KeysConfigHelper.loadConfig(app)
         KeyboardThemes.initFromConfig(app)
@@ -43,14 +46,13 @@ class KeyFeedbackRenderTest {
         val original = model.uiState.value
         val idle = SettingsPreferences.getSttEngineIdleMinutes(app)
         val bubble = SettingsPreferences.shouldShowPressBubble(app)
+        var dark by mutableStateOf(false)
         rule.setContent {
-            XimeTheme(darkTheme = false) {
+            XimeTheme(darkTheme = dark) {
                 val state by model.uiState.collectAsState()
-                Column(Modifier.fillMaxSize().padding(16.dp)) {
-                    KeyVisualEffectSettings(state.keyGlowEnabled, state.keyAnimationEnabled,
-                        model::setKeyGlowEnabled, model::setKeyAnimationEnabled,
-                        state.gapLight, model::setGapLightEnabled, model::setGapLight,
-                        state.keyHighlightEnabled, model::setKeyHighlightEnabled, model::setVisualPreset)
+                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).padding(16.dp)) {
+                    KeyVisualEffectSettings(state, model::setFaceLight, model::setKeyAnimationEnabled,
+                        model::setGapLightEnabled, model::setGapLight)
                 }
             }
         }
@@ -69,13 +71,18 @@ class KeyFeedbackRenderTest {
             }
             return Bitmap.createBitmap(image, rect.center.x.toInt() - 42, rect.center.y.toInt() - 36, 84, 72)
         }
-        model.setGapLightEnabled(true)
+        listOf("按下亮起", "键内炫光", "按键动效").forEach { rule.onNodeWithText(it).assertDoesNotExist() }
+        rule.onAllNodes(isSelectable()).assertCountEquals(3)
+        model.setKeyAnimationEnabled(false)
+        model.setGapLightEnabled(false)
         for ((label, id) in listOf("关闭" to "off", "仅亮灭" to "simple", "炫光" to "glow")) {
             rule.onNodeWithText(label).performClick()
             rule.waitForIdle()
             val input = KeyboardInputPreferences.read(app)
             assertEquals(id != "off", input.keyHighlightEnabled)
-            assertEquals(id == "glow", input.keyAnimationEnabled)
+            rule.onNodeWithText(label).assertIsSelected()
+            rule.onAllNodes(isSelected()).assertCountEquals(1)
+            assertFalse(input.keyAnimationEnabled)
             assertEquals(id == "glow", input.keyGlowEnabled)
             assertFalse(input.gapLight.enabled)
             assertEquals(original.soundEnabled, model.uiState.value.soundEnabled)
@@ -90,10 +97,22 @@ class KeyFeedbackRenderTest {
             assertEquals(id, id == "off", before.sameAs(held))
             assertTrue(id, before.sameAs(after))
         }
-        rule.onNodeWithText("按下亮起").performClick()
-        rule.waitForIdle()
-        assertFalse(KeyEffectPreferences.highlightEnabled(prefs))
-        assertTrue(KeyEffectPreferences.glowEnabled(prefs))
-        assertTrue(KeyEffectPreferences.animationEnabled(prefs))
+        rule.runOnIdle { dark = true }
+        rule.onNodeWithText("关闭").performClick().assertIsSelected()
+        frame("off-dark")
+        rule.onNodeWithText("炫光").performClick()
+        rule.onNodeWithText("键帽回弹").performClick()
+        rule.onNodeWithText("炫光").assertIsSelected()
+        rule.onNodeWithText("键缝动效").performClick()
+        rule.onNodeWithText("炫光").assertIsSelected()
+        val gap = model.uiState.value.gapLight
+        assertTrue(gap.enabled)
+        for (label in listOf("关闭", "仅亮灭", "炫光")) {
+            rule.onNodeWithText(label).performClick().assertIsSelected()
+            for (other in listOf("关闭", "仅亮灭", "炫光") - label) rule.onNodeWithText(other).assertIsNotSelected()
+            assertTrue(KeyEffectPreferences.animationEnabled(prefs))
+            assertEquals(gap, KeyboardInputPreferences.read(app).gapLight)
+        }
+        assertEquals(KeyFaceLight.GLOW, KeyFaceLight.from(highlight = false, glow = true))
     }
 }

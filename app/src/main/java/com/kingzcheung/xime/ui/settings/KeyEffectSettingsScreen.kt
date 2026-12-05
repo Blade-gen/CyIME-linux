@@ -1,7 +1,9 @@
 package com.kingzcheung.xime.ui.settings
 
-import com.kingzcheung.xime.runtime.adaptation.PerformanceTier
-import com.kingzcheung.xime.runtime.adaptation.KeyEffectDefaults
+import androidx.compose.foundation.selection.selectableGroup
+import com.kingzcheung.xime.settings.KeyFaceLight
+import com.kingzcheung.xime.settings.PerformanceCosts
+import com.kingzcheung.xime.viewmodel.KeyEffectUiState
 import com.kingzcheung.xime.settings.KeysConfigHelper
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
@@ -346,10 +348,10 @@ fun KeyEffectSettingsContent(
                 })
             }
             item {
-                KeyVisualEffectSettings(uiState.keyGlowEnabled, uiState.keyAnimationEnabled,
-                    viewModel::setKeyGlowEnabled, viewModel::setKeyAnimationEnabled,
-                    uiState.gapLight, viewModel::setGapLightEnabled, viewModel::setGapLight,
-                    uiState.keyHighlightEnabled, viewModel::setKeyHighlightEnabled, viewModel::setVisualPreset)
+                KeyVisualEffectSettings(
+                    uiState, viewModel::setFaceLight, viewModel::setKeyAnimationEnabled,
+                    viewModel::setGapLightEnabled, viewModel::setGapLight,
+                )
             }
         }
     }
@@ -357,46 +359,40 @@ fun KeyEffectSettingsContent(
 
 @Composable
 internal fun KeyVisualEffectSettings(
-    glowEnabled: Boolean, animationEnabled: Boolean,
-    onGlowChange: (Boolean) -> Unit, onAnimationChange: (Boolean) -> Unit,
-    gapLight: com.kingzcheung.xime.settings.KeyGapLightConfig = com.kingzcheung.xime.settings.KeyGapLightConfig(),
-    onGapLightChange: (Boolean) -> Unit = {},
-    onGapLightConfigChange: (com.kingzcheung.xime.settings.KeyGapLightConfig) -> Unit = {},
-    highlightEnabled: Boolean = true,
-    onHighlightChange: (Boolean) -> Unit = {},
-    onPreset: ((PerformanceTier) -> Unit)? = null,
+    state: KeyEffectUiState,
+    onLightChange: (KeyFaceLight) -> Unit,
+    onAnimationChange: (Boolean) -> Unit,
+    onGapLightChange: (Boolean) -> Unit,
+    onGapLightConfigChange: (com.kingzcheung.xime.settings.KeyGapLightConfig) -> Unit,
 ) {
-    if (onPreset != null) {
-        SettingsSection(title = "按键反馈") {
-            fun selected(tier: PerformanceTier) = !gapLight.enabled &&
-                KeyEffectDefaults.forTier(tier) == KeyEffectDefaults(animationEnabled, glowEnabled, highlightEnabled)
-            TierRow("关闭", "键面保持原样，声音、振动和气泡不变。", selected(PerformanceTier.LOW)) { onPreset(PerformanceTier.LOW) }
+    val light = KeyFaceLight.from(state.keyHighlightEnabled, state.keyGlowEnabled)
+    val gapLight = state.gapLight
+    SettingsSection(title = "键面光效") {
+        Column(Modifier.selectableGroup()) {
+            TierRow("关闭", "按下时键面颜色不变。", light == KeyFaceLight.OFF) { onLightChange(KeyFaceLight.OFF) }
             SettingsRowDivider()
-            TierRow("仅亮灭", "按下亮起，松手即灭，无缩放和渐变。", selected(PerformanceTier.MEDIUM)) { onPreset(PerformanceTier.MEDIUM) }
+            TierRow("仅亮灭", "按下变色，松手立即恢复。", light == KeyFaceLight.HIGHLIGHT) { onLightChange(KeyFaceLight.HIGHLIGHT) }
             SettingsRowDivider()
-            TierRow("炫光", "键帽回弹，光效逐渐淡出。", selected(PerformanceTier.HIGH)) { onPreset(PerformanceTier.HIGH) }
+            TierRow("炫光", "按住发光，松手后逐渐淡出。", light == KeyFaceLight.GLOW) { onLightChange(KeyFaceLight.GLOW) }
+            PerformanceCostNote(PerformanceCosts.Item.KEY_GLOW, Modifier.padding(start = 56.dp, end = 12.dp, bottom = 8.dp))
         }
-        Spacer(Modifier.height(16.dp))
     }
-    SettingsSection(title = "按键视觉效果", content = {
+    Spacer(Modifier.height(16.dp))
+    SettingsSection(title = "其他动效", content = {
         Column(Modifier.padding(16.dp)) {
-            KeyVisualEffectToggle("按下亮起", "按下变色，松手立即恢复。", highlightEnabled, onHighlightChange)
-            Spacer(Modifier.height(12.dp))
-            KeyVisualEffectToggle("按键动效", "点按时键帽缩放回弹。",
-                animationEnabled, onAnimationChange, com.kingzcheung.xime.settings.PerformanceCosts.Item.KEY_ANIMATION)
-            Spacer(Modifier.height(12.dp))
-            KeyVisualEffectToggle("键内炫光", "按住发光，松手后逐渐淡出。",
-                glowEnabled, onGlowChange, com.kingzcheung.xime.settings.PerformanceCosts.Item.KEY_GLOW)
+            KeyVisualEffectToggle("键帽回弹", "点按时键帽缩放回弹。",
+                state.keyAnimationEnabled, onAnimationChange, PerformanceCosts.Item.KEY_ANIMATION)
             Spacer(Modifier.height(12.dp))
             KeyVisualEffectToggle("键缝动效", "点按时光沿键缝扩散",
-                gapLight.enabled, onGapLightChange, com.kingzcheung.xime.settings.PerformanceCosts.Item.KEY_GAP_LIGHT)
+                gapLight.enabled, onGapLightChange, PerformanceCosts.Item.KEY_GAP_LIGHT)
             if (gapLight.enabled) KeyGapLightDetailSettings(gapLight, onGapLightConfigChange)
             Spacer(Modifier.height(12.dp))
-            Text("可单独调整各项，点按下方按键预览。",
+            Text("点按下方按键预览。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
             val preview = rememberKeyboardInputPreferences().copy(
-                keyHighlightEnabled = highlightEnabled, keyGlowEnabled = glowEnabled, keyAnimationEnabled = animationEnabled, gapLight = gapLight)
+                keyHighlightEnabled = state.keyHighlightEnabled, keyGlowEnabled = state.keyGlowEnabled,
+                keyAnimationEnabled = state.keyAnimationEnabled, gapLight = gapLight)
             CompositionLocalProvider(LocalKeyboardInputPreferences provides preview,
                 LocalKeyCornerRadius provides KeysConfigHelper.getKeyboardKeyConfig().cornerRadius.dp) {
                 // 预览也带键缝光层：和键盘上一样画在键帽底下，从这四个键的键缝里露出来。
@@ -421,14 +417,14 @@ internal fun KeyVisualEffectSettings(
 
 @Composable
 private fun KeyVisualEffectToggle(title: String, description: String, enabled: Boolean, onChange: (Boolean) -> Unit,
-    costItem: com.kingzcheung.xime.settings.PerformanceCosts.Item? = null) {
+    costItem: PerformanceCosts.Item) {
     Row(Modifier.settingsSearchAnchor(title, bleed = 16.dp).fillMaxWidth().heightIn(min = 48.dp)
         .toggleable(value = enabled, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (costItem != null) PerformanceCostNote(costItem)
+            PerformanceCostNote(costItem)
         }
         Switch(checked = enabled, onCheckedChange = null)
     }
@@ -487,13 +483,13 @@ private fun KeyGapLightDetailSettings(
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
         // 每一种单独记性能开销（用户 11-11「性能一定要分的细一点」）：觉得卡可以只关最费的那种。
         // 每种动效的代价项见 PerformanceCosts.Item.KEY_GAP_LIGHT_*。
-        KeyGapLightEventToggle("打字", "按键时光线往四周走。", config.typing, com.kingzcheung.xime.settings.PerformanceCosts.Item.KEY_GAP_LIGHT_TYPING) { onChange(config.copy(typing = it)) }
-        KeyGapLightEventToggle("删除", "删除时光线往回收。", config.delete, com.kingzcheung.xime.settings.PerformanceCosts.Item.KEY_GAP_LIGHT_DELETE) { onChange(config.copy(delete = it)) }
-        KeyGapLightEventToggle("上屏和发送", "点空格、回车时的光效", config.commit, com.kingzcheung.xime.settings.PerformanceCosts.Item.KEY_GAP_LIGHT_COMMIT) { onChange(config.copy(commit = it)) }
-        KeyGapLightEventToggle("切换大小写", "切换大小写、中英、语言和符号页时整块键盘的光效", config.switch, com.kingzcheung.xime.settings.PerformanceCosts.Item.KEY_GAP_LIGHT_SWITCH) { onChange(config.copy(switch = it)) }
-        KeyGapLightEventToggle("长按进度", "按住时沿键边显示进度", config.hold, com.kingzcheung.xime.settings.PerformanceCosts.Item.KEY_GAP_LIGHT_HOLD) { onChange(config.copy(hold = it)) }
-        KeyGapLightEventToggle("空格移光标", "滑动空格移动光标时的光效", config.space, com.kingzcheung.xime.settings.PerformanceCosts.Item.KEY_GAP_LIGHT_SPACE) { onChange(config.copy(space = it)) }
-        KeyGapLightEventToggle("语音音量", "说话时键缝显示音量", config.voice, com.kingzcheung.xime.settings.PerformanceCosts.Item.KEY_GAP_LIGHT_VOICE) { onChange(config.copy(voice = it)) }
+        KeyGapLightEventToggle("打字", "按键时光线往四周走。", config.typing, PerformanceCosts.Item.KEY_GAP_LIGHT_TYPING) { onChange(config.copy(typing = it)) }
+        KeyGapLightEventToggle("删除", "删除时光线往回收。", config.delete, PerformanceCosts.Item.KEY_GAP_LIGHT_DELETE) { onChange(config.copy(delete = it)) }
+        KeyGapLightEventToggle("上屏和发送", "点空格、回车时的光效", config.commit, PerformanceCosts.Item.KEY_GAP_LIGHT_COMMIT) { onChange(config.copy(commit = it)) }
+        KeyGapLightEventToggle("切换大小写", "切换大小写、中英、语言和符号页时整块键盘的光效", config.switch, PerformanceCosts.Item.KEY_GAP_LIGHT_SWITCH) { onChange(config.copy(switch = it)) }
+        KeyGapLightEventToggle("长按进度", "按住时沿键边显示进度", config.hold, PerformanceCosts.Item.KEY_GAP_LIGHT_HOLD) { onChange(config.copy(hold = it)) }
+        KeyGapLightEventToggle("空格移光标", "滑动空格移动光标时的光效", config.space, PerformanceCosts.Item.KEY_GAP_LIGHT_SPACE) { onChange(config.copy(space = it)) }
+        KeyGapLightEventToggle("语音音量", "说话时键缝显示音量", config.voice, PerformanceCosts.Item.KEY_GAP_LIGHT_VOICE) { onChange(config.copy(voice = it)) }
     }
 }
 
