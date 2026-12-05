@@ -8,7 +8,26 @@ class LearningNeighboursTest {
 
     private fun commit(context: String, text: String): Pair<String, String> {
         history.contextUpdated()
-        return history.accept(context, text)
+        val (preceding, previous) = history.accept(context, text)
+        return preceding to previous
+    }
+
+    @Test fun twoWordsMustBothBeTrustedAndMatchTheCurrentField() {
+        fun pair(context: String, text: String): String {
+            history.contextUpdated()
+            return history.accept(context, text).wordContext
+        }
+        assertEquals("", pair("宿主公司", "公司"))
+        assertEquals("", pair("宿主公司明天", "明天"))
+        assertEquals("公司明天", pair("宿主公司明天开会", "开会"))
+        assertEquals("", pair("今天开会讨论", "讨论"))
+        history.contextUpdated()
+        assertEquals("", pair("开会讨论工作", "工作"))
+        assertEquals("", pair("工作，", "，"))
+        assertEquals("", pair("工作，明天", "明天"))
+        assertEquals("", pair("工作，明天出发", "出发"))
+        history.clear()
+        assertEquals("", pair("明天出发回家", "回家"))
     }
 
     @Test fun consecutiveSingleCharactersAccumulateOnlyTheirOwnTrustedTail() {

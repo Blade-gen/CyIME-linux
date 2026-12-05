@@ -12,6 +12,7 @@ import java.nio.file.StandardCopyOption
 
 class UserNgramCache(context: Context) {
     private val cacheFile = File(context.filesDir, "user_ngram_cache.json")
+    internal fun belongsTo(context: Context): Boolean = cacheFile.parentFile == context.filesDir
     private val bigramTrie = NgramTrie()
     private val trigramTrie = NgramTrie()
     private val recentInputs = mutableListOf<String>()
@@ -67,7 +68,7 @@ class UserNgramCache(context: Context) {
      * 现在上文最后两个字和这次上屏连起来学，只记落在这次上屏里的组合，上文自己的组合在它上屏时已经记过。
      */
     fun recordInput(text: String, preceding: String = "", previousCommit: String = "",
-                    withinCommit: List<Pair<String, String>> = emptyList()) {
+                    withinCommit: List<Pair<String, String>> = emptyList(), wordContext: String = "") {
         val tokens = tokenize(text)
         if (tokens.none(String::isNotEmpty)) return
         val lead = tokenize(preceding.takeLast(2))
@@ -82,6 +83,8 @@ class UserNgramCache(context: Context) {
                 if (i >= 2 && all[i - 2].isNotEmpty()) trigramTrie.insert(listOf(all[i - 2], all[i - 1], all[i]))
             }
             if (TypedPhraseTable.learns(previousCommit, text)) phrases.record(previousCommit, text)
+            // 仅取 LearningHistory 核对过的连续两词，不能从宿主的 preceding 截词。
+            if (wordContext.isNotEmpty() && TypedPhraseTable.learns(wordContext, text)) phrases.record(wordContext, text)
             withinCommit.forEach { (left, right) -> phrases.record(left, right) }
             dirty = true
             // 每次保存都要把全部学习条目（上限 10 万＋10 万条）重新编码、整份写盘，原来每次上屏停顿 0.5 秒就写一次，

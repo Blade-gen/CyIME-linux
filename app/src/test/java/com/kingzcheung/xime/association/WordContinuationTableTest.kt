@@ -100,9 +100,23 @@ class WordContinuationTableTest {
         // 真实资源里「开会」在基础表，不在生成的接续表。联想开、关两条导入路径都应学到完整的词。
         val cold = gz(java.io.File(dir, BaseAssociationModel.ASSET.substringAfterLast('/')))
             .use(BaseAssociationModel::readTwoCharacterContexts)
+        val dictionary = LearningLexicon.readDictionary(java.io.File(generated.parentFile, "han-words-2-v1.bin").inputStream())
+        val domain = java.io.File("src/main/assets", DomainContinuations.ASSET).reader().use(DomainContinuations::read)
         for (pairs in listOf(base::hasTwoCharacterContext, cold)) {
-            val data = PersonalLearningData.fromText("明天开会。明天开会", words.lexicon(pairs))
+            val lexicon = LearningLexicon(words, pairs, dictionary, domain)
+            val data = PersonalLearningData.fromText("明天开会。明天开会", lexicon)
             assertEquals(listOf(PersonalContinuation("明天", "开会", 2)), data.continuations)
+
+            // 「动中心」只是一条长词的接续。不能从导入文字造出「生活 → 动中心」。
+            val sample = "北京大学生活动中心。数据结构。今天下午。项目评审。自组织学习"
+            val imported = PersonalLearningData.fromText(sample, lexicon).continuations
+            val learned = imported.map { it.context to it.text }.toSet()
+            assertEquals(setOf("北京" to "大学生", "大学生" to "活动", "活动" to "中心",
+                "北京大学生" to "活动", "大学生活动" to "中心",
+                "数据" to "结构", "今天" to "下午", "项目" to "评审", "组织" to "学习"), learned)
+            assertTrue(imported.all { it.count == 1 })
+            assertTrue(PersonalContinuationIndex(imported).predict("生活", 10).isEmpty())
+            assertEquals(TypedPhraseTable.withinCommit(sample, lexicon::knows, lexicon::inDictionary).toSet(), learned)
         }
         fun top(context: String, afterWholeWord: Boolean): List<String> {
             val scores = mutableMapOf<String, Float>()

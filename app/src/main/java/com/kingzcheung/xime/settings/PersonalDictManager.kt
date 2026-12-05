@@ -70,6 +70,7 @@ object PersonalDictManager {
      * 若无声明则返回默认的 `custom_phrase`。
      */
     internal fun getCustomPhraseDictName(rimeDir: File, schemaId: String): String {
+        DoublePinyinSchemes.importedLayoutBase(schemaId)?.let { return getCustomPhraseDictName(rimeDir, it) }
         val customText = File(rimeDir, "${schemaId}.custom.yaml")
             .takeIf { it.exists() }
             ?.readText(Charsets.UTF_8)
@@ -187,6 +188,9 @@ object PersonalDictManager {
     }
 
     private suspend fun ensureSchemaPackInner(rimeDir: java.io.File, context: Context, schemaId: String) {
+        // 组合通过 __include 继承原方案及其短语补丁。单看组合文件会漏掉万象自己的
+        // custom_phrase，误把原方案的置顶词典替换成另一份空表。
+        if (DoublePinyinSchemes.importedLayoutBase(schemaId) != null) return
         val schemaFile = java.io.File(rimeDir, "${schemaId}.schema.yaml")
         if (!schemaFile.exists()) return
         val customFile = File(rimeDir, "${schemaId}.custom.yaml")
@@ -643,6 +647,7 @@ object PersonalDictManager {
      * 优先级：方案自带 translator.packs → custom.yaml 中的 translator/packs → translator/dictionary（一路追溯到 user_*） → 默认 packName。
      */
     fun resolvePersonalDictFile(rimeDir: File, schemaId: String): File {
+        DoublePinyinSchemes.importedLayoutBase(schemaId)?.let { return resolvePersonalDictFile(rimeDir, it) }
         // 方案自带 translator.packs 声明（开源方案仓库常见，如 pinyin_simp 的 [user_simp]）：
         // 个人词库以方案声明为准，不适用我们自造的 user_${dictionary} 命名。
         val own = readSchemaPacks(rimeDir, schemaId)

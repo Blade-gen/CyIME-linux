@@ -96,6 +96,17 @@ class PersonalLearningDataTest {
             catch (_: IllegalArgumentException) { }
         }
     }
+    @Test fun importedContextsRetainShorterHabitsUntilACombinationRepeats() {
+        val terms = setOf("学校", "公司", "明天", "开会", "放假")
+        fun index(count: Int): PersonalContinuationIndex {
+            val data = PersonalLearningData.fromText("公司明天开会。".repeat(8) + "学校明天放假。".repeat(count), terms::contains)
+            return PersonalContinuationIndex(PersonalLearningData.decode(data.encode()).continuations)
+        }
+        assertEquals("开会", index(1).predict("学校明天").first().text)
+        assertEquals("放假", index(2).predict("学校明天").first().text)
+        assertEquals("开会", index(2).predict("公司明天").first().text)
+    }
+
     @Test fun longestContextWinsWithoutScanningUnrelatedRows() {
         val rows = (1..10_000).map { PersonalContinuation("词$it", "接话", 1) } +
             listOf(PersonalContinuation("我想", "看看", 2), PersonalContinuation("想", "问问", 10))
@@ -194,6 +205,8 @@ class PersonalLearningDataTest {
         assertEquals(1, phrases["我们" to "研究"])
         assertEquals(1, phrases["研究" to "生命"])
         assertEquals(1, phrases["生命" to "起源"])
+        assertEquals(1, phrases["我们研究" to "生命"])
+        assertEquals(1, phrases["研究生命" to "起源"])
         assertEquals(1, phrases["我们" to "一起"])
         assertFalse(("开会" to "我们") in phrases)  // 标点断开
         assertFalse(phrases.keys.any { it.first == "研究生" })
@@ -206,6 +219,23 @@ class PersonalLearningDataTest {
         assertEquals(PersonalLearningData.TEXT_PROFILE_NAME, merged.profileName)
         // 导出再导入原样读回。
         assertEquals(data, PersonalLearningData.decode(data.encode()))
+    }
+
+    @Test fun textImportLearnsLongRunsWithoutJoiningUnknownCharactersOrReplacingPersonalData() {
+        val words = setOf("明天", "开会")
+        val data = PersonalLearningData.fromText("明天开会".repeat(30) + "。明天甲开会。明天🙂开会。明天X开会", words::contains)
+        assertEquals(setOf(PersonalContinuation("明天", "开会", 30), PersonalContinuation("开会", "明天", 29),
+            PersonalContinuation("明天开会", "明天", 29), PersonalContinuation("开会明天", "开会", 29)),
+            data.continuations.toSet())
+        val old = PersonalLearningData(profileName = "我的词组", recentInputs = listOf("明天"),
+            continuations = listOf(PersonalContinuation("明天", "开会", 40), PersonalContinuation("明天", "休息", 3)),
+            phrases = listOf(PersonalContinuation("明天", "见面", 5)))
+        val merged = old.mergedWith(data)
+        assertEquals(old.profileName, merged.profileName)
+        assertEquals(old.phrases, merged.phrases)
+        assertEquals(old.recentInputs, merged.recentInputs)
+        assertTrue(merged.continuations.containsAll(old.continuations))
+        assertEquals(merged, merged.mergedWith(data))
     }
 
     @Test fun segmentationPrefersFewerPiecesThenFewerSingleCharacters() {

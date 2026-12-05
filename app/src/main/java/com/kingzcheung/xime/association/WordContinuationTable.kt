@@ -30,7 +30,7 @@ class WordContinuationTable private constructor(
 
     val contextCount: Int get() = contextStart.size - 1
 
-    /** 上屏时直接查有序的整词下标，避免为切一个短句构建导入用的完整词表。 */
+    /** 上屏和导入只查整词上文；右侧的补全片段可能不是独立的词。 */
     internal fun hasContext(word: String): Boolean =
         word.length in MIN_CONTEXT_LENGTH..MAX_CONTEXT_LENGTH && find(word, 0) >= 0
 
@@ -52,8 +52,7 @@ class WordContinuationTable private constructor(
     }
 
     /**
-     * 导入文字时切词用的词表：表里的上文（2–4 个字）和接续里两个字以上的，都是内置词库里的词。
-     * 只在导入时建一份接续的排序下标（二十来万个 Int），不常驻；见 [PersonalLearningData.fromText]。
+     * 查询整张表是否包含上文或接续片段。接续片段不保证是独立词，切词用 [LearningLexicon]。
      */
     fun lexicon(knownPair: ((String) -> Boolean)? = null): (String) -> Boolean {
         val words = (0 until textStart.size - 1).filter { textStart[it + 1] - textStart[it] >= 2 }

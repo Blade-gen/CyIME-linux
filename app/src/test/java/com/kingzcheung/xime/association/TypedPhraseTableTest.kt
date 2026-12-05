@@ -10,7 +10,7 @@ class TypedPhraseTableTest {
         fun pairs(dictionary: Set<String>) = TypedPhraseTable.withinCommit(
             "年度绩效考核结果", terms::contains, dictionary::contains,
         )
-        val outer = listOf("年度" to "绩效考核", "绩效考核" to "结果")
+        val outer = listOf("年度" to "绩效考核", "绩效考核" to "结果", "年度绩效考核" to "结果")
         assertEquals(outer, pairs(setOf("绩效")))
         assertEquals(listOf("绩效" to "考核") + outer, pairs(terms))
     }
@@ -18,7 +18,7 @@ class TypedPhraseTableTest {
     @Test fun segmentationNeverJoinsAcrossUnknownWordsOrSeparators() {
         val known = setOf("智能", "联想", "我们", "明天", "开会")
         fun pairs(text: String) = TypedPhraseTable.withinCommit(text, known::contains)
-        assertEquals(listOf("我们" to "明天", "明天" to "开会", "智能" to "联想"), pairs("我们明天开会，智能联想"))
+        assertEquals(listOf("我们" to "明天", "明天" to "开会", "我们明天" to "开会", "智能" to "联想"), pairs("我们明天开会，智能联想"))
         for (text in listOf("智能，联想", "智能 联想", "智能X联想", "智能1联想", "智能🔑联想", "智能甲联想", "智能联想".repeat(80))) {
             assertTrue(text, pairs(text).isEmpty())
         }
@@ -71,6 +71,17 @@ class TypedPhraseTableTest {
         assertEquals(listOf("气好"), table.predict("今天").words.map { it.first })
         assertEquals(TypedPhraseTable.Prediction.EMPTY, table.predict("后来"))
         assertEquals(1, table.predict("我们明天", topK = 1).words.size)
+    }
+
+    @Test fun oneOffContextKeepsEstablishedHabitsAndRepeatedContextSeparatesThem() {
+        val table = TypedPhraseTable()
+        table.record("明天", "开会", 8)
+        table.record("学校明天", "放假")
+        assertEquals("开会", table.predict("学校明天").words.first().first)
+        table.record("学校明天", "放假")
+        assertEquals("放假", table.predict("我们学校明天").words.first().first)
+        assertEquals(2L, table.predict("我们学校明天").observations)
+        assertEquals("开会", table.predict("我们公司明天").words.first().first)
     }
 
     @Test fun entriesRoundTripThroughReplace() {
