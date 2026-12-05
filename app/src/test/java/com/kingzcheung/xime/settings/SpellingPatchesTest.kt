@@ -27,6 +27,30 @@ class SpellingPatchesTest {
         return list.items.map { (it as YamlScalar).content }
     }
 
+    @Test fun particleShortcutsUseActualDoublePinyinSpansAndRespectAbbreviationSwitch() {
+        val source = java.io.File("src/main/assets/rime_chinese/cyime_particle_shortcuts.yaml").readText()
+        val phrases = SpellingPatches.particlePhrases(source)
+        val on = SpellingPatches.particleLines(DoublePinyinScheme.FLYPY, phrases, true)
+        val off = SpellingPatches.particleLines(DoublePinyinScheme.FLYPY, phrases, false)
+        val other = SpellingPatches.particleLines(DoublePinyinScheme.SHOUDAO, phrases, true)
+        assertTrue(on.any { "来了 lai:ld le:l" in it })
+        assertTrue(on.any { "好的 hao:h de:d" in it })
+        assertTrue(on.any { "是的 shi:u de:d" in it })
+        assertTrue(on.any { "是的 shi:s de:d" in it })
+        assertTrue(other.any { "来了 lai:ll le:l" in it })
+        assertTrue(other.any { "是的 shi:e de:d" in it })
+        assertFalse(other.any { "嗯 en:u" in it })
+        assertTrue(listOf(on, off, other).all { "  double_pinyin_tails: true" in it })
+        assertTrue(off.any { "ldl 来了" in it })
+        assertTrue(off.none { "hd 好的" in it || "encoded" in it || "lai:" in it })
+        assertEquals(on.distinct(), on)
+        val original = "patch:\n  translator/user_dict: my_words\n"
+        val first = SpellingPatches.patch(original, on)!!
+        assertEquals(first, SpellingPatches.patch(first, on))
+        assertEquals(SpellingPatches.patch(original, off), SpellingPatches.patch(first, off))
+        assertEquals(original, SpellingPatches.patch(first, emptyList()))
+    }
+
     @Test fun readsTheSchemaAlgebraInOrder() {
         assertEquals(listOf("erase/^hm$/", "abbrev/^([a-z]).+$/\$1/", "derive/^([nl])ve$/\$1ue/"),
             SpellingPatches.algebraOf(schema))

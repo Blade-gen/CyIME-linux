@@ -202,9 +202,10 @@ object SpellingPatches {
     internal fun otherFullPinyinSchemas(rimeDir: File, known: Set<String>): List<String> = rimeDir.listFiles().orEmpty()
         .mapNotNull { file -> file.name.removeSuffix(".schema.yaml").takeIf { file.isFile && file.name.endsWith(".schema.yaml") } }
         .filter { id ->
-            id !in known && !CyimeInputDefaults.isDependency(id) && InputProfiles.describe(id).let {
-                it.language == InputLanguage.CHINESE && it.scheme == InputScheme.PINYIN && it.layout.kind != LayoutKind.T9
-            }
+            id !in known && !CyimeInputDefaults.isDependency(id) && DoublePinyinSchemes.importedLayoutBase(id) == null &&
+                InputProfiles.describe(id).let {
+                    it.language == InputLanguage.CHINESE && it.scheme == InputScheme.PINYIN && it.layout.kind != LayoutKind.T9
+                }
         }.sorted()
 
     /**
@@ -221,7 +222,9 @@ object SpellingPatches {
      */
     internal fun doublePinyinLayoutVariants(rimeDir: File): List<String> = rimeDir.listFiles().orEmpty()
         .mapNotNull { file -> file.name.removeSuffix(".schema.yaml").takeIf { file.isFile && file.name.endsWith(".schema.yaml") } }
-        .filter { DoublePinyinScheme.splitLayoutVariant(it) != null }.sorted()
+        .filter { id -> DoublePinyinScheme.splitLayoutVariant(id)?.first?.let { base ->
+            DoublePinyinSchemes.isCustom(base) || DoublePinyinSchemes.find(base) != null
+        } == true }.sorted()
 
     /**
      * 双拼的 14 键版本（小鹤随应用内置，其余由键位表生成）：和合并键布局一样只写模糊音和简拼，模糊音排在最前，
@@ -233,7 +236,7 @@ object SpellingPatches {
     /** 模糊音设置据此提醒双拼用户打开「模糊音也用于双拼」。 */
     fun usingDoublePinyin(context: Context): Boolean {
         val id = SettingsPreferences.getCurrentSchema(context)
-        return id in doublePinyinSchemas(context) || DoublePinyinScheme.splitLayoutVariant(id) != null || DoublePinyinSchemes.isT9(id) || DoublePinyinSchemes.isK14(id)
+        return DoublePinyinSchemes.baseId(id) in doublePinyinSchemas(context)
     }
 
     /** 现在用的是不是中文九键（全拼或双拼的九键）。 */
@@ -286,9 +289,17 @@ object SpellingPatches {
             } || changed
         }
         // 双拼：拼写规则先按全拼派生模糊音，再换成双拼编码（同雾凇双拼方案注释里的位置），所以两段写在同一个文件里。
+        val particleRows by lazy {
+            runCatching { particlePhrases(File(rimeDir, "cyime_particle_shortcuts.yaml").readText()) }
+                .getOrDefault(emptyList())
+        }
         for (id in doublePinyinSchemas(context)) {
             changed = write(rimeDir, id) { schema ->
+                val scheme = DoublePinyinSchemes.find(id)
+                val shortcuts = if (scheme == null || scheme.ownLayout != null || schema().contains("cyime_particle_shortcuts:"))
+                    emptyList() else particleLines(scheme, particleRows, abbreviation)
                 listOf(doublePinyinPart(schema, doublePinyinFuzzy, abbreviation, id) ?: return@write null,
+                    Part("cyime_particle_shortcuts", shortcuts),
                     Part(CORRECTION, if (correction) listOf("\"$CORRECTION\": true") else emptyList()),
                     Part(PREEDIT_FORMAT, if (rawPreedit) rawPreeditLines(preeditFormatOf(schema()).orEmpty()) else emptyList()),
                     Part(SymbolShortcodes.KEY, SymbolShortcodes.lines(schema()))) +
@@ -318,8 +329,7 @@ object SpellingPatches {
             changed = write(rimeDir, id) { schema ->
                 val lines = if (groups.isEmpty()) emptyList() else {
                     val algebra = algebraOf(schema()) ?: return@write null
-                    val near = if (doubleScheme == null) groups.flatMap { g -> g.rules.map { it.replaceFirst("derive/", "fuzz/") } }
-                        else NineKeyFuzzyReadings.doubleRules(doubleScheme, groups)
+                    val near = NineKeyFuzzyReadings.railRules(doubleScheme, groups)
                     algebraLines(nineKeyRules(algebra, groups, near, t9Digits))
                 }
                 listOf(Part(ALGEBRA, lines), Part("t9/left_panel_mode",
@@ -333,7 +343,7 @@ object SpellingPatches {
     /**
      * 九键的整张拼写规则。[near] 放在数字映射之后：只有点选读音传入字母时才查近音，普通数字不扩大词图。
      * [digits] 开着时再把各组派生排在最前（同 26 键全拼、双拼的位置），先派生出近音拼音再换成数字，按数字就模糊。
-     * 这一段也降权（fuzz，同 26 键）：原来写 derive，近音和打准的同权，只比词频。11 组全开时 526326 首选难道（k 当 l、
+     * 只有数字阶段降权（fuzz，同 26 键），左栏明确点选的同组读音等权：原来写 derive，近音和打准的同权，只比词频。11 组全开时 526326 首选难道（k 当 l、
      * l 当 n）不是看到，43632 首选很好不是很大；5638 个打对的词里 1855 个被近音抢了第一（11-29 云端回放）。
      */
     internal fun nineKeyRules(algebra: List<String>, groups: Set<Fuzzy>, near: List<String>, digits: Boolean): List<String> =
@@ -470,6 +480,38 @@ object SpellingPatches {
         (listOf("abbrev/^([a-z]).*$/\$1#/") + listOf("zh", "ch", "sh").mapNotNull { initial ->
             scheme?.initials?.get(initial)?.let { key -> "abbrev/^$initial.+$/$key#/" }
         }) to listOf("xform/#$//")
+
+    internal fun particlePhrases(source: String): List<List<String>> {
+        val root = SchemaManager.yaml.parseToYamlNode(source) as? YamlMap ?: return emptyList()
+        val list = (root.node("common") as? YamlMap)?.node("phrases") as? YamlList ?: return emptyList()
+        return list.items.mapNotNull { (it as? YamlScalar)?.content?.trim()?.split(Regex("\\s+")) }
+            .filter { it.size >= 2 && it.drop(1).all { s -> s.isNotEmpty() && s.all { c -> c in 'a'..'z' } } }
+    }
+
+    /** 简拼关闭时只提已有的末音节补全。开启后按本方案键位补末声母、全声母两种短码。 */
+    internal fun particleLines(scheme: DoublePinyinScheme, phrases: List<List<String>>, abbreviation: Boolean): List<String> {
+        val rows = linkedSetOf<String>()
+        for (phrase in phrases) {
+            val syllables = phrase.drop(1)
+            val codes = syllables.mapNotNull(scheme::code)
+            if (codes.size != syllables.size) continue
+            fun add(keys: List<String>) {
+                rows += if (abbreviation) phrase.first() + " " +
+                    syllables.zip(keys).joinToString(" ") { (syllable, key) -> "$syllable:$key" }
+                else keys.joinToString("") + " " + phrase.first()
+            }
+            val lastInitial = syllables.last().take(1)
+            add(codes.dropLast(1) + if (abbreviation) lastInitial else codes.last().take(1))
+            if (abbreviation) {
+                add(syllables.map { it.take(1) })
+                add(syllables.map { scheme.initials[it.take(2)]?.toString() ?: it.take(1) })
+            }
+        }
+        if (rows.isEmpty()) return emptyList()
+        val kind = if (abbreviation) "encoded" else "exact"
+        return listOf("cyime_particle_shortcuts:", "  selected_tail: true", "  double_pinyin_tails: true", "  $kind:") +
+            rows.map { "    - " + quote(it) }
+    }
 
     /** 模糊音在最前（方案删掉的音节先删，见 [erasedFirst]），简拼规则夹在原有规则两头。 */
     internal fun doublePinyinLines(algebra: List<String>, fuzzy: Set<Fuzzy>, abbreviation: Pair<List<String>, List<String>>): List<String> =

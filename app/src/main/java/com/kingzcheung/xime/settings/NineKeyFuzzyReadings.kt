@@ -2,7 +2,7 @@ package com.kingzcheung.xime.settings
 
 /** 九键左栏的读音索引。按键本身仍查原来的数字词图，点选读音后才用字母查词。 */
 internal class NineKeyFuzzyReadings(val scheme: DoublePinyinScheme?, groups: Set<SpellingPatches.Fuzzy>) {
-    data class Reading(val pinyin: String, val spelling: String, val digits: Int, val near: Boolean)
+    data class Reading(val pinyin: String, val spelling: String, val digits: Int, val near: Boolean, val typed: String)
 
     private val index = buildMap<String, MutableList<Reading>> {
         for (reading in DoublePinyinScheme.SYLLABLES) {
@@ -10,7 +10,7 @@ internal class NineKeyFuzzyReadings(val scheme: DoublePinyinScheme?, groups: Set
             fun add(typed: String, near: Boolean) {
                 val keys = code(scheme, typed) ?: return
                 val digits = keys.map { digitOf(it) ?: return }.joinToString("")
-                getOrPut(digits) { ArrayList() }.add(Reading(reading, spelling, digits.length, near))
+                getOrPut(digits) { ArrayList() }.add(Reading(reading, spelling, digits.length, near, typed))
             }
             // 全拼的精确读音已有原生左栏；双拼的读音必须按当前方案的两个键计算。
             if (scheme != null) add(reading, false)
@@ -45,22 +45,22 @@ internal class NineKeyFuzzyReadings(val scheme: DoublePinyinScheme?, groups: Set
             }
         }
 
-        /** 字母补丁排在数字映射之后。用临时字符避免一组规则的输出继续触发另一组。 */
-        fun doubleRules(scheme: DoublePinyinScheme, groups: Set<SpellingPatches.Fuzzy>): List<String> {
+        /** 点选同格读音后都按完整音节查。只派生完整字母串，避免波及数字，也避免 n/l、r/l 互相串组。 */
+        fun railRules(scheme: DoublePinyinScheme?, groups: Set<SpellingPatches.Fuzzy>): List<String> {
             val circled = "ⓐⓑⓒⓓⓔⓕⓖⓗⓘⓙⓚⓛⓜⓝⓞⓟⓠⓡⓢⓣⓤⓥⓦⓧⓨⓩ"
             // 分号（微软双拼的 ing）也先换成临时字符，最后换回来。
             val semicolon = '⊙'
             fun mark(key: Char) = if (key == ';') semicolon else circled[key - 'a']
             val sources = sortedMapOf<String, MutableSet<String>>()
             for (reading in DoublePinyinScheme.SYLLABLES) {
-                val from = scheme.code(reading) ?: continue
+                val from = code(scheme, reading) ?: continue
                 for (typed in alternatives(reading, groups)) {
-                    val to = scheme.code(typed) ?: continue
+                    val to = code(scheme, typed) ?: continue
                     if (from != to && to.all { it in 'a'..'z' || it == ';' }) sources.getOrPut(to) { sortedSetOf() }.add(from)
                 }
             }
             return sources.map { (to, from) ->
-                "fuzz/^(${from.joinToString("|")})$/${to.map(::mark).joinToString("")}/"
+                "derive/^(${from.joinToString("|")})$/${to.map(::mark).joinToString("")}/"
             } + "xlit/$circled$semicolon/abcdefghijklmnopqrstuvwxyz;/"
         }
     }

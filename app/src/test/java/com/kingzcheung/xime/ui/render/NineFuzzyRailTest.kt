@@ -75,53 +75,98 @@ class NineFuzzyRailTest {
         rule.onNodeWithTag("fuzzy-nine-key-hint", true).performScrollTo().assertIsDisplayed()
     }
 
-    @Test fun sameReadingAtTwoBoundariesHasOnlyOneHighlightAndBothStaySelectable() {
+    @Test fun mingShowsOneMinAndNinAndTapsUseTheExactThreeKeys() {
         KeysConfigHelper.loadConfig(rule.activity.application)
         AppFonts.initialize(rule.activity.application)
         val ui = KeyboardUiState(currentSchemaId = "t9_pinyin")
-        val options = listOf(T9InputController.SyllableOption("xing", 4),
-            T9InputController.SyllableOption("xin", 4, near = true),
-            T9InputController.SyllableOption("xin", 3),
-            T9InputController.SyllableOption("xing", 3, near = true))
+        val options = T9InputController.railOptions(
+            listOf("ming" to 4, "ning" to 4, "min" to 3, "nin" to 3, "mi" to 2, "ni" to 2),
+            "6464", NineKeyFuzzyReadings(null, setOf(SpellingPatches.Fuzzy.IN)))
         val controller = mock<T9InputController> {
             on { leftPanelState } doReturn T9InputController.LeftPanelState.INPUT
             on { firstOptions } doReturn options
-            on { inputBuffer } doReturn "946426"
+            on { inputBuffer } doReturn "6464"
         }
-        val state = mutableStateOf(CandidateState(inputText = "yi'nian", candidates = listOf("一年", "信号", "型号"),
-            candidateComments = listOf("yi nian", "xin hao", "xing hao"), isComposing = true).advanceT9Candidate(ui.inputProfile))
+        val state = mutableStateOf(CandidateState(inputText = "ming", candidates = listOf("明", "民", "您"),
+            candidateComments = listOf("ming", "min", "nin"), isComposing = true))
         rule.setContent {
             T9KeyboardLayout({}, KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {}),
                 ui, controller, Color.DarkGray, Color.White, Color.Gray,
                 modifier = Modifier.width(384.dp).height(260.dp).testTag("keyboard"), candidateState = state)
         }
         fun item(index: Int) = rule.onNodeWithTag("t9-pinyin-option:$index", true)
-        item(1).assertIsNotSelected()
-        item(2).assertIsSelected()
+        for (reading in listOf("ming", "ning", "min", "nin")) {
+            rule.onAllNodesWithText(reading, useUnmergedTree = true).assertCountEquals(1)
+            rule.onNodeWithContentDescription("相近读音 $reading", useUnmergedTree = true).assertDoesNotExist()
+        }
+        System.getenv("CYIME_RENDER_OUT")?.let {
+            File(it).mkdirs()
+            val root = rule.activity.window.decorView
+            val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+            val bounds = rule.onNodeWithTag("keyboard").fetchSemanticsNode().boundsInWindow
+            rule.runOnIdle { root.draw(Canvas(bitmap)) }
+            File(it, "nine-fuzzy-ming.png").outputStream().use { out ->
+                Bitmap.createBitmap(bitmap, bounds.left.toInt(), bounds.top.toInt(), bounds.width.toInt(), bounds.height.toInt())
+                    .compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        }
         rule.runOnIdle { state.value = state.value.advanceT9Candidate(ui.inputProfile) }
-        item(0).assertIsNotSelected()
+        item(2).assertIsSelected()
+        item(3).assertIsNotSelected()
+        item(2).performTouchInput { click() }
+        verify(controller).onChoiceSelected(T9InputController.SyllableOption("min", 3))
+        rule.runOnIdle { state.value = state.value.advanceT9Candidate(ui.inputProfile) }
+        item(2).assertIsNotSelected()
         item(3).assertIsSelected()
+        item(3).performTouchInput { click() }
+        verify(controller).onChoiceSelected(T9InputController.SyllableOption("nin", 3))
+    }
+
+    @Test fun groupedReadingKeepsItsKeyCountAndHighlightsBothWords() {
+        KeysConfigHelper.loadConfig(rule.activity.application)
+        AppFonts.initialize(rule.activity.application)
+        val ui = KeyboardUiState(currentSchemaId = "t9_pinyin")
+        val options = T9InputController.railOptions(
+            listOf("qiu" to 3, "shu" to 3, "pi" to 2, "qi" to 2, "ri" to 2, "si" to 2),
+            "748743", NineKeyFuzzyReadings(null, setOf(SpellingPatches.Fuzzy.S)))
+        val controller = mock<T9InputController> {
+            on { leftPanelState } doReturn T9InputController.LeftPanelState.INPUT
+            on { firstOptions } doReturn options
+            on { inputBuffer } doReturn "748743"
+        }
+        val state = mutableStateOf(CandidateState(inputText = "748743", candidates = listOf("秋色", "宿舍", "属蛇"),
+            candidateComments = listOf("qiu se", "su she", "shu she"), isComposing = true))
+        rule.setContent {
+            T9KeyboardLayout({}, KeyboardCallbacks(onKeyPress = { _, _ -> }, onCandidateSelect = {}), ui, controller,
+                Color.DarkGray, Color.White, Color.Gray, modifier = Modifier.width(360.dp).height(240.dp).testTag("keyboard"),
+                candidateState = state)
+        }
+        rule.onNodeWithText("shu/su", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("su", useUnmergedTree = true).assertDoesNotExist()
+        val group = rule.onNodeWithTag("t9-pinyin-option:1", true)
+        repeat(2) {
+            rule.runOnIdle { state.value = state.value.advanceT9Candidate(ui.inputProfile) }
+            group.assertIsSelected()
+        }
         System.getenv("CYIME_RENDER_OUT")?.let {
             val root = rule.activity.window.decorView
             val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
             val bounds = rule.onNodeWithTag("keyboard").fetchSemanticsNode().boundsInWindow
             rule.runOnIdle { root.draw(Canvas(bitmap)) }
-            File(it, "nine-fuzzy-boundaries.png").outputStream().use { out ->
+            File(it, "nine-fuzzy-shu.png").outputStream().use { out ->
                 Bitmap.createBitmap(bitmap, bounds.left.toInt(), bounds.top.toInt(), bounds.width.toInt(), bounds.height.toInt())
                     .compress(Bitmap.CompressFormat.PNG, 100, out)
             }
         }
-        for (index in options.indices) {
-            item(index).performTouchInput { click() }
-            verify(controller).onChoiceSelected(options[index])
-        }
+        group.performTouchInput { click() }
+        verify(controller).onChoiceSelected(T9InputController.SyllableOption("shu", 3, aliases = listOf("su")))
     }
 
-    @Test fun nearReadingShowsItsSoundAndSendsTheCorrespondingFlypyKeys() {
+    @Test fun groupedReadingSendsTheCorrespondingFlypyKeys() {
         AppFonts.initialize(rule.activity.application)
-        val options = NineKeyFuzzyReadings(DoublePinyinScheme.FLYPY, setOf(SpellingPatches.Fuzzy.S))
-            .options("7454").map { T9InputController.SyllableOption(it.pinyin, it.digits, it.spelling, it.near) }
-        val selected = options.single { it.near && it.pinyin == "shi" && it.spelling == "ui" }
+        val options = T9InputController.railOptions(emptyList(), "7454",
+            NineKeyFuzzyReadings(DoublePinyinScheme.FLYPY, setOf(SpellingPatches.Fuzzy.S)))
+        val selected = options.single { it.label == "si/shi" && it.spelling == "si" }
         val controller = mock<T9InputController> {
             on { leftPanelState } doReturn T9InputController.LeftPanelState.INPUT
             on { firstOptions } doReturn options
@@ -137,10 +182,9 @@ class NineFuzzyRailTest {
                     modifier = Modifier.height(260.dp), candidateState = state)
             }
         }
-        // 用户 11-13：相近读音不再写 ≈，写原样的 shi，加下划线、浅色；读屏读「相近读音 shi」。
-        rule.onNodeWithTag("t9-pinyin-options").performScrollToNode(hasContentDescription("相近读音 shi"))
+        rule.onNodeWithTag("t9-pinyin-options").performScrollToNode(hasText("si/shi"))
         rule.onAllNodesWithText("≈", substring = true, useUnmergedTree = true).assertCountEquals(0)
-        rule.onNodeWithContentDescription("相近读音 shi", useUnmergedTree = true).performTouchInput { click() }
+        rule.onNodeWithText("si/shi", useUnmergedTree = true).performTouchInput { click() }
         verify(controller).onChoiceSelected(selected)
         System.getenv("CYIME_RENDER_OUT")?.let {
             val root = rule.activity.window.decorView
