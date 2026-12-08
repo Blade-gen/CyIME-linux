@@ -111,14 +111,38 @@ void RimeEngine::reset()
 
 RimeKeyResult RimeEngine::process_key(std::uint32_t keyval, std::uint32_t state)
 {
-    RimeKeyResult result;
     if (!ensure_session()) {
-        return result;
+        return {};
     }
 
     // Rime uses the X11 modifier bits; IBus uses the same low bits.
     const int mask = static_cast<int>(state & 0xffu);
-    result.accepted = api_->process_key(session_, static_cast<int>(keyval), mask) != 0;
+    const bool accepted = api_->process_key(session_, static_cast<int>(keyval), mask) != 0;
+    return collect_result(accepted);
+}
+
+RimeKeyResult RimeEngine::select_candidate(std::size_t index)
+{
+    if (!ensure_session()) {
+        return {};
+    }
+    const bool accepted = api_->select_candidate_on_current_page(session_, index) != 0;
+    return collect_result(accepted);
+}
+
+RimeKeyResult RimeEngine::change_page(bool backward)
+{
+    if (!ensure_session()) {
+        return {};
+    }
+    const bool accepted = api_->change_page(session_, backward ? True : False) != 0;
+    return collect_result(accepted);
+}
+
+RimeKeyResult RimeEngine::collect_result(bool accepted)
+{
+    RimeKeyResult result;
+    result.accepted = accepted;
 
     RIME_STRUCT(RimeCommit, commit);
     if (api_->get_commit(session_, &commit)) {
@@ -133,6 +157,24 @@ RimeKeyResult RimeEngine::process_key(std::uint32_t keyval, std::uint32_t state)
         if (context.composition.preedit != nullptr) {
             result.preedit = context.composition.preedit;
             result.cursor = context.composition.cursor_pos;
+        }
+
+        const RimeMenu &menu = context.menu;
+        result.page_no = menu.page_no;
+        result.page_size = menu.page_size;
+        result.is_last_page = menu.is_last_page != 0;
+        result.highlighted = menu.highlighted_candidate_index;
+        if (menu.candidates != nullptr) {
+            for (int i = 0; i < menu.num_candidates; ++i) {
+                RimeCandidateInfo candidate;
+                if (menu.candidates[i].text != nullptr) {
+                    candidate.text = menu.candidates[i].text;
+                }
+                if (menu.candidates[i].comment != nullptr) {
+                    candidate.comment = menu.candidates[i].comment;
+                }
+                result.candidates.push_back(std::move(candidate));
+            }
         }
         api_->free_context(&context);
     }

@@ -3,14 +3,25 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include <rime_api.h>
+
+struct RimeCandidateInfo {
+    std::string text;
+    std::string comment;
+};
 
 struct RimeKeyResult {
     bool accepted = false;
     std::string commit;
     std::string preedit;
     int cursor = 0;
+    std::vector<RimeCandidateInfo> candidates;
+    int highlighted = -1;
+    int page_no = 0;
+    int page_size = 0;
+    bool is_last_page = false;
 };
 
 class RimeEngine {
@@ -27,10 +38,13 @@ public:
     void reset();
 
     RimeKeyResult process_key(std::uint32_t keyval, std::uint32_t state);
+    RimeKeyResult select_candidate(std::size_t index);
+    RimeKeyResult change_page(bool backward);
     bool run_selftest();
 
 private:
     bool ensure_session();
+    RimeKeyResult collect_result(bool accepted);
 
     RimeApi *api_ = nullptr;
     bool initialized_ = false;

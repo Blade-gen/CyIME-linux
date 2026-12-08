@@ -1,6 +1,6 @@
 # CyIME-linux 架构
 
-> 状态：M1 基础输入已接通。IBus 引擎已接入 librime，可在 GTK 输入框中上屏；候选窗和 GJS 设置面板尚未接入。本文描述目标架构，未实现部分按里程碑推进。
+> 状态：M2 候选窗基础已接通。IBus 引擎已接入 librime，GTK3 候选窗支持 X11 定位、翻页和鼠标点选；GJS 设置面板尚未接入。本文描述目标架构，未实现部分按里程碑推进。
 >
 > 本项目是 CyIME 的**非官方 Linux 移植**，与 Cyletix 及 CyIME 官方无关。命名、包名、版本号和许可证要求见 [README](../../README.md)。
 
@@ -218,8 +218,8 @@ IBus key event
 - 不抢焦点：`set_accept_focus(false)`、`set_focus_on_map(false)`；
 - 不显示任务栏/分页器：`set_skip_taskbar_hint(true)`、`set_skip_pager_hint(true)`；
 - 置顶：`set_keep_above(true)`；
-- 透明背景 + CSS 圆角/阴影，使用 RGBA visual；
-- 内容：组合串、候选、序号、翻页指示；每页数量可配置；
+- 透明背景 + CSS 圆角/边框，使用 RGBA visual；
+- 内容：候选、序号、左右翻页箭头；组合串当前由应用内 preedit 显示，候选窗内嵌 preedit 留到后续；
 - 位置：优先光标下方，空间不足翻到上方，最后夹到当前显示器工作区内；
 - 多显示器：用 `Gdk.Display.get_monitor_at_point()` 选择工作区；
 - HiDPI：按 `Gdk.Window.get_scale_factor()` 或 GTK 的缩放因子换算。
@@ -286,7 +286,7 @@ linux/
 
 `linux/docs/architecture.md` 是 Linux 端的架构说明；Linux 相关文档都收在 `linux/docs/`，根 `README.md` 保留项目入口和非官方声明，不承载 Linux 实现细节。
 
-当前 M0/M1 实际有 `CMakeLists.txt`、`engine/src/main.cpp`、`engine/src/rime_engine.cpp`、`engine/src/rime_engine.h`、`engine/data/ibus/cyime-linux.xml.in` 和 `scripts/install-user.sh`；上面其余文件是后续里程碑的目标结构。
+当前 M0–M2 实际有 `CMakeLists.txt`、`engine/src/main.cpp`、`engine/src/rime_engine.cpp`、`engine/src/rime_engine.h`、`engine/src/candidate_window.cpp`、`engine/src/candidate_window.h`、`engine/data/ibus/cyime-linux.xml.in` 和 `scripts/install-user.sh`；上面其余文件是后续里程碑的目标结构。
 
 ## 10. 构建与安装
 

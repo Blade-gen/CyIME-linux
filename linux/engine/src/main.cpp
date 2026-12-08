@@ -4,11 +4,13 @@
 // M1 skeleton: IBus engine backed by librime. Candidate rendering is still
 // handled by the surrounding IBus panel; the custom GTK3 window arrives in M2.
 
+#include "candidate_window.h"
 #include "rime_engine.h"
 
 #include <ibus.h>
 
 #include <cstring>
+#include <memory>
 
 typedef struct _CyimeEngine {
     IBusEngine parent;
@@ -21,10 +23,35 @@ typedef struct _CyimeEngineClass {
 G_DEFINE_TYPE(CyimeEngine, cyime_engine, IBUS_TYPE_ENGINE)
 
 static RimeEngine *g_rime = nullptr;
+static IBusEngine *g_engine = nullptr;
+static std::unique_ptr<CandidateWindow> g_candidate_window;
+static int g_cursor_x = 0;
+static int g_cursor_y = 0;
+static int g_cursor_w = 0;
+static int g_cursor_h = 0;
+
+static void apply_result(IBusEngine *engine, const RimeKeyResult &result)
+{
+    if (!result.commit.empty()) {
+        IBusText *text = ibus_text_new_from_string(result.commit.c_str());
+        ibus_engine_commit_text(engine, text);
+    }
+
+    IBusText *preedit = ibus_text_new_from_string(result.preedit.c_str());
+    ibus_engine_update_preedit_text(engine,
+                                    preedit,
+                                    static_cast<guint>(result.cursor),
+                                    result.preedit.empty() ? FALSE : TRUE);
+
+    if (g_candidate_window) {
+        g_candidate_window->update(result, g_cursor_x, g_cursor_y,
+                                   g_cursor_w, g_cursor_h);
+    }
+}
 
 static void cyime_engine_init(CyimeEngine *self)
 {
-    (void)self;
+    g_engine = IBUS_ENGINE(self);
 }
 
 static gboolean cyime_engine_process_key_event(IBusEngine *engine,
@@ -42,17 +69,7 @@ static gboolean cyime_engine_process_key_event(IBusEngine *engine,
     }
 
     RimeKeyResult result = g_rime->process_key(keyval, state);
-    if (!result.commit.empty()) {
-        IBusText *text = ibus_text_new_from_string(result.commit.c_str());
-        ibus_engine_commit_text(engine, text);
-    }
-
-    IBusText *preedit = ibus_text_new_from_string(result.preedit.c_str());
-    ibus_engine_update_preedit_text(engine,
-                                    preedit,
-                                    static_cast<guint>(result.cursor),
-                                    result.preedit.empty() ? FALSE : TRUE);
-
+    apply_result(engine, result);
     return result.accepted ? TRUE : FALSE;
 }
 
@@ -70,6 +87,9 @@ static void cyime_engine_focus_out(IBusEngine *engine)
     if (g_rime != nullptr) {
         g_rime->focus_out();
     }
+    if (g_candidate_window) {
+        g_candidate_window->hide();
+    }
 }
 
 static void cyime_engine_reset(IBusEngine *engine)
@@ -77,6 +97,9 @@ static void cyime_engine_reset(IBusEngine *engine)
     (void)engine;
     if (g_rime != nullptr) {
         g_rime->reset();
+    }
+    if (g_candidate_window) {
+        g_candidate_window->hide();
     }
 }
 
@@ -103,10 +126,10 @@ static void cyime_engine_set_cursor_location(IBusEngine *engine,
                                              gint h)
 {
     (void)engine;
-    (void)x;
-    (void)y;
-    (void)w;
-    (void)h;
+    g_cursor_x = x;
+    g_cursor_y = y;
+    g_cursor_w = w;
+    g_cursor_h = h;
 }
 
 static void cyime_engine_set_capabilities(IBusEngine *engine, guint caps)
@@ -153,16 +176,42 @@ static void cyime_engine_class_init(CyimeEngineClass *klass)
 
 int main(int argc, char **argv)
 {
+    const bool selftest =
+        argc > 1 && std::strcmp(argv[1], "--selftest") == 0;
+
+    if (selftest) {
+        ibus_init();
+        RimeEngine rime;
+        if (!rime.initialize()) {
+            return 1;
+        }
+        return rime.run_selftest() ? 0 : 2;
+    }
+
+    Gtk::Main kit(argc, argv);
     ibus_init();
 
     RimeEngine rime;
     if (!rime.initialize()) {
         return 1;
     }
+    g_rime = &rime;
 
-    if (argc > 1 && std::strcmp(argv[1], "--selftest") == 0) {
-        return rime.run_selftest() ? 0 : 2;
-    }
+    g_candidate_window = std::make_unique<CandidateWindow>();
+    g_candidate_window->set_select_handler([](int index) {
+        if (g_rime == nullptr || g_engine == nullptr || index < 0) {
+            return;
+        }
+        RimeKeyResult result =
+            g_rime->select_candidate(static_cast<std::size_t>(index));
+        apply_result(g_engine, result);
+    });
+    g_candidate_window->set_page_handler([](bool backward) {
+        if (g_rime == nullptr || g_engine == nullptr) {
+            return;
+        }
+        apply_result(g_engine, g_rime->change_page(backward));
+    });
 
     IBusBus *bus = ibus_bus_new();
     if (bus == nullptr || !ibus_bus_is_connected(bus)) {
@@ -179,8 +228,9 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    g_rime = &rime;
-    ibus_main();
+    kit.run();
+
+    g_candidate_window.reset();
     g_rime = nullptr;
     return 0;
 }
