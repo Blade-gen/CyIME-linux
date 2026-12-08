@@ -372,7 +372,7 @@ dependencies {
     // ZXing for QR code generation
     implementation("com.google.zxing:core:3.5.4")
     // Bundled OCR works without Play Services or a first-use model download.
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     implementation("org.opencv:opencv:4.12.0")
     implementation("androidx.camera:camera-camera2:1.6.2")
     implementation("androidx.camera:camera-lifecycle:1.6.2")
