@@ -1,8 +1,21 @@
-<h1 align="center">CyIME</h1>
+<h1 align="center">CyIME-linux</h1>
+
+<p align="center">
+  CyIME 的非官方 Linux 移植 · 開發中
+</p>
 
 <p align="center">
   <a href="README.en.md">English</a> · <a href="README.md">简体中文</a>
 </p>
+
+> [!WARNING]
+> **這不是 CyIME 官方倉庫，也不是官方發布的 Linux 版。**
+>
+> 本倉庫由社群維護，與 [Cyletix](https://github.com/Cyletix) 及 CyIME 官方沒有任何隸屬或背書關係。專案在移植期間保持私有，目前**沒有可下載的 Linux 版本、安裝包或 Release**，也**沒有**開始使用任何對外版本號。
+>
+> 官方 CyIME 只有 Android 版，發布在 [Cyletix/CyIME](https://github.com/Cyletix/CyIME)。本倉庫的程式碼、建置產物和問題回報都與官方無關，請不要把這裡的問題算到 CyIME 作者頭上，也不要把這裡的任何東西當成官方發布。完整說明見 [README.md](README.md)。
+
+以下內容是上游 README，介紹的是 **Android 版 CyIME**；其中的下載、安裝、包名、版本號和簽名均指官方 Android 版，與本倉庫無關，僅作背景參考。
 
 **CyIME** 是 Cyletix 開發的 Android 輸入法，基於 [Rime](https://rime.im/) 引擎。中文拼音、雙拼、五筆、筆畫、倉頡、注音，日語、英文、西班牙語，手寫、語音、拍照識字都在本機完成，另有給聽障人士用的實時字幕。
 
@@ -16,6 +29,8 @@
 - **想怎麼放就怎麼放**：固定、懸浮、分體三種放法，懸浮鍵盤能拖動、縮放、旋轉；多套配色、玻璃效果、自己的圖片做背景。
 
 ## 下載與安裝
+
+> 再次提醒：以下是上游 **Android 版**的下載與安裝說明，本倉庫目前沒有 Linux 安裝包。
 
 要求 Android 9.0（API 28）及以上，安裝包只有 ARM64。
 

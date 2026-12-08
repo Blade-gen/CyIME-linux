@@ -1,8 +1,43 @@
-<h1 align="center">CyIME</h1>
+<h1 align="center">CyIME-linux</h1>
+
+<p align="center">
+  Unofficial Linux port of CyIME · work in progress
+</p>
 
 <p align="center">
   <a href="README.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a>
 </p>
+
+> [!WARNING]
+> **This is not the official CyIME repository and not an official Linux release.**
+>
+> CyIME-linux is maintained by the community and is not affiliated with, or endorsed by, [Cyletix](https://github.com/Cyletix) or the CyIME project. The repository is private during development. There is **no downloadable Linux build, installer, or release yet**, and no public version number has been assigned.
+>
+> The official CyIME is an Android input method published at [Cyletix/CyIME](https://github.com/Cyletix/CyIME). Bugs and questions about this repository do not belong upstream.
+
+## What is this repository?
+
+The goal is to bring CyIME's input experience to the Linux desktop. The repository has just been initialised from an upstream snapshot; the Linux implementation has not been added yet.
+
+- **Upstream**: [Cyletix/CyIME](https://github.com/Cyletix/CyIME) (Android, GPL-3.0)
+- **Baseline**: upstream `main` at [`1da5128`](https://github.com/Cyletix/CyIME/commit/1da5128d7bd0cacd2427d52181df7013f62010cd) (2026-12-05)
+- **History**: the full upstream Git history is preserved for attribution and future syncing. This is an independent repository, not a GitHub fork.
+- **License**: [GPL-3.0](LICENSE). Copyright in the upstream code belongs to Cyletix and contributors; modifications here are released under the same license.
+
+## Differences from upstream
+
+Only this README has been changed so far; the code is identical to upstream. Any future release will use an independent project name and package name (not `com.cyletix.cyime`), its own version numbers, and will state that it is a modified version based on CyIME, listing the changes.
+
+## Status
+
+- [x] Repository initialised (upstream snapshot + full history)
+- [ ] Linux architecture and technical choices
+- [ ] Input engine / desktop integration
+- [ ] Packaging and release process
+
+## Upstream CyIME (Android)
+
+The text below is the upstream README and describes the **Android** version. Downloads, installation, package name, version numbers and signing certificates there refer to the official Android app, not this repository.
 
 **CyIME** is an Android input method made by Cyletix. It runs on the [Rime](https://rime.im/) engine. Chinese Pinyin, Shuangpin, Wubi, stroke, Cangjie and Zhuyin, plus Japanese, English and Spanish, handwriting, voice and photo text recognition all run on the device. It also has live captions for people who are hard of hearing.
 
@@ -16,6 +51,8 @@
 - **Put it where you want**: fixed, floating or split; the floating keyboard can be moved, resized and rotated; color themes, glass effect, your own picture as background.
 
 ## Download and install
+
+> Reminder: this section describes the upstream **Android** app. This repository has no Linux installer yet.
 
 Requires Android 9.0 (API 28) or later. Packages are ARM64 only.
 

@@ -1,8 +1,50 @@
-<h1 align="center">CyIME</h1>
+<h1 align="center">CyIME-linux</h1>
+
+<p align="center">
+  CyIME 的非官方 Linux 移植 · 开发中
+</p>
 
 <p align="center">
   <a href="README.en.md">English</a> · <a href="README.zh-TW.md">繁體中文</a>
 </p>
+
+> [!WARNING]
+> **这不是 CyIME 官方仓库，也不是官方发布的 Linux 版。**
+>
+> 本仓库由社区维护，与 [Cyletix](https://github.com/Cyletix) 及 CyIME 官方没有任何隶属或背书关系。项目在移植期间保持私有，目前**没有可下载的 Linux 版本、安装包或 Release**，也**没有**开始使用任何对外版本号。
+>
+> 官方 CyIME 只有 Android 版，发布在 [Cyletix/CyIME](https://github.com/Cyletix/CyIME)。本仓库的代码、构建产物和问题反馈都与官方无关，请不要把这里的问题算到 CyIME 作者头上，也不要把这里的任何东西当成官方发布。
+
+## 这个仓库是什么
+
+CyIME-linux 的目标是把 CyIME 的输入体验带到 Linux 桌面。目前仓库刚基于上游快照初始化，Linux 端代码尚未加入，处于移植准备阶段。
+
+- **上游**：[Cyletix/CyIME](https://github.com/Cyletix/CyIME)（Android，GPL-3.0）
+- **基线**：上游 `main` 分支提交 [`1da5128`](https://github.com/Cyletix/CyIME/commit/1da5128d7bd0cacd2427d52181df7013f62010cd)（2026-12-05）
+- **历史**：保留上游完整 Git 历史，便于追溯版权与后续同步；本仓库是独立仓库，不是 GitHub fork
+- **许可证**：[GPL-3.0](LICENSE)，上游版权归 Cyletix 及贡献者所有；本仓库的修改同样按 GPL-3.0 发布
+
+## 与上游的区别
+
+目前只改了这份说明，代码与上游一致。随着移植推进，会在这里持续列出差异。对外发布时保证：
+
+- 使用独立的项目名和包名，不复用 `com.cyletix.cyime`；
+- 使用自己的版本号，不复用官方版本号；
+- 在发布说明中写明“基于 CyIME 的修改版”以及具体改动；
+- 不冒充官方，不删除或弱化本页的非官方声明。
+
+## 状态
+
+- [x] 仓库初始化（上游快照 + 完整历史）
+- [ ] Linux 端架构与技术选型
+- [ ] 输入引擎 / 桌面集成
+- [ ] 安装包与发布流程
+
+移植期间的讨论和进度只在本仓库进行。公开后问题请提到本仓库的 Issues，不要提到上游。
+
+## 上游 CyIME（Android）说明
+
+以下内容来自上游 README，介绍的是 **Android 版 CyIME**；其中的下载、安装、包名、版本号和签名均指官方 Android 版，与本仓库无关，仅作背景参考。
 
 **CyIME** 是 Cyletix 开发的 Android 输入法，基于 [Rime](https://rime.im/) 引擎，fork自Xime。中文拼音九键双拼五笔笔画仓颉注音英日西俄法德意越，离线语音手写拍照OCR识别，另有给听障人士用的实时字幕。
 
@@ -18,6 +60,8 @@
 - **无障碍服务**：听障 言语障碍人士， 把周围的话转成字幕，自动区分说话人，通话时也能用，有人叫你名字时振动。将来会支持肢体残疾障碍人士的输入方式。
 
 ## 下载与安装
+
+> 再次提醒：以下是上游 **Android 版**的下载与安装说明，本仓库目前没有 Linux 安装包。
 
 要求 Android 9.0（API 28）及以上，安装包只有 ARM64。如有32位要求可以另提，不会为每个版本都打包32位安装包。
 
