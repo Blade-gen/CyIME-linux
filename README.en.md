@@ -17,7 +17,7 @@
 
 ## What is this repository?
 
-The goal is to bring CyIME's input experience to the Linux desktop. The repository is initialised from an upstream snapshot and the Linux architecture is documented ([IBus + GTK3, settings in GJS](linux/docs/architecture.md)); the implementation has not started yet.
+The goal is to bring CyIME's input experience to the Linux desktop. The repository is initialised from an upstream snapshot and the Linux architecture is documented ([IBus + GTK3, settings in GJS](linux/docs/architecture.md)), and the M0 empty-engine skeleton plus basic M1 librime input are working; the candidate window is next.
 
 - **Upstream**: [Cyletix/CyIME](https://github.com/Cyletix/CyIME) (Android, GPL-3.0)
 - **Baseline**: upstream `main` at [`1da5128`](https://github.com/Cyletix/CyIME/commit/1da5128d7bd0cacd2427d52181df7013f62010cd) (2026-12-05)
@@ -26,13 +26,15 @@ The goal is to bring CyIME's input experience to the Linux desktop. The reposito
 
 ## Differences from upstream
 
-Only the READMEs and the new [`linux/docs/architecture.md`](linux/docs/architecture.md) have been changed so far; the code is identical to upstream. Any future release will use an independent project name and package name (not `com.cyletix.cyime`), its own version numbers, and will state that it is a modified version based on CyIME, listing the changes.
+The Linux architecture/development docs, the M0 empty-engine skeleton and basic M1 librime input have been added; the upstream Android code is unchanged. Any future release will use an independent project name and package name (not `com.cyletix.cyime`), its own version numbers, and will state that it is a modified version based on CyIME, listing the changes.
 
 ## Status
 
 - [x] Repository initialised (upstream snapshot + full history)
 - [x] Linux architecture and technical choices ([IBus + GTK3 / GJS](linux/docs/architecture.md))
-- [ ] Input engine / desktop integration
+- [x] M0 IBus empty-engine skeleton (registers and switches)
+- [x] M1 librime integration / basic key handling and commit
+- [ ] Candidate window / settings panel
 - [ ] Packaging and release process
 
 ## Upstream CyIME (Android)

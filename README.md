@@ -17,7 +17,7 @@
 
 ## 这个仓库是什么
 
-CyIME-linux 的目标是把 CyIME 的输入体验带到 Linux 桌面。目前仓库基于上游快照初始化，已完成 Linux 端架构设计（IBus + GTK3，设置面板用 GJS），代码尚未加入，处于移植准备阶段。
+CyIME-linux 的目标是把 CyIME 的输入体验带到 Linux 桌面。目前仓库基于上游快照初始化，已完成 Linux 端架构设计（IBus + GTK3，设置面板用 GJS），M0 空引擎骨架和 M1 librime 基础输入已接通，正在做候选窗。
 
 - **上游**：[Cyletix/CyIME](https://github.com/Cyletix/CyIME)（Android，GPL-3.0）
 - **基线**：上游 `main` 分支提交 [`1da5128`](https://github.com/Cyletix/CyIME/commit/1da5128d7bd0cacd2427d52181df7013f62010cd)（2026-12-05）
@@ -26,7 +26,7 @@ CyIME-linux 的目标是把 CyIME 的输入体验带到 Linux 桌面。目前仓
 
 ## 与上游的区别
 
-目前只改了 README 并新增了 [`linux/docs/architecture.md`](linux/docs/architecture.md)，代码与上游一致。随着移植推进，会在这里持续列出差异。对外发布时保证：
+目前新增了 Linux 架构/开发文档、M0 空引擎和 M1 librime 基础输入，上游 Android 代码未改。随着移植推进，会在这里持续列出差异。对外发布时保证：
 
 - 使用独立的项目名和包名，不复用 `com.cyletix.cyime`；
 - 使用自己的版本号，不复用官方版本号；
@@ -37,7 +37,9 @@ CyIME-linux 的目标是把 CyIME 的输入体验带到 Linux 桌面。目前仓
 
 - [x] 仓库初始化（上游快照 + 完整历史）
 - [x] Linux 端架构与技术选型（[IBus + GTK3 / GJS](linux/docs/architecture.md)）
-- [ ] 输入引擎 / 桌面集成
+- [x] M0 IBus 空引擎骨架（可注册、可切换）
+- [x] M1 librime 接入 / 按键与上屏（基础）
+- [ ] 候选窗 / 设置面板
 - [ ] 安装包与发布流程
 
 移植期间的讨论和进度只在本仓库进行。公开后问题请提到本仓库的 Issues，不要提到上游。

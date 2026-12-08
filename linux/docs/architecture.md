@@ -1,6 +1,6 @@
 # CyIME-linux 架构
 
-> 状态：架构已定，代码尚未开始。本文描述目标架构，不代表已经实现。
+> 状态：M1 基础输入已接通。IBus 引擎已接入 librime，可在 GTK 输入框中上屏；候选窗和 GJS 设置面板尚未接入。本文描述目标架构，未实现部分按里程碑推进。
 >
 > 本项目是 CyIME 的**非官方 Linux 移植**，与 Cyletix 及 CyIME 官方无关。命名、包名、版本号和许可证要求见 [README](../../README.md)。
 
@@ -94,7 +94,7 @@ GTK3 不是“新项目的最优解”，但对这个场景更合适：
 - 维护候选窗，按光标位置显示/隐藏；
 - 读取配置并在变化时重载；
 - 首次运行时准备 Rime 用户目录和方案数据；
-- 提供只读 CLI（`--list-schemas --json`、`--version`），不启动 GTK/IBus、不触发部署，供设置面板和打包脚本使用。
+- 提供只读 CLI（当前 `--selftest`，后续补 `--list-schemas --json`、`--version`），不启动 GTK/IBus、不触发部署，供设置面板和打包脚本使用。
 
 生命周期（按 IBus 标准流程）：
 
@@ -246,6 +246,7 @@ linux/
   CMakeLists.txt
   docs/
     architecture.md
+    development.md
   engine/
     CMakeLists.txt
     src/
@@ -284,6 +285,8 @@ linux/
 ```
 
 `linux/docs/architecture.md` 是 Linux 端的架构说明；Linux 相关文档都收在 `linux/docs/`，根 `README.md` 保留项目入口和非官方声明，不承载 Linux 实现细节。
+
+当前 M0/M1 实际有 `CMakeLists.txt`、`engine/src/main.cpp`、`engine/src/rime_engine.cpp`、`engine/src/rime_engine.h`、`engine/data/ibus/cyime-linux.xml.in` 和 `scripts/install-user.sh`；上面其余文件是后续里程碑的目标结构。
 
 ## 10. 构建与安装
 
@@ -339,8 +342,8 @@ CYIME_DATA_DIR=$PWD/linux gjs -m linux/settings/main.js
 
 | 阶段 | 内容 | 验收 |
 |---|---|---|
-| M0 | 仓库骨架、组件 XML、空引擎注册、架构文档 | `ibus list-engine` 可见 `cyime-linux`，能切换并正常退出 |
-| M1 | librime 接入，按键、组合、上屏 | 能在 GTK 输入框打 `nihao` 上屏“你好” |
+| M0（已完成） | 仓库骨架、组件 XML、空引擎注册、架构文档 | `ibus list-engine` 可见 `cyime-linux`，能切换并正常退出 |
+| M1（已完成，基础） | librime 接入，按键、组合、上屏 | 能在 GTK 输入框打 `nihao` 上屏“你好” |
 | M2 | GTK3 候选窗、定位、翻页、点击 | 候选窗跟随光标，X11 下不抢焦点 |
 | M3 | GJS/GTK3 设置面板、配置热重载 | 改候选数/字号/主题后立即生效 |
 | M4 | 打包、安装说明、日志与错误提示 | 干净系统按文档装上可用 |

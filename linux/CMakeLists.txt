@@ -1,0 +1,30 @@
+cmake_minimum_required(VERSION 3.16)
+project(cyime_linux VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+include(GNUInstallDirs)
+
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(IBUS REQUIRED IMPORTED_TARGET ibus-1.0)
+pkg_check_modules(RIME REQUIRED IMPORTED_TARGET rime)
+
+add_executable(cyime-linux-engine
+    engine/src/main.cpp
+    engine/src/rime_engine.cpp)
+target_link_libraries(cyime-linux-engine PRIVATE PkgConfig::IBUS PkgConfig::RIME)
+target_compile_options(cyime-linux-engine PRIVATE -Wall -Wextra)
+
+set(CYIME_ENGINE_EXEC
+    "${CMAKE_INSTALL_FULL_LIBEXECDIR}/cyime-linux/cyime-linux-engine")
+configure_file(
+    engine/data/ibus/cyime-linux.xml.in
+    "${CMAKE_CURRENT_BINARY_DIR}/cyime-linux.xml"
+    @ONLY)
+
+install(TARGETS cyime-linux-engine
+        RUNTIME DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}/cyime-linux")
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/cyime-linux.xml"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/ibus/component")

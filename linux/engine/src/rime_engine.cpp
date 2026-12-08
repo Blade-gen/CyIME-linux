@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+#include "rime_engine.h"
+
+#include <glib.h>
+#include <glib/gstdio.h>
+
+#include <cstdio>
+#include <cstring>
+
+namespace {
+constexpr const char *kSharedDataDir = "/usr/share/rime-data";
+constexpr const char *kDistributionName = "CyIME Linux";
+constexpr const char *kDistributionCodeName = "cyime-linux";
+constexpr const char *kDistributionVersion = "0.1.0";
+constexpr const char *kAppName = "rime.cyime-linux";
+}  // namespace
+
+RimeEngine::~RimeEngine()
+{
+    if (api_ == nullptr) {
+        return;
+    }
+    if (session_ != 0) {
+        api_->destroy_session(session_);
+        session_ = 0;
+    }
+    if (initialized_) {
+        api_->finalize();
+    }
+    api_ = nullptr;
+}
+
+bool RimeEngine::initialize()
+{
+    if (api_ != nullptr) {
+        return session_ != 0;
+    }
+
+    api_ = rime_get_api();
+    if (api_ == nullptr) {
+        g_printerr("cyime-linux-engine: rime_get_api() failed\n");
+        return false;
+    }
+
+    const char *data_home = g_get_user_data_dir();
+    shared_data_dir_ = kSharedDataDir;
+    user_data_dir_ = std::string(data_home) + "/cyime-linux/rime";
+    log_dir_ = std::string(data_home) + "/cyime-linux/logs";
+    if (g_mkdir_with_parents(user_data_dir_.c_str(), 0700) != 0) {
+        g_printerr("cyime-linux-engine: cannot create %s\n", user_data_dir_.c_str());
+        return false;
+    }
+    if (g_mkdir_with_parents(log_dir_.c_str(), 0700) != 0) {
+        g_printerr("cyime-linux-engine: cannot create %s\n", log_dir_.c_str());
+        return false;
+    }
+
+    RimeTraits traits = {};
+    RIME_STRUCT_INIT(RimeTraits, traits);
+    traits.shared_data_dir = shared_data_dir_.c_str();
+    traits.user_data_dir = user_data_dir_.c_str();
+    traits.distribution_name = kDistributionName;
+    traits.distribution_code_name = kDistributionCodeName;
+    traits.distribution_version = kDistributionVersion;
+    traits.app_name = kAppName;
+    traits.min_log_level = 1;
+    traits.log_dir = log_dir_.c_str();
+
+    api_->setup(&traits);
+    api_->initialize(&traits);
+    initialized_ = true;
+    api_->start_maintenance(True);
+    api_->join_maintenance_thread();
+
+    return ensure_session();
+}
+
+bool RimeEngine::ensure_session()
+{
+    if (api_ == nullptr) {
+        return false;
+    }
+    if (session_ != 0) {
+        return true;
+    }
+    session_ = api_->create_session();
+    if (session_ == 0) {
+        g_printerr("cyime-linux-engine: cannot create Rime session\n");
+        return false;
+    }
+    return true;
+}
+
+void RimeEngine::focus_in()
+{
+    ensure_session();
+}
+
+void RimeEngine::focus_out()
+{
+    reset();
+}
+
+void RimeEngine::reset()
+{
+    if (api_ != nullptr && session_ != 0) {
+        api_->clear_composition(session_);
+    }
+}
+
+RimeKeyResult RimeEngine::process_key(std::uint32_t keyval, std::uint32_t state)
+{
+    RimeKeyResult result;
+    if (!ensure_session()) {
+        return result;
+    }
+
+    // Rime uses the X11 modifier bits; IBus uses the same low bits.
+    const int mask = static_cast<int>(state & 0xffu);
+    result.accepted = api_->process_key(session_, static_cast<int>(keyval), mask) != 0;
+
+    RIME_STRUCT(RimeCommit, commit);
+    if (api_->get_commit(session_, &commit)) {
+        if (commit.text != nullptr) {
+            result.commit = commit.text;
+        }
+        api_->free_commit(&commit);
+    }
+
+    RIME_STRUCT(RimeContext, context);
+    if (api_->get_context(session_, &context)) {
+        if (context.composition.preedit != nullptr) {
+            result.preedit = context.composition.preedit;
+            result.cursor = context.composition.cursor_pos;
+        }
+        api_->free_context(&context);
+    }
+
+    if (!result.commit.empty()) {
+        result.accepted = true;
+    }
+    return result;
+}
+
+bool RimeEngine::run_selftest()
+{
+    const std::uint32_t keys[] = {0x6e, 0x69, 0x68, 0x61, 0x6f, 0x20};
+    std::string committed;
+    for (std::uint32_t key : keys) {
+        RimeKeyResult result = process_key(key, 0);
+        committed += result.commit;
+    }
+    reset();
+
+    std::printf("selftest commit: %s\n", committed.c_str());
+    return committed == "你好";
+}
