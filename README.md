@@ -17,7 +17,7 @@
 
 ## 这个仓库是什么
 
-CyIME-linux 的目标是把 CyIME 的输入体验带到 Linux 桌面。目前仓库刚基于上游快照初始化，Linux 端代码尚未加入，处于移植准备阶段。
+CyIME-linux 的目标是把 CyIME 的输入体验带到 Linux 桌面。目前仓库基于上游快照初始化，已完成 Linux 端架构设计（IBus + GTK3，设置面板用 GJS），代码尚未加入，处于移植准备阶段。
 
 - **上游**：[Cyletix/CyIME](https://github.com/Cyletix/CyIME)（Android，GPL-3.0）
 - **基线**：上游 `main` 分支提交 [`1da5128`](https://github.com/Cyletix/CyIME/commit/1da5128d7bd0cacd2427d52181df7013f62010cd)（2026-12-05）
@@ -26,7 +26,7 @@ CyIME-linux 的目标是把 CyIME 的输入体验带到 Linux 桌面。目前仓
 
 ## 与上游的区别
 
-目前只改了这份说明，代码与上游一致。随着移植推进，会在这里持续列出差异。对外发布时保证：
+目前只改了 README 并新增了 [`linux/docs/architecture.md`](linux/docs/architecture.md)，代码与上游一致。随着移植推进，会在这里持续列出差异。对外发布时保证：
 
 - 使用独立的项目名和包名，不复用 `com.cyletix.cyime`；
 - 使用自己的版本号，不复用官方版本号；
@@ -36,7 +36,7 @@ CyIME-linux 的目标是把 CyIME 的输入体验带到 Linux 桌面。目前仓
 ## 状态
 
 - [x] 仓库初始化（上游快照 + 完整历史）
-- [ ] Linux 端架构与技术选型
+- [x] Linux 端架构与技术选型（[IBus + GTK3 / GJS](linux/docs/architecture.md)）
 - [ ] 输入引擎 / 桌面集成
 - [ ] 安装包与发布流程
 

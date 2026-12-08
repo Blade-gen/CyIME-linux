@@ -1,0 +1,372 @@
+# CyIME-linux 架构
+
+> 状态：架构已定，代码尚未开始。本文描述目标架构，不代表已经实现。
+>
+> 本项目是 CyIME 的**非官方 Linux 移植**，与 Cyletix 及 CyIME 官方无关。命名、包名、版本号和许可证要求见 [README](../../README.md)。
+
+## 1. 目标与边界
+
+目标是把 CyIME 的输入体验带到 Linux 桌面：IBus 输入法框架、librime 引擎、GTK3 设置面板与候选窗，尽量复用 CyIME 的词库、方案和交互习惯。
+
+首版明确不做：
+
+- 不追求 Android 全功能对齐（语音、手写、OCR、字幕等后置）；
+- 不做 Fcitx5 前端（引擎层保持可移植，但首版只接 IBus）；
+- 不做模拟按键、不注入其他进程；
+- 不引入云服务、账号或遥测；默认完全离线；
+- 不改上游 Android 代码，Linux 代码集中在 `linux/`，方便同步上游。
+
+许可证遵循 GPL-3.0。发布时使用独立的应用名、包名和版本号，不复用 `com.cyletix.cyime` 和官方版本号，并在发布说明中列出与上游的差异。
+
+## 2. 决策摘要
+
+| 项目 | 决策 |
+|---|---|
+| 输入法框架 | IBus 1.5（D-Bus） |
+| 引擎 | C++17 + librime |
+| 候选窗 | GTK3（gtkmm-3.0），与引擎同进程 |
+| 设置面板 | GJS（JavaScript）+ GTK3，独立进程 |
+| 配置 | JSON，`GFileMonitor` 热重载 |
+| 目标平台 | 先 X11（含 WSLg），Wayland 后置 |
+| 构建 | CMake + Ninja；设置面板不编译，安装 JS 文件 |
+| 主题 | 共享 GTK3 CSS |
+| 许可证 | GPL-3.0 |
+
+选择理由：
+
+- **IBus**：Linux 桌面覆盖广，D-Bus 接口稳定，和 GNOME/KDE 都能配合；引擎可以独立于桌面环境。
+- **C++ 引擎**：librime 是 C++，IBus 是 C 接口；按键处理在热路径上，C++ 的延迟和打包都更可控。
+- **GTK3 候选窗**：IBus 目前自带的 panel（`ibus-ui-gtk3`）是 GTK3；GTK3 仍有 `Gtk.WindowType.POPUP` 和 X11 的 `gtk_window_move()`，贴光标做候选窗最直接。
+- **GJS 设置面板**：GJS 是 GNOME 的 JavaScript 绑定，直接使用 GTK3/Gio，和 GNOME 桌面同栈；设置不在按键热路径上，JS 性能足够，代码量比 C++ 少。
+- **JSON 配置**：不依赖 GSettings schema 安装，引擎和设置面板都能直接读写，调试成本低。
+- **X11 优先**：候选窗定位在 X11 下可控；Wayland 的绝对定位要另做协议适配，不能假装 GTK3 已经解决。
+
+Windows 版本身是 WPF 设置面板 + Win32/GDI 候选窗，UI 代码不可跨端；Linux 端不追求复用 Windows 界面代码，只共享交互规范、配置字段和词库。也因此不引入 .NET/Avalonia：共享的是数据和规则，不是 XAML。
+
+## 3. 为什么是 GTK3，不是 GTK4
+
+GTK4 的窗口模型更适合普通应用窗口，不适合输入法候选窗：
+
+- GTK4 移除了 `gtk_window_move()`、`gtk_window_set_position()`、`gtk_window_set_gravity()` 等定位 API；
+- 候选窗需要跟着文本光标走，Wayland 下没有通用的绝对定位，必须走 input-popup 协议或 layer-shell；
+- GTK4 没有直接提供输入法弹出表面，`GtkPopover` 又必须有父控件，而引擎进程没有这样的父窗口。
+
+GTK3 不是“新项目的最优解”，但对这个场景更合适：
+
+- 和 `ibus-ui-gtk3` 同栈，候选窗、焦点、弹出行为有成熟先例；
+- X11 下可以直接 `gtk_window_move()`，WSLg 也能用；
+- 设置面板和候选窗共用一套 GTK3 依赖和 CSS，不用同时维护 GTK3/GTK4 两套主题；
+- 早期 GTK3 原型已经跑通过候选窗、托盘和设置窗，踩过的坑有记录。
+
+代价是 GTK3 处于维护模式，GNOME 新控件和 libadwaita 用不上。CyIME 本来就需要自定义配色和候选条样式，这个代价可以接受。如果以后要把设置面板迁到 GTK4，候选窗仍应保持独立，不要跟着迁。
+
+## 4. 进程与数据流
+
+```text
++-------------------+          D-Bus           +--------------------------------+
+| ibus-daemon       |<------------------------>| cyime-linux-engine             |
+| ibus-ui-gtk3      |                          |  IBus engine + librime         |
++-------------------+                          |  GTK3 候选窗（同进程）          |
+                                               +---------------+----------------+
+                                                               ^
+                                                               | config.json
+                                                               | GFileMonitor 热重载
+                                               +---------------+----------------+
+                                               | cyime-linux-settings           |
+                                               |  GJS + GTK3                    |
+                                               +--------------------------------+
+```
+
+- `cyime-linux-engine` 由 IBus 按需启动，负责按键、librime 会话、候选状态和候选窗。
+- `cyime-linux-settings` 是普通桌面应用，独立启动；只读写配置，不直接操作引擎内存。
+- 配置文件是设置面板到引擎的唯一事实来源。引擎监听文件变化并重载，不要求设置面板一直运行。
+- 首版不引入额外的 UI 进程间协议；候选窗和引擎同进程，避免按键到候选显示的额外 IPC 和焦点问题。
+
+## 5. 组件
+
+### 5.1 cyime-linux-engine
+
+职责：
+
+- 实现 IBus engine 接口，注册为 `cyime-linux`；
+- 管理 librime 的 traits、session、schema、选项和用户词典；
+- 处理按键、组合串、候选翻页、上屏、取消、焦点变化；
+- 维护候选窗，按光标位置显示/隐藏；
+- 读取配置并在变化时重载；
+- 首次运行时准备 Rime 用户目录和方案数据；
+- 提供只读 CLI（`--list-schemas --json`、`--version`），不启动 GTK/IBus、不触发部署，供设置面板和打包脚本使用。
+
+生命周期（按 IBus 标准流程）：
+
+1. IBus 读取组件 XML，按需启动引擎；
+2. 引擎初始化 GLib/GTK，连接 IBus 总线，注册 engine factory；
+3. 收到 `Enable` / `FocusIn` 后创建或复用 Rime session；
+4. `ProcessKeyEvent` 处理按键，返回是否消费；
+5. `FocusOut` / `Reset` / `Disable` 时清理组合状态并隐藏候选窗；
+6. 进程退出前保存 Rime 用户数据。
+
+关键实现约束：
+
+- 忽略按键释放事件（IBus 的 release 标记），否则每个字符会输入两次；
+- `RimeCommit` 等结构体按 librime 生命周期复用，不每次新建后交给引擎；
+- 按键处理路径不做磁盘 I/O、网络请求或阻塞等待；
+- 没有显示器或设置了 `--no-candidate-window` 时，引擎仍能工作，只是不显示候选窗（便于 CI 和无头测试）。
+
+Rime 数据来源：
+
+- 方案与词典复用 `app/src/main/assets/rime_chinese`（以及方案依赖的 `app/src/main/assets/rime` 数据；后续语言用对应目录），构建时汇总到 `linux/data/rime/`，安装到 `/usr/share/cyime-linux/rime/`；
+- 用户词典、学习记录放 `~/.local/share/cyime-linux/rime/`，升级不覆盖；
+- 这些方案中不少使用 `lua_translator@` / `lua_filter@`，引擎必须链接带 Lua 的 librime：首版用发行版的 `librime` + `librime-plugin-lua`，若和 Android 行为不一致，再改用 `app/src/main/jni/librime` + `librime-lua` 子模块构建。
+
+### 5.2 cyime-linux-settings
+
+技术栈：**GJS（JavaScript）+ GTK3**，独立进程。要求 GJS 1.74+（ESM 写法），不引入 Python 运行时。
+
+职责：
+
+- 提供 GTK3 设置窗口，至少包含：输入、候选窗、外观、方案、关于；
+- 读写同一份 JSON 配置，做字段校验和默认值补全；
+- 修改后原子写入，引擎通过文件监听自动重载；
+- 提供“打开 Rime 用户目录”“查看日志”“关于/许可证”等辅助入口；
+- 未来可提供“切换引擎”按钮，通过 IBus D-Bus 或 `ibus` 命令完成，不直接改系统配置。
+
+实现约定：
+
+- 入口 `main.js`，用 `Gtk.Application` 做单实例；重复启动时激活已有窗口；
+- 页面拆成 `pages/*.js`，共享 `config.js` 里的默认值和校验；
+- 不链接 librime，也不解析 YAML；方案列表调用引擎只读命令 `cyime-linux-engine --list-schemas --json`（内部用 librime 的 schema list），拿 JSON 结果渲染；
+- 配置写入用 `Gio.File.replace_contents`（GLib 的临时文件 + rename 语义），写入后用 `Gio.File.set_attribute_uint32('unix::mode', 0o600)` 收紧权限；
+- 样式用 `Gtk.CssProvider` 加载 `shared/theme.css` 和设置页自己的 CSS；资源目录由启动器通过 `CYIME_DATA_DIR` 注入，开发/安装都能找到；
+- I/O 用异步 API，错误用对话框/InfoBar 提示，不阻塞 UI；
+- gettext 用 `GLib.dgettext`，首版简中/英文。
+
+设置面板不参与按键处理，也不要求引擎常驻；引擎没运行时，设置面板仍可读写配置，切到输入法后生效。
+
+### 5.3 共享层
+
+- `linux/shared/theme.css`：候选窗和设置面板共用的颜色、圆角、字号变量；
+- `linux/shared/config.schema.json`：配置字段、类型、默认值和校验规则；
+- C++ 侧配置解析用 `nlohmann/json`（MIT，header-only，放在 `linux/third_party/`），不引入运行时依赖；
+- 翻译：gettext，首版至少简体中文和英文；
+- 版本号：由构建系统注入，设置面板“关于”页读取。
+
+## 6. 配置
+
+路径遵循 XDG：
+
+```text
+~/.config/cyime-linux/config.json          # 配置
+~/.local/share/cyime-linux/rime/           # Rime 用户目录
+~/.local/share/cyime-linux/logs/           # 可选日志
+```
+
+示例：
+
+```json
+{
+  "version": 1,
+  "engine": {
+    "schema": "cyime",
+    "ascii_mode": false
+  },
+  "candidate": {
+    "page_size": 5,
+    "font_size": 18,
+    "show_preedit": true,
+    "position": "cursor"
+  },
+  "appearance": {
+    "theme": "system",
+    "accent": "#7955B5"
+  }
+}
+```
+
+规则：
+
+- 写入使用临时文件 + rename（GJS 侧用 `Gio.File.replace_contents`），权限 `0600`；
+- 文件带 `version`，升级时做字段迁移，未知字段保留；
+- 缺失字段用默认值，非法值回退并记录日志，不阻断输入；
+- 引擎用 `GFileMonitor` 监听，变化后防抖约 100ms 再重载；
+- 重载只重建受影响的状态；schema 变化时才触发 Rime 部署；
+- 配置中不保存密码、令牌等敏感信息。
+
+## 7. 输入链路
+
+```text
+IBus key event
+  -> engine 过滤 release / 快捷键
+  -> librime process_key
+  -> commit / preedit / candidates
+  -> 更新候选窗和光标位置
+  -> IBus commit_text / update_preedit_text
+```
+
+处理原则：
+
+- 先处理引擎级快捷键（中英切换、标点、翻页等），再交给 Rime；
+- 组合中不把未提交内容写进应用；
+- 焦点变化、输入框切换、Escape 时取消组合并隐藏候选窗；
+- 候选窗点击和键盘选择走同一套提交路径，避免两套状态；
+- 目标延迟：按键到候选更新 p95 小于 10ms，候选重绘小于 16ms（现代桌面，实测为准）。
+
+## 8. 候选窗
+
+首版使用 GTK3 自绘候选条，不依赖 IBus panel 的候选列表：
+
+- 窗口类型：`GTK_WINDOW_POPUP`；
+- 不抢焦点：`set_accept_focus(false)`、`set_focus_on_map(false)`；
+- 不显示任务栏/分页器：`set_skip_taskbar_hint(true)`、`set_skip_pager_hint(true)`；
+- 置顶：`set_keep_above(true)`；
+- 透明背景 + CSS 圆角/阴影，使用 RGBA visual；
+- 内容：组合串、候选、序号、翻页指示；每页数量可配置；
+- 位置：优先光标下方，空间不足翻到上方，最后夹到当前显示器工作区内；
+- 多显示器：用 `Gdk.Display.get_monitor_at_point()` 选择工作区；
+- HiDPI：按 `Gdk.Window.get_scale_factor()` 或 GTK 的缩放因子换算。
+
+交互：
+
+- 数字键/空格选当前页，方向键移动高亮，`-`/`=`、`[`/`]`、`,`/`.` 翻页（可配置）；
+- 鼠标点击候选提交，滚轮翻页；
+- 候选窗显示时不抢应用焦点，点击后把提交结果交回引擎；
+- `FocusOut`、`Reset`、提交完成、候选为空时隐藏。
+
+Wayland 限制：
+
+- GTK3 的 `gtk_window_move()` 在 Wayland 下会被忽略；
+- 首个可试用版本以 X11/WSLg 为准；WSLg 里 GTK3 可能默认走 Wayland，需要 `GDK_BACKEND=x11` 明确走 XWayland，或者等 Wayland 后端；
+- Wayland 后端单独做：优先 `zwp_input_popup_surface_v2`，或退回 IBus panel 显示候选；`wlr-layer-shell` 只适用于部分合成器，不能当作通用方案。
+
+## 9. 目录结构
+
+所有 Linux 代码放在 `linux/`，上游 Android 目录保持原样：
+
+```text
+linux/
+  CMakeLists.txt
+  docs/
+    architecture.md
+  engine/
+    CMakeLists.txt
+    src/
+      main.cpp
+      engine.cpp
+      engine.h
+      rime.cpp
+      rime.h
+      candidate_window.cpp
+      candidate_window.h
+      config.cpp
+      config.h
+    data/
+      ibus/cyime-linux.xml
+    tests/
+  settings/
+    main.js
+    application.js
+    config.js
+    pages/
+    data/
+      cyime-linux-settings.desktop
+      icons/
+    tests/
+  shared/
+    theme.css
+    config.schema.json
+  data/
+    rime/            # 构建时从 app/src/main/assets/rime_chinese 汇总
+  packaging/
+    deb/
+    rpm/
+  scripts/
+    dev-run.sh
+    install-user.sh
+```
+
+`linux/docs/architecture.md` 是 Linux 端的架构说明；Linux 相关文档都收在 `linux/docs/`，根 `README.md` 保留项目入口和非官方声明，不承载 Linux 实现细节。
+
+## 10. 构建与安装
+
+开发依赖（Debian/Ubuntu 系）：
+
+```bash
+sudo apt install build-essential cmake ninja-build pkg-config gettext \
+  libibus-1.0-dev librime-dev librime-plugin-lua libgtkmm-3.0-dev libgtk-3-dev \
+  gjs gir1.2-gtk-3.0 gir1.2-ibus-1.0
+```
+
+构建引擎：
+
+```bash
+cmake -S linux -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+```
+
+首版先链接发行版 librime（Ubuntu 1.10 + `librime-plugin-lua`）做快速验证；如果方案行为或 API 与 Android 不一致，再改用仓库内 pinned 的 `app/src/main/jni/librime` + `librime-lua` 构建，版本写进构建脚本，不依赖系统更新。
+
+设置面板不需要编译。CMake 负责安装 JS 文件、desktop、图标和启动器；启动器是 `/usr/bin/cyime-linux-settings`，内部执行 `gjs -m /usr/share/cyime-linux/settings/main.js` 并注入 `CYIME_DATA_DIR`。开发时可以直接：
+
+```bash
+CYIME_DATA_DIR=$PWD/linux gjs -m linux/settings/main.js
+```
+
+安装路径（以 `/usr` 前缀为例）：
+
+```text
+/usr/libexec/cyime-linux/cyime-linux-engine
+/usr/share/ibus/component/cyime-linux.xml
+/usr/share/cyime-linux/...
+/usr/bin/cyime-linux-settings
+/usr/share/applications/cyime-linux-settings.desktop
+```
+
+开发时可以用 `linux/scripts/install-user.sh` 把组件 XML 和引擎装到 `~/.local`，再重启 IBus 验证；用户级安装只用于开发，不作为发布方式。
+
+首版发布优先做 deb/rpm（或至少提供 deb 和源码构建说明）。IBus 引擎属于系统级输入法组件，**不优先做 Flatpak**；Flatpak 沙箱内的引擎注册和宿主输入法集成会引入额外问题。
+
+## 11. 测试
+
+- **C++ 单元测试**：配置解析/默认值/迁移、候选分页、候选窗几何、Rime 包装层；
+- **GJS 单元测试**：配置读写、字段校验、页面状态；用 `gjs -m tests/run.js` 跑，不引入 Node/测试框架依赖；
+- **集成测试**：`dbus-run-session` + Xvfb 启动 `ibus-daemon`，注册组件，用测试客户端发送按键，断言提交文本和候选状态；
+- **手动矩阵**：Ubuntu GNOME X11、KDE Plasma X11、WSLg；Wayland 在 M5 单独验证；
+- **性能**：按键到候选更新的 p50/p95，候选重绘耗时，长组合串和翻页场景；
+- **回归**：Linux 构建不依赖 Android Gradle；上游 Android 代码不改动。
+
+候选窗的“不抢焦点”和“点击可提交”必须在真实 IBus 进程中验证，不能只用单元测试代替。
+
+## 12. 里程碑
+
+| 阶段 | 内容 | 验收 |
+|---|---|---|
+| M0 | 仓库骨架、组件 XML、空引擎注册、架构文档 | `ibus list-engine` 可见 `cyime-linux`，能切换并正常退出 |
+| M1 | librime 接入，按键、组合、上屏 | 能在 GTK 输入框打 `nihao` 上屏“你好” |
+| M2 | GTK3 候选窗、定位、翻页、点击 | 候选窗跟随光标，X11 下不抢焦点 |
+| M3 | GJS/GTK3 设置面板、配置热重载 | 改候选数/字号/主题后立即生效 |
+| M4 | 打包、安装说明、日志与错误提示 | 干净系统按文档装上可用 |
+| M5 | Wayland 候选窗后端 | GNOME/KDE Wayland 下候选窗可用 |
+| M6 | 外观、词库、剪贴板等 CyIME 特性 | 按特性逐项验收 |
+
+M1 之前不开始做主题细节和大而全的设置页，先把“能注册、能打字、能上屏”跑通。
+
+## 13. 风险与未决
+
+- **Wayland 定位**：GTK3 只解决 X11；Wayland 需要 input-popup 协议或 IBus panel 回退，工作量要单独估。
+- **GTK3 维护状态**：功能稳定但不再新增；如果未来 GNOME 生态彻底移除 GTK3，设置面板可迁 GTK4，候选窗仍需独立方案。
+- **GJS 运行时**：GNOME 默认带 GJS，KDE/最小安装不一定；打包时显式依赖 `gjs`，启动失败要给出明确提示。
+- **C++ UI 成本**：候选窗用 gtkmm3，开发/迭代速度比 GJS 慢一些；如果 UI 迭代成为瓶颈，可以把候选窗拆成独立的 GJS/GTK3 进程，通过 Unix socket 通信，但这是备选，不是当前目标。
+- **上游 Linux 进度**：官方站点显示 Linux 处于“开发验证”，社区还有 PyQt6 预览分支；本项目是独立非官方实现，需持续注意命名、包名和功能重叠，不冒充官方。
+- **Lua 方案兼容**：CyIME 方案大量使用 `lua_translator` / `lua_filter`，发行版 librime 的版本和插件行为可能和 Android 不一致；出现差异时切换到仓库内 pinned 的 librime + librime-lua。
+- **模型与词库许可**：部分模型是 CC BY-NC-SA 等非商业许可，打包前逐项审计，不直接随安装包分发未确认的模型。
+- **最终命名**：应用名、包名、版本号尚未定；发布前必须避开官方 `com.cyletix.cyime`、官方版本号和官方签名。
+- **Fcitx5**：首版不做；引擎层避免和 IBus 绑定过深，为以后留接口，但不为未实现的目标过度设计。
+
+## 14. 参考
+
+- [IBus](https://github.com/ibus/ibus)：输入法框架与 panel；
+- [librime](https://github.com/rime/librime)：Rime 引擎；
+- [GTK3 文档](https://docs.gtk.org/gtk3/)：窗口、CSS、Gdk；
+- [gtkmm3](https://www.gtkmm.org/)：C++ GTK3 绑定；
+- [CyIME 上游](https://github.com/Cyletix/CyIME)：词库、方案和交互参考；
+- [CyIME 官方站点各平台进度](https://cyletix.github.io/CyIME/#platforms)：官方 Android/Windows/Linux 状态；
+- [tuxKOH/CyIME Linux 预览分支](https://github.com/tuxKOH/CyIME/tree/feat/linux-desktop-preview)：社区 IBus + PyQt6 预览，仅作参考。
