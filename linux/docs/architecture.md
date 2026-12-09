@@ -350,10 +350,47 @@ CYIME_DATA_DIR=$PWD/linux gjs -m linux/settings/main.js
 | M2（已完成） | GTK3 候选窗、定位、翻页、点击 | 候选窗跟随光标，X11 下不抢焦点 |
 | M3（已完成，基础） | GJS/GTK3 设置面板、Windows 菜单/图标/11 套配色、独立 CSS、配置热重载 | 改候选数/字号/主题后立即生效 |
 | M4（已完成，基础） | 打包、安装说明、日志与错误提示 | 干净系统按文档装上可用 |
-| M5 | Wayland 候选窗后端 | GNOME/KDE Wayland 下候选窗可用 |
-| M6 | 外观、词库、剪贴板等 CyIME 特性 | 按特性逐项验收 |
+| M5 | 上游输入方案支持：雾凇拼音（rime-ice）等 | 设置面板能切换雾凇拼音等上游方案，简拼/词组行为与 Windows 版一致 |
+| M6 | 剪贴板同步与 WebDAV | 剪贴板历史可同步到 WebDAV，多机之间一致 |
+| M7 | Windows 菜单未移植功能逐步对齐 | 逐项对照 Windows 版 16 个菜单，未实现项清零 |
+| M8 | Wayland 候选窗后端 | GNOME/KDE Wayland 下候选窗可用 |
 
 M1 之前不开始做主题细节和大而全的设置页，先把“能注册、能打字、能上屏”跑通。
+
+优先级说明：M5/M6 先做，因为它们决定“这个输入法能不能日常用”（方案与跨设备）；
+M7 是长期的对齐工作，按菜单逐项推进；Wayland 排在 M8，X11 仍是首要目标平台。
+
+### M4 遗留问题
+
+发布 v0.1.0 之后实测发现一个未修复的打包缺陷，先记录在此：
+
+**`.deb` 的数据依赖写错，干净系统上会装出一个“哑巴”输入法。**
+
+- 声明的是 `Recommends: librime-data`，但该包只有 changelog/copyright，
+  **不含任何词库文件**（`/usr/share/rime-data` 由其它包提供）
+- 真正的词库是：`rime-prelude`（`default.yaml` 等，必需）、`rime-essay`、
+  `rime-data-luna-pinyin`（会拉入 `rime-data-stroke`），压缩合计约 12 MB、
+  装完约 34 MB
+- 后果：在没有这些包的机器上 `dpkg -i` 成功后，`ibus list-engine` 能看到
+  `cyime-linux`、也能选中，但**打任何拼音都没有反应，且不报错**
+
+空数据目录下的实测结果（共享目录指向空目录）：
+
+```text
+create_session   -> 成功
+get_schema_list  -> ok=0 size=0      # 0 个方案
+select_schema    -> 1                # 竟然返回成功
+commit after 输入 -> (none)          # 打不出字
+```
+
+修复计划（三处）：
+
+1. `build-deb.sh`：`Depends` 改为 `rime-data-luna-pinyin, rime-prelude, rime-essay`
+2. 引擎 `initialize()` 之后检查 `get_schema_list()`，为空时记录明确的 ERROR
+   （提示安装哪些包），而不是静默继续
+3. 设置面板状态行在方案数为 0 时显示「未找到输入方案」并给出安装命令
+
+这属于 M4 验收标准“干净系统按文档装上可用”的一部分，需要在发布稳定版前修掉。
 
 ## 13. 风险与未决
 
@@ -366,6 +403,13 @@ M1 之前不开始做主题细节和大而全的设置页，先把“能注册�
 - **模型与词库许可**：部分模型是 CC BY-NC-SA 等非商业许可，打包前逐项审计，不直接随安装包分发未确认的模型。
 - **最终命名**：应用名、包名、版本号尚未定；发布前必须避开官方 `com.cyletix.cyime`、官方版本号和官方签名。
 - **Fcitx5**：首版不做；引擎层避免和 IBus 绑定过深，为以后留接口，但不为未实现的目标过度设计。
+- **雾凇拼音（M5）**：rime-ice 依赖 `lua_translator` / `lua_filter` 和较新的 librime。
+  发行版的 librime 版本可能不够，届时二选一：要求安装 `librime-plugin-lua`
+  并给出最低版本，或随包提供 pinned 的 librime。另外 rime-ice 词库体积会明显
+  增大安装包，需要决定是随包分发还是作为数据包单独提供。
+- **剪贴板同步与 WebDAV（M6）**：凭据不能明文落在 `config.json`，要走
+  libsecret/keyring；多机同步要定义冲突策略（按时间戳后写胜出，还是合并），
+  并考虑离线队列。剪贴板内容属于敏感数据，默认应关闭同步。
 
 ## 14. 参考
 

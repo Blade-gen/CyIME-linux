@@ -37,6 +37,10 @@ The Linux architecture/development docs, the M0 empty-engine skeleton, basic M1 
 - [x] M2 GTK3 candidate window (X11 basics: positioning, paging, mouse selection)
 - [x] M3 GJS settings panel (Windows-aligned menu/icons/11 presets/standalone CSS)
 - [x] M4 Packaging (.deb), logging and release process
+- [ ] M5 Upstream input schemas: rime-ice (雾凇拼音) and friends
+- [ ] M6 Clipboard sync over WebDAV
+- [ ] M7 Align the remaining Windows settings pages
+- [ ] M8 Wayland candidate window backend
 
 ## Upstream CyIME (Android)
 
