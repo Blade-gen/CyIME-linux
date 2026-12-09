@@ -28,6 +28,7 @@ restart_ibus() {
 if [[ "${1:-}" == "--uninstall" ]]; then
     rm -f "$COMPONENT" "$BINARY" "$ENV_FILE" "$SETTINGS_BIN" "$SETTINGS_DESKTOP"
     rm -rf "$SETTINGS_DIR"
+    rm -f "$(dirname "$SETTINGS_DIR")/schemes"
     for size in 16 24 32 48 64 128 256 512; do
         rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/${size}x${size}/apps/cyime-linux.png"
     done
@@ -72,6 +73,15 @@ SCRIPTS_DIR="$(dirname "$SETTINGS_DIR")/scripts"
 install -d "$SCRIPTS_DIR"
 if [ -d "$ROOT/scripts" ]; then
     cp -a "$ROOT/scripts/." "$SCRIPTS_DIR/"
+fi
+
+# CyIME's bundled rime schemes (cangjie, zhuyin, T9, Japanese, letters...).
+# Link rather than copy: 37 MB duplicated per user buys nothing in a dev
+# install, and the packaged layout installs real files at /usr/.../schemes.
+SCHEMES_DIR="$(dirname "$SETTINGS_DIR")/schemes"
+ASSETS="$ROOT/../app/src/main/assets"
+if [ -d "$ASSETS/rime_chinese" ]; then
+    ln -sfn "$ASSETS" "$SCHEMES_DIR"
 fi
 cat >"$SETTINGS_BIN" <<LAUNCHER
 #!/bin/sh

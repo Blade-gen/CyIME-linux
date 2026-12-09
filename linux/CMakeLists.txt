@@ -66,6 +66,13 @@ endforeach()
 # Scheme installer for upstream packages such as rime-ice. Kept as a script
 # rather than a hard dependency: the distro's own dictionaries are enough to
 # type, and this only adds optional schemes.
+# CyIME's own rime schemes. The installer script looks for rime_chinese/ under
+# <datadir>/cyime-linux/schemes, which is exactly where this lands.
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../app/src/main/assets/rime_chinese"
+                   "${CMAKE_CURRENT_SOURCE_DIR}/../app/src/main/assets/rime_japanese"
+                   "${CMAKE_CURRENT_SOURCE_DIR}/../app/src/main/assets/rime_letters"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/cyime-linux/schemes")
+
 install(PROGRAMS scripts/fetch-schemes.sh
         DESTINATION "${CMAKE_INSTALL_DATADIR}/cyime-linux/scripts")
 

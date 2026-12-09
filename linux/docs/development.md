@@ -175,6 +175,10 @@ linux/scripts/fetch-schemes.sh --uninstall
 | `rime_japanese` | 日语 26 键、九宫格、ローマ字 |
 | `rime_letters` | 法德意西俄韩马来越南语 |
 
+开发安装（`install-user.sh`）会把 `~/.local/share/cyime-linux/schemes` 软链到
+仓库的 `app/src/main/assets`，避免每人复制 37 MB；打包安装则由 CMake 装到
+`/usr/share/cyime-linux/schemes`。脚本两个位置都会找。
+
 `--upstream` 从上面这些目录拷到用户 rime 目录，**不联网**；装过的文件会记在
 `.cyime-scheme-upstream.files` 里，卸载时按清单精确删除，不会碰到用户自己加的文件。
 雾凇已装时该模式跳过下载，整步是毫秒级。
@@ -199,10 +203,15 @@ linux/scripts/fetch-schemes.sh --uninstall
 安装方案的开关，启用的排在前面。切换开关会立即调用 `--enable-schemes`，
 若关掉的正是当前方案，会自动切到列表首项。
 
-页面末尾是两行安装项：「雾凇拼音」（`--yes`）和「上游内置方案」
-（`--yes --upstream`）。点击后后台运行脚本，用 `GLib.child_watch_add` 等它
-退出；成功则整页重建为「已安装 / 已同步」。两行共用同一套行样式
-（`form-row` + `form-desc`），否则按钮会溢出卡片边缘。
+页面末尾是「方案包」一节，只有一个条目「CyIME 内置方案」。
+
+上游把雾凇拼音和其它方案视为同一个集合：`default.custom.yaml` 的
+`schema_list` 第一项就是 `rime_ice`，仓颉/注音/九键都建立在它的词库上。
+两者只是**获取方式**不同（雾凇要下载、其余随仓库提供），所以 UI 上不拆成
+两个条目，而是一个按钮跑 `--yes --upstream` 全部装好。
+
+行布局是「左侧文字块（标题 + 换行说明）+ 右侧按钮」，按钮 `valign=CENTER`
+对齐整行。把按钮塞进标题行、说明再换行时，按钮会贴到上面去。
 
 改这一页时两个 GTK3 坑：
 
@@ -210,6 +219,18 @@ linux/scripts/fetch-schemes.sh --uninstall
   容器，否则标题会被一起删掉，滚动区高度也会失配
 - 初始渲染靠 `window.show_all()`，**重建时必须显式 `show_all()`**，
   否则新建的控件全部不可见，表现为内容区整片空白
+
+### 图标生成
+
+`linux/scripts/generate-icon.py` 是唯一的图标来源，输出 `logo.png` 与
+8 档尺寸。改图形请改这个脚本并重跑，不要手改 PNG。
+
+- 扁平单色、无渐变
+- 180° 中心对称：下方箭头由上方箭头旋转得到，脚本末尾会做逐像素比对，
+  不对称直接报错退出
+- `TILE_SCALE` 控制方块在画布中的占比。面板上的同类图标四周都有透明留白，
+  方块铺满画布会显得偏大；当前 0.70，和相邻应用图标视觉重量接近
+- 圆角半径必须是整数：浮点半径会让四个角渲染不一致，直接破坏对称校验
 
 ### 窗口图标
 

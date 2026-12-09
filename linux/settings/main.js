@@ -1357,73 +1357,62 @@ function buildWindow(application, config, scheduleSave) {
             }
         };
 
-        const installButton = new Gtk.Button({
-            label: packageInstalled ? '已安装' : '安装雾凇拼音',
-            valign: Gtk.Align.CENTER,
-        });
-        installButton.get_style_context().add_class('combo');
-        installButton.set_sensitive(!packageInstalled && script !== null && !installingScheme);
-        if (script === null && !packageInstalled) {
-            installButton.set_label('缺少脚本');
-            installButton.set_tooltip_text('未找到 fetch-schemes.sh');
-        }
-
-
         // Reuse the standard row layout: `form-row` carries the padding that
         // keeps the button inside the card instead of spilling over its edge.
+        // Text block on the left, button on the right, and the button centred
+        // against the whole row. Putting the button inside the title line made
+        // it ride high once the description wrapped to a second line.
         const makeInstallRow = (title, desc, button) => {
-            const titleRow = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 12 });
-            titleRow.pack_start(label(title, 'form-label'), true, true, 0);
-            titleRow.pack_end(button, false, false, 0);
+            const text = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
+            text.pack_start(label(title, 'form-label'), false, false, 0);
+            const descLabel = label(desc, 'form-desc');
+            descLabel.set_line_wrap(true);
+            descLabel.set_max_width_chars(46);
+            text.pack_start(descLabel, false, false, 0);
 
-            const text = label(desc, 'form-desc');
-            text.set_line_wrap(true);
-            text.set_max_width_chars(46);
+            button.set_valign(Gtk.Align.CENTER);
 
-            const row = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
+            const row = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 12 });
             row.get_style_context().add_class('form-row');
-            row.pack_start(titleRow, false, false, 0);
-            row.pack_start(text, false, false, 0);
+            row.pack_start(text, true, true, 0);
+            row.pack_end(button, false, false, 0);
             return row;
         };
 
-        installButton.connect('clicked', () => {
-            if (installingScheme || script === null)
-                return;
-            installingScheme = true;
-            runInstaller(['--yes'], installButton, buildLanguagePage);
-        });
-
-        // CyIME's own bundled set: cangjie, quick, zhuyin, T9, 14-key, stroke,
-        // Japanese and the letter languages. They live in this repository, so
-        // this row never downloads anything.
+        // One entry, not two: upstream ships rime-ice as part of its own scheme
+        // set (default.custom.yaml lists rime_ice first and the CyIME schemes
+        // build on its dictionaries). The only difference is transport — rime-ice
+        // is downloaded, the rest rides along in the repository — and that is an
+        // implementation detail, not a user-facing category.
         const upstreamInstalled = hasUpstreamSchemes();
-        const upstreamButton = new Gtk.Button({
-            label: upstreamInstalled ? '已同步' : '同步上游方案',
+        const allInstalled = packageInstalled && upstreamInstalled;
+
+        const bundleButton = new Gtk.Button({
+            label: script === null ? '缺少脚本' : (allInstalled ? '已安装' : '安装'),
             valign: Gtk.Align.CENTER,
         });
-        upstreamButton.get_style_context().add_class('combo');
-        upstreamButton.set_sensitive(!upstreamInstalled && script !== null && !installingScheme);
-        upstreamButton.connect('clicked', () => {
+        if (script === null)
+            bundleButton.set_tooltip_text('未找到 fetch-schemes.sh');
+        bundleButton.get_style_context().add_class('combo');
+        bundleButton.set_sensitive(!allInstalled && script !== null && !installingScheme);
+
+        bundleButton.connect('clicked', () => {
             if (installingScheme || script === null)
                 return;
             installingScheme = true;
-            runInstaller(['--yes', '--upstream'], upstreamButton, buildLanguagePage);
+            runInstaller(['--yes', '--upstream'], bundleButton, buildLanguagePage);
         });
 
-        languageBody.pack_start(formCard([
-            makeInstallRow('雾凇拼音',
-                packageInstalled
-                    ? '已安装。卸载：运行 scripts/fetch-schemes.sh --uninstall'
-                    : '来自上游 iDvel/rime-ice，约 17 MB 下载、50 MB 占盘，只写入用户目录。',
-                installButton),
-            makeInstallRow('上游内置方案',
-                upstreamInstalled
-                    ? '已同步：仓颉、速成、注音、九键、14 键、笔画、日文与多语言。'
-                    : '仓颉、速成、注音、九键、14 键、笔画、日文与多语言，随仓库提供，无需下载。',
-                upstreamButton),
-        ]), false, false, 0);
+        const bundleDesc = allInstalled
+            ? '已安装。卸载：运行 scripts/fetch-schemes.sh --uninstall'
+            : '雾凇拼音、仓颉、速成、注音、九键、14 键、笔画、日文与多语言。首次安装需下载约 17 MB。';
 
+        // Section title above the card: without it the card butted straight
+        // against the scheme list above and read as one block.
+        languageBody.pack_start(label('方案包', 'section-title'), false, false, 0);
+        languageBody.pack_start(formCard([
+            makeInstallRow('CyIME 内置方案', bundleDesc, bundleButton),
+        ]), false, false, 0);
 
         fillSchemaCombo();
         // Widgets created after the window was first shown stay unmapped until
