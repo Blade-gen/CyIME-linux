@@ -1,0 +1,454 @@
+/* CyIME Linux settings — Windows-aligned theme.
+ * Edit this file to adjust layout, typography, spacing and radii without
+ * touching JS. GTK3 CSS; avoid web-only properties such as line-height/flex/gap.
+ *
+ * Theme colors (light/dark and the 11 Windows presets) are applied at runtime
+ * from PRESETS / themeCss() in main.js. Change colors there, or add a preset;
+ * this file is the place for sizes and static styling.
+ */
+
+window {
+  background-color: transparent;
+  font-family: "Segoe UI", "Noto Sans CJK SC", "Microsoft YaHei UI", sans-serif;
+  font-size: 13px;
+  color: #1b1b1b;
+}
+
+/* Round all four corners. GTK3 does not clip a window node to its own
+ * border-radius, and many themes set decoration border-radius: 0, so the
+ * corner shape is built from the parts that actually reach the edges: the
+ * decoration (shadow/clip), the headerbar (top), the sidebar (bottom-left)
+ * and the content scroller (bottom-right). */
+window.csd decoration,
+decoration {
+  border-radius: 10px;
+}
+
+window.maximized decoration,
+window.fullscreen decoration,
+window.maximized,
+window.fullscreen {
+  border-radius: 0;
+}
+
+.app-root {
+  background-color: transparent;
+}
+
+/* ---------- sidebar ---------- */
+
+.sidebar {
+  background-color: #f3f3f3;
+  border-right: 1px solid #e3e3e3;
+  border-bottom-left-radius: 10px;
+}
+
+/* Collapsed sidebar: only the ☰ button stays visible. */
+.sidebar.collapsed {
+  border-right: 1px solid #e3e3e3;
+  border-bottom-left-radius: 10px;
+}
+
+.sidebar.collapsed .brand-row {
+  padding: 16px 0 10px 0;
+}
+
+.brand-row {
+  padding: 16px 14px 10px 10px;
+}
+
+.flat-button {
+  background-color: transparent;
+  border: none;
+  padding: 6px;
+  border-radius: 6px;
+  color: #3b3b3b;
+}
+
+.flat-button:hover {
+  background-color: #e6e6e6;
+}
+
+.brand-title {
+  font-size: 24px;
+  font-weight: 700;
+  color: #1b1b1b;
+}
+
+.brand-subtitle {
+  font-size: 12px;
+  color: #6b6b6b;
+}
+
+.search-entry {
+  margin: 2px 17px 10px 17px;
+}
+
+entry,
+entry:focus {
+  background-color: #e9e9e9;
+  border: none;
+  border-radius: 8px;
+  box-shadow: none;
+  padding: 6px 8px;
+  color: #1b1b1b;
+  caret-color: #1b1b1b;
+}
+
+.search-entry entry,
+.search-entry entry:focus {
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 6px 4px;
+}
+
+.search-entry image {
+  color: #6b6b6b;
+}
+
+.sidebar-scroll {
+  background-color: transparent;
+  border: none;
+}
+
+.nav-list {
+  background-color: transparent;
+  padding: 0 17px;
+}
+
+.nav-row {
+  min-height: 42px;
+  padding: 0 17px;
+  margin: 2px 0;
+  border-radius: 8px;
+  border-left: 3px solid transparent;
+}
+
+.nav-row:hover {
+  background-color: #e9e9e9;
+}
+
+.nav-row:selected {
+  background-color: #e4e4e4;
+  border-left-color: #4b4b4b;
+}
+
+.nav-label {
+  font-size: 14px;
+  color: #343434;
+}
+
+.nav-row:selected .nav-label {
+  color: #111111;
+  font-weight: 600;
+}
+
+.nav-icon {
+  color: #3b3b3b;
+}
+
+.sidebar-status {
+  padding: 9px 16px;
+  border-top: 1px solid #e0e0e0;
+}
+
+.sidebar-status-text {
+  font-size: 12px;
+  color: #6b6b6b;
+}
+
+.status-dot {
+  color: #3c9a52;
+  font-size: 10px;
+}
+
+/* ---------- content ---------- */
+
+.content-scroll {
+  background-color: #f5f5f5;
+  border: none;
+  border-bottom-right-radius: 10px;
+}
+
+.content-scroll viewport {
+  border-bottom-right-radius: 10px;
+}
+
+.content {
+  padding: 28px 54px 26px 26px;
+}
+
+.page-title {
+  font-size: 30px;
+  font-weight: 700;
+  color: #1b1b1b;
+}
+
+.page-subtitle {
+  font-size: 13px;
+  color: #6b6b6b;
+  margin-top: 2px;
+  margin-bottom: 18px;
+}
+
+.section-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #333333;
+  margin-top: 18px;
+  margin-bottom: 7px;
+}
+
+.card {
+  background-color: #ffffff;
+  border-radius: 8px;
+  margin-bottom: 12px;
+}
+
+.card-list {
+  background-color: #ffffff;
+  border-radius: 8px;
+}
+
+.card-row {
+  padding: 7px 18px;
+  min-height: 46px;
+  border-top: 1px solid #ededed;
+}
+
+.card-row:first-child {
+  border-top: none;
+}
+
+.card-row:hover {
+  background-color: #fafafa;
+}
+
+.card-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1b1b1b;
+}
+
+.card-desc {
+  font-size: 12px;
+  color: #6b6b6b;
+  margin-top: 2px;
+}
+
+.chevron {
+  color: #8c8c8c;
+}
+
+.form-row {
+  padding: 8px 18px;
+  min-height: 46px;
+  border-top: 1px solid #ededed;
+}
+
+.form-row:first-child {
+  border-top: none;
+}
+
+.form-label {
+  font-size: 14px;
+  color: #1b1b1b;
+}
+
+.form-desc {
+  font-size: 12px;
+  color: #6b6b6b;
+  margin-top: 2px;
+}
+
+.form-control {
+  background-color: #ececec;
+  border: none;
+  border-radius: 6px;
+  padding: 4px 8px;
+  color: #1b1b1b;
+}
+
+/* Windows-style row toggle: 36x20 track, 12px knob. */
+/* Painted by WindowsSwitch.draw() (main.js); only geometry lives here. */
+.win-switch {
+  min-width: 48px;
+  min-height: 28px;
+  background-color: transparent;
+}
+
+/* Select boxes: 28px tall like Windows, never stretched by the row. */
+.combo {
+  background-color: #ececec;
+  border: none;
+  border-radius: 6px;
+  padding: 0;
+  min-height: 24px;
+}
+
+.combo button {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  padding: 0 8px;
+  min-height: 24px;
+}
+
+.combo button label {
+  padding: 0;
+}
+
+.combo button:hover {
+  background-color: transparent;
+  box-shadow: none;
+}
+
+.spin {
+  background-color: #ececec;
+  border: none;
+  border-radius: 6px;
+  min-height: 28px;
+}
+
+.preview-card {
+  background-color: #ffffff;
+  border-radius: 8px;
+  padding: 18px;
+  margin-bottom: 16px;
+}
+
+.preview-caption {
+  font-size: 11px;
+  color: #6b6b6b;
+  margin-bottom: 8px;
+}
+
+.preview-preedit {
+  font-size: 14px;
+  color: #3b3b3b;
+  padding: 4px 2px 8px 2px;
+}
+
+.preview-bar {
+  background-color: #f0f0f0;
+  border-radius: 8px;
+  padding: 4px;
+}
+
+.preview-candidate {
+  font-size: 14px;
+  color: #1b1b1b;
+  padding: 3px 9px;
+  border-radius: 6px;
+}
+
+.preview-candidate.selected {
+  background-color: #ffffff;
+  color: #1b1b1b;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.preview-arrow {
+  color: #777777;
+  padding: 3px 7px;
+}
+
+.placeholder-note {
+  background-color: #ffffff;
+  border-radius: 8px;
+  padding: 22px 20px;
+  color: #5c5c5c;
+  font-size: 13px;
+}
+
+.about-note {
+  color: #777777;
+  font-size: 11px;
+  margin-top: 22px;
+}
+
+.tooltip {
+  background-color: #2b2b2b;
+  color: #ffffff;
+  border-radius: 5px;
+  padding: 4px 7px;
+}
+
+#cyime-search,
+#cyime-search:focus,
+.search-entry:focus,
+entry:focus {
+  border: none;
+  border-image: none;
+  box-shadow: 0 0 0 0 transparent;
+  background-image: none;
+  background-color: #e9e9e9;
+}
+
+.test-entry,
+.test-entry:focus {
+  background-color: #ffffff;
+  border: 1px solid #cdcdcd;
+  border-radius: 6px;
+  padding: 7px 8px;
+  color: #202020;
+}
+
+checkbutton check {
+  border-radius: 4px;
+}
+
+/* ---------- scrollbars ---------- */
+
+scrollbar {
+  background-color: transparent;
+  border: none;
+  padding: 0;
+  margin: 0 2px;
+}
+
+scrollbar trough {
+  background-color: transparent;
+  border: none;
+  border-radius: 4px;
+  min-width: 4px;
+  min-height: 4px;
+}
+
+scrollbar slider {
+  background-color: rgba(0, 0, 0, 0.22);
+  border: none;
+  border-radius: 4px;
+  min-width: 4px;
+  min-height: 28px;
+}
+
+scrollbar slider:hover {
+  background-color: rgba(0, 0, 0, 0.38);
+}
+
+scrollbar slider:active {
+  background-color: rgba(0, 0, 0, 0.5);
+}
+
+scrollbar.vertical {
+  min-width: 8px;
+}
+
+scrollbar.horizontal {
+  min-height: 8px;
+}
+
+scrollbar button,
+scrollbar button:hover,
+scrollbar button:active {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: transparent;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+}

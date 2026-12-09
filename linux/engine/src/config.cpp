@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+#include "config.h"
+
+#include <glib.h>
+#include <glib/gstdio.h>
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <cctype>
+#include <fstream>
+
+namespace {
+constexpr int kMinFontSize = 10;
+constexpr int kMaxFontSize = 40;
+
+bool valid_accent(const std::string &value)
+{
+    if (value.size() != 7 || value.front() != '#') {
+        return false;
+    }
+    return std::all_of(value.begin() + 1, value.end(), [](unsigned char c) {
+        return std::isxdigit(c) != 0;
+    });
+}
+
+nlohmann::json defaults_json()
+{
+    return {
+        {"version", 1},
+        {"engine",
+         {{"schema", "luna_pinyin"},
+          {"ascii_mode", false},
+          {"chinese_punctuation", true}}},
+        {"candidate",
+         {{"font_size", 17},
+          {"show_preedit", true},
+          {"show_comment", false},
+          {"comment_position", "below"},
+          {"background", "#e8e8ea"},
+          {"selected_background", "#ffffff"},
+          {"text_color", "#202020"}}},
+        {"appearance",
+         {{"mode", "light"}, {"preset", "pure_black"}, {"accent", "#454545"}}},
+    };
+}
+
+void write_default_file()
+{
+    const std::string dir = config_dir();
+    g_mkdir_with_parents(dir.c_str(), 0700);
+
+    const std::string target = config_path();
+    const std::string temporary = target + ".tmp";
+    std::ofstream out(temporary, std::ios::trunc);
+    if (!out) {
+        return;
+    }
+    out << defaults_json().dump(2) << '\n';
+    out.close();
+    if (!out) {
+        g_unlink(temporary.c_str());
+        return;
+    }
+    g_chmod(temporary.c_str(), 0600);
+    g_rename(temporary.c_str(), target.c_str());
+}
+}  // namespace
+
+std::string config_dir()
+{
+    return std::string(g_get_user_config_dir()) + "/cyime-linux";
+}
+
+std::string config_path()
+{
+    return config_dir() + "/config.json";
+}
+
+AppConfig load_config()
+{
+    AppConfig config;
+    if (!g_file_test(config_path().c_str(), G_FILE_TEST_IS_REGULAR)) {
+        return config;
+    }
+
+    std::ifstream in(config_path());
+    if (!in) {
+        return config;
+    }
+
+    nlohmann::json root;
+    try {
+        in >> root;
+    } catch (const nlohmann::json::exception &) {
+        return config;
+    }
+    if (!root.is_object()) {
+        return config;
+    }
+
+    if (root.contains("engine") && root["engine"].is_object()) {
+        const auto &engine = root["engine"];
+        if (engine.contains("schema") && engine["schema"].is_string()) {
+            config.schema = engine["schema"].get<std::string>();
+        }
+        if (engine.contains("ascii_mode") && engine["ascii_mode"].is_boolean()) {
+            config.ascii_mode = engine["ascii_mode"].get<bool>();
+        }
+        if (engine.contains("chinese_punctuation") &&
+            engine["chinese_punctuation"].is_boolean()) {
+            config.chinese_punctuation =
+                engine["chinese_punctuation"].get<bool>();
+        }
+    }
+
+    if (root.contains("candidate") && root["candidate"].is_object()) {
+        const auto &candidate = root["candidate"];
+        if (candidate.contains("font_size") && candidate["font_size"].is_number_integer()) {
+            config.font_size = std::clamp(candidate["font_size"].get<int>(),
+                                          kMinFontSize, kMaxFontSize);
+        }
+        if (candidate.contains("show_preedit") &&
+            candidate["show_preedit"].is_boolean()) {
+            config.show_preedit = candidate["show_preedit"].get<bool>();
+        }
+        if (candidate.contains("show_comment") &&
+            candidate["show_comment"].is_boolean()) {
+            config.show_comment = candidate["show_comment"].get<bool>();
+        }
+        if (candidate.contains("comment_position") &&
+            candidate["comment_position"].is_string()) {
+            const std::string position =
+                candidate["comment_position"].get<std::string>();
+            if (position == "below" || position == "right") {
+                config.comment_position = position;
+            }
+        }
+        if (candidate.contains("background") &&
+            candidate["background"].is_string()) {
+            const std::string color = candidate["background"].get<std::string>();
+            if (valid_accent(color)) {
+                config.background = color;
+            }
+        }
+        if (candidate.contains("selected_background") &&
+            candidate["selected_background"].is_string()) {
+            const std::string color =
+                candidate["selected_background"].get<std::string>();
+            if (valid_accent(color)) {
+                config.selected_background = color;
+            }
+        }
+        if (candidate.contains("text_color") &&
+            candidate["text_color"].is_string()) {
+            const std::string color = candidate["text_color"].get<std::string>();
+            if (valid_accent(color)) {
+                config.text_color = color;
+            }
+        }
+    }
+
+    if (root.contains("appearance") && root["appearance"].is_object()) {
+        const auto &appearance = root["appearance"];
+        if (appearance.contains("accent") && appearance["accent"].is_string()) {
+            const std::string accent = appearance["accent"].get<std::string>();
+            if (valid_accent(accent)) {
+                config.accent = accent;
+            }
+        }
+    }
+
+    if (config.schema.empty()) {
+        config.schema = "luna_pinyin";
+    }
+    return config;
+}
+
+void ensure_default_config()
+{
+    if (!g_file_test(config_path().c_str(), G_FILE_TEST_IS_REGULAR)) {
+        write_default_file();
+    }
+}

@@ -17,7 +17,7 @@
 
 ## What is this repository?
 
-The goal is to bring CyIME's input experience to the Linux desktop. The repository is initialised from an upstream snapshot and the Linux architecture is documented ([IBus + GTK3, settings in GJS](linux/docs/architecture.md)), and the M0 empty-engine skeleton, basic M1 librime input and the M2 GTK3 candidate window are working; the GJS settings panel is next.
+The goal is to bring CyIME's input experience to the Linux desktop. The repository is initialised from an upstream snapshot and the Linux architecture is documented ([IBus + GTK3, settings in GJS](linux/docs/architecture.md)), and the M0 empty-engine skeleton, basic M1 librime input, the M2 GTK3 candidate window and the M3 GJS settings panel are working; the settings panel now mirrors the Windows 16-item menu, icon geometry and 11 color presets, with standalone CSS in `linux/settings/style.css`; packaging is next.
 
 - **Upstream**: [Cyletix/CyIME](https://github.com/Cyletix/CyIME) (Android, GPL-3.0)
 - **Baseline**: upstream `main` at [`1da5128`](https://github.com/Cyletix/CyIME/commit/1da5128d7bd0cacd2427d52181df7013f62010cd) (2026-12-05)
@@ -26,7 +26,7 @@ The goal is to bring CyIME's input experience to the Linux desktop. The reposito
 
 ## Differences from upstream
 
-The Linux architecture/development docs, the M0 empty-engine skeleton, basic M1 librime input and the M2 GTK3 candidate window have been added; the upstream Android code is unchanged. Any future release will use an independent project name and package name (not `com.cyletix.cyime`), its own version numbers, and will state that it is a modified version based on CyIME, listing the changes.
+The Linux architecture/development docs, the M0 empty-engine skeleton, basic M1 librime input, the M2 GTK3 candidate window and the M3 GJS settings panel have been added; the upstream Android code is unchanged. Any future release will use an independent project name and package name (not `com.cyletix.cyime`), its own version numbers, and will state that it is a modified version based on CyIME, listing the changes.
 
 ## Status
 
@@ -35,8 +35,8 @@ The Linux architecture/development docs, the M0 empty-engine skeleton, basic M1 
 - [x] M0 IBus empty-engine skeleton (registers and switches)
 - [x] M1 librime integration / basic key handling and commit
 - [x] M2 GTK3 candidate window (X11 basics: positioning, paging, mouse selection)
-- [ ] M3 GJS settings panel
-- [ ] Packaging and release process
+- [x] M3 GJS settings panel (Windows-aligned menu/icons/11 presets/standalone CSS)
+- [ ] M4 Packaging and release process
 
 ## Upstream CyIME (Android)
 

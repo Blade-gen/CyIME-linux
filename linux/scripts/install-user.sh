@@ -14,6 +14,9 @@ COMPONENT_DIR="$DATA_HOME/ibus/component"
 LIBEXEC_DIR="$HOME/.local/libexec/cyime-linux"
 COMPONENT="$COMPONENT_DIR/cyime-linux.xml"
 BINARY="$LIBEXEC_DIR/cyime-linux-engine"
+SETTINGS_DIR="$HOME/.local/share/cyime-linux/settings"
+SETTINGS_BIN="$HOME/.local/bin/cyime-linux-settings"
+SETTINGS_DESKTOP="$HOME/.local/share/applications/cyime-linux-settings.desktop"
 ENV_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/environment.d/60-cyime-linux-ibus.conf"
 
 restart_ibus() {
@@ -23,10 +26,11 @@ restart_ibus() {
 }
 
 if [[ "${1:-}" == "--uninstall" ]]; then
-    rm -f "$COMPONENT" "$BINARY" "$ENV_FILE"
+    rm -f "$COMPONENT" "$BINARY" "$ENV_FILE" "$SETTINGS_BIN" "$SETTINGS_DESKTOP"
+    rm -rf "$SETTINGS_DIR"
     rmdir "$LIBEXEC_DIR" 2>/dev/null || true
     restart_ibus
-    echo "removed $COMPONENT, $BINARY and $ENV_FILE"
+    echo "removed CyIME engine and settings files"
     exit 0
 fi
 
@@ -55,7 +59,33 @@ case ":$BASE_PATHS:" in
 esac
 printf 'IBUS_COMPONENT_PATH=%s\n' "$IBUS_PATHS" >"$ENV_FILE"
 
+# Development settings app. The release package will install into /usr.
+install -d "$SETTINGS_DIR" "$(dirname "$SETTINGS_BIN")" "$(dirname "$SETTINGS_DESKTOP")"
+cp -a "$ROOT/settings/." "$SETTINGS_DIR/"
+cat >"$SETTINGS_BIN" <<LAUNCHER
+#!/bin/sh
+export CYIME_ENGINE="$BINARY"
+exec gjs -m "$SETTINGS_DIR/main.js" "\$@"
+LAUNCHER
+chmod 755 "$SETTINGS_BIN"
+cat >"$SETTINGS_DESKTOP" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=CyIME Linux 设置（非官方）
+Comment=CyIME 的非官方 Linux 移植设置
+Exec=$SETTINGS_BIN
+Icon=$SETTINGS_DIR/icons/logo.png
+Terminal=false
+Categories=Settings;
+Keywords=CyIME;Linux;InputMethod;
+DESKTOP
+
+if ! command -v gjs >/dev/null 2>&1; then
+    echo "warning: gjs not found; install gjs to use the settings panel" >&2
+fi
+
 restart_ibus
 echo "installed engine: $BINARY"
 echo "installed component: $COMPONENT"
 echo "check with: ibus list-engine | grep cyime-linux"
+echo "settings: $SETTINGS_BIN"

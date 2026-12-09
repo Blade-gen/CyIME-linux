@@ -7,6 +7,8 @@
 
 #include <rime_api.h>
 
+#include "config.h"
+
 struct RimeCandidateInfo {
     std::string text;
     std::string comment;
@@ -40,6 +42,8 @@ public:
     RimeKeyResult process_key(std::uint32_t keyval, std::uint32_t state);
     RimeKeyResult select_candidate(std::size_t index);
     RimeKeyResult change_page(bool backward);
+    void apply_config(const AppConfig &config);
+    std::string schema_list_json();
     bool run_selftest();
 
 private:
@@ -52,4 +56,5 @@ private:
     std::string shared_data_dir_;
     std::string user_data_dir_;
     std::string log_dir_;
+    std::string current_schema_;
 };

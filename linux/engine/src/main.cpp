@@ -5,10 +5,13 @@
 // handled by the surrounding IBus panel; the custom GTK3 window arrives in M2.
 
 #include "candidate_window.h"
+#include "config.h"
 #include "rime_engine.h"
 
 #include <ibus.h>
+#include <giomm.h>
 
+#include <cstdio>
 #include <cstring>
 #include <memory>
 
@@ -23,6 +26,8 @@ typedef struct _CyimeEngineClass {
 G_DEFINE_TYPE(CyimeEngine, cyime_engine, IBUS_TYPE_ENGINE)
 
 static RimeEngine *g_rime = nullptr;
+static AppConfig g_config;
+static Glib::RefPtr<Gio::FileMonitor> g_config_monitor;
 static IBusEngine *g_engine = nullptr;
 static std::unique_ptr<CandidateWindow> g_candidate_window;
 static int g_cursor_x = 0;
@@ -37,15 +42,34 @@ static void apply_result(IBusEngine *engine, const RimeKeyResult &result)
         ibus_engine_commit_text(engine, text);
     }
 
-    IBusText *preedit = ibus_text_new_from_string(result.preedit.c_str());
+    const bool show_preedit =
+        g_config.show_preedit && !result.preedit.empty();
+    IBusText *preedit = ibus_text_new_from_string(
+        show_preedit ? result.preedit.c_str() : "");
     ibus_engine_update_preedit_text(engine,
                                     preedit,
                                     static_cast<guint>(result.cursor),
-                                    result.preedit.empty() ? FALSE : TRUE);
+                                    show_preedit ? TRUE : FALSE);
 
     if (g_candidate_window) {
         g_candidate_window->update(result, g_cursor_x, g_cursor_y,
                                    g_cursor_w, g_cursor_h);
+    }
+}
+
+static void reload_config()
+{
+    g_config = load_config();
+    if (g_rime != nullptr) {
+        g_rime->apply_config(g_config);
+    }
+    if (g_candidate_window) {
+        g_candidate_window->apply_style(g_config.font_size, g_config.accent,
+                                        g_config.background,
+                                        g_config.selected_background,
+                                        g_config.text_color);
+        g_candidate_window->apply_candidate_options(g_config.show_comment,
+                                                    g_config.comment_position);
     }
 }
 
@@ -188,6 +212,17 @@ int main(int argc, char **argv)
         return rime.run_selftest() ? 0 : 2;
     }
 
+    const bool list_schemas =
+        argc > 1 && std::strcmp(argv[1], "--list-schemas") == 0;
+    if (list_schemas) {
+        RimeEngine rime;
+        if (!rime.initialize()) {
+            return 1;
+        }
+        std::printf("%s\n", rime.schema_list_json().c_str());
+        return 0;
+    }
+
     Gtk::Main kit(argc, argv);
     ibus_init();
 
@@ -196,8 +231,17 @@ int main(int argc, char **argv)
         return 1;
     }
     g_rime = &rime;
+    ensure_default_config();
+    g_config = load_config();
+    g_rime->apply_config(g_config);
 
     g_candidate_window = std::make_unique<CandidateWindow>();
+    g_candidate_window->apply_style(g_config.font_size, g_config.accent,
+                                    g_config.background,
+                                    g_config.selected_background,
+                                    g_config.text_color);
+    g_candidate_window->apply_candidate_options(g_config.show_comment,
+                                                g_config.comment_position);
     g_candidate_window->set_select_handler([](int index) {
         if (g_rime == nullptr || g_engine == nullptr || index < 0) {
             return;
@@ -212,6 +256,12 @@ int main(int argc, char **argv)
         }
         apply_result(g_engine, g_rime->change_page(backward));
     });
+
+    auto config_file = Gio::File::create_for_path(config_path());
+    g_config_monitor = config_file->monitor_file(Gio::FILE_MONITOR_NONE);
+    g_config_monitor->signal_changed().connect(
+        [](const Glib::RefPtr<Gio::File> &, const Glib::RefPtr<Gio::File> &,
+           Gio::FileMonitorEvent) { reload_config(); });
 
     IBusBus *bus = ibus_bus_new();
     if (bus == nullptr || !ibus_bus_is_connected(bus)) {

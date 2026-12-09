@@ -1,6 +1,6 @@
 # CyIME-linux 架构
 
-> 状态：M2 候选窗基础已接通。IBus 引擎已接入 librime，GTK3 候选窗支持 X11 定位、翻页和鼠标点选；GJS 设置面板尚未接入。本文描述目标架构，未实现部分按里程碑推进。
+> 状态：M3 设置面板已接通并与 Windows 版做视觉/菜单对齐（16 个导航项、Windows 矢量图标、11 套配色、独立 CSS）。IBus 引擎、librime 输入、GTK3 候选窗和 GJS 设置面板均可运行；下一步是打包与桌面安装。本文描述目标架构，未实现部分按里程碑推进。
 >
 > 本项目是 CyIME 的**非官方 Linux 移植**，与 Cyletix 及 CyIME 官方无关。命名、包名、版本号和许可证要求见 [README](../../README.md)。
 
@@ -94,7 +94,7 @@ GTK3 不是“新项目的最优解”，但对这个场景更合适：
 - 维护候选窗，按光标位置显示/隐藏；
 - 读取配置并在变化时重载；
 - 首次运行时准备 Rime 用户目录和方案数据；
-- 提供只读 CLI（当前 `--selftest`，后续补 `--list-schemas --json`、`--version`），不启动 GTK/IBus、不触发部署，供设置面板和打包脚本使用。
+- 提供只读 CLI（`--selftest`、`--list-schemas`，后续补 `--version`），不启动 GTK/IBus，供设置面板和打包脚本使用。
 
 生命周期（按 IBus 标准流程）：
 
@@ -124,7 +124,7 @@ Rime 数据来源：
 
 职责：
 
-- 提供 GTK3 设置窗口，至少包含：输入、候选窗、外观、方案、关于；
+- 提供 GTK3 设置窗口，菜单和分组对齐 Windows 版：设置首页、键盘与输入、系统与游戏兼容、主题与定制、布局与显示、悬浮工具栏、语言与输入方案、词库管理、智能联想、模型管理、语音转文本、手机与电脑互联、剪贴板、备份与恢复、扩展与插件、关于 CyIME；
 - 读写同一份 JSON 配置，做字段校验和默认值补全；
 - 修改后原子写入，引擎通过文件监听自动重载；
 - 提供“打开 Rime 用户目录”“查看日志”“关于/许可证”等辅助入口；
@@ -133,10 +133,13 @@ Rime 数据来源：
 实现约定：
 
 - 入口 `main.js`，用 `Gtk.Application` 做单实例；重复启动时激活已有窗口；
-- 页面拆成 `pages/*.js`，共享 `config.js` 里的默认值和校验；
-- 不链接 librime，也不解析 YAML；方案列表调用引擎只读命令 `cyime-linux-engine --list-schemas --json`（内部用 librime 的 schema list），拿 JSON 结果渲染；
+- 样式独立在 `settings/style.css`，图标在 `settings/icons/`（`dark/` 为深色模式副本），改样式不需要改 JS；
+- 窗口使用 GTK 自绘标题栏（CSD）跟随主题色，四角 10px 圆角（由 `decoration`、标题栏、侧栏和内容区拼接，窗口根节点透明），侧栏 ☰ 按钮收起/展开侧栏；
+- 行内开关用 Cairo 自绘（`WindowsSwitch`）以保持和 Windows 相同的 48×28 轨道与 18px 圆钮，下拉框和数字框固定高度并垂直居中；滚动条统一为 8px 宽、4px 圆角滑块，跟随浅色/深色；
+- 页面在 `main.js` 中构建，共享同一份配置默认值和校验；后续再拆 `pages/*.js`；
+- 不链接 librime，也不解析 YAML；方案列表调用引擎只读命令 `cyime-linux-engine --list-schemas`（内部用 librime 的 schema list），拿 JSON 结果渲染；
 - 配置写入用 `Gio.File.replace_contents`（GLib 的临时文件 + rename 语义），写入后用 `Gio.File.set_attribute_uint32('unix::mode', 0o600)` 收紧权限；
-- 样式用 `Gtk.CssProvider` 加载 `shared/theme.css` 和设置页自己的 CSS；资源目录由启动器通过 `CYIME_DATA_DIR` 注入，开发/安装都能找到；
+- 样式用 `Gtk.CssProvider` 加载 `settings/style.css`；配色变量由 `PRESETS`/`themeCss()` 生成，资源目录按 `main.js` 所在目录解析，开发/安装都能找到；
 - I/O 用异步 API，错误用对话框/InfoBar 提示，不阻塞 UI；
 - gettext 用 `GLib.dgettext`，首版简中/英文。
 
@@ -144,7 +147,8 @@ Rime 数据来源：
 
 ### 5.3 共享层
 
-- `linux/shared/theme.css`：候选窗和设置面板共用的颜色、圆角、字号变量；
+- `linux/settings/style.css`：设置面板的独立 GTK3 样式（用户可直接修改）；
+- `linux/shared/theme.css`：候选窗和设置面板后续共享的颜色、圆角、字号变量（目标结构）；
 - `linux/shared/config.schema.json`：配置字段、类型、默认值和校验规则；
 - C++ 侧配置解析用 `nlohmann/json`（MIT，header-only，放在 `linux/third_party/`），不引入运行时依赖；
 - 翻译：gettext，首版至少简体中文和英文；
@@ -264,12 +268,11 @@ linux/
     tests/
   settings/
     main.js
-    application.js
-    config.js
-    pages/
-    data/
-      cyime-linux-settings.desktop
-      icons/
+    style.css
+    icons/
+      *.svg
+      dark/*.svg
+      logo.png
     tests/
   shared/
     theme.css
@@ -286,7 +289,7 @@ linux/
 
 `linux/docs/architecture.md` 是 Linux 端的架构说明；Linux 相关文档都收在 `linux/docs/`，根 `README.md` 保留项目入口和非官方声明，不承载 Linux 实现细节。
 
-当前 M0–M2 实际有 `CMakeLists.txt`、`engine/src/main.cpp`、`engine/src/rime_engine.cpp`、`engine/src/rime_engine.h`、`engine/src/candidate_window.cpp`、`engine/src/candidate_window.h`、`engine/data/ibus/cyime-linux.xml.in` 和 `scripts/install-user.sh`；上面其余文件是后续里程碑的目标结构。
+当前 M0–M3 实际有 `CMakeLists.txt`、`engine/src/main.cpp`、`engine/src/rime_engine.cpp`、`engine/src/rime_engine.h`、`engine/src/config.cpp`、`engine/src/config.h`、`engine/src/candidate_window.cpp`、`engine/src/candidate_window.h`、`settings/main.js`、`settings/style.css`、`settings/icons/`、`engine/data/ibus/cyime-linux.xml.in` 和 `scripts/install-user.sh`；上面其余文件是后续里程碑的目标结构。
 
 ## 10. 构建与安装
 
@@ -344,8 +347,8 @@ CYIME_DATA_DIR=$PWD/linux gjs -m linux/settings/main.js
 |---|---|---|
 | M0（已完成） | 仓库骨架、组件 XML、空引擎注册、架构文档 | `ibus list-engine` 可见 `cyime-linux`，能切换并正常退出 |
 | M1（已完成，基础） | librime 接入，按键、组合、上屏 | 能在 GTK 输入框打 `nihao` 上屏“你好” |
-| M2 | GTK3 候选窗、定位、翻页、点击 | 候选窗跟随光标，X11 下不抢焦点 |
-| M3 | GJS/GTK3 设置面板、配置热重载 | 改候选数/字号/主题后立即生效 |
+| M2（已完成） | GTK3 候选窗、定位、翻页、点击 | 候选窗跟随光标，X11 下不抢焦点 |
+| M3（已完成，基础） | GJS/GTK3 设置面板、Windows 菜单/图标/11 套配色、独立 CSS、配置热重载 | 改候选数/字号/主题后立即生效 |
 | M4 | 打包、安装说明、日志与错误提示 | 干净系统按文档装上可用 |
 | M5 | Wayland 候选窗后端 | GNOME/KDE Wayland 下候选窗可用 |
 | M6 | 外观、词库、剪贴板等 CyIME 特性 | 按特性逐项验收 |

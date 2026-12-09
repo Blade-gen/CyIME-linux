@@ -5,6 +5,8 @@
 #include <glib.h>
 #include <glib/gstdio.h>
 
+#include <nlohmann/json.hpp>
+
 #include <cstdio>
 #include <cstring>
 
@@ -137,6 +139,42 @@ RimeKeyResult RimeEngine::change_page(bool backward)
     }
     const bool accepted = api_->change_page(session_, backward ? True : False) != 0;
     return collect_result(accepted);
+}
+
+void RimeEngine::apply_config(const AppConfig &config)
+{
+    if (!ensure_session()) {
+        return;
+    }
+
+    if (!config.schema.empty() && config.schema != current_schema_) {
+        if (api_->select_schema(session_, config.schema.c_str())) {
+            current_schema_ = config.schema;
+        }
+    }
+    api_->set_option(session_, "ascii_mode", config.ascii_mode ? True : False);
+    api_->set_option(session_, "ascii_punct",
+                     config.chinese_punctuation ? False : True);
+}
+
+std::string RimeEngine::schema_list_json()
+{
+    if (api_ == nullptr) {
+        return "[]";
+    }
+
+    RimeSchemaList list = {};
+    nlohmann::json result = nlohmann::json::array();
+    if (api_->get_schema_list(&list)) {
+        for (size_t i = 0; i < list.size; ++i) {
+            result.push_back({
+                {"id", list.list[i].schema_id != nullptr ? list.list[i].schema_id : ""},
+                {"name", list.list[i].name != nullptr ? list.list[i].name : ""},
+            });
+        }
+        api_->free_schema_list(&list);
+    }
+    return result.dump();
 }
 
 RimeKeyResult RimeEngine::collect_result(bool accepted)

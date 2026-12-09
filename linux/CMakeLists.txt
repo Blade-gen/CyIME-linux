@@ -15,7 +15,8 @@ pkg_check_modules(GTKMM REQUIRED IMPORTED_TARGET gtkmm-3.0)
 add_executable(cyime-linux-engine
     engine/src/main.cpp
     engine/src/rime_engine.cpp
-    engine/src/candidate_window.cpp)
+    engine/src/candidate_window.cpp
+    engine/src/config.cpp)
 target_link_libraries(cyime-linux-engine
     PRIVATE PkgConfig::IBUS PkgConfig::RIME PkgConfig::GTKMM)
 target_compile_options(cyime-linux-engine PRIVATE -Wall -Wextra)
@@ -31,3 +32,5 @@ install(TARGETS cyime-linux-engine
         RUNTIME DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}/cyime-linux")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/cyime-linux.xml"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/ibus/component")
+install(DIRECTORY settings/
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/cyime-linux/settings")

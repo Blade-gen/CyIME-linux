@@ -31,36 +31,7 @@ CandidateWindow::CandidateWindow()
             gtk_widget_set_visual(GTK_WIDGET(window_.gobj()), visual->gobj());
         }
         css_ = Gtk::CssProvider::create();
-        css_->load_from_data(R"(
-.cyime-candidate-box {
-  background-color: rgba(247, 244, 250, 0.97);
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  border-radius: 10px;
-  padding: 6px;
-}
-.cyime-candidate-item {
-  padding: 4px 8px;
-  border-radius: 6px;
-}
-.cyime-candidate-item.selected {
-  background-color: #ffffff;
-}
-.cyime-candidate-item:hover {
-  background-color: rgba(0, 0, 0, 0.06);
-}
-.cyime-candidate-label {
-  font-size: 17px;
-  color: #25212c;
-}
-.cyime-candidate-label.selected {
-  color: #000000;
-}
-.cyime-page-label {
-  font-size: 12px;
-  color: #746b80;
-  padding: 0 6px;
-}
-)");
+        apply_style(17, "#454545", "#e8e8ea", "#ffffff", "#202020");
         Gtk::StyleContext::add_provider_for_screen(
             screen, css_, GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     }
@@ -153,6 +124,73 @@ void CandidateWindow::set_page_handler(std::function<void(bool)> handler)
     page_handler_ = std::move(handler);
 }
 
+void CandidateWindow::apply_candidate_options(bool show_comment,
+                                               const std::string &position)
+{
+    show_comment_ = show_comment;
+    comment_below_ = position != "right";
+}
+
+void CandidateWindow::apply_style(int font_size, const std::string &accent,
+                                  const std::string &background,
+                                  const std::string &selected_background,
+                                  const std::string &text_color)
+{
+    font_size_ = std::clamp(font_size, 10, 40);
+    accent_ = accent;
+    background_ = background;
+    selected_background_ = selected_background;
+    text_color_ = text_color;
+    if (!css_) {
+        return;
+    }
+
+    const std::string css = R"(
+.cyime-candidate-box {
+  background-color: )" + background_ + R"(;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 10px;
+  padding: 6px;
+}
+.cyime-candidate-item {
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.cyime-candidate-item.selected {
+  background-color: )" + selected_background_ + R"(;
+}
+.cyime-candidate-item:hover {
+  background-color: rgba(0, 0, 0, 0.06);
+}
+.cyime-candidate-label {
+  font-size: )" + std::to_string(font_size_) + R"(px;
+  color: )" + text_color_ + R"(;
+}
+.cyime-candidate-label.selected {
+  color: )" + accent_ + R"(;
+}
+.cyime-pager-arrow {
+  font-size: )" + std::to_string(std::max(12, font_size_ - 2)) + R"(px;
+  color: #746b80;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 6px;
+}
+.cyime-pager-arrow:hover {
+  color: )" + accent_ + R"(;
+  background-color: rgba(0, 0, 0, 0.06);
+}
+.cyime-pager-arrow:disabled {
+  color: rgba(116, 107, 128, 0.35);
+}
+)";
+    css_->load_from_data(css);
+}
+
 void CandidateWindow::update(const RimeKeyResult &result,
                              int x,
                              int y,
@@ -172,9 +210,14 @@ void CandidateWindow::update(const RimeKeyResult &result,
         }
 
         const auto &candidate = result.candidates[i];
-        const std::string text =
-            std::to_string(i + 1) + " " + candidate.text;
+        std::string text = std::to_string(i + 1) + " " + candidate.text;
+        if (show_comment_ && !candidate.comment.empty()) {
+            text += comment_below_ ? "\n" + candidate.comment
+                                   : "  " + candidate.comment;
+        }
         labels_[i]->set_text(text);
+        labels_[i]->set_justify(comment_below_ ? Gtk::JUSTIFY_CENTER
+                                               : Gtk::JUSTIFY_LEFT);
 
         auto context = items_[i]->get_style_context();
         auto label_context = labels_[i]->get_style_context();

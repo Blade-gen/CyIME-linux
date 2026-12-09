@@ -14,6 +14,11 @@ public:
 
     void update(const RimeKeyResult &result, int x, int y, int w, int h);
     void hide();
+    void apply_style(int font_size, const std::string &accent,
+                     const std::string &background,
+                     const std::string &selected_background,
+                     const std::string &text_color);
+    void apply_candidate_options(bool show_comment, const std::string &position);
     void set_select_handler(std::function<void(int)> handler);
     void set_page_handler(std::function<void(bool)> handler);
 
@@ -33,5 +38,12 @@ private:
     std::function<void(int)> select_handler_;
     std::function<void(bool)> page_handler_;
     Glib::RefPtr<Gtk::CssProvider> css_;
+    int font_size_ = 17;
+    std::string accent_ = "#454545";
+    bool show_comment_ = false;
+    bool comment_below_ = true;
+    std::string background_ = "#e8e8ea";
+    std::string selected_background_ = "#ffffff";
+    std::string text_color_ = "#202020";
     sigc::connection position_conn_;
 };

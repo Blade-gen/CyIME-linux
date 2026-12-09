@@ -1,0 +1,1109 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// CyIME-linux settings panel (GJS + GTK3).
+// Visual and menu structure intentionally follow CyIME Windows settings.
+// The stylesheet lives in style.css next to this file.
+
+import Gdk from 'gi://Gdk?version=3.0';
+import GdkPixbuf from 'gi://GdkPixbuf?version=2.0';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import Gtk from 'gi://Gtk?version=3.0';
+
+const APP_ID = 'org.cyimelinux.Settings';
+const CONFIG_DIR = GLib.build_filenamev([GLib.get_user_config_dir(), 'cyime-linux']);
+const CONFIG_PATH = GLib.build_filenamev([CONFIG_DIR, 'config.json']);
+const SCRIPT_PATH = GLib.filename_from_uri(import.meta.url)[0];
+const BASE_DIR = GLib.path_get_dirname(SCRIPT_PATH);
+const ICON_DIR = GLib.build_filenamev([BASE_DIR, 'icons']);
+const STYLE_PATH = GLib.build_filenamev([BASE_DIR, 'style.css']);
+
+const DEFAULT_CONFIG = {
+    version: 1,
+    engine: {
+        schema: 'luna_pinyin',
+        ascii_mode: false,
+        chinese_punctuation: true,
+    },
+    candidate: {
+        font_size: 18,
+        show_preedit: true,
+        show_comment: false,
+        comment_content: 'pinyin',
+        comment_position: 'below',
+        background: '#e8e8ea',
+        selected_background: '#ffffff',
+        text_color: '#202020',
+        show_created_badge: false,
+        candidate_layout: 'horizontal',
+    },
+    appearance: {
+        mode: 'light',
+        preset: 'pure_black',
+        accent: '#454545',
+    },
+};
+
+// Names and order mirror the Windows settings sidebar.
+const NAV_ITEMS = [
+    { id: 'home', label: '设置首页', icon: 'home' },
+    { id: 'keyboard', label: '键盘与输入', icon: 'keyboard' },
+    { id: 'compat', label: '系统与游戏兼容', icon: 'compatibility' },
+    { id: 'theme', label: '主题与定制', icon: 'theme' },
+    { id: 'layout', label: '布局与显示', icon: 'layout' },
+    { id: 'toolbar', label: '悬浮工具栏', icon: 'toolbar' },
+    { id: 'language', label: '语言与输入方案', icon: 'globe' },
+    { id: 'dictionary', label: '词库管理', icon: 'dictionary' },
+    { id: 'smart', label: '智能联想', icon: 'prediction' },
+    { id: 'models', label: '模型管理', icon: 'models' },
+    { id: 'speech', label: '语音转文本', icon: 'speech' },
+    { id: 'devices', label: '手机与电脑互联', icon: 'devices' },
+    { id: 'clipboard', label: '剪贴板', icon: 'clipboard' },
+    { id: 'backup', label: '备份与恢复', icon: 'backup' },
+    { id: 'extensions', label: '扩展与插件', icon: 'plugins' },
+    { id: 'about', label: '关于 CyIME', icon: 'about' },
+];
+
+// Windows exposes a fixed set of color schemes. Values are the accent and
+// preview surfaces used by the Linux settings panel; keep names identical.
+const PRESETS = [
+    {
+        id: 'pure_black', name: '黑白',
+        light: { surface: '#e8e8ea', card: '#ffffff', inset: '#d4d4d8', text: '#202020', muted: '#707070', line: '#cdcdcd', selected: '#d4d4d8', accent: '#454545' },
+        dark: { surface: '#000000', card: '#1c1c1e', inset: '#29292b', text: '#ffffff', muted: '#999999', line: '#353535', selected: '#29292b', accent: '#e0e0e0' },
+    },
+    {
+        id: 'sakura_pink', name: '樱花粉黛',
+        light: { surface: '#ffdce0', card: '#fffafb', inset: '#f9bdc5', text: '#3e1820', muted: '#8b666c', line: '#deccce', selected: '#f9bdc5', accent: '#8b173b' },
+        dark: { surface: '#250b10', card: '#4b2d31', inset: '#3b191f', text: '#fcebed', muted: '#a69194', line: '#372a2c', selected: '#3b191f', accent: '#ffbdc6' },
+    },
+    {
+        id: 'mint_green', name: '薄荷浅绿',
+        light: { surface: '#d3f0d2', card: '#f6fef6', inset: '#b4dcb3', text: '#112e12', muted: '#5e7b5e', line: '#c9d5c9', selected: '#b4dcb3', accent: '#015e11' },
+        dark: { surface: '#071a07', card: '#283d28', inset: '#132c13', text: '#e9f4e9', muted: '#8e9c8e', line: '#283128', selected: '#132c13', accent: '#98e898' },
+    },
+    {
+        id: 'cream_beige', name: '奶油米白',
+        light: { surface: '#f7e1d9', card: '#fffbf9', inset: '#e6c8bd', text: '#34211a', muted: '#826d66', line: '#d8cfcc', selected: '#e6c8bd', accent: '#62453b' },
+        dark: { surface: '#1e110c', card: '#42332d', inset: '#32201a', text: '#f6eeeb', muted: '#9f9591', line: '#332c2a', selected: '#32201a', accent: '#ebc8bc' },
+    },
+    {
+        id: 'olivcelso_desert', name: '大漠流金',
+        light: { surface: '#f4ecdd', card: '#fffdfa', inset: '#e0d5bc', text: '#271e0a', muted: '#79705e', line: '#d7d0c3', selected: '#e0d5bc', accent: '#624800' },
+        dark: { surface: '#130d03', card: '#373125', inset: '#271f10', text: '#f3f0e9', muted: '#99958d', line: '#322d22', selected: '#271f10', accent: '#f5cb70' },
+    },
+    {
+        id: 'sunset_gradient', name: '落日余晖',
+        light: { surface: '#fbe8e2', card: '#fffdfc', inset: '#eccfc6', text: '#2e1913', muted: '#806b65', line: '#decdc8', selected: '#eccfc6', accent: '#882700' },
+        dark: { surface: '#180a07', card: '#3c2e2a', inset: '#2c1c17', text: '#f7eeeb', muted: '#9d928f', line: '#372a27', selected: '#2c1c17', accent: '#ffc0ad' },
+    },
+    {
+        id: 'aurora_gradient', name: '极光青蓝',
+        light: { surface: '#ddf2f0', card: '#f9fffe', inset: '#bddeda', text: '#072523', muted: '#5c7775', line: '#c3d5d3', selected: '#bddeda', accent: '#005955' },
+        dark: { surface: '#021210', card: '#253534', inset: '#0f2523', text: '#e9f2f1', muted: '#8c9897', line: '#223130', selected: '#0f2523', accent: '#60eae1' },
+    },
+    {
+        id: 'system', name: '跟随系统强调色',
+        light: { surface: '#f3f3f3', card: '#ffffff', inset: '#e5e5e5', text: '#1f1f1f', muted: '#6b6b6b', line: '#d6d6d6', selected: '#e5e5e5', accent: '#0067c0' },
+        dark: { surface: '#202020', card: '#2d2d2d', inset: '#383838', text: '#ffffff', muted: '#b8b8b8', line: '#3a3a3a', selected: '#383838', accent: '#4c9fef' },
+    },
+    {
+        id: 'lavender', name: '薰衣草紫',
+        light: { surface: '#eee8f4', card: '#fffbff', inset: '#e8def8', text: '#25212c', muted: '#75707c', line: '#dadce0', selected: '#e8def8', accent: '#8f73e2' },
+        dark: { surface: '#211e28', card: '#38333f', inset: '#5c5a71', text: '#f0eaf5', muted: '#9d98a3', line: '#3c4043', selected: '#5c5a71', accent: '#d0bcff' },
+    },
+    {
+        id: 'blue', name: '柔和蓝',
+        light: { surface: '#eaeef5', card: '#ffffff', inset: '#dce6fa', text: '#20242c', muted: '#70747c', line: '#d4dbe7', selected: '#dce6fa', accent: '#42639c' },
+        dark: { surface: '#191c22', card: '#2e323a', inset: '#495a7d', text: '#e9edf5', muted: '#9599a0', line: '#454c5b', selected: '#495a7d', accent: '#b4cafa' },
+    },
+    {
+        id: 'purple_gray', name: '紫灰',
+        light: { surface: '#f7f4fa', card: '#ffffff', inset: '#eee8f4', text: '#25212c', muted: '#746b80', line: '#e5ddea', selected: '#e8def8', accent: '#8f73e2' },
+        dark: { surface: '#211e27', card: '#2c2833', inset: '#39333f', text: '#f0eaf5', muted: '#ada3b9', line: '#403a49', selected: '#59576d', accent: '#d0bcff' },
+    },
+];
+// Exact order from CyIME Windows Theme.Accents (the ComboBox scrolls to the
+// active item, so this order is observable when the dropdown is opened).
+const PRESET_ORDER = ['lavender', 'blue', 'pure_black', 'sakura_pink',
+    'mint_green', 'cream_beige', 'olivcelso_desert', 'sunset_gradient',
+    'aurora_gradient', 'system', 'purple_gray'];
+PRESETS.sort((a, b) => PRESET_ORDER.indexOf(a.id) - PRESET_ORDER.indexOf(b.id));
+
+function findPreset(id) {
+    return PRESETS.find(preset => preset.id === id) || PRESETS[0];
+}
+function isDarkMode(config) {
+    if (!config)
+        return false;
+    if (config.appearance.mode === 'dark')
+        return true;
+    if (config.appearance.mode !== 'system')
+        return false;
+    const settings = Gtk.Settings.get_default();
+    return Boolean(settings && settings.gtk_application_prefer_dark_theme);
+}
+
+function activePalette(config) {
+    const preset = findPreset(config.appearance.preset);
+    return isDarkMode(config) ? preset.dark : preset.light;
+}
+
+function syncAppearance(config) {
+    const palette = activePalette(config);
+    config.appearance.accent = palette.accent;
+    config.candidate.background = palette.surface;
+    config.candidate.selected_background = palette.card;
+    config.candidate.text_color = palette.text;
+}
+
+function mergeConfig(base, incoming) {
+    if (!incoming || typeof incoming !== 'object')
+        return base;
+    for (const key of Object.keys(base)) {
+        if (!(key in incoming))
+            continue;
+        if (base[key] && typeof base[key] === 'object' && !Array.isArray(base[key]))
+            mergeConfig(base[key], incoming[key]);
+        else if (typeof base[key] === typeof incoming[key])
+            base[key] = incoming[key];
+    }
+    return base;
+}
+
+function loadConfig() {
+    const config = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
+    try {
+        const file = Gio.File.new_for_path(CONFIG_PATH);
+        const [, contents] = file.load_contents(null);
+        mergeConfig(config, JSON.parse(new TextDecoder().decode(contents)));
+    } catch (error) {
+        // Missing or malformed config: use defaults.
+    }
+
+    config.candidate.font_size = Math.max(10, Math.min(40, Number(config.candidate.font_size) || 18));
+    if (!['light', 'dark', 'system'].includes(config.appearance.mode))
+        config.appearance.mode = 'light';
+    if (!PRESETS.some(preset => preset.id === config.appearance.preset))
+        config.appearance.preset = 'pure_black';
+    syncAppearance(config);
+    return config;
+}
+
+function saveConfig(config) {
+    try {
+        GLib.mkdir_with_parents(CONFIG_DIR, 0o700);
+        const text = JSON.stringify(config, null, 2) + '\n';
+        const file = Gio.File.new_for_path(CONFIG_PATH);
+        file.replace_contents(
+            new TextEncoder().encode(text),
+            null,
+            false,
+            Gio.FileCreateFlags.REPLACE_DESTINATION,
+            null);
+        file.set_attribute_uint32('unix::mode', 0o600, Gio.FileQueryInfoFlags.NONE, null);
+    } catch (error) {
+        logError(error);
+    }
+}
+
+function loadSchemas() {
+    const fallback = [{ id: 'luna_pinyin', name: '朙月拼音' }];
+    try {
+        const engine = GLib.getenv('CYIME_ENGINE') || 'cyime-linux-engine';
+        const [ok, stdout] = GLib.spawn_sync(
+            null,
+            [engine, '--list-schemas'],
+            null,
+            GLib.SpawnFlags.SEARCH_PATH,
+            null);
+        if (!ok || !stdout)
+            return fallback;
+        const schemas = JSON.parse(new TextDecoder().decode(stdout));
+        return Array.isArray(schemas) && schemas.length > 0 ? schemas : fallback;
+    } catch (error) {
+        return fallback;
+    }
+}
+
+function imageFromFile(path, size) {
+    try {
+        const pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, size, size, true);
+        return Gtk.Image.new_from_pixbuf(pixbuf);
+    } catch (error) {
+        return Gtk.Image.new_from_icon_name('image-missing', Gtk.IconSize.MENU);
+    }
+}
+
+const iconRegistry = [];
+const switchRegistry = [];
+
+function iconPath(name, dark = false) {
+    return GLib.build_filenamev([ICON_DIR, ...(dark ? ['dark'] : []), `${name}.svg`]);
+}
+
+function iconImage(name, size = 18) {
+    const dark = Boolean(currentConfig && isDarkMode(currentConfig));
+    const image = imageFromFile(iconPath(name, dark), size);
+    iconRegistry.push({ image, name, size });
+    return image;
+}
+
+function refreshIcons() {
+    if (!currentConfig)
+        return;
+    const dark = isDarkMode(currentConfig);
+    for (const entry of iconRegistry) {
+        try {
+            const pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                iconPath(entry.name, dark), entry.size, entry.size, true);
+            entry.image.set_from_pixbuf(pixbuf);
+        } catch (error) {
+            // Keep the existing icon if an asset is missing.
+        }
+    }
+    if (searchEntry) {
+        try {
+            const pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                iconPath('search', dark), 18, 18, true);
+            searchEntry.set_icon_from_pixbuf(Gtk.EntryIconPosition.PRIMARY, pixbuf);
+        } catch (error) {
+            // Keep the existing search icon.
+        }
+    }
+}
+
+function label(text, cssClass = null) {
+    const widget = new Gtk.Label({ label: text, xalign: 0 });
+    if (cssClass)
+        widget.get_style_context().add_class(cssClass);
+    if (cssClass && ['card-desc', 'form-desc', 'page-subtitle',
+                     'about-text', 'placeholder-note'].includes(cssClass)) {
+        widget.set_line_wrap(true);
+        widget.set_max_width_chars(74);
+        widget.set_xalign(0);
+    }
+    return widget;
+}
+
+function flatButton(iconName, tooltip, callback = null) {
+    const button = new Gtk.Button();
+    button.get_style_context().add_class('flat-button');
+    button.set_relief(Gtk.ReliefStyle.NONE);
+    button.set_image(iconImage(iconName, 18));
+    button.set_tooltip_text(tooltip);
+    button.set_can_focus(false);
+    if (callback)
+        button.connect('clicked', callback);
+    return button;
+}
+
+function formRow(title, description, control) {
+    const textBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
+    textBox.pack_start(label(title, 'form-label'), false, false, 0);
+    if (description)
+        textBox.pack_start(label(description, 'form-desc'), false, false, 0);
+    const row = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 12 });
+    row.get_style_context().add_class('form-row');
+    row.pack_start(textBox, true, true, 0);
+    row.pack_end(control, false, false, 0);
+    return row;
+}
+
+function formCard(rows) {
+    const card = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+    card.get_style_context().add_class('card-list');
+    for (const row of rows)
+        card.pack_start(row, false, false, 0);
+    return card;
+}
+
+// Windows draws its row toggles as a 48x28 pill with an 18px knob (96 DPI), and
+// GtkSwitch is a different shape entirely, so the switch is a custom EventBox
+// painted with Cairo (see WindowsSwitch below).
+const SWITCH_WIDTH = 48;
+const SWITCH_HEIGHT = 28;
+const SWITCH_KNOB = 18;
+
+class WindowsSwitch {
+    // Painted with Cairo so the knob position is exact at every scale factor
+    // (a Gtk.Box child would snap the knob to whole-pixel layout positions).
+    constructor(active, onChange) {
+        this.active = Boolean(active);
+        this.onChange = onChange;
+        this.width = SWITCH_WIDTH;
+        this.height = SWITCH_HEIGHT;
+        this.knob = SWITCH_KNOB;
+        this.palette = {
+            trackOff: '#d4d4d8', trackOn: '#454545',
+            borderOff: '#cdcdcd', borderOn: '#454545',
+            knobOff: '#707070', knobOn: '#e8e8ea',
+        };
+
+        this.widget = new Gtk.EventBox();
+        this.widget.get_style_context().add_class('win-switch');
+        this.widget.set_size_request(this.width, this.height);
+        this.widget.set_valign(Gtk.Align.CENTER);
+        this.widget.set_can_focus(false);
+        this.widget.set_events(Gdk.EventMask.BUTTON_PRESS_MASK);
+        this.widget.connect('draw', (_widget, cr) => {
+            this.draw(cr);
+            return false;
+        });
+        this.widget.connect('button-press-event', () => {
+            this.setActive(!this.active, true);
+            return true;
+        });
+    }
+
+    draw(cr) {
+        const w = this.widget.get_allocated_width();
+        const h = this.widget.get_allocated_height();
+        const radius = h / 2;
+        const pad = Math.max(1, Math.round((h - this.knob) / 2));
+        const knob = this.knob;
+
+        cr.save();
+        cr.setLineWidth(1);
+        // track
+        const trackColor = this.active ? this.palette.trackOn : this.palette.trackOff;
+        const borderColor = this.active ? this.palette.borderOn : this.palette.borderOff;
+        this.roundRect(cr, 0.5, 0.5, w - 1, h - 1, radius);
+        const [tr, tg, tb] = this.rgb(trackColor);
+        cr.setSourceRGB(tr, tg, tb);
+        cr.fillPreserve();
+        const [br, bg, bb] = this.rgb(borderColor);
+        cr.setSourceRGB(br, bg, bb);
+        cr.stroke();
+        // knob
+        const knobColor = this.active ? this.palette.knobOn : this.palette.knobOff;
+        const [kr, kg, kb] = this.rgb(knobColor);
+        cr.setSourceRGB(kr, kg, kb);
+        const cx = this.active ? w - pad - knob / 2 : pad + knob / 2;
+        cr.arc(cx, h / 2, knob / 2, 0, 2 * Math.PI);
+        cr.fill();
+        cr.restore();
+    }
+
+    roundRect(cr, x, y, w, h, r) {
+        cr.newSubPath();
+        cr.arc(x + w - r, y + r, r, -Math.PI / 2, 0);
+        cr.arc(x + w - r, y + h - r, r, 0, Math.PI / 2);
+        cr.arc(x + r, y + h - r, r, Math.PI / 2, Math.PI);
+        cr.arc(x + r, y + r, r, Math.PI, 1.5 * Math.PI);
+        cr.closePath();
+    }
+
+    rgb(hex) {
+        const value = hex.replace('#', '');
+        return [
+            parseInt(value.slice(0, 2), 16) / 255,
+            parseInt(value.slice(2, 4), 16) / 255,
+            parseInt(value.slice(4, 6), 16) / 255,
+        ];
+    }
+
+    setPalette(colors) {
+        Object.assign(this.palette, colors);
+        this.widget.queue_draw();
+    }
+
+    setActive(active, notify) {
+        this.active = Boolean(active);
+        this.widget.queue_draw();
+        if (notify && this.onChange)
+            this.onChange(this.active);
+    }
+
+    getWidget() {
+        return this.widget;
+    }
+}
+
+function makeSwitch(active, onChange) {
+    const control = new WindowsSwitch(active, onChange);
+    switchRegistry.push(control);
+    return control.getWidget();
+}
+
+function makeCheck(active, onChange) {
+    const widget = new Gtk.CheckButton({ active, valign: Gtk.Align.CENTER });
+    widget.connect('toggled', () => onChange(widget.get_active()));
+    return widget;
+}
+
+function makeCombo(items, activeId, onChange) {
+    const combo = new Gtk.ComboBoxText();
+    combo.set_size_request(136, 24);
+    combo.set_valign(Gtk.Align.CENTER);
+    combo.set_hexpand(false);
+    combo.get_style_context().add_class('combo');
+    for (const [id, text] of items)
+        combo.append(id, text);
+    if (items.some(([id]) => id === activeId))
+        combo.set_active_id(activeId);
+    else
+        combo.set_active(0);
+    combo.connect('changed', () => {
+        const id = combo.get_active_id();
+        if (id)
+            onChange(id);
+    });
+    return combo;
+}
+
+function makeSpin(value, onChange) {
+    const adjustment = new Gtk.Adjustment({
+        lower: 10,
+        upper: 40,
+        step_increment: 1,
+        page_increment: 5,
+        value,
+    });
+    const spin = new Gtk.SpinButton({
+        adjustment,
+        digits: 0,
+        numeric: true,
+        valign: Gtk.Align.CENTER,
+    });
+    spin.set_hexpand(false);
+    spin.get_style_context().add_class('spin');
+    spin.connect('value-changed', () => onChange(Math.round(spin.get_value())));
+    return spin;
+}
+
+function makeCard(rows, selectPage, rowMap) {
+    const list = new Gtk.ListBox({ selection_mode: Gtk.SelectionMode.NONE });
+    list.get_style_context().add_class('card-list');
+    for (const spec of rows) {
+        const row = new Gtk.ListBoxRow();
+        row.get_style_context().add_class('card-row');
+        const content = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 12 });
+        const text = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
+        text.pack_start(label(spec.title, 'card-title'), false, false, 0);
+        if (spec.description)
+            text.pack_start(label(spec.description, 'card-desc'), false, false, 0);
+        content.pack_start(text, true, true, 0);
+        if (spec.target)
+            content.pack_end(iconImage('chevron-right', 14), false, false, 0);
+        row.add(content);
+        rowMap.set(row, spec.target || null);
+        list.add(row);
+    }
+    list.connect('row-activated', (_box, row) => {
+        const target = rowMap.get(row);
+        if (target)
+            selectPage(target);
+    });
+    return list;
+}
+
+function makePage(titleText, subtitleText) {
+    const page = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+    page.get_style_context().add_class('content');
+    page.pack_start(label(titleText, 'page-title'), false, false, 0);
+    page.pack_start(label(subtitleText || '', 'page-subtitle'), false, false, 0);
+    return page;
+}
+
+function addSection(page, titleText, cards) {
+    page.pack_start(label(titleText, 'section-title'), false, false, 0);
+    for (const card of cards)
+        page.pack_start(card, false, false, 0);
+}
+
+function placeholderPage(titleText, subtitleText, note) {
+    const page = makePage(titleText, subtitleText);
+    const box = label(note, 'placeholder-note');
+    box.set_line_wrap(true);
+    page.pack_start(box, false, false, 0);
+    return page;
+}
+
+const app = new Gtk.Application({
+    application_id: APP_ID,
+    flags: Gio.ApplicationFlags.FLAGS_NONE,
+});
+
+let mainWindow = null;
+let themeProvider = null;
+let previewWidgets = null;
+let currentConfig = null;
+let currentSelectPage = null;
+let searchEntry = null;
+let navFocusWidget = null;
+
+function refreshPreview() {
+    if (!previewWidgets)
+        return;
+    previewWidgets.card.get_style_context().add_class('preview-card');
+}
+
+function themeCss(config) {
+    const preset = findPreset(config.appearance.preset);
+    const darkMode = isDarkMode(config);
+    const palette = darkMode ? preset.dark : preset.light;
+    const bg = palette.surface;
+    const side = palette.surface;
+    const card = palette.card;
+    const bar = palette.surface;
+    const navSelected = palette.selected;
+    const selected = palette.card;
+    const text = palette.text;
+    const muted = palette.muted;
+    const line = palette.line;
+    const hover = palette.inset;
+
+    return `
+window { background-color: transparent; color: ${text}; }
+.app-root { background-color: transparent; }
+.sidebar { background-color: ${side}; }
+.content-scroll { background-color: ${bg}; color: ${text}; }
+headerbar.cyime-header,
+.cyime-header {
+  background-color: ${side};
+  background-image: none;
+  border-bottom: 1px solid ${line};
+  box-shadow: none;
+  min-height: 30px;
+  padding: 0 8px;
+}
+.cyime-header .cyime-header-label {
+  color: ${text};
+  font-size: 12px;
+  padding-left: 2px;
+}
+.cyime-header button {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  color: ${text};
+  min-width: 24px;
+  min-height: 24px;
+  padding: 2px;
+}
+.cyime-header button:hover {
+  background-color: ${hover};
+}
+.sidebar { background-color: ${side}; border-right-color: ${line}; }
+.nav-row:hover { background-color: ${hover}; }
+.nav-row:selected { background-color: ${navSelected}; border-left-color: ${text}; }
+.nav-label { color: ${text}; }
+.brand-title, .page-title, .card-title, .form-label { color: ${text}; }
+.brand-subtitle, .page-subtitle, .card-desc, .form-desc, .sidebar-status, .sidebar-status-text, .about-note { color: ${muted}; }
+.card-list, .preview-card, .placeholder-note { background-color: ${card}; }
+.card-row, .form-row, .sidebar-status { border-top-color: ${line}; }
+.card-row:hover { background-color: ${hover}; }
+.chevron { color: ${muted}; }
+.preview-caption, .preview-preedit { color: ${muted}; }
+.preview-bar { background-color: ${bar}; }
+.preview-candidate { color: ${text}; }
+.preview-candidate.selected { background-color: ${selected}; color: ${text}; }
+.preview-arrow { color: ${muted}; }
+entry, entry:focus { background-color: ${navSelected}; color: ${text}; }
+.test-entry, .test-entry:focus { background-color: ${card}; border: 1px solid ${line}; color: ${text}; }
+.search-entry entry, .search-entry entry:focus { background-color: transparent; color: ${text}; }
+.flat-button { color: ${text}; }
+.flat-button:hover { background-color: ${navSelected}; }
+.combo, .spin { background-color: ${navSelected}; color: ${text}; border: 1px solid ${palette.line}; }
+scrollbar slider { background-color: ${darkMode ? 'rgba(255,255,255,0.24)' : 'rgba(0,0,0,0.22)'}; }
+scrollbar slider:hover { background-color: ${darkMode ? 'rgba(255,255,255,0.38)' : 'rgba(0,0,0,0.38)'}; }
+scrollbar slider:active { background-color: ${darkMode ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.5)'}; }
+`;
+}
+
+function refreshSwitches(config) {
+    const darkMode = isDarkMode(config);
+    const colors = darkMode
+        ? { trackOff: '#3a3a3a', trackOn: '#e8e8ea', borderOff: '#4a4a4a', borderOn: '#e8e8ea', knobOff: '#b0b0b0', knobOn: '#1f1f1f' }
+        : { trackOff: '#d4d4d8', trackOn: '#454545', borderOff: '#cdcdcd', borderOn: '#454545', knobOff: '#707070', knobOn: '#e8e8ea' };
+    for (const control of switchRegistry)
+        control.setPalette(colors);
+}
+
+function applyTheme(config) {
+    if (!themeProvider)
+        return;
+    try {
+        themeProvider.load_from_data(themeCss(config));
+    } catch (error) {
+        logError(error);
+    }
+    refreshPreview();
+    refreshIcons();
+    refreshSwitches(config);
+}
+
+function buildWindow(application, config, scheduleSave) {
+    const window = new Gtk.ApplicationWindow({
+        application,
+        title: 'CyIME 设置',
+    });
+    window.set_default_size(1080, 800);
+    window.set_position(Gtk.WindowPosition.CENTER);
+    const logoPath = GLib.build_filenamev([ICON_DIR, 'logo.png']);
+    try {
+        window.set_icon_from_file(logoPath);
+    } catch (error) {
+        // Icon is cosmetic; ignore a missing asset.
+    }
+
+    // Client-side decorated title bar so it follows the palette instead of the
+    // window manager's own theme (Windows paints the caption with Surface).
+    const header = new Gtk.HeaderBar();
+    header.set_show_close_button(true);
+    header.get_style_context().add_class('cyime-header');
+    header.set_title('');
+    const headerTitle = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 6 });
+    headerTitle.get_style_context().add_class('cyime-header-title');
+    headerTitle.pack_start(imageFromFile(logoPath, 16), false, false, 0);
+    headerTitle.pack_start(label('CyIME 设置', 'cyime-header-label'), false, false, 0);
+    headerTitle.show_all();
+    header.pack_start(headerTitle);
+    window.set_titlebar(header);
+
+    const root = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 0 });
+    root.get_style_context().add_class('app-root');
+    window.add(root);
+
+    const sidebar = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+    sidebar.get_style_context().add_class('sidebar');
+    sidebar.set_size_request(236, -1);
+
+    const brand = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 8 });
+    brand.get_style_context().add_class('brand-row');
+    const menuButton = flatButton('menu', '收起侧栏');
+    brand.pack_start(menuButton, false, false, 0);
+
+    const logo = imageFromFile(logoPath, 32);
+    brand.pack_start(logo, false, false, 0);
+
+    const brandText = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+    brandText.pack_start(label('CyIME', 'brand-title'), false, false, 0);
+    brandText.pack_start(label('Windows · 设置', 'brand-subtitle'), false, false, 0);
+    brand.pack_start(brandText, true, true, 0);
+    sidebar.pack_start(brand, false, false, 0);
+
+    const search = new Gtk.Entry();
+    search.set_has_frame(false);
+    search.set_placeholder_text('搜索设置');
+    try {
+        const searchIcon = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+            GLib.build_filenamev([ICON_DIR, 'search.svg']), 18, 18, true);
+        search.set_icon_from_pixbuf(Gtk.EntryIconPosition.PRIMARY, searchIcon);
+    } catch (error) {
+        search.set_icon_from_icon_name(Gtk.EntryIconPosition.PRIMARY, 'edit-find-symbolic');
+    }
+    searchEntry = search;
+    search.get_style_context().add_class('search-entry');
+    search.set_name('cyime-search');
+    search.set_size_request(202, -1);
+    search.set_hexpand(false);
+    sidebar.pack_start(search, false, false, 0);
+
+    const navScroll = new Gtk.ScrolledWindow();
+    navScroll.get_style_context().add_class('sidebar-scroll');
+    navScroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC);
+    navScroll.set_vexpand(true);
+    const navList = new Gtk.ListBox({ selection_mode: Gtk.SelectionMode.SINGLE });
+    navList.get_style_context().add_class('nav-list');
+    navList.set_can_focus(true);
+    navFocusWidget = navList;
+    navScroll.add(navList);
+    sidebar.pack_start(navScroll, true, true, 0);
+
+    const status = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 4 });
+    status.get_style_context().add_class('sidebar-status');
+    status.pack_start(label('●', 'status-dot'), false, false, 0);
+    status.pack_start(label('本地服务已启动', 'sidebar-status-text'), false, false, 0);
+    sidebar.pack_end(status, false, false, 0);
+
+    // Collapse/expand the sidebar from the ☰ button, like the Windows panel.
+    let sidebarCollapsed = false;
+    const setSidebarCollapsed = collapsed => {
+        sidebarCollapsed = collapsed;
+        sidebar.get_style_context().add_class('sidebar');
+        if (collapsed)
+            sidebar.get_style_context().add_class('collapsed');
+        else
+            sidebar.get_style_context().remove_class('collapsed');
+        search.set_visible(!collapsed);
+        navScroll.set_visible(!collapsed);
+        status.set_visible(!collapsed);
+        logo.set_visible(!collapsed);
+        brandText.set_visible(!collapsed);
+        sidebar.set_size_request(collapsed ? 56 : 236, -1);
+        menuButton.set_tooltip_text(collapsed ? '展开侧栏' : '收起侧栏');
+    };
+    menuButton.connect('clicked', () => setSidebarCollapsed(!sidebarCollapsed));
+
+    const contentScroll = new Gtk.ScrolledWindow();
+    contentScroll.get_style_context().add_class('content-scroll');
+    contentScroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC);
+    contentScroll.set_hexpand(true);
+    contentScroll.set_vexpand(true);
+    const stack = new Gtk.Stack();
+    stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE);
+    contentScroll.add(stack);
+
+    root.pack_start(sidebar, false, false, 0);
+    root.pack_start(contentScroll, true, true, 0);
+
+    const navRows = new Map();
+    const rowTargets = new Map();
+    const pages = new Map();
+
+    const selectPage = id => {
+        const row = navRows.get(id);
+        if (row) {
+            navList.select_row(row);
+            stack.set_visible_child_name(id);
+        }
+    };
+    currentSelectPage = selectPage;
+
+    // Home
+    const homeMap = new Map();
+    const home = makePage('CyIME 设置', '输入、外观与设备互联');
+    addSection(home, '输入', [
+        makeCard([
+            { title: '键盘与输入', description: '简拼、快捷键与中英文模式', target: 'keyboard' },
+            { title: '系统与游戏兼容', description: 'Windows 键盘列表 · Dota2 候选显示', target: 'compat' },
+        ], selectPage, homeMap),
+    ]);
+    addSection(home, '外观与交互', [
+        makeCard([
+            { title: '主题与定制', description: '深色 / 浅色 · 配色与预览', target: 'theme' },
+            { title: '布局与显示', description: '候选排列 · 字号与分页', target: 'layout' },
+            { title: '悬浮工具栏', description: '常用功能和桌面快捷入口', target: 'toolbar' },
+        ], selectPage, homeMap),
+    ]);
+    addSection(home, '方案与词库', [
+        makeCard([
+            { title: '语言与输入方案', description: '全拼、双拼、五笔 86 与仓颉', target: 'language' },
+            { title: '词库管理', description: '基础词库与自定义短语', target: 'dictionary' },
+        ], selectPage, homeMap),
+    ]);
+    addSection(home, '智能', [
+        makeCard([
+            { title: '智能联想', description: '基础联想、个人学习与模型增强', target: 'smart' },
+            { title: '模型管理', description: '语音模型 · 下载、续传与本地复用', target: 'models' },
+            { title: '语音转文本', description: '识别模式 · 麦克风 · 二次修正', target: 'speech' },
+        ], selectPage, homeMap),
+    ]);
+    addSection(home, '同步与备份', [
+        makeCard([
+            { title: '手机与电脑互联', description: '连接手机 · 自动同步剪贴板', target: 'devices' },
+            { title: '剪贴板', description: '复制内容与本地管理', target: 'clipboard' },
+            { title: '备份与恢复', description: '配置与自定义短语的本地备份', target: 'backup' },
+        ], selectPage, homeMap),
+    ]);
+    addSection(home, '扩展', [
+        makeCard([
+            { title: '扩展与插件', description: '输入方案、模型与插件扩展', target: 'extensions' },
+        ], selectPage, homeMap),
+    ]);
+    addSection(home, '关于', [
+        makeCard([
+            { title: '关于 CyIME', description: '版本、更新、许可与诊断', target: 'about' },
+        ], selectPage, homeMap),
+    ]);
+
+    addSection(home, '输入测试', []);
+    const testBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 6 });
+    testBox.get_style_context().add_class('card-list');
+    testBox.set_border_width(14);
+    testBox.pack_start(label('在下方输入', 'form-label'), false, false, 0);
+    testBox.pack_start(label('使用当前选中的输入法测试；本窗口不更改系统选择。', 'form-desc'), false, false, 0);
+    const testEntry = new Gtk.Entry();
+    testEntry.set_placeholder_text('在这里试打');
+    testEntry.get_style_context().add_class('test-entry');
+    testBox.pack_start(testEntry, false, false, 0);
+    home.pack_start(testBox, false, false, 0);
+
+    home.pack_start(label('CyIME Linux 非官方移植 · GPL-3.0 · 基于 CyIME 修改', 'about-note'), false, false, 0);
+    pages.set('home', home);
+
+    // Keyboard
+    const keyboard = makePage('键盘与输入', '中英文模式、标点与快捷键。');
+    keyboard.pack_start(formCard([
+        formRow('英文直通', '开启后字母直接进入应用，不经过 Rime', makeSwitch(config.engine.ascii_mode, value => {
+            config.engine.ascii_mode = value;
+            scheduleSave();
+        })),
+        formRow('中文标点', '关闭后使用英文标点', makeSwitch(config.engine.chinese_punctuation, value => {
+            config.engine.chinese_punctuation = value;
+            scheduleSave();
+        })),
+    ]), false, false, 0);
+    pages.set('keyboard', keyboard);
+
+    // System/game compatibility
+    pages.set('compat', placeholderPage(
+        '系统与游戏兼容',
+        'Windows 键盘列表 · Dota2 候选显示',
+        '此功能尚未移植。\n\nWindows 版在这里提供键盘列表、游戏候选显示和兼容性选项；Linux 端会保留同一入口，后续按 Windows 的菜单结构补齐。'));
+
+    // Theme
+    const theme = makePage('主题与定制', '深色 / 浅色 · 配色与预览');
+    theme.pack_start(label('候选外观预览', 'section-title'), false, false, 0);
+    const preview = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+    preview.get_style_context().add_class('preview-card');
+    preview.pack_start(label('ce shi', 'preview-preedit'), false, false, 0);
+    const previewBar = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 0 });
+    previewBar.get_style_context().add_class('preview-bar');
+    const candidates = ['1 测试', '2 侧视', '3 侧室', '4 策士', '5 测'];
+    const previewLabels = [];
+    for (let i = 0; i < candidates.length; i++) {
+        const item = label(candidates[i], 'preview-candidate');
+        if (i === 0)
+            item.get_style_context().add_class('selected');
+        previewBar.pack_start(item, false, false, 0);
+        previewLabels.push(item);
+    }
+    previewBar.pack_end(label('‹  ›', 'preview-arrow'), false, false, 0);
+    preview.pack_start(previewBar, false, false, 0);
+    previewWidgets = { card: preview, labels: previewLabels };
+    theme.pack_start(preview, false, false, 0);
+
+    theme.pack_start(label('外观', 'section-title'), false, false, 0);
+    const modeCombo = makeCombo([
+        ['light', '浅色'],
+        ['dark', '深色'],
+        ['system', '跟随系统'],
+    ], config.appearance.mode, id => {
+        config.appearance.mode = id;
+        syncAppearance(config);
+        applyTheme(config);
+        scheduleSave();
+    });
+    const presetCombo = makeCombo(PRESETS.map(preset => [preset.id, preset.name]),
+        config.appearance.preset, id => {
+            config.appearance.preset = id;
+            syncAppearance(config);
+            applyTheme(config);
+            scheduleSave();
+        });
+    theme.pack_start(formCard([
+        formRow('显示模式', '设置窗口和候选窗使用相同模式。', modeCombo),
+        formRow('配色方案', '与 Android 键盘相同的配色；落日余晖、极光青蓝在手机上是渐变底，这里用纯色；跟随系统强调色用 Windows 设置里的强调色；紫灰是 Windows 原有的配色。', presetCombo),
+    ]), false, false, 0);
+
+    theme.pack_start(label('候选词', 'section-title'), false, false, 0);
+    const commentCombo = makeCombo([
+        ['hide', '隐藏'],
+        ['show', '显示'],
+    ], config.candidate.show_comment ? 'show' : 'hide', id => {
+        config.candidate.show_comment = id === 'show';
+        scheduleSave();
+    });
+    const commentContentCombo = makeCombo([
+        ['pinyin', '拼音'],
+        ['code', '编码'],
+        ['meaning', '释义'],
+    ], config.candidate.comment_content, id => {
+        config.candidate.comment_content = id;
+        scheduleSave();
+    });
+    const commentPositionCombo = makeCombo([
+        ['below', '下面'],
+        ['right', '右边'],
+    ], config.candidate.comment_position, id => {
+        config.candidate.comment_position = id;
+        scheduleSave();
+    });
+    theme.pack_start(formCard([
+        formRow('候选注释', '候选后面的注释：隐藏后横排明显变短。自动按候选窗宽度决定。', commentCombo),
+        formRow('候选注释内容', '拼音显示读音或编码；双拼编码在双拼方案里显示要按的键，如小鹤双拼的“双拼”显示 ulpb；释义在中文模式下给中文候选显示英文、英文候选显示中文，查不到的保留拼音。', commentContentCombo),
+        formRow('注释位置', '横排和自动换行时，注释放在候选右边，或放到候选下面让横排短一些（候选条会高一点）。竖排和贴底候选条始终在右边。', commentPositionCombo),
+        formRow('显示自造词角标', '自己打过的词（词库里原本没有、两字以上）右上角有一支小铅笔，同安卓；关掉只是不画，学习照常。', makeCheck(config.candidate.show_created_badge, value => {
+            config.candidate.show_created_badge = value;
+            scheduleSave();
+        })),
+        formRow('候选排列', '横排始终一行；自动换行按宽度分行。', makeCombo([
+            ['horizontal', '横排'],
+            ['wrap', '自动换行'],
+        ], config.candidate.candidate_layout, id => {
+            config.candidate.candidate_layout = id;
+            scheduleSave();
+        })),
+    ]), false, false, 0);
+    theme.pack_start(label('开发状态', 'section-title'), false, false, 0);
+    theme.pack_start(label('更多定制：自定义背景、透明度、圆角与主题导入仍在适配中。', 'placeholder-note'), false, false, 0);
+    pages.set('theme', theme);
+
+    // Layout
+    const layout = makePage('布局与显示', '候选排列 · 字号与分页。');
+    layout.pack_start(formCard([
+        formRow('候选字号', '候选条文字大小，单位像素', makeSpin(config.candidate.font_size, value => {
+            config.candidate.font_size = value;
+            scheduleSave();
+        })),
+        formRow('显示拼音', '在应用中显示尚未上屏的拼音', makeSwitch(config.candidate.show_preedit, value => {
+            config.candidate.show_preedit = value;
+            scheduleSave();
+        })),
+    ]), false, false, 0);
+    pages.set('layout', layout);
+
+    // Toolbar, dictionary, smart, models, speech, devices, clipboard
+    pages.set('toolbar', placeholderPage('悬浮工具栏', '常用功能和桌面快捷入口',
+        '此功能尚未移植。\n\nWindows 版在桌面显示的悬浮工具栏、按钮顺序和位置选项会保留在同一菜单分类下，Linux 端后续实现。'));
+    pages.set('dictionary', placeholderPage('词库管理', '基础词库与自定义短语',
+        '此功能尚未移植。\n\n菜单名称和分类已与 Windows 对齐；词库导入、短语管理和 Rime 用户词典将在后续版本接入。'));
+
+    // Language/schema
+    const language = makePage('语言与输入方案', '全拼、双拼、五笔 86 与仓颉');
+    const schemas = loadSchemas();
+    const schemaCombo = makeCombo(schemas.map(schema => [schema.id, schema.name || schema.id]),
+        config.engine.schema, id => {
+            config.engine.schema = id;
+            scheduleSave();
+        });
+    language.pack_start(formCard([
+        formRow('输入方案', '来自 Rime 的可用方案列表', schemaCombo),
+    ]), false, false, 0);
+    language.pack_start(label('方案数据和词库由 Rime 提供；Windows 版的方案管理入口将在后续补齐。', 'about-note'), false, false, 0);
+    pages.set('language', language);
+
+    pages.set('smart', placeholderPage('智能联想', '整句联想与个人词频',
+        '此功能尚未移植。\n\nWindows 版的联想开关、词频学习和个人词库入口已保留在同一分类下。'));
+    pages.set('models', placeholderPage('模型管理', '离线语音与手写模型',
+        '此功能尚未移植。\n\nLinux 端暂时只接入 Rime 文本输入；离线语音、手写和模型下载会在后续版本评估。'));
+    pages.set('speech', placeholderPage('语音转文本', '本地语音识别与快捷键',
+        '此功能尚未移植。\n\nWindows 版在这里管理语音模型和快捷键，Linux 端保留菜单入口。'));
+    pages.set('devices', placeholderPage('手机与电脑互联', '扫码配对与剪贴板同步',
+        '此功能尚未移植。\n\nWindows 版通过局域网扫码配对手机并同步剪贴板；Linux 端后续实现。'));
+    pages.set('clipboard', placeholderPage('剪贴板', '历史记录与固定内容',
+        '此功能尚未移植。\n\nWindows 版提供剪贴板历史、固定和搜索；Linux 端后续实现。'));
+    pages.set('backup', placeholderPage('备份与恢复', '词库、学习记录与设置备份',
+        '此功能尚未移植。\n\nWindows 版的本地备份、恢复与迁移入口已保留在同一分类下。'));
+    pages.set('extensions', placeholderPage('扩展与插件', '方案、模型与插件管理',
+        '此功能尚未移植。\n\nWindows 版的方案、模型和插件市场入口已保留；Linux 端后续接入。'));
+
+    const about = makePage('关于 CyIME', '非官方 Linux 移植');
+    const aboutBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 8 });
+    aboutBox.get_style_context().add_class('placeholder-note');
+    const aboutTitle = label('CyIME Linux', 'card-title');
+    aboutBox.pack_start(aboutTitle, false, false, 0);
+    const aboutText = label(
+        '基于 CyIME 的非官方 Linux 移植，遵循 GPL-3.0。\n' +
+        '上游：https://github.com/Cyletix/CyIME\n' +
+        '本仓库：https://github.com/Blade-gen/CyIME-linux\n\n' +
+        '本项目与 Cyletix 及 CyIME 官方无关，不代表官方发布。\n' +
+        '当前为 M3 开发版，功能和稳定性仍在完善。', 'about-text');
+    aboutText.set_selectable(true);
+    aboutText.set_line_wrap(true);
+    aboutBox.pack_start(aboutText, false, false, 0);
+    about.pack_start(aboutBox, false, false, 0);
+    pages.set('about', about);
+
+    // Sidebar rows in exact Windows order.
+    for (const item of NAV_ITEMS) {
+        const row = new Gtk.ListBoxRow();
+        row.get_style_context().add_class('nav-row');
+        const box = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 18 });
+        box.pack_start(iconImage(item.icon, 18), false, false, 0);
+        box.pack_start(label(item.label, 'nav-label'), true, true, 0);
+        row.add(box);
+        navList.add(row);
+        navRows.set(item.id, row);
+        stack.add_named(pages.get(item.id), item.id);
+    }
+
+    navList.connect('row-selected', (_box, row) => {
+        if (!row)
+            return;
+        for (const [id, candidateRow] of navRows) {
+            if (candidateRow === row) {
+                stack.set_visible_child_name(id);
+                break;
+            }
+        }
+    });
+
+    search.connect('changed', () => {
+        const query = search.get_text().trim().toLowerCase();
+        let firstVisible = null;
+        for (const item of NAV_ITEMS) {
+            const row = navRows.get(item.id);
+            const visible = query === '' || item.label.toLowerCase().includes(query);
+            row.set_visible(visible);
+            if (visible && !firstVisible)
+                firstVisible = row;
+        }
+        if (firstVisible)
+            navList.select_row(firstVisible);
+    });
+
+    const firstRow = navRows.get('home');
+    if (firstRow) {
+        navList.select_row(firstRow);
+        navList.grab_focus();
+    }
+
+    themeProvider = new Gtk.CssProvider();
+    Gtk.StyleContext.add_provider_for_screen(
+        Gdk.Screen.get_default(),
+        themeProvider,
+        Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+    applyTheme(config);
+
+    return window;
+}
+
+app.connect('activate', () => {
+    if (mainWindow) {
+        mainWindow.present();
+        return;
+    }
+
+    const config = loadConfig();
+    currentConfig = config;
+    let saveSource = 0;
+    const saveNow = () => {
+        if (saveSource) {
+            GLib.source_remove(saveSource);
+            saveSource = 0;
+        }
+        saveConfig(config);
+    };
+    const scheduleSave = () => {
+        if (saveSource)
+            GLib.source_remove(saveSource);
+        saveSource = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 180, () => {
+            saveSource = 0;
+            saveConfig(config);
+            return GLib.SOURCE_REMOVE;
+        });
+    };
+
+    const baseProvider = new Gtk.CssProvider();
+    try {
+        baseProvider.load_from_path(STYLE_PATH);
+    } catch (error) {
+        logError(error);
+    }
+    Gtk.StyleContext.add_provider_for_screen(
+        Gdk.Screen.get_default(),
+        baseProvider,
+        Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+
+    mainWindow = buildWindow(app, config, scheduleSave);
+    mainWindow.connect('destroy', () => {
+        saveNow();
+        mainWindow = null;
+        currentSelectPage = null;
+    });
+    mainWindow.show_all();
+    if (navFocusWidget)
+        mainWindow.set_focus(navFocusWidget);
+    GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+        if (navFocusWidget)
+            mainWindow.set_focus(navFocusWidget);
+        return GLib.SOURCE_REMOVE;
+    });
+});
+
+app.run([GLib.get_prgname()]);
