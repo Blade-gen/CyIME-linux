@@ -43,9 +43,19 @@ CyIME-linux 的目标是把 CyIME 的输入体验带到 Linux 桌面。目前仓
 - [x] M3 GJS 设置面板（Windows 对齐菜单/图标/11 套配色/独立 CSS）
 - [x] M4 打包（.deb）、日志与错误提示、发布流程
 - [x] M5 上游输入方案：雾凇拼音（rime-ice）与内置方案集
-- [ ] M6 剪贴板同步与 WebDAV
+- [x] M6 剪贴板同步与 WebDAV（同步协议参照 Android 端实现，同一账号与手机互通）
 - [ ] M7 对齐 Windows 版尚未移植的菜单功能
 - [ ] M8 Wayland 候选窗后端
+
+> [!NOTE]
+> M6 的同步格式（同步码 `cyime://relay`、`CyIME-Sync/<组>/clip/<设备>.cyr`、
+> AES-256-GCM 信封、序号规则）是**参照 Android 端实现**的，字段与加密方式逐字节对齐，
+> 所以网盘上只有密文，且手机、Windows 端与 Linux 端填同一个账号即可互通。
+> 设置面板的界面布局则对照**运行中的 Windows 版**逐像素量取。
+>
+> Windows 版目前功能最完整（剪贴板浮窗、历史记录交互、工具栏按钮模式等）。等上游
+> Windows 版发布相关更新后，Linux 端会按 Windows 的行为逐项对齐，而不是只跟着
+> Android 端走。已知差距见 [开发文档的「当前限制」](linux/docs/development.md#当前限制)。
 
 > [!NOTE]
 > v0.1.0 有一个已知打包问题（v0.1.1 已修复）：`.deb` 的数据依赖写错（声明成了只有文档的

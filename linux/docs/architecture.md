@@ -361,6 +361,27 @@ M1 之前不开始做主题细节和大而全的设置页，先把“能注册�
 优先级说明：M5/M6 先做，因为它们决定“这个输入法能不能日常用”（方案与跨设备）；
 M7 是长期的对齐工作，按菜单逐项推进；Wayland 排在 M8，X11 仍是首要目标平台。
 
+### M6 的实现来源与后续对齐
+
+M6 的同步协议**参照 Android 端实现**，不是自创的格式：
+
+| 依据 | 位置 |
+|---|---|
+| 同步码格式、加密信封 | `app/src/main/java/com/kingzcheung/xime/clipboard/sync/ClipboardRelay.kt` |
+| 中转目录布局 | `.../clipboard/sync/WebDavRelayStore.kt` |
+| WebDAV 客户端与 PROPFIND | `app/src/main/java/com/kingzcheung/xime/webdav/WebDav.kt` |
+| 明文传输（早期方案） | `.../webdav/WebDavClipboardTransport.kt` |
+| 序号规则 | `.../clipboard/sync/ClipboardClock.kt` |
+
+字段名、`hash` 算法（SHA-256 小写 hex，以文本重算）、AES-256-GCM 的 AAD
+（`"CYR1\n<组>\n<设备>"`）、路径分段编码都逐字节对齐，所以同一账号下手机、
+Windows 端和 Linux 端能直接互通，网盘上只有密文。
+
+**后续对齐计划**：Windows 版是目前功能最完整的一侧（剪贴板浮窗、历史记录 UI、
+工具栏按钮模式等）。等上游 Windows 版发布相关更新后，Linux 端按 Windows 的
+行为逐项对齐，而不是继续只跟着 Android 端走。当前已知的差距记录在
+[development.md](development.md) 的「当前限制」里。
+
 ### 当前技术路线
 
 | 层 | 现状 | 目标 |
