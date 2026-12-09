@@ -1445,8 +1445,201 @@ function buildWindow(application, config, scheduleSave) {
         '此功能尚未移植。\n\nWindows 版在这里管理语音模型和快捷键，Linux 端保留菜单入口。'));
     pages.set('devices', placeholderPage('手机与电脑互联', '扫码配对与剪贴板同步',
         '此功能尚未移植。\n\nWindows 版通过局域网扫码配对手机并同步剪贴板；Linux 端后续实现。'));
-    pages.set('clipboard', placeholderPage('剪贴板', '历史记录与固定内容',
-        '此功能尚未移植。\n\nWindows 版提供剪贴板历史、固定和搜索；Linux 端后续实现。'));
+
+    // Clipboard sync over WebDAV. The remote file is clipboard/current.json
+    // under the configured folder, the same layout the Android client uses, so
+    // one account keeps the phone and this machine in step.
+    const clipboard = makePage('剪贴板', '历史记录与固定内容');
+    const clipboardBody = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+    clipboard.pack_start(clipboardBody, false, false, 0);
+
+    // Read/write the account file directly: it holds a password and must not go
+    // through config.json (which the panel rewrites wholesale).
+    const webdavPath = () => {
+        const configHome = GLib.getenv('XDG_CONFIG_HOME') ||
+            GLib.build_filenamev([GLib.get_home_dir(), '.config']);
+        return GLib.build_filenamev([configHome, 'cyime-linux', 'webdav.json']);
+    };
+
+    const loadWebDav = () => {
+        const empty = {
+            enabled: false, url: '', user: '', password: '',
+            folder: 'CyIME', pull_seconds: 5,
+        };
+        try {
+            const [ok, bytes] = GLib.file_get_contents(webdavPath());
+            if (!ok || !bytes)
+                return empty;
+            const parsed = JSON.parse(new TextDecoder().decode(bytes));
+            return Object.assign(empty, parsed);
+        } catch (error) {
+            return empty;
+        }
+    };
+
+    const saveWebDav = (settings) => {
+        const path = webdavPath();
+        GLib.mkdir_with_parents(GLib.path_get_dirname(path), 0o700);
+        const body = JSON.stringify(settings, null, 2) + '\n';
+        // 0600: the file carries the WebDAV password.
+        GLib.file_set_contents(path, body);
+        GLib.chmod(path, 0o600);
+    };
+
+    // One row: a caption on the left, an entry on the right. Entries are wide
+    // enough for a Jianguoyun URL without the row growing a second line.
+    const makeFieldRow = (caption, description, entry) => {
+        const text = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
+        text.pack_start(label(caption), false, false, 0);
+        if (description) {
+            const hintLabel = label(description, 'form-desc');
+            hintLabel.set_line_wrap(true);
+            hintLabel.set_max_width_chars(38);
+            text.pack_start(hintLabel, false, false, 0);
+        }
+        entry.set_valign(Gtk.Align.CENTER);
+        entry.set_size_request(300, -1);
+        const row = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 12 });
+        row.get_style_context().add_class('form-row');
+        row.pack_start(text, true, true, 0);
+        row.pack_end(entry, false, false, 0);
+        return row;
+    };
+
+    const buildClipboardPage = () => {
+        while (clipboardBody.get_children().length > 0)
+            clipboardBody.remove(clipboardBody.get_children()[0]);
+
+        const settings = loadWebDav();
+
+        const urlEntry = new Gtk.Entry();
+        urlEntry.set_text(settings.url || '');
+        urlEntry.set_placeholder_text('https://dav.jianguoyun.com/dav/');
+
+        const userEntry = new Gtk.Entry();
+        userEntry.set_text(settings.user || '');
+        userEntry.set_placeholder_text('登录邮箱');
+
+        const passwordEntry = new Gtk.Entry();
+        passwordEntry.set_visibility(false);
+        passwordEntry.set_input_purpose(Gtk.InputPurpose.PASSWORD);
+        // Show the stored password as dots; an untouched field keeps it.
+        passwordEntry.set_text(settings.password || '');
+        passwordEntry.set_placeholder_text('应用密码');
+
+        const folderEntry = new Gtk.Entry();
+        folderEntry.set_text(settings.folder || 'CyIME');
+        folderEntry.set_placeholder_text('CyIME');
+
+        const statusLabel = label('', 'form-desc');
+        statusLabel.set_line_wrap(true);
+        statusLabel.set_max_width_chars(60);
+
+        const collect = () => ({
+            enabled: enableSwitch.active,
+            url: urlEntry.get_text().trim(),
+            user: userEntry.get_text().trim(),
+            password: passwordEntry.get_text(),
+            folder: folderEntry.get_text().trim() || 'CyIME',
+            pull_seconds: 5,
+        });
+
+        // The switch owns its own click handling and reports the new state.
+        let pendingSave = null;
+        const enableSwitch = new WindowsSwitch(settings.enabled, () => {
+            if (pendingSave !== null)
+                GLib.source_remove(pendingSave);
+            // Debounce: persist once the click has been applied.
+            pendingSave = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 60, () => {
+                pendingSave = null;
+                saveWebDav(collect());
+                statusLabel.set_text('已保存');
+                return GLib.SOURCE_REMOVE;
+            });
+        });
+        const enableRow = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 12 });
+        enableRow.get_style_context().add_class('form-row');
+        const enableText = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
+        enableText.pack_start(label('启用剪贴板同步'), false, false, 0);
+        const enableHint = label('把复制的文字同步到 WebDAV，手机和这台电脑共用同一份。默认关闭。', 'form-desc');
+        enableHint.set_line_wrap(true);
+        enableHint.set_max_width_chars(46);
+        enableText.pack_start(enableHint, false, false, 0);
+        enableRow.pack_start(enableText, true, true, 0);
+        enableRow.pack_end(enableSwitch.widget, false, false, 0);
+
+        const persist = () => {
+            saveWebDav(collect());
+            statusLabel.set_text('已保存');
+        };
+
+        const testButton = new Gtk.Button({ label: '测试连接', valign: Gtk.Align.CENTER });
+        testButton.get_style_context().add_class('combo');
+        testButton.set_size_request(112, 30);
+        testButton.connect('clicked', () => {
+            // Persist first: the engine reads the account from this file, and a
+            // test that used stale settings would be misleading.
+            saveWebDav(collect());
+            statusLabel.set_text('正在连接…');
+            const engine = GLib.getenv('CYIME_ENGINE') || 'cyime-linux-engine';
+            GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                try {
+                    const [ok, stdout, stderr] = GLib.spawn_sync(
+                        null, [engine, '--webdav-test'], null,
+                        GLib.SpawnFlags.SEARCH_PATH, null);
+                    const message = ok
+                        ? '连接成功'
+                        : (stderr && stderr.length
+                            ? new TextDecoder().decode(stderr).trim()
+                            : '连接失败');
+                    statusLabel.set_text(message);
+                } catch (error) {
+                    statusLabel.set_text(String(error));
+                }
+                return GLib.SOURCE_REMOVE;
+            });
+        });
+
+        for (const entry of [urlEntry, userEntry, passwordEntry, folderEntry])
+            entry.connect('changed', () => statusLabel.set_text(''));
+
+        const saveButton = new Gtk.Button({ label: '保存', valign: Gtk.Align.CENTER });
+        saveButton.get_style_context().add_class('combo');
+        saveButton.set_size_request(112, 30);
+        saveButton.connect('clicked', persist);
+
+        const actionRow = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 8 });
+        actionRow.get_style_context().add_class('form-row');
+        actionRow.pack_start(statusLabel, true, true, 0);
+        actionRow.pack_end(saveButton, false, false, 0);
+        actionRow.pack_end(testButton, false, false, 0);
+
+        clipboardBody.pack_start(label('WebDAV', 'section-title'), false, false, 0);
+        clipboardBody.pack_start(formCard([
+            enableRow,
+            makeFieldRow('服务器地址', '坚果云：https://dav.jianguoyun.com/dav/', urlEntry),
+            makeFieldRow('账号', '坚果云填登录邮箱', userEntry),
+            makeFieldRow('密码', '坚果云在「安全选项 → 第三方应用管理」生成', passwordEntry),
+            makeFieldRow('文件夹', '服务器上存放剪贴板的目录', folderEntry),
+            actionRow,
+        ]), false, false, 0);
+
+        const note = label(
+            '远端文件是 {文件夹}/clipboard/current.json，与 Android 版同一格式；' +
+            '手机和这台电脑填同一个账号即可互通。账号只存在本机 ' +
+            '~/.config/cyime-linux/webdav.json（权限 0600），不进 config.json。',
+            'placeholder-note');
+        note.set_line_wrap(true);
+        clipboardBody.pack_start(note, false, false, 0);
+
+        // Widgets created after the window was first shown stay unmapped until
+        // told otherwise; without this a rebuild leaves a blank page.
+        clipboardBody.show_all();
+    };
+
+    buildClipboardPage();
+    pages.set('clipboard', clipboard);
+
     pages.set('backup', placeholderPage('备份与恢复', '词库、学习记录与设置备份',
         '此功能尚未移植。\n\nWindows 版的本地备份、恢复与迁移入口已保留在同一分类下。'));
     pages.set('extensions', placeholderPage('扩展与插件', '方案、模型与插件管理',

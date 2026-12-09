@@ -5,6 +5,7 @@
 // handled by the surrounding IBus panel; the custom GTK3 window arrives in M2.
 
 #include "candidate_window.h"
+#include "clipboard_sync.h"
 #include "config.h"
 #include "logging.h"
 #include "schemes.h"
@@ -35,6 +36,13 @@ static AppConfig g_config;
 static Glib::RefPtr<Gio::FileMonitor> g_config_monitor;
 static IBusEngine *g_engine = nullptr;
 static std::unique_ptr<CandidateWindow> g_candidate_window;
+static std::unique_ptr<ClipboardSync> g_clipboard_sync;
+
+// Where the WebDAV account lives, for the "not configured" message.
+static std::string webdav_settings_path_hint()
+{
+    return std::string(g_get_user_config_dir()) + "/cyime-linux/webdav.json";
+}
 static int g_cursor_x = 0;
 static int g_cursor_y = 0;
 static int g_cursor_w = 0;
@@ -279,6 +287,85 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    // Clipboard sync diagnostics. These run without GTK/IBus so the settings
+    // panel and the shell can drive the transport directly.
+    const bool dav_test = argc > 1 && std::strcmp(argv[1], "--webdav-test") == 0;
+    if (dav_test) {
+        const WebDavSettings settings = load_webdav_settings();
+        if (!settings.configured()) {
+            std::fprintf(stderr, "WebDAV 未配置：%s\n",
+                         webdav_settings_path_hint().c_str());
+            return 1;
+        }
+        const std::string error = ClipboardSync::test_connection(settings);
+        if (error.empty()) {
+            std::printf("ok\n");
+            return 0;
+        }
+        std::fprintf(stderr, "%s\n", error.c_str());
+        return 2;
+    }
+
+    // One-shot push/pull, for verifying a shared account against the phone.
+    const bool dav_push = argc > 2 && std::strcmp(argv[1], "--clipboard-push") == 0;
+    if (dav_push) {
+        const WebDavSettings settings = load_webdav_settings();
+        if (!settings.enabled || !settings.configured()) {
+            std::fprintf(stderr, "剪贴板同步未开启或 WebDAV 未配置\n");
+            return 1;
+        }
+        const ClipboardProfile profile =
+            ClipboardProfile::from_text(argv[2], ClipboardSync::device_name());
+        try {
+            WebDavClient client(settings.dav());
+            DavResponse response =
+                client.put("clipboard/current.json", profile_to_json(profile),
+                           "application/json; charset=utf-8");
+            if (!response.ok()) {
+                std::fprintf(stderr, "%s\n",
+                             dav_status_message(response.status).c_str());
+                return 2;
+            }
+            std::printf("pushed %s\n", profile.hash.c_str());
+            return 0;
+        } catch (const DavException &failure) {
+            std::fprintf(stderr, "%s\n", failure.what());
+            return 2;
+        }
+    }
+
+    const bool dav_pull = argc > 1 && std::strcmp(argv[1], "--clipboard-pull") == 0;
+    if (dav_pull) {
+        const WebDavSettings settings = load_webdav_settings();
+        if (!settings.enabled || !settings.configured()) {
+            std::fprintf(stderr, "剪贴板同步未开启或 WebDAV 未配置\n");
+            return 1;
+        }
+        try {
+            WebDavClient client(settings.dav());
+            DavResponse response = client.get("clipboard/current.json", std::string());
+            if (response.status == 404) {
+                std::printf("(empty)\n");
+                return 0;
+            }
+            if (!response.ok()) {
+                std::fprintf(stderr, "%s\n",
+                             dav_status_message(response.status).c_str());
+                return 2;
+            }
+            ClipboardProfile profile;
+            if (!profile_from_json(response.body, &profile)) {
+                std::printf("(empty)\n");
+                return 0;
+            }
+            std::printf("%s", profile.text.c_str());
+            return 0;
+        } catch (const DavException &failure) {
+            std::fprintf(stderr, "%s\n", failure.what());
+            return 2;
+        }
+    }
+
     logging::info("starting (pid %d)", static_cast<int>(::getpid()));
 
     if (!schemes::system_data_available()) {
@@ -354,9 +441,16 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    g_clipboard_sync = std::make_unique<ClipboardSync>();
+    g_clipboard_sync->start();
+
     kit.run();
 
     logging::info("stopping");
+    if (g_clipboard_sync) {
+        g_clipboard_sync->stop();
+        g_clipboard_sync.reset();
+    }
     g_candidate_window.reset();
     g_rime = nullptr;
     return 0;

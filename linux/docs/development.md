@@ -342,10 +342,85 @@ linux/scripts/install-user.sh --uninstall
 
 当前使用系统 `/usr/share/rime-data` 里的 `luna_pinyin` 方案验证引擎；后续会切换到 CyIME 自己的方案数据。
 
+## 剪贴板同步（M6）
+
+复制的文字同步到 WebDAV，手机（Android 版）和这台电脑共用同一份。默认关闭。
+
+### 远端格式
+
+远端只有一个文件，路径和字段都跟 Android 版一致，两端可以填同一个账号：
+
+```text
+{服务器}/{文件夹}/clipboard/current.json
+```
+
+```json
+{"type":"text","hash":"<sha256(utf8(text))>","text":"内容",
+ "has_data":false,"data_name":null,"size":12,"source":"linux-<主机名>"}
+```
+
+- `hash` 是小写 hex SHA-256，**以文本重算**：对端写错或没写 hash 时也能去重；
+- 只同步 `type: "text"`，图片和文件留在本机；
+- 单条上限 256 KiB，超过的不上传；
+- 远端是纯文本（老客户端格式）时整份当内容读；`type` 非 text 的直接忽略。
+
+### 账号存放
+
+账号不进 `config.json`（那个文件由设置面板整份重写），单独放在：
+
+```text
+~/.config/cyime-linux/webdav.json   权限 0600
+```
+
+```json
+{"enabled":true,"url":"https://dav.jianguoyun.com/dav/","user":"登录邮箱",
+ "password":"应用密码","folder":"CyIME","pull_seconds":5}
+```
+
+坚果云的密码要在网页「安全选项 → 第三方应用管理」生成**应用密码**，不是登录密码。
+
+### 实现要点
+
+传输层是 GIO 的 `GSocketClient`（TLS 由 glib-networking 提供），手写 HTTP/1.1 与 PROPFIND 解析，
+**不依赖 libsoup / curl**；JSON 用已有的 nlohmann/json。新增两个模块：
+
+| 文件 | 职责 |
+|---|---|
+| `engine/src/webdav.cpp` | MKCOL / PROPFIND / PUT / GET，路径分段编码与 Android 的 `URLEncoder` 对齐 |
+| `engine/src/clipboard_sync.cpp` | 剪贴板轮询、push/pull、ETag 与 hash 去重 |
+
+线程模型：GTK 不是线程安全的，所以**剪贴板读写只在主循环**（700 ms 轮询一次），
+网络全在工作线程；拉取到的新内容经 `Glib::Dispatcher` 回到主循环再写剪贴板。
+
+去重靠两条：`last_seen_hash_` 记住当前选择区内容，`applied_hash_` 记住刚从远端写进来的内容——
+后者是关键，否则拉下来的一条会立刻被当成新变化推回去，形成来回写。
+
+### 验证
+
+```bash
+# 连接测试（账号不对会打印坚果云的 401 提示）
+cyime-linux-engine --webdav-test
+
+# 单次推送/拉取，不启动 IBus
+cyime-linux-engine --clipboard-push "测试内容"
+cyime-linux-engine --clipboard-pull
+```
+
+仓库里带一个最小 WebDAV 服务器，没有网盘账号时也能联调（支持 PROPFIND/GET/PUT/MKCOL/DELETE，可选 Basic 认证）：
+
+```bash
+python3 tools/webdav-devserver.py --root /tmp/cyime-dav --port 8080
+python3 tools/webdav-devserver.py --root /tmp/cyime-dav --port 8081 \
+  --user testuser --password testpass
+```
+
+把 `webdav.json` 的 `url` 指向它，就能验证推送、拉取、自动建目录和 401 路径。
+与手机联调时两边填同一个坚果云账号，`source` 字段会显示内容来自哪台设备。
+
 ## 当前限制
 
 - 候选窗只在 X11 下验证过；Wayland 定位还没做；
 - 设置面板的 16 个导航项和主题页已对齐 Windows；键盘快捷键、词库、语音、互联等页面仍是占位或基础项，方案部署/词库管理还没做；
 - 设置面板的深色/浅色和 11 套配色已接通设置面板与候选窗；候选注释的“内容/位置”目前部分生效，自造词角标和候选排列仅保存配置；
-- 还没有 deb/rpm 打包；
+- 剪贴板只同步纯文本，且只在复制后约 0.7 秒内轮询到才推送；图片、文件和历史列表都没做；
 - 仅用于开发验证，不是可日用版本。

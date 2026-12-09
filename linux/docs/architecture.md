@@ -1,6 +1,6 @@
 # CyIME-linux 架构
 
-> 状态：M0–M5 已完成，候选窗已按「渲染层 / 窗口外壳」分层。IBus 引擎、librime 输入、cairo 渲染的候选窗、GJS 设置面板、`.deb` 打包与方案管理均可运行。下一步是 M6 剪贴板/WebDAV；候选窗换 XCB 外壳、设置面板迁 GTK4 排在 M9。
+> 状态：M0–M6 已完成，候选窗已按「渲染层 / 窗口外壳」分层。IBus 引擎、librime 输入、cairo 渲染的候选窗、GJS 设置面板、`.deb` 打包、方案管理与 WebDAV 剪贴板同步均可运行。下一步是 M7 菜单对齐；候选窗换 XCB 外壳、设置面板迁 GTK4 排在 M9。
 >
 > 本项目是 CyIME 的**非官方 Linux 移植**，与 Cyletix 及 CyIME 官方无关。命名、包名、版本号和许可证要求见 [README](../../README.md)。
 
@@ -351,7 +351,7 @@ CYIME_DATA_DIR=$PWD/linux gjs -m linux/settings/main.js
 | M3（已完成，基础） | GJS/GTK3 设置面板、Windows 菜单/图标/11 套配色、独立 CSS、配置热重载 | 改候选数/字号/主题后立即生效 |
 | M4（已完成，基础） | 打包、安装说明、日志与错误提示 | 干净系统按文档装上可用 |
 | M5（已完成，基础） | 上游输入方案支持：雾凇拼音（rime-ice）等 | 设置面板能切换雾凇拼音等上游方案，简拼/词组行为与 Windows 版一致 |
-| M6 | 剪贴板同步与 WebDAV | 剪贴板历史可同步到 WebDAV，多机之间一致 |
+| M6（已完成，基础） | 剪贴板同步与 WebDAV | 剪贴板文字可同步到 WebDAV，与 Android 版同一账号互通 |
 | M7 | Windows 菜单未移植功能逐步对齐 | 逐项对照 Windows 版 16 个菜单，未实现项清零 |
 | M8 | Wayland 候选窗后端（新增 `WaylandShell`，复用现有渲染层） | GNOME/KDE Wayland 下候选窗可用 |
 | M9 | X11 外壳换 XCB、设置面板迁 GTK4 + libadwaita | 候选窗不依赖 GTK；设置面板用 GTK4 原生控件 |
@@ -467,9 +467,13 @@ Wayland 同理。设置面板则是另一个问题：它低频、独立、需要
   发行版的 librime 版本可能不够，届时二选一：要求安装 `librime-plugin-lua`
   并给出最低版本，或随包提供 pinned 的 librime。另外 rime-ice 词库体积会明显
   增大安装包，需要决定是随包分发还是作为数据包单独提供。
-- **剪贴板同步与 WebDAV（M6）**：凭据不能明文落在 `config.json`，要走
-  libsecret/keyring；多机同步要定义冲突策略（按时间戳后写胜出，还是合并），
-  并考虑离线队列。剪贴板内容属于敏感数据，默认应关闭同步。
+- **剪贴板同步与 WebDAV（M6，已实现，两处与最初设想不同）**：凭据没走
+  libsecret/keyring，而是单独放在 `~/.config/cyime-linux/webdav.json`（权限 0600）——
+  keyring 在无桌面会话的机器上不一定可用，0600 文件是更稳的基线，后续可以再加
+  keyring 作为可选后端。冲突策略是「远端覆盖本地、按 hash 去重」而不是时间戳比较：
+  两端只有一份 `current.json`，谁最后写入谁生效，`applied_hash` 防止拉下来的内容
+  被回推。离线队列还没做，推送失败只记日志、下次剪贴板变化时重试。
+  剪贴板内容属于敏感数据，默认关闭同步。
 
 ## 14. 参考
 

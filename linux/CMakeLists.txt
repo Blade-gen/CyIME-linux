@@ -12,6 +12,10 @@ pkg_check_modules(IBUS REQUIRED IMPORTED_TARGET ibus-1.0)
 pkg_check_modules(RIME REQUIRED IMPORTED_TARGET rime)
 pkg_check_modules(GTKMM REQUIRED IMPORTED_TARGET gtkmm-3.0)
 pkg_check_modules(PANGOCAIRO REQUIRED IMPORTED_TARGET pangocairo)
+# GIO supplies the socket and TLS client used by the WebDAV transport, so the
+# clipboard sync needs no libsoup/curl dependency. glib-networking provides the
+# TLS backend at runtime.
+pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0)
 
 add_executable(cyime-linux-engine
     engine/src/main.cpp
@@ -21,9 +25,12 @@ add_executable(cyime-linux-engine
     engine/src/candidate_shell_gtk.cpp
     engine/src/config.cpp
     engine/src/logging.cpp
-    engine/src/schemes.cpp)
+    engine/src/schemes.cpp
+    engine/src/webdav.cpp
+    engine/src/clipboard_sync.cpp)
 target_link_libraries(cyime-linux-engine
-    PRIVATE PkgConfig::IBUS PkgConfig::RIME PkgConfig::GTKMM PkgConfig::PANGOCAIRO)
+    PRIVATE PkgConfig::IBUS PkgConfig::RIME PkgConfig::GTKMM PkgConfig::PANGOCAIRO
+            PkgConfig::GIO)
 target_compile_options(cyime-linux-engine PRIVATE -Wall -Wextra)
 
 set(CYIME_ENGINE_EXEC
