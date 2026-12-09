@@ -47,31 +47,46 @@ window.fullscreen {
 .sidebar.collapsed {
   border-right: 1px solid #e3e3e3;
   border-bottom-left-radius: 10px;
+  /* 64px: 18px icon + 2*10px pill padding + 2*8px list padding leaves the
+   * icon centred with the same optical inset as the expanded rows. */
+  min-width: 64px;
+}
+
+.sidebar:not(.collapsed) {
+  min-width: 236px;
 }
 
 .sidebar.collapsed .brand-row {
-  /* Keep the same 10px left padding as the expanded row: the button is 36px
-   * wide, so 10 + 36 + 10 == the 56px collapsed sidebar. The button therefore
-   * never moves while the sidebar shrinks around it (a margin-based centring
-   * applied one frame later made it jump left first). */
-  padding: 16px 10px 10px 10px;
+  /* Centre the 36px button in the 64px rail: (64 - 36) / 2 = 14. The expanded
+   * row also starts at 10px, so the button barely moves across the toggle. */
+  padding: 16px 0 10px 14px;
 }
 
 /* Collapsed rail: same rows as Windows, labels dropped in main.js, icons
  * centred in the 56px strip. */
 .sidebar.collapsed .nav-list {
-  padding: 0 8px;
+  /* 64px rail, 38px row -> (64 - 38) / 2 == 13px each side, so the icon
+   * centre (32px) matches the ☰ button centre below. */
+  padding: 0 13px;
 }
 
 .sidebar.collapsed .nav-row {
-  /* Shorter rows make all 16 entries fit without scrolling; the accent bar is
-   * an overlay, so the row only has to centre the icon. */
+  /* Shorter rows make all 16 entries fit without scrolling. */
   min-height: 40px;
   margin: 1px 0;
+  /* 18px icon + 2*10px pill padding == 38px pill in a 64px rail. */
+  min-width: 38px;
 }
 
 .sidebar.collapsed .nav-box {
   padding: 0;
+  min-height: 40px;
+}
+
+/* The rail is wide enough (64px) for the accent bar to sit beside the centred
+ * icon: list padding 8 + bar margin 6 == 14, the icon starts at 23. */
+.sidebar.collapsed .nav-row:selected {
+  background-color: #dcdcdc;
 }
 
 .brand-row {
@@ -241,21 +256,21 @@ entry:focus {
 
 .section-title {
   font-size: 13px;
-  font-weight: 600;
-  color: #333333;
+  font-weight: normal;
+  color: #707070;
   margin-top: 18px;
   margin-bottom: 7px;
 }
 
 .card {
   background-color: #ffffff;
-  border-radius: 8px;
+  border-radius: 12px;
   margin-bottom: 12px;
 }
 
 .card-list {
   background-color: #ffffff;
-  border-radius: 8px;
+  border-radius: 12px;
 }
 
 .card-row {
@@ -264,8 +279,22 @@ entry:focus {
   border-top: 1px solid #ededed;
 }
 
+/* The card clips at 8px, but GTK3 does not clip children, so a square hover
+ * fill would spill past the rounded corners. Round the rows that sit on a
+ * card edge to match; middle rows keep square sides. */
 .card-row:first-child {
   border-top: none;
+  border-top-left-radius: 12px;
+  border-top-right-radius: 12px;
+}
+
+.card-row:last-child {
+  border-bottom-left-radius: 12px;
+  border-bottom-right-radius: 12px;
+}
+
+.card-row:first-child:last-child {
+  border-radius: 12px;
 }
 
 .card-row:hover {
@@ -296,6 +325,17 @@ entry:focus {
 
 .form-row:first-child {
   border-top: none;
+  border-top-left-radius: 12px;
+  border-top-right-radius: 12px;
+}
+
+.form-row:last-child {
+  border-bottom-left-radius: 12px;
+  border-bottom-right-radius: 12px;
+}
+
+.form-row:first-child:last-child {
+  border-radius: 12px;
 }
 
 .form-label {
@@ -361,7 +401,7 @@ entry:focus {
 
 .preview-card {
   background-color: #ffffff;
-  border-radius: 8px;
+  border-radius: 12px;
   padding: 18px;
   margin-bottom: 16px;
 }
@@ -404,7 +444,7 @@ entry:focus {
 
 .placeholder-note {
   background-color: #ffffff;
-  border-radius: 8px;
+  border-radius: 12px;
   padding: 22px 20px;
   color: #5c5c5c;
   font-size: 13px;
@@ -434,13 +474,42 @@ entry:focus {
   background-color: #e9e9e9;
 }
 
-.test-entry,
-.test-entry:focus {
-  background-color: #ffffff;
+/* Input-test card: header row, then a full-width rule, then the field. */
+.test-header {
+  padding: 8px 18px 10px 18px;
+}
+
+/* Windows keeps the single-line hint: no wrapping, clip instead. */
+.test-header .form-desc {
+  min-width: 0;
+}
+
+.test-rule {
+  background-color: #cdcdcd;
+  min-height: 1px;
+  /* Match the field's visible outer edge: 18px card padding plus its 1px
+   * border, so the rule and the box start on the same pixel column. */
+  margin: 0 17px;
+}
+
+/* Multiline field: Inset background, 1px Line border, 8px radius, 90px tall,
+ * 12/8 inner padding — matches the Windows TextBox style. */
+.test-field {
+  background-color: #d4d4d8;
   border: 1px solid #cdcdcd;
-  border-radius: 6px;
-  padding: 7px 8px;
+  border-radius: 8px;
+  margin: 21px 18px 20px 18px;
+}
+
+.test-field textview,
+.test-field textview text {
+  background-color: transparent;
   color: #202020;
+  font-size: 13px;
+}
+
+.test-field textview border {
+  background-color: transparent;
 }
 
 checkbutton check {

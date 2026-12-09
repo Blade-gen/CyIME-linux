@@ -113,7 +113,23 @@ cyime-linux-engine --list-schemas
 
 配色预设、显示模式以及候选窗颜色同步在 [`linux/settings/main.js`](settings/main.js) 的 `PRESETS` 表和 `themeCss()` 里；预设名称、顺序和色值按 Windows 版 11 套方案对齐。修改预设后运行安装脚本，设置面板和候选窗会一起更新。
 
-Windows 版的完整设置面板是 1080×800，侧栏 236px、选中胶囊 202×42px、卡片圆角 8px；Linux 端按这些尺寸对齐。
+Windows 版的完整设置面板是 1080×800，侧栏 236px、选中胶囊 202×42px、卡片圆角 **12px**、控件圆角 8px；Linux 端按这些尺寸对齐。圆角值来自 Windows 的 `styles.baml` 设计令牌（`CardCornerRadius = 12`、`ControlCornerRadius = 8`），此前按像素粗估写成 8px，已修正。
+
+卡片行 hover 只用极淡的灰（浅色 `#fafafa`、深色 `#333333`），首尾行带 12px 圆角贴合卡片形状——GTK3 不裁剪子控件，方形 hover 会溢出圆角。
+
+### 侧栏折叠
+
+☰ 按钮在收起/展开之间切换，收起后是 64px 宽的图标栏：保留图标、隐藏文字，提示文字在「收起侧栏 / 展开侧栏」之间切换，图标中心与 ☰ 按钮中心都对齐到 32px。
+
+折叠态用 `Gtk.PolicyType.EXTERNAL` 隐藏滚动条：既不画滑块，也不占布局宽度，滚轮仍可滚动；展开态恢复 `AUTOMATIC`。切换时窗口高度不变——`GtkScrolledWindow` 默认把子控件的最小高度当作自己的最小高度，两个滚动区都设了 `set_min_content_height(0)`，否则折叠会撑高窗口。
+
+### 弹窗菜单
+
+下拉框（`Gtk.ComboBoxText`）展开的菜单是独立的 `GtkMenu` 顶层窗口，**不继承设置窗口的背景**，所以深色模式下它默认仍然是浅色。主题 CSS 里显式覆盖了 `menu`、`.menu`、`combobox window.popup` 及其 `menuitem`、`separator`，让菜单背景用 Card、文字用 Text、选中项用 Selected，两种模式都跟随当前配色。
+
+### 输入测试区
+
+按 Windows 结构做成一张卡片：行标题 + 说明、与输入框同宽的分隔线、90px 高的多行输入框。输入框用 `Gtk.TextView`（`Gtk.Entry` 无法做出多行），背景 Inset、1px Line 边框、8px 圆角、内边距 12/8。Windows 该输入框不显示占位符，所以这里也不再画「在这里试打」。
 
 ## 卸载开发安装
 

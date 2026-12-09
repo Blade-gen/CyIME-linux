@@ -595,7 +595,7 @@ headerbar.cyime-header,
 .brand-subtitle, .page-subtitle, .card-desc, .form-desc, .sidebar-status, .sidebar-status-text, .about-note { color: ${muted}; }
 .card-list, .preview-card, .placeholder-note { background-color: ${card}; }
 .card-row, .form-row, .sidebar-status { border-top-color: ${line}; }
-.card-row:hover { background-color: ${hover}; }
+.card-row:hover { background-color: ${darkMode ? '#333333' : '#fafafa'}; }
 .chevron { color: ${muted}; }
 .preview-caption, .preview-preedit { color: ${muted}; }
 .preview-bar { background-color: ${bar}; }
@@ -603,11 +603,51 @@ headerbar.cyime-header,
 .preview-candidate.selected { background-color: ${selected}; color: ${text}; }
 .preview-arrow { color: ${muted}; }
 entry, entry:focus { background-color: ${navSelected}; color: ${text}; }
-.test-entry, .test-entry:focus { background-color: ${card}; border: 1px solid ${line}; color: ${text}; }
+.test-field { background-color: ${palette.inset}; border: 1px solid ${line}; }
+.test-field textview, .test-field textview text { color: ${text}; }
+.test-rule { background-color: ${line}; }
 .search-entry entry, .search-entry entry:focus { background-color: transparent; color: ${text}; }
 .flat-button { color: ${text}; }
 .flat-button:hover { background-color: ${navSelected}; }
 .combo, .spin { background-color: ${navSelected}; color: ${text}; border: 1px solid ${palette.line}; }
+
+/* Combo popups (and other menus) are separate toplevels. */
+menu,
+.menu,
+popover.background,
+popover.background list,
+combobox window.popup,
+combobox window.popup list {
+  background-color: ${card};
+  color: ${text};
+  border: 1px solid ${line};
+  border-radius: 8px;
+}
+
+menu menuitem,
+.menu menuitem,
+combobox window.popup menuitem {
+  color: ${text};
+  padding: 5px 10px;
+  border-radius: 6px;
+}
+
+menu menuitem:hover,
+.menu menuitem:hover,
+combobox window.popup menuitem:hover {
+  background-color: ${navSelected};
+  color: ${text};
+}
+
+menu menuitem:disabled,
+combobox window.popup menuitem:disabled {
+  color: ${muted};
+}
+
+menu separator,
+combobox window.popup separator {
+  background-color: ${line};
+}
 scrollbar slider { background-color: ${darkMode ? 'rgba(255,255,255,0.24)' : 'rgba(0,0,0,0.22)'}; }
 scrollbar slider:hover { background-color: ${darkMode ? 'rgba(255,255,255,0.38)' : 'rgba(0,0,0,0.38)'}; }
 scrollbar slider:active { background-color: ${darkMode ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.5)'}; }
@@ -641,7 +681,10 @@ function buildWindow(application, config, scheduleSave) {
         application,
         title: 'CyIME 设置',
     });
+    // Logical pixels: GTK multiplies by the monitor scale factor itself, so on
+    // a 2x screen this becomes 2160x1600 physical pixels.
     window.set_default_size(1080, 800);
+    window.set_size_request(720, 520);
     window.set_position(Gtk.WindowPosition.CENTER);
     const logoPath = GLib.build_filenamev([ICON_DIR, 'logo.png']);
     try {
@@ -712,6 +755,10 @@ function buildWindow(application, config, scheduleSave) {
     navScroll.get_style_context().add_class('sidebar-scroll');
     navScroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC);
     navScroll.set_vexpand(true);
+    // Without this the scroller reports the whole nav list as its minimum
+    // height, which raises the window minimum above the requested 800px and
+    // makes the window jump whenever the sidebar changes width.
+    navScroll.set_min_content_height(0);
     const navList = new Gtk.ListBox({ selection_mode: Gtk.SelectionMode.SINGLE });
     navList.get_style_context().add_class('nav-list');
     navList.set_can_focus(true);
@@ -738,10 +785,14 @@ function buildWindow(application, config, scheduleSave) {
         status.set_visible(!collapsed);
         logo.set_visible(!collapsed);
         brandText.set_visible(!collapsed);
-        // The rail is only 56px wide, so a scrollbar would eat the icon column.
-        // Wheel scrolling still works, the indicator is just not drawn.
+        // Collapsed: hide the scrollbar entirely without it taking layout
+        // space. EXTERNAL keeps the vadjustment (so the wheel still scrolls)
+        // but draws no indicator and reserves no width; going back to
+        // AUTOMATIC restores the normal bar. NEVER must be avoided here — it
+        // makes the scroller report the full list height as its minimum and
+        // the window grows.
         navScroll.set_policy(Gtk.PolicyType.NEVER,
-            collapsed ? Gtk.PolicyType.NEVER : Gtk.PolicyType.AUTOMATIC);
+            collapsed ? Gtk.PolicyType.EXTERNAL : Gtk.PolicyType.AUTOMATIC);
         // Windows keeps the navigation usable when the rail is collapsed: drop
         // the labels, keep the icons and the rows clickable, and surface the
         // label as a tooltip instead.
@@ -754,8 +805,10 @@ function buildWindow(application, config, scheduleSave) {
                 rowBox.set_halign(collapsed ? Gtk.Align.CENTER : Gtk.Align.FILL);
             row.set_tooltip_text(collapsed && navLabel ? navLabel.get_text() : null);
         }
-        sidebar.set_size_request(collapsed ? 56 : 236, -1);
         menuButton.set_tooltip_text(collapsed ? '展开侧栏' : '收起侧栏');
+        // Height is left unset on purpose: a size request on the vertical axis
+        // is what made the window jump when the sidebar collapsed.
+        sidebar.set_size_request(collapsed ? 64 : 236, -1);
     };
     menuButton.connect('clicked', () => setSidebarCollapsed(!sidebarCollapsed));
 
@@ -764,6 +817,8 @@ function buildWindow(application, config, scheduleSave) {
     contentScroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC);
     contentScroll.set_hexpand(true);
     contentScroll.set_vexpand(true);
+    contentScroll.set_min_content_height(0);
+    contentScroll.set_min_content_width(0);
     const stack = new Gtk.Stack();
     stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE);
     contentScroll.add(stack);
@@ -834,17 +889,51 @@ function buildWindow(application, config, scheduleSave) {
         ], selectPage, homeMap),
     ]);
 
+    // "输入测试": a Card with one header row, a full-width rule, then a
+    // multiline field. Windows uses a 90px-tall multiline TextBox with an Inset
+    // background, a 1px Line border, 8px radius and no placeholder, so this is
+    // a Gtk.TextView in a scroller rather than a Gtk.Entry.
     addSection(home, '输入测试', []);
-    const testBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 6 });
-    testBox.get_style_context().add_class('card-list');
-    testBox.set_border_width(14);
-    testBox.pack_start(label('在下方输入', 'form-label'), false, false, 0);
-    testBox.pack_start(label('使用当前选中的输入法测试；本窗口不更改系统选择。', 'form-desc'), false, false, 0);
-    const testEntry = new Gtk.Entry();
-    testEntry.set_placeholder_text('在这里试打');
-    testEntry.get_style_context().add_class('test-entry');
-    testBox.pack_start(testEntry, false, false, 0);
-    home.pack_start(testBox, false, false, 0);
+    const testCard = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+    testCard.get_style_context().add_class('card-list');
+
+    const testHeader = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
+    testHeader.get_style_context().add_class('test-header');
+    testHeader.pack_start(label('在下方输入', 'form-label'), false, false, 0);
+    // Built directly rather than through label(): that helper caps description
+    // widths at 74 chars, which forced this single line to ellipsise early.
+    const testHint = new Gtk.Label({
+        label: '使用 Windows 当前选中的输入法测试；本窗口不更改系统选择。',
+        xalign: 0,
+    });
+    testHint.get_style_context().add_class('form-desc');
+    testHint.set_line_wrap(false);
+    testHeader.pack_start(testHint, false, false, 0);
+    testCard.pack_start(testHeader, false, false, 0);
+
+    // Rule spans the same content column as the field below it.
+    const testRule = new Gtk.Separator({ orientation: Gtk.Orientation.HORIZONTAL });
+    testRule.get_style_context().add_class('test-rule');
+    testCard.pack_start(testRule, false, false, 0);
+
+    const testView = new Gtk.TextView({
+        wrap_mode: Gtk.WrapMode.WORD_CHAR,
+        accepts_tab: false,
+        left_margin: 12,
+        right_margin: 12,
+        top_margin: 8,
+        bottom_margin: 8,
+    });
+    // No placeholder text: Windows ships this field empty and draws nothing.
+    const testScroller = new Gtk.ScrolledWindow();
+    testScroller.get_style_context().add_class('test-field');
+    testScroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC);
+    testScroller.set_min_content_height(90);
+    testScroller.set_vexpand(false);
+    testScroller.add(testView);
+    testCard.pack_start(testScroller, false, false, 0);
+
+    home.pack_start(testCard, false, false, 0);
 
     home.pack_start(label('CyIME Linux 非官方移植 · GPL-3.0 · 基于 CyIME 修改', 'about-note'), false, false, 0);
     pages.set('home', home);
