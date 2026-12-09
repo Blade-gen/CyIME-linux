@@ -18,6 +18,9 @@ struct ClipboardEntry {
     bool pinned = false;      // pinned entries never expire and never evict
 
     std::int64_t bytes() const { return static_cast<std::int64_t>(text.size()); }
+
+    // Came from another device, so it counts against the remote budget.
+    bool remote() const { return !source.empty() && source != "local"; }
 };
 
 // Settings the panel edits. Kept separate from the WebDAV account so history can
@@ -26,8 +29,15 @@ struct ClipboardHistorySettings {
     bool enabled = false;
     int limit = 300;        // entries; pinned ones count toward it but never drop
     int keep_days = 30;     // 0 means "keep forever"
+    // Entries that came from another device get their own budget so a busy phone
+    // cannot push this machine's own copies out of the history.
+    int remote_limit = 100;
 
-    bool valid() const { return limit > 0 && limit <= 5000 && keep_days >= 0; }
+    bool valid() const
+    {
+        return limit > 0 && limit <= 5000 && keep_days >= 0 && remote_limit >= 0 &&
+               remote_limit <= 5000;
+    }
 };
 
 // JSON file at ~/.local/share/cyime-linux/clipboard-history.json (0600: clipboard
@@ -51,6 +61,9 @@ public:
 
     bool set_pinned(const std::string &hash, bool pinned);
     bool remove(const std::string &hash);
+    // Bulk delete for the row checkboxes; returns how many were removed. Pinned
+    // entries are removed too: the user picked them explicitly.
+    int remove_many(const std::vector<std::string> &hashes);
     // Drops every unpinned entry; pinned ones stay.
     int clear_unpinned();
 

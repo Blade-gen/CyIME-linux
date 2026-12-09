@@ -416,9 +416,11 @@ cyime://relay?v=1&g=<组UUID>&k=<32字节密钥 base64url>&u=<WebDAV 地址>
 ```
 
 - 数量上限 50–1000（默认 300），保留 7/30/90 天或永久（默认 30 天）；
+- **同步来的文字另有上限**（默认 100 条）：`source` 不是 `local` 的条目单独计数，
+  超出时只裁最旧的远端条目，本机复制的不会被挤掉；
 - 固定（pin）的条目不计入过期，也不会被「清空未固定」删掉，但仍占数量上限；
 - 重复内容只保留一条，再复制会移到最前而不是新增；
-- 设置面板的列表支持搜索、只看已固定、点行复制回剪贴板。
+- 设置面板的列表支持搜索、只看已固定、点行复制回剪贴板，勾选后可批量删除。
 
 ### 验证
 
@@ -438,8 +440,12 @@ cyime-linux-engine --clipboard-pull
 
 # 历史
 cyime-linux-engine --clipboard-history settings
+cyime-linux-engine --clipboard-history set-settings <0|1> <上限> <天数> [远端上限]
 cyime-linux-engine --clipboard-history list [搜索词] [只看固定]
+cyime-linux-engine --clipboard-history record <文字> [来源]
 cyime-linux-engine --clipboard-history pin <hash> [0|1]
+cyime-linux-engine --clipboard-history remove <hash>
+cyime-linux-engine --clipboard-history remove-many <hash...>
 cyime-linux-engine --clipboard-history clear
 ```
 

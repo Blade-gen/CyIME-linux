@@ -471,7 +471,8 @@ int main(int argc, char **argv)
             const ClipboardHistorySettings s = history.settings();
             nlohmann::json out = {{"enabled", s.enabled},
                                   {"limit", s.limit},
-                                  {"keep_days", s.keep_days}};
+                                  {"keep_days", s.keep_days},
+                                  {"remote_limit", s.remote_limit}};
             std::printf("%s\n", out.dump().c_str());
             return 0;
         }
@@ -480,6 +481,8 @@ int main(int argc, char **argv)
             s.enabled = std::strcmp(argv[3], "1") == 0;
             s.limit = std::atoi(argv[4]);
             s.keep_days = std::atoi(argv[5]);
+            // Optional 6th argument keeps older callers working.
+            s.remote_limit = argc > 6 ? std::atoi(argv[6]) : 100;
             history.set_settings(s);
             std::printf("ok\n");
             return 0;
@@ -500,8 +503,12 @@ int main(int argc, char **argv)
             return 0;
         }
         if (what == "record" && argc > 3) {
+            // Optional 4th argument sets the source, so the remote budget can be
+            // exercised without a real peer. Default to "local": anything else is
+            // treated as a peer and counts against remote_limit.
+            const std::string source = argc > 4 ? argv[4] : "local";
             const bool added = history.record(
-                argv[3], "cli", static_cast<std::int64_t>(g_get_real_time() / 1000));
+                argv[3], source, static_cast<std::int64_t>(g_get_real_time() / 1000));
             std::printf("%s\n", added ? "ok" : "skipped");
             return 0;
         }
@@ -512,6 +519,15 @@ int main(int argc, char **argv)
         }
         if (what == "remove" && argc > 3) {
             std::printf("%s\n", history.remove(argv[3]) ? "ok" : "missing");
+            return 0;
+        }
+        if (what == "remove-many" && argc > 3) {
+            // Row checkboxes hand over a batch of hashes; report how many went.
+            std::vector<std::string> hashes;
+            for (int i = 3; i < argc; ++i) {
+                hashes.emplace_back(argv[i]);
+            }
+            std::printf("%d\n", history.remove_many(hashes));
             return 0;
         }
         if (what == "clear") {

@@ -498,6 +498,12 @@ entry:focus {
   border-bottom-right-radius: 12px;
 }
 
+/* A ticked row gets the same faint fill Windows uses, so the selection is
+ * visible without competing with the row's own hover state. */
+.history-row-selected {
+  background-color: #f2f2f4;
+}
+
 /* Per-row icon buttons: 28px square, no chrome, light hover like Windows. */
 .icon-button {
   background-color: transparent;

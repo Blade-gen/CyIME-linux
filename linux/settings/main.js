@@ -1550,12 +1550,17 @@ function buildWindow(application, config, scheduleSave) {
         const raw = historyCli(['settings']);
         try {
             const parsed = raw ? JSON.parse(raw) : null;
-            if (parsed)
+            if (parsed) {
+                // remote_limit arrived later than the other keys; keep a default
+                // so an older settings file still works.
+                if (typeof parsed.remote_limit !== 'number')
+                    parsed.remote_limit = 100;
                 return parsed;
+            }
         } catch (error) {
             logError(error);
         }
-        return { enabled: false, limit: 300, keep_days: 30 };
+        return { enabled: false, limit: 300, keep_days: 30, remote_limit: 100 };
     };
 
     const historyList = (query = '', pinnedOnly = false) => {
@@ -1654,10 +1659,12 @@ function buildWindow(application, config, scheduleSave) {
         // fills group/key/url, which is what the phone's "扫码连接" does.
         // The import button is packed by makeFieldRow as its right-hand widget, so
         // this entry is not wrapped in a second container.
+        // The field stays editable even after a code was imported: pasting a new
+        // one is how the user switches group, so disabling it (and stuffing the
+        // explanation in as its text) made "粘贴到这里" impossible to follow.
         const codeEntry = new Gtk.Entry();
         codeEntry.set_placeholder_text('cyime://relay?v=1&g=…&k=…&u=…');
-        codeEntry.set_text(settings.group_id ? '已配置（重新粘贴可换组）' : '');
-        codeEntry.set_sensitive(!settings.group_id);
+        codeEntry.set_text('');
         const relayReady = Boolean(settings.group_id && settings.relay_key);
 
         const collect = () => ({
@@ -1775,7 +1782,7 @@ function buildWindow(application, config, scheduleSave) {
             const text = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
             text.pack_start(label('同步码'), false, false, 0);
             const hintLabel = label(relayReady
-                ? '已从同步码导入组密钥，与手机同组'
+                ? '已与手机同组。粘贴新的同步码可换组。'
                 : '在手机「剪贴板同步」里点「显示同步码」，粘贴到这里', 'form-desc');
             hintLabel.set_line_wrap(true);
             hintLabel.set_max_width_chars(38);
@@ -1802,7 +1809,8 @@ function buildWindow(application, config, scheduleSave) {
 
         const historySwitch = new WindowsSwitch(historyState.enabled, () => {
             historyCli(['set-settings', historySwitch.active ? '1' : '0',
-                        String(historyState.limit), String(historyState.keep_days)]);
+                        String(historyState.limit), String(historyState.keep_days),
+                        String(historyState.remote_limit)]);
             buildClipboardPage();
         });
         const historyToggleRow = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 12 });
@@ -1828,7 +1836,8 @@ function buildWindow(application, config, scheduleSave) {
         limitCombo.connect('changed', () => {
             historyState.limit = parseInt(limitCombo.get_active_text(), 10) || 300;
             historyCli(['set-settings', historyState.enabled ? '1' : '0',
-                        String(historyState.limit), String(historyState.keep_days)]);
+                        String(historyState.limit), String(historyState.keep_days),
+                        String(historyState.remote_limit)]);
         });
 
         const keepCombo = new Gtk.ComboBoxText();
@@ -1841,19 +1850,68 @@ function buildWindow(application, config, scheduleSave) {
         keepCombo.connect('changed', () => {
             historyState.keep_days = keepChoices[keepCombo.active] ? keepChoices[keepCombo.active][0] : 30;
             historyCli(['set-settings', historyState.enabled ? '1' : '0',
-                        String(historyState.limit), String(historyState.keep_days)]);
+                        String(historyState.limit), String(historyState.keep_days),
+                        String(historyState.remote_limit)]);
         });
 
         // "保存的文字" is its own card with its own title, matching Windows: the
         // search field, the filters and the rows all live inside it, not inside
         // the 历史记录 card above.
         const historyListBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+        // Hashes ticked with the row checkboxes. Kept outside the rebuild so a
+        // filter change or a pin does not silently drop the selection.
+        const selected = new Set();
+
+        // Windows shows this bar only while something is ticked.
+        const selectionBar = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 8 });
+        selectionBar.get_style_context().add_class('history-toolbar');
+        const selectedLabel = label('');
+        const clearSelectionButton = new Gtk.Button({ label: '取消选择', valign: Gtk.Align.CENTER });
+        clearSelectionButton.get_style_context().add_class('action-button');
+        const deleteSelectedButton = new Gtk.Button({ label: '删除所选', valign: Gtk.Align.CENTER });
+        deleteSelectedButton.get_style_context().add_class('action-button');
+        selectionBar.pack_start(selectedLabel, true, true, 0);
+        selectionBar.pack_end(deleteSelectedButton, false, false, 0);
+        selectionBar.pack_end(clearSelectionButton, false, false, 0);
+
+        clearSelectionButton.connect('clicked', () => {
+            selected.clear();
+            rebuildHistoryList();
+        });
+        deleteSelectedButton.connect('clicked', () => {
+            if (selected.size === 0) {
+                return;
+            }
+            historyCli(['remove-many', ...selected]);
+            selected.clear();
+            rebuildHistoryList();
+        });
 
         const rebuildHistoryList = () => {
             while (historyListBox.get_children().length > 0)
                 historyListBox.remove(historyListBox.get_children()[0]);
 
-            const rows = historyList(historyQuery, historyPinnedOnly);
+            // Drop ticks for entries that no longer exist (deleted elsewhere).
+            const visible = historyList(historyQuery, historyPinnedOnly);
+            const visibleHashes = new Set(visible.map((e) => e.hash));
+            for (const hash of [...selected]) {
+                if (!visibleHashes.has(hash))
+                    selected.delete(hash);
+            }
+
+            selectedLabel.set_text('已选 ' + selected.size + ' 条');
+            // show_all() on the card later would re-show a hidden bar, so the
+            // bar is kept in the layout and only its visibility is toggled after
+            // the card is shown.
+            selectionBar.set_no_show_all(selected.size === 0);
+            if (selected.size === 0) {
+                selectionBar.hide();
+            } else {
+                selectionBar.set_no_show_all(false);
+                selectionBar.show_all();
+            }
+
+            const rows = visible;
             if (rows.length === 0) {
                 const empty = label(historyState.enabled
                     ? (historyPinnedOnly ? '还没有固定的文字。' : '还没有历史记录。复制一段文字试试。')
@@ -1867,13 +1925,30 @@ function buildWindow(application, config, scheduleSave) {
                 for (const entry of rows) {
                     const row = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 12 });
                     row.get_style_context().add_class('history-row-wrap');
+                    if (selected.has(entry.hash))
+                        row.get_style_context().add_class('history-row-selected');
 
-                    // Windows puts a checkbox at the left of each row for bulk
-                    // selection; the per-row actions on the right do the work here.
                     const check = new Gtk.CheckButton();
                     check.set_valign(Gtk.Align.CENTER);
-                    check.set_sensitive(false);
-                    check.set_tooltip_text('批量选择暂未实现');
+                    check.set_active(selected.has(entry.hash));
+                    check.connect('toggled', () => {
+                        if (check.get_active())
+                            selected.add(entry.hash);
+                        else
+                            selected.delete(entry.hash);
+                        selectedLabel.set_text('已选 ' + selected.size + ' 条');
+                        if (selected.size > 0) {
+                            selectionBar.set_no_show_all(false);
+                            selectionBar.show_all();
+                        } else {
+                            selectionBar.set_no_show_all(true);
+                            selectionBar.hide();
+                        }
+                        if (check.get_active())
+                            row.get_style_context().add_class('history-row-selected');
+                        else
+                            row.get_style_context().remove_class('history-row-selected');
+                    });
 
                     const preview = entry.text.replace(/\s+/g, ' ');
                     const title = preview.length > 52 ? preview.slice(0, 52) + '…' : preview;
@@ -2007,14 +2082,14 @@ function buildWindow(application, config, scheduleSave) {
 
         clipboardBody.pack_start(formCard([
             historyToggleRow,
-            makeComboRow('数量上限', '固定内容也计入上限，但清理时不会被删掉。', limitCombo),
+            makeComboRow('数量上限', '固定内容也计入上限，但清理时不会被删掉。从手机、平板同步来的文字另有上限，不会挤掉本机复制的内容。', limitCombo),
             makeComboRow('保留时间', '固定内容不过期；到期的历史会自动清理。', keepCombo),
         ]), false, false, 0);
 
         // Windows splits this into its own titled card: the toolbar and the rows
         // belong to "保存的文字", not to the settings card above.
         clipboardBody.pack_start(label('保存的文字', 'section-title'), false, false, 0);
-        const historyCard = formCard([historyToolbar, historyListBox]);
+        const historyCard = formCard([historyToolbar, selectionBar, historyListBox]);
         clipboardBody.pack_start(historyCard, false, false, 0);
         rebuildHistoryList();
 
@@ -2046,6 +2121,9 @@ function buildWindow(application, config, scheduleSave) {
         // Widgets created after the window was first shown stay unmapped until
         // told otherwise; without this a rebuild leaves a blank page.
         clipboardBody.show_all();
+        // show_all() maps every child, including the selection bar that only
+        // belongs on screen while something is ticked.
+        rebuildHistoryList();
     };
 
     buildClipboardPage();

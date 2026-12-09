@@ -80,6 +80,10 @@ void ClipboardHistory::load_locked()
         if (s.contains("keep_days") && s["keep_days"].is_number_integer()) {
             settings_.keep_days = std::max(0, s["keep_days"].get<int>());
         }
+        if (s.contains("remote_limit") && s["remote_limit"].is_number_integer()) {
+            settings_.remote_limit = std::clamp(s["remote_limit"].get<int>(), 0,
+                                                static_cast<int>(kMaxEntries));
+        }
     }
 
     if (root.contains("entries") && root["entries"].is_array()) {
@@ -115,7 +119,8 @@ void ClipboardHistory::save_locked()
     nlohmann::json root;
     root["settings"] = {{"enabled", settings_.enabled},
                         {"limit", settings_.limit},
-                        {"keep_days", settings_.keep_days}};
+                        {"keep_days", settings_.keep_days},
+                        {"remote_limit", settings_.remote_limit}};
     nlohmann::json list = nlohmann::json::array();
     for (const auto &entry : entries_) {
         list.push_back({{"text", entry.text},
@@ -160,6 +165,31 @@ void ClipboardHistory::prune_locked()
             entries_.end());
     }
 
+    // Remote entries have their own budget: a busy phone must not push this
+    // machine's own copies out. Drop the oldest unpinned remote entries first.
+    if (settings_.remote_limit >= 0) {
+        const std::size_t remote_cap =
+            static_cast<std::size_t>(std::min(settings_.remote_limit,
+                                              static_cast<int>(kMaxEntries)));
+        std::size_t remote_count = 0;
+        for (const auto &entry : entries_) {
+            if (entry.remote()) {
+                ++remote_count;
+            }
+        }
+        while (remote_count > remote_cap) {
+            auto victim = std::find_if(entries_.rbegin(), entries_.rend(),
+                                       [](const ClipboardEntry &entry) {
+                                           return entry.remote() && !entry.pinned;
+                                       });
+            if (victim == entries_.rend()) {
+                break;  // the rest are pinned or local
+            }
+            entries_.erase(std::next(victim).base());
+            --remote_count;
+        }
+    }
+
     // Count limit: drop the oldest unpinned entries, never a pinned one.
     const std::size_t limit =
         static_cast<std::size_t>(std::max(1, std::min(settings_.limit,
@@ -190,6 +220,8 @@ void ClipboardHistory::set_settings(const ClipboardHistorySettings &settings)
     settings_.enabled = settings.enabled;
     settings_.limit = std::clamp(settings.limit, 1, static_cast<int>(kMaxEntries));
     settings_.keep_days = std::max(0, settings.keep_days);
+    settings_.remote_limit = std::clamp(settings.remote_limit, 0,
+                                        static_cast<int>(kMaxEntries));
     prune_locked();
     save_locked();
 }
@@ -292,6 +324,28 @@ bool ClipboardHistory::remove(const std::string &hash)
     entries_.erase(found);
     save_locked();
     return true;
+}
+
+int ClipboardHistory::remove_many(const std::vector<std::string> &hashes)
+{
+    if (hashes.empty()) {
+        return 0;
+    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    load_locked();
+    const std::size_t before = entries_.size();
+    entries_.erase(
+        std::remove_if(entries_.begin(), entries_.end(),
+                       [&hashes](const ClipboardEntry &entry) {
+                           return std::find(hashes.begin(), hashes.end(),
+                                            entry.hash) != hashes.end();
+                       }),
+        entries_.end());
+    const int removed = static_cast<int>(before - entries_.size());
+    if (removed > 0) {
+        save_locked();
+    }
+    return removed;
 }
 
 int ClipboardHistory::clear_unpinned()
