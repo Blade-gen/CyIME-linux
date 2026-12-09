@@ -19,6 +19,23 @@ void release_pixbuf(guchar *pixels, gpointer)
 GtkShell::GtkShell()
 {
     window_.set_decorated(false);
+
+    // The renderer paints rounded corners and leaves the outside transparent.
+    // Without an RGBA visual the popup still has an opaque theme background, so
+    // those corners show up white.
+    window_.set_app_paintable(true);
+    // gtkmm3 does not expose set_visual() on Gtk::Window, so go through the C
+    // API. Without an RGBA visual the compositor has nothing to composite the
+    // transparent corners against.
+    GdkScreen *gscreen = gtk_widget_get_screen(GTK_WIDGET(window_.gobj()));
+    if (gscreen != nullptr) {
+        GdkVisual *rgba = gdk_screen_get_rgba_visual(gscreen);
+        if (rgba != nullptr) {
+            gtk_widget_set_visual(GTK_WIDGET(window_.gobj()), rgba);
+        }
+    }
+    window_.override_background_color(Gdk::RGBA("rgba(0,0,0,0)"));
+    event_box_.override_background_color(Gdk::RGBA("rgba(0,0,0,0)"));
     window_.set_skip_pager_hint(true);
     window_.set_skip_taskbar_hint(true);
     window_.set_accept_focus(false);
