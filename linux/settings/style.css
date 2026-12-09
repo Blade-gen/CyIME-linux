@@ -454,6 +454,74 @@ entry:focus {
   box-shadow: none;
 }
 
+/* ---------- clipboard history ---------- */
+
+/* The toolbar is the first row of the 保存的文字 card. Windows leaves 14px above
+ * the field and 20px at the sides (measured from the real window: card top 455,
+ * field top 469, field left 20px inside the card). */
+.history-toolbar {
+  padding: 14px 20px;
+  min-height: 38px;
+}
+
+/* Windows draws this field 38px tall with an Inset fill and no visible border.
+ * GtkEntry defaults are taller, so both the height and the theme's border have
+ * to be overridden here. */
+.history-search,
+.history-search:focus {
+  background-color: #d4d4d8;
+  background-image: none;
+  border: none;
+  border-image: none;
+  border-radius: 6px;
+  box-shadow: none;
+  min-height: 38px;
+  padding: 0 12px;
+  font-size: 13px;
+  color: #202020;
+}
+
+.history-search image {
+  color: #6b6b6b;
+}
+
+/* One saved entry: checkbox, text, then the four icon actions. Windows rows are
+ * about 68px tall (two text lines plus 10px above and below). */
+.history-row-wrap {
+  padding: 10px 20px;
+  min-height: 48px;
+  border-top: 1px solid #ededed;
+}
+
+.history-row-wrap:last-child {
+  border-bottom-left-radius: 12px;
+  border-bottom-right-radius: 12px;
+}
+
+/* Per-row icon buttons: 28px square, no chrome, light hover like Windows. */
+.icon-button {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  border-radius: 6px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+}
+
+.icon-button:hover {
+  background-color: #ededed;
+  background-image: none;
+  box-shadow: none;
+}
+
+.icon-button:active {
+  background-color: #e0e0e0;
+  background-image: none;
+  box-shadow: none;
+}
+
 .spin {
   background-color: #ececec;
   border: none;

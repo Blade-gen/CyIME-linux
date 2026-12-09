@@ -305,6 +305,47 @@ function imageFromFile(path, size) {
 const iconRegistry = [];
 const switchRegistry = [];
 
+// Small editor for a saved clipboard entry: Windows lets the user fix a typo
+// before reusing the text, and the edit is saved as a new entry rather than
+// rewriting history in place.
+function showEditDialog(text, onSave) {
+    const dialog = new Gtk.Dialog({
+        title: '编辑保存的文字',
+        transient_for: mainWindow,
+        modal: true,
+        default_width: 520,
+        default_height: 320,
+    });
+    dialog.add_button('取消', Gtk.ResponseType.CANCEL);
+    dialog.add_button('保存为新的一条', Gtk.ResponseType.OK);
+
+    const area = dialog.get_content_area();
+    area.set_spacing(8);
+    area.set_margin_start(18);
+    area.set_margin_end(18);
+    area.set_margin_top(14);
+    area.set_margin_bottom(8);
+
+    const view = new Gtk.TextView({ wrap_mode: Gtk.WrapMode.WORD_CHAR });
+    view.get_buffer().set_text(text, -1);
+    const scroller = new Gtk.ScrolledWindow();
+    scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC);
+    scroller.add(view);
+    area.pack_start(scroller, true, true, 0);
+
+    dialog.show_all();
+    dialog.connect('response', (_dialog, response) => {
+        if (response === Gtk.ResponseType.OK) {
+            const buffer = view.get_buffer();
+            const edited = buffer.get_text(buffer.get_start_iter(),
+                                           buffer.get_end_iter(), true);
+            if (edited.trim())
+                onSave(edited);
+        }
+        dialog.destroy();
+    });
+}
+
 function iconPath(name, dark = false) {
     return GLib.build_filenamev([ICON_DIR, ...(dark ? ['dark'] : []), `${name}.svg`]);
 }
@@ -1803,8 +1844,10 @@ function buildWindow(application, config, scheduleSave) {
                         String(historyState.limit), String(historyState.keep_days)]);
         });
 
+        // "保存的文字" is its own card with its own title, matching Windows: the
+        // search field, the filters and the rows all live inside it, not inside
+        // the 历史记录 card above.
         const historyListBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
-        historyListBox.get_style_context().add_class('card-list');
 
         const rebuildHistoryList = () => {
             while (historyListBox.get_children().length > 0)
@@ -1817,26 +1860,39 @@ function buildWindow(application, config, scheduleSave) {
                     : '历史记录未开启。打开上面的开关后，新复制的文字会出现在这里。',
                     'form-desc');
                 const holder = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
-                holder.get_style_context().add_class('form-row');
+                holder.get_style_context().add_class('history-row-wrap');
                 holder.pack_start(empty, false, false, 0);
                 historyListBox.pack_start(holder, false, false, 0);
             } else {
                 for (const entry of rows) {
-                    const row = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 10 });
-                    row.get_style_context().add_class('form-row');
+                    const row = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 12 });
+                    row.get_style_context().add_class('history-row-wrap');
+
+                    // Windows puts a checkbox at the left of each row for bulk
+                    // selection; the per-row actions on the right do the work here.
+                    const check = new Gtk.CheckButton();
+                    check.set_valign(Gtk.Align.CENTER);
+                    check.set_sensitive(false);
+                    check.set_tooltip_text('批量选择暂未实现');
 
                     const preview = entry.text.replace(/\s+/g, ' ');
-                    const title = preview.length > 60 ? preview.slice(0, 60) + '…' : preview;
+                    const title = preview.length > 52 ? preview.slice(0, 52) + '…' : preview;
                     const textBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
-                    textBox.pack_start(label(title), false, false, 0);
-                    const meta = [relativeTime(entry.stamp)];
-                    if (entry.pinned)
-                        meta.push('已固定');
+                    const titleLabel = label(title);
+                    titleLabel.set_ellipsize(3);  // Pango.EllipsizeMode.END
+                    titleLabel.set_max_width_chars(52);
+                    textBox.pack_start(titleLabel, false, false, 0);
+                    // Windows prints the timestamp as MM-DD HH:MM, not "3 分钟前".
+                    const when = new Date(entry.stamp || Date.now());
+                    const pad = (n) => String(n).padStart(2, '0');
+                    const stampText = pad(when.getMonth() + 1) + '-' + pad(when.getDate()) +
+                        ' ' + pad(when.getHours()) + ':' + pad(when.getMinutes());
+                    const meta = [stampText];
                     if (entry.source && entry.source !== 'local')
                         meta.push('来自 ' + entry.source);
-                    textBox.pack_start(label(meta.join(' · '), 'form-desc'), false, false, 0);
+                    textBox.pack_start(label(meta.join('  '), 'form-desc'), false, false, 0);
 
-                    // An EventBox captures the click across the whole row; a
+                    // An EventBox captures the click across the whole text area; a
                     // GtkButton wrapping a Box leaves the label area inert.
                     const clickArea = new Gtk.EventBox();
                     clickArea.get_style_context().add_class('history-row');
@@ -1853,18 +1909,49 @@ function buildWindow(application, config, scheduleSave) {
                         return false;
                     });
 
-                    const pinButton = new Gtk.Button({
-                        label: entry.pinned ? '取消固定' : '固定',
-                        valign: Gtk.Align.CENTER,
+                    // Four icon actions, the same set Windows shows per row.
+                    const makeIconButton = (icon, tooltip, handler) => {
+                        const image = imageFromFile(
+                            GLib.build_filenamev([ICON_DIR, icon + '.svg']), 16);
+                        const button = new Gtk.Button({ valign: Gtk.Align.CENTER });
+                        button.get_style_context().add_class('icon-button');
+                        button.set_tooltip_text(tooltip);
+                        button.set_image(image);
+                        button.connect('clicked', handler);
+                        return button;
+                    };
+
+                    const copyButton = makeIconButton('copy', '复制到剪贴板', () => {
+                        const clipboard = Gtk.Clipboard.get(
+                            Gdk.Atom.intern('CLIPBOARD', false));
+                        clipboard.set_text(entry.text, -1);
+                        clipboard.store();
                     });
-                    pinButton.get_style_context().add_class('action-button');
-                    pinButton.connect('clicked', () => {
-                        historyCli(['pin', entry.hash, entry.pinned ? '0' : '1']);
+                    const pinButton = makeIconButton('pin',
+                        entry.pinned ? '取消固定' : '固定',
+                        () => {
+                            historyCli(['pin', entry.hash, entry.pinned ? '0' : '1']);
+                            rebuildHistoryList();
+                        });
+                    const editButton = makeIconButton('edit', '编辑后另存为一条', () => {
+                        showEditDialog(entry.text, (edited) => {
+                            historyCli(['record', edited]);
+                            rebuildHistoryList();
+                        });
+                    });
+                    const deleteButton = makeIconButton('delete', '删除这一条', () => {
+                        historyCli(['remove', entry.hash]);
                         rebuildHistoryList();
                     });
 
+                    const actions = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 2 });
+                    actions.set_valign(Gtk.Align.CENTER);
+                    for (const b of [copyButton, pinButton, editButton, deleteButton])
+                        actions.pack_start(b, false, false, 0);
+
+                    row.pack_start(check, false, false, 0);
                     row.pack_start(clickArea, true, true, 0);
-                    row.pack_end(pinButton, false, false, 0);
+                    row.pack_end(actions, false, false, 0);
                     historyListBox.pack_start(row, false, false, 0);
                 }
             }
@@ -1879,13 +1966,27 @@ function buildWindow(application, config, scheduleSave) {
         filterPinned.connect('clicked', () => { historyPinnedOnly = true; rebuildHistoryList(); });
 
         // Search sits in the toolbar and filters as you type; the list is small
-        // enough that a full rebuild per keystroke is fine.
+        // enough that a full rebuild per keystroke is fine. Windows keeps this
+        // field 38px tall, so the theme's default height is overridden.
         const historySearch = new Gtk.Entry();
         historySearch.set_placeholder_text('搜索保存的文字');
-        historySearch.get_style_context().add_class('form-control');
-        historySearch.set_size_request(220, -1);
+        historySearch.get_style_context().add_class('history-search');
+        historySearch.set_size_request(358, 38);
         historySearch.connect('changed', () => {
             historyQuery = historySearch.get_text();
+            rebuildHistoryList();
+        });
+
+        const addButton = new Gtk.Button({ label: '添加当前剪贴板', valign: Gtk.Align.CENTER });
+        addButton.get_style_context().add_class('action-button');
+        addButton.connect('clicked', () => {
+            const clipboard = Gtk.Clipboard.get(Gdk.Atom.intern('CLIPBOARD', false));
+            const text = clipboard.wait_for_text();
+            if (!text) {
+                return;
+            }
+            // Recording needs history on; the engine drops the call otherwise.
+            historyCli(['record', text]);
             rebuildHistoryList();
         });
 
@@ -1897,19 +1998,24 @@ function buildWindow(application, config, scheduleSave) {
         });
 
         const historyToolbar = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 8 });
-        historyToolbar.get_style_context().add_class('form-row');
-        historyToolbar.pack_start(historySearch, true, true, 0);
-        historyToolbar.pack_start(filterAll, false, false, 0);
-        historyToolbar.pack_start(filterPinned, false, false, 0);
+        historyToolbar.get_style_context().add_class('history-toolbar');
+        historyToolbar.pack_start(historySearch, false, false, 0);
         historyToolbar.pack_end(clearButton, false, false, 0);
+        historyToolbar.pack_end(addButton, false, false, 0);
+        historyToolbar.pack_end(filterPinned, false, false, 0);
+        historyToolbar.pack_end(filterAll, false, false, 0);
 
         clipboardBody.pack_start(formCard([
             historyToggleRow,
             makeComboRow('数量上限', '固定内容也计入上限，但清理时不会被删掉。', limitCombo),
             makeComboRow('保留时间', '固定内容不过期；到期的历史会自动清理。', keepCombo),
-            historyToolbar,
         ]), false, false, 0);
-        clipboardBody.pack_start(historyListBox, false, false, 0);
+
+        // Windows splits this into its own titled card: the toolbar and the rows
+        // belong to "保存的文字", not to the settings card above.
+        clipboardBody.pack_start(label('保存的文字', 'section-title'), false, false, 0);
+        const historyCard = formCard([historyToolbar, historyListBox]);
+        clipboardBody.pack_start(historyCard, false, false, 0);
         rebuildHistoryList();
 
         clipboardBody.pack_start(label('WebDAV', 'section-title'), false, false, 0);
