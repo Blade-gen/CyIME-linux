@@ -1463,8 +1463,9 @@ function buildWindow(application, config, scheduleSave) {
 
     const loadWebDav = () => {
         const empty = {
-            enabled: false, url: '', user: '', password: '',
-            folder: 'CyIME', pull_seconds: 5,
+            mode: 'relay', enabled: false, url: '', user: '', password: '',
+            folder: 'CyIME', group_id: '', relay_key: '', device_id: '',
+            pull_seconds: 5,
         };
         try {
             const [ok, bytes] = GLib.file_get_contents(webdavPath());
@@ -1486,6 +1487,60 @@ function buildWindow(application, config, scheduleSave) {
         GLib.chmod(path, 0o600);
     };
 
+    // Clipboard history lives in the engine: it owns the poll loop that notices
+    // new selections, so the panel drives it through the CLI instead of keeping a
+    // second copy of the data.
+    const historyCli = (args) => {
+        const engine = GLib.getenv('CYIME_ENGINE') || 'cyime-linux-engine';
+        try {
+            const [ok, stdout] = GLib.spawn_sync(
+                null, [engine, '--clipboard-history', ...args], null,
+                GLib.SpawnFlags.SEARCH_PATH, null);
+            if (!ok || !stdout)
+                return null;
+            return new TextDecoder().decode(stdout).trim();
+        } catch (error) {
+            logError(error);
+            return null;
+        }
+    };
+
+    const historySettings = () => {
+        const raw = historyCli(['settings']);
+        try {
+            const parsed = raw ? JSON.parse(raw) : null;
+            if (parsed)
+                return parsed;
+        } catch (error) {
+            logError(error);
+        }
+        return { enabled: false, limit: 300, keep_days: 30 };
+    };
+
+    const historyList = (query = '', pinnedOnly = false) => {
+        const raw = historyCli(['list', query, pinnedOnly ? '1' : '0']);
+        try {
+            const parsed = raw ? JSON.parse(raw) : null;
+            return Array.isArray(parsed) ? parsed : [];
+        } catch (error) {
+            logError(error);
+            return [];
+        }
+    };
+
+    const relativeTime = (stamp) => {
+        if (!stamp)
+            return '';
+        const seconds = Math.max(0, Math.round((Date.now() - stamp) / 1000));
+        if (seconds < 60)
+            return '刚刚';
+        if (seconds < 3600)
+            return Math.floor(seconds / 60) + ' 分钟前';
+        if (seconds < 86400)
+            return Math.floor(seconds / 3600) + ' 小时前';
+        return Math.floor(seconds / 86400) + ' 天前';
+    };
+
     // One row: a caption on the left, an entry on the right. Entries are wide
     // enough for a Jianguoyun URL without the row growing a second line.
     const makeFieldRow = (caption, description, entry) => {
@@ -1503,6 +1558,25 @@ function buildWindow(application, config, scheduleSave) {
         row.get_style_context().add_class('form-row');
         row.pack_start(text, true, true, 0);
         row.pack_end(entry, false, false, 0);
+        return row;
+    };
+
+    // Same shape as makeFieldRow but for a ComboBoxText, which sizes itself.
+    const makeComboRow = (caption, description, combo) => {
+        const text = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
+        text.pack_start(label(caption), false, false, 0);
+        if (description) {
+            const hintLabel = label(description, 'form-desc');
+            hintLabel.set_line_wrap(true);
+            hintLabel.set_max_width_chars(38);
+            text.pack_start(hintLabel, false, false, 0);
+        }
+        combo.set_valign(Gtk.Align.CENTER);
+        combo.set_size_request(120, -1);
+        const row = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 12 });
+        row.get_style_context().add_class('form-row');
+        row.pack_start(text, true, true, 0);
+        row.pack_end(combo, false, false, 0);
         return row;
     };
 
@@ -1535,12 +1609,26 @@ function buildWindow(application, config, scheduleSave) {
         statusLabel.set_line_wrap(true);
         statusLabel.set_max_width_chars(60);
 
+        // Relay mode: the sync code from another device is the key. Pasting one
+        // fills group/key/url, which is what the phone's "扫码连接" does.
+        // The import button is packed by makeFieldRow as its right-hand widget, so
+        // this entry is not wrapped in a second container.
+        const codeEntry = new Gtk.Entry();
+        codeEntry.set_placeholder_text('cyime://relay?v=1&g=…&k=…&u=…');
+        codeEntry.set_text(settings.group_id ? '已配置（重新粘贴可换组）' : '');
+        codeEntry.set_sensitive(!settings.group_id);
+        const relayReady = Boolean(settings.group_id && settings.relay_key);
+
         const collect = () => ({
+            mode: 'relay',
             enabled: enableSwitch.active,
             url: urlEntry.get_text().trim(),
             user: userEntry.get_text().trim(),
             password: passwordEntry.get_text(),
             folder: folderEntry.get_text().trim() || 'CyIME',
+            group_id: settings.group_id || '',
+            relay_key: settings.relay_key || '',
+            device_id: settings.device_id || '',
             pull_seconds: 5,
         });
 
@@ -1574,8 +1662,7 @@ function buildWindow(application, config, scheduleSave) {
         };
 
         const testButton = new Gtk.Button({ label: '测试连接', valign: Gtk.Align.CENTER });
-        testButton.get_style_context().add_class('combo');
-        testButton.set_size_request(112, 30);
+        testButton.get_style_context().add_class('action-button');
         testButton.connect('clicked', () => {
             // Persist first: the engine reads the account from this file, and a
             // test that used stale settings would be misleading.
@@ -1604,9 +1691,61 @@ function buildWindow(application, config, scheduleSave) {
             entry.connect('changed', () => statusLabel.set_text(''));
 
         const saveButton = new Gtk.Button({ label: '保存', valign: Gtk.Align.CENTER });
-        saveButton.get_style_context().add_class('combo');
-        saveButton.set_size_request(112, 30);
+        saveButton.get_style_context().add_class('action-button');
         saveButton.connect('clicked', persist);
+
+        // Importing a code goes through the engine so the URI parsing lives in
+        // one place (relay.cpp), not duplicated in JS.
+        const importButton = new Gtk.Button({ label: '导入', valign: Gtk.Align.CENTER });
+        importButton.get_style_context().add_class('action-button');
+        importButton.connect('clicked', () => {
+            const code = codeEntry.get_text().trim();
+            if (!code.startsWith('cyime://relay?')) {
+                statusLabel.set_text('请粘贴以 cyime://relay? 开头的同步码');
+                return;
+            }
+            const engine = GLib.getenv('CYIME_ENGINE') || 'cyime-linux-engine';
+            try {
+                const [ok, stdout, stderr] = GLib.spawn_sync(
+                    null, [engine, '--relay-import', code], null,
+                    GLib.SpawnFlags.SEARCH_PATH, null);
+                if (ok) {
+                    statusLabel.set_text('同步码已导入，请填写账号密码后保存');
+                    GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                        buildClipboardPage();
+                        return GLib.SOURCE_REMOVE;
+                    });
+                } else {
+                    statusLabel.set_text(stderr && stderr.length
+                        ? new TextDecoder().decode(stderr).trim()
+                        : '同步码解析失败');
+                }
+            } catch (error) {
+                statusLabel.set_text(String(error));
+            }
+        });
+
+        // One row: the entry plus its import button on the right.
+        const codeRow = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 8 });
+        codeRow.pack_start(codeEntry, true, true, 0);
+        codeRow.pack_end(importButton, false, false, 0);
+
+        const makeCodeRow = () => {
+            const text = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
+            text.pack_start(label('同步码'), false, false, 0);
+            const hintLabel = label(relayReady
+                ? '已从同步码导入组密钥，与手机同组'
+                : '在手机「剪贴板同步」里点「显示同步码」，粘贴到这里', 'form-desc');
+            hintLabel.set_line_wrap(true);
+            hintLabel.set_max_width_chars(38);
+            text.pack_start(hintLabel, false, false, 0);
+            codeRow.set_valign(Gtk.Align.CENTER);
+            const row = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 12 });
+            row.get_style_context().add_class('form-row');
+            row.pack_start(text, true, true, 0);
+            row.pack_end(codeRow, false, false, 0);
+            return row;
+        };
 
         const actionRow = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 8 });
         actionRow.get_style_context().add_class('form-row');
@@ -1614,23 +1753,189 @@ function buildWindow(application, config, scheduleSave) {
         actionRow.pack_end(saveButton, false, false, 0);
         actionRow.pack_end(testButton, false, false, 0);
 
+        clipboardBody.pack_start(label('历史记录', 'section-title'), false, false, 0);
+
+        const historyState = historySettings();
+        let historyQuery = '';
+        let historyPinnedOnly = false;
+
+        const historySwitch = new WindowsSwitch(historyState.enabled, () => {
+            historyCli(['set-settings', historySwitch.active ? '1' : '0',
+                        String(historyState.limit), String(historyState.keep_days)]);
+            buildClipboardPage();
+        });
+        const historyToggleRow = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 12 });
+        historyToggleRow.get_style_context().add_class('form-row');
+        const historyToggleText = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
+        historyToggleText.pack_start(label('保存剪贴板历史'), false, false, 0);
+        const historyToggleHint = label('开启后记录新复制的文字；仅在本机加密保存，可随时清空。', 'form-desc');
+        historyToggleHint.set_line_wrap(true);
+        historyToggleHint.set_max_width_chars(46);
+        historyToggleText.pack_start(historyToggleHint, false, false, 0);
+        historyToggleRow.pack_start(historyToggleText, true, true, 0);
+        historyToggleRow.pack_end(historySwitch.widget, false, false, 0);
+
+        // Limits are pickers rather than free text so the values stay in range.
+        const limitCombo = new Gtk.ComboBoxText();
+        limitCombo.get_style_context().add_class('combo');
+        for (const value of [50, 100, 200, 300, 500, 1000]) {
+            limitCombo.append_text(String(value));
+            if (value === historyState.limit)
+                limitCombo.set_active_id(String(value));
+        }
+        limitCombo.set_active(limitCombo.active < 0 ? 3 : limitCombo.active);
+        limitCombo.connect('changed', () => {
+            historyState.limit = parseInt(limitCombo.get_active_text(), 10) || 300;
+            historyCli(['set-settings', historyState.enabled ? '1' : '0',
+                        String(historyState.limit), String(historyState.keep_days)]);
+        });
+
+        const keepCombo = new Gtk.ComboBoxText();
+        keepCombo.get_style_context().add_class('combo');
+        const keepChoices = [[7, '7 天'], [30, '30 天'], [90, '90 天'], [0, '永久']];
+        for (const [value, text] of keepChoices)
+            keepCombo.append_text(text);
+        const keepIndex = Math.max(0, keepChoices.findIndex(([value]) => value === historyState.keep_days));
+        keepCombo.set_active(keepIndex);
+        keepCombo.connect('changed', () => {
+            historyState.keep_days = keepChoices[keepCombo.active] ? keepChoices[keepCombo.active][0] : 30;
+            historyCli(['set-settings', historyState.enabled ? '1' : '0',
+                        String(historyState.limit), String(historyState.keep_days)]);
+        });
+
+        const historyListBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+        historyListBox.get_style_context().add_class('card-list');
+
+        const rebuildHistoryList = () => {
+            while (historyListBox.get_children().length > 0)
+                historyListBox.remove(historyListBox.get_children()[0]);
+
+            const rows = historyList(historyQuery, historyPinnedOnly);
+            if (rows.length === 0) {
+                const empty = label(historyState.enabled
+                    ? (historyPinnedOnly ? '还没有固定的文字。' : '还没有历史记录。复制一段文字试试。')
+                    : '历史记录未开启。打开上面的开关后，新复制的文字会出现在这里。',
+                    'form-desc');
+                const holder = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+                holder.get_style_context().add_class('form-row');
+                holder.pack_start(empty, false, false, 0);
+                historyListBox.pack_start(holder, false, false, 0);
+            } else {
+                for (const entry of rows) {
+                    const row = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 10 });
+                    row.get_style_context().add_class('form-row');
+
+                    const preview = entry.text.replace(/\s+/g, ' ');
+                    const title = preview.length > 60 ? preview.slice(0, 60) + '…' : preview;
+                    const textBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
+                    textBox.pack_start(label(title), false, false, 0);
+                    const meta = [relativeTime(entry.stamp)];
+                    if (entry.pinned)
+                        meta.push('已固定');
+                    if (entry.source && entry.source !== 'local')
+                        meta.push('来自 ' + entry.source);
+                    textBox.pack_start(label(meta.join(' · '), 'form-desc'), false, false, 0);
+
+                    // An EventBox captures the click across the whole row; a
+                    // GtkButton wrapping a Box leaves the label area inert.
+                    const clickArea = new Gtk.EventBox();
+                    clickArea.get_style_context().add_class('history-row');
+                    clickArea.add(textBox);
+                    clickArea.connect('button-press-event', () => {
+                        // GJS exposes Gdk.SELECTION_CLIPBOARD as undefined; the
+                        // atom has to be interned by name.
+                        const clipboard = Gtk.Clipboard.get(
+                            Gdk.Atom.intern('CLIPBOARD', false));
+                        clipboard.set_text(entry.text, -1);
+                        // store() hands ownership to the clipboard manager so the
+                        // text survives this window closing.
+                        clipboard.store();
+                        return false;
+                    });
+
+                    const pinButton = new Gtk.Button({
+                        label: entry.pinned ? '取消固定' : '固定',
+                        valign: Gtk.Align.CENTER,
+                    });
+                    pinButton.get_style_context().add_class('action-button');
+                    pinButton.connect('clicked', () => {
+                        historyCli(['pin', entry.hash, entry.pinned ? '0' : '1']);
+                        rebuildHistoryList();
+                    });
+
+                    row.pack_start(clickArea, true, true, 0);
+                    row.pack_end(pinButton, false, false, 0);
+                    historyListBox.pack_start(row, false, false, 0);
+                }
+            }
+            historyListBox.show_all();
+        };
+
+        const filterAll = new Gtk.Button({ label: '全部', valign: Gtk.Align.CENTER });
+        filterAll.get_style_context().add_class('action-button');
+        filterAll.connect('clicked', () => { historyPinnedOnly = false; rebuildHistoryList(); });
+        const filterPinned = new Gtk.Button({ label: '已固定', valign: Gtk.Align.CENTER });
+        filterPinned.get_style_context().add_class('action-button');
+        filterPinned.connect('clicked', () => { historyPinnedOnly = true; rebuildHistoryList(); });
+
+        // Search sits in the toolbar and filters as you type; the list is small
+        // enough that a full rebuild per keystroke is fine.
+        const historySearch = new Gtk.Entry();
+        historySearch.set_placeholder_text('搜索保存的文字');
+        historySearch.get_style_context().add_class('form-control');
+        historySearch.set_size_request(220, -1);
+        historySearch.connect('changed', () => {
+            historyQuery = historySearch.get_text();
+            rebuildHistoryList();
+        });
+
+        const clearButton = new Gtk.Button({ label: '清空未固定', valign: Gtk.Align.CENTER });
+        clearButton.get_style_context().add_class('action-button');
+        clearButton.connect('clicked', () => {
+            historyCli(['clear']);
+            rebuildHistoryList();
+        });
+
+        const historyToolbar = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 8 });
+        historyToolbar.get_style_context().add_class('form-row');
+        historyToolbar.pack_start(historySearch, true, true, 0);
+        historyToolbar.pack_start(filterAll, false, false, 0);
+        historyToolbar.pack_start(filterPinned, false, false, 0);
+        historyToolbar.pack_end(clearButton, false, false, 0);
+
+        clipboardBody.pack_start(formCard([
+            historyToggleRow,
+            makeComboRow('数量上限', '固定内容也计入上限，但清理时不会被删掉。', limitCombo),
+            makeComboRow('保留时间', '固定内容不过期；到期的历史会自动清理。', keepCombo),
+            historyToolbar,
+        ]), false, false, 0);
+        clipboardBody.pack_start(historyListBox, false, false, 0);
+        rebuildHistoryList();
+
         clipboardBody.pack_start(label('WebDAV', 'section-title'), false, false, 0);
         clipboardBody.pack_start(formCard([
             enableRow,
+            makeCodeRow(),
             makeFieldRow('服务器地址', '坚果云：https://dav.jianguoyun.com/dav/', urlEntry),
             makeFieldRow('账号', '坚果云填登录邮箱', userEntry),
             makeFieldRow('密码', '坚果云在「安全选项 → 第三方应用管理」生成', passwordEntry),
-            makeFieldRow('文件夹', '服务器上存放剪贴板的目录', folderEntry),
+            makeFieldRow('文件夹', '仅明文模式使用；同步码模式固定为 CyIME-Sync', folderEntry),
             actionRow,
         ]), false, false, 0);
 
+        // form-note carries the 12px gap the cards use between each other; a
+        // placeholder-note straight after a card otherwise touches its rounded
+        // bottom edge. label() takes one class, so the gap lives on a wrapper.
         const note = label(
-            '远端文件是 {文件夹}/clipboard/current.json，与 Android 版同一格式；' +
-            '手机和这台电脑填同一个账号即可互通。账号只存在本机 ' +
-            '~/.config/cyime-linux/webdav.json（权限 0600），不进 config.json。',
+            '同步码模式与手机、Windows 端一致：每台设备只写自己那一个加密文件 ' +
+            'CyIME-Sync/<组>/clip/<设备>.cyr，网盘上只有密文，换台机器不粘贴同步码读不到。' +
+            '账号和组密钥只存在本机 ~/.config/cyime-linux/webdav.json（权限 0600），不进 config.json。',
             'placeholder-note');
         note.set_line_wrap(true);
-        clipboardBody.pack_start(note, false, false, 0);
+        const noteBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+        noteBox.get_style_context().add_class('form-note');
+        noteBox.pack_start(note, false, false, 0);
+        clipboardBody.pack_start(noteBox, false, false, 0);
 
         // Widgets created after the window was first shown stay unmapped until
         // told otherwise; without this a rebuild leaves a blank page.

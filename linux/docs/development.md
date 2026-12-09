@@ -346,23 +346,28 @@ linux/scripts/install-user.sh --uninstall
 
 复制的文字同步到 WebDAV，手机（Android 版）和这台电脑共用同一份。默认关闭。
 
-### 远端格式
+### 两种协议
 
-远端只有一个文件，路径和字段都跟 Android 版一致，两端可以填同一个账号：
+设置面板的「同步码」决定了用哪一套。**与手机、Windows 端互通要用同步码模式**：
+
+| 模式 | 远端路径 | 加密 | 互通 |
+|---|---|---|---|
+| 同步码（relay v1） | `{地址}/CyIME-Sync/<组>/clip/<设备>.cyr` | AES-256-GCM，网盘上只有密文 | 手机、Windows、Linux |
+| 明文 | `{地址}/{文件夹}/clipboard/current.json` | 无 | 仅本实现 |
+
+同步码长这样，在手机「剪贴板同步」里点「显示同步码」得到：
 
 ```text
-{服务器}/{文件夹}/clipboard/current.json
+cyime://relay?v=1&g=<组UUID>&k=<32字节密钥 base64url>&u=<WebDAV 地址>
 ```
 
-```json
-{"type":"text","hash":"<sha256(utf8(text))>","text":"内容",
- "has_data":false,"data_name":null,"size":12,"source":"linux-<主机名>"}
-```
+粘贴进设置面板点「导入」即可，等价于手机的「扫码连接」。relay 模式的关键约束：
 
-- `hash` 是小写 hex SHA-256，**以文本重算**：对端写错或没写 hash 时也能去重；
-- 只同步 `type: "text"`，图片和文件留在本机；
-- 单条上限 256 KiB，超过的不上传；
-- 远端是纯文本（老客户端格式）时整份当内容读；`type` 非 text 的直接忽略。
+- 每台设备**只写自己那一个** `.cyr`，读别人的；设备 id 首次使用时随机生成并固定下来；
+- 文件名和内容都绑定组与设备 id（GCM 的 AAD 是 `"CYR1\n<组>\n<设备>"`），改名或换组都解不开；
+- 条目上限 64 KiB；`stamp` 是毫秒序号，本机复制取当前时间但不低于已见的最大值，
+  收到的条目沿用发送方的序号，靠它判新旧，不会来回推；
+- 明文模式是早期实现，字段格式与 Android 的 `Profile` 一致，但手机端界面不提供这个路径。
 
 ### 账号存放
 
@@ -373,8 +378,9 @@ linux/scripts/install-user.sh --uninstall
 ```
 
 ```json
-{"enabled":true,"url":"https://dav.jianguoyun.com/dav/","user":"登录邮箱",
- "password":"应用密码","folder":"CyIME","pull_seconds":5}
+{"mode":"relay","enabled":true,"url":"https://dav.jianguoyun.com/dav/",
+ "user":"登录邮箱","password":"应用密码","group_id":"…","relay_key":"…",
+ "device_id":"…","folder":"CyIME","pull_seconds":5}
 ```
 
 坚果云的密码要在网页「安全选项 → 第三方应用管理」生成**应用密码**，不是登录密码。
@@ -382,18 +388,37 @@ linux/scripts/install-user.sh --uninstall
 ### 实现要点
 
 传输层是 GIO 的 `GSocketClient`（TLS 由 glib-networking 提供），手写 HTTP/1.1 与 PROPFIND 解析，
-**不依赖 libsoup / curl**；JSON 用已有的 nlohmann/json。新增两个模块：
+**不依赖 libsoup / curl**；JSON 用已有的 nlohmann/json，AES-GCM 用 libcrypto（`libssl-dev` 只在构建时需要）。
 
 | 文件 | 职责 |
 |---|---|
-| `engine/src/webdav.cpp` | MKCOL / PROPFIND / PUT / GET，路径分段编码与 Android 的 `URLEncoder` 对齐 |
-| `engine/src/clipboard_sync.cpp` | 剪贴板轮询、push/pull、ETag 与 hash 去重 |
+| `engine/src/webdav.cpp` | MKCOL / PROPFIND / PUT / GET，路径分段编码 |
+| `engine/src/relay.cpp` | 同步码解析、AES-256-GCM 封装、.cyr 列表解析 |
+| `engine/src/relay_store.cpp` | `CyIME-Sync/<组>/clip/` 的读写 |
+| `engine/src/clipboard_history.cpp` | 本地历史存储 |
+| `engine/src/clipboard_sync.cpp` | 轮询、push/pull、去重 |
 
-线程模型：GTK 不是线程安全的，所以**剪贴板读写只在主循环**（700 ms 轮询一次），
-网络全在工作线程；拉取到的新内容经 `Glib::Dispatcher` 回到主循环再写剪贴板。
+两个容易踩的点，改这块时注意：
 
-去重靠两条：`last_seen_hash_` 记住当前选择区内容，`applied_hash_` 记住刚从远端写进来的内容——
-后者是关键，否则拉下来的一条会立刻被当成新变化推回去，形成来回写。
+- **relay 路径不经过「文件夹」**。手机端从 WebDAV 地址直接拼 `CyIME-Sync`，
+  所以即使备份文件夹填了 `CyIME`，relay 仍在 `{地址}/CyIME-Sync/...`；
+  用 `WebDavClient::put()` 会把 folder 再拼一次，必须走 `request()` 传绝对 URL。
+- **线程模型**：GTK 不是线程安全的，剪贴板读写只在主循环（700 ms 轮询），网络全在工作线程，
+  拉取结果经 `Glib::Dispatcher` 回主循环。去重靠 `applied_hash_`（刚从远端写进来的内容）
+  和 `last_seen_hash_`，两者都必须在同一把锁内更新，否则同一内容会被反复推送。
+
+### 剪贴板历史
+
+与同步独立开关，默认关闭，记录本机复制（以及从对端收到）的文字：
+
+```text
+~/.local/share/cyime-linux/clipboard-history.json   权限 0600
+```
+
+- 数量上限 50–1000（默认 300），保留 7/30/90 天或永久（默认 30 天）；
+- 固定（pin）的条目不计入过期，也不会被「清空未固定」删掉，但仍占数量上限；
+- 重复内容只保留一条，再复制会移到最前而不是新增；
+- 设置面板的列表支持搜索、只看已固定、点行复制回剪贴板。
 
 ### 验证
 
@@ -401,9 +426,21 @@ linux/scripts/install-user.sh --uninstall
 # 连接测试（账号不对会打印坚果云的 401 提示）
 cyime-linux-engine --webdav-test
 
-# 单次推送/拉取，不启动 IBus
+# 导入同步码（等价于手机扫码）
+cyime-linux-engine --relay-import "cyime://relay?v=1&g=…&k=…&u=…"
+
+# 加解密与同步码往返自检，不联网
+cyime-linux-engine --relay-selftest
+
+# 明文模式的单次推送/拉取
 cyime-linux-engine --clipboard-push "测试内容"
 cyime-linux-engine --clipboard-pull
+
+# 历史
+cyime-linux-engine --clipboard-history settings
+cyime-linux-engine --clipboard-history list [搜索词] [只看固定]
+cyime-linux-engine --clipboard-history pin <hash> [0|1]
+cyime-linux-engine --clipboard-history clear
 ```
 
 仓库里带一个最小 WebDAV 服务器，没有网盘账号时也能联调（支持 PROPFIND/GET/PUT/MKCOL/DELETE，可选 Basic 认证）：
@@ -414,13 +451,11 @@ python3 tools/webdav-devserver.py --root /tmp/cyime-dav --port 8081 \
   --user testuser --password testpass
 ```
 
-把 `webdav.json` 的 `url` 指向它，就能验证推送、拉取、自动建目录和 401 路径。
-与手机联调时两边填同一个坚果云账号，`source` 字段会显示内容来自哪台设备。
-
 ## 当前限制
 
 - 候选窗只在 X11 下验证过；Wayland 定位还没做；
 - 设置面板的 16 个导航项和主题页已对齐 Windows；键盘快捷键、词库、语音、互联等页面仍是占位或基础项，方案部署/词库管理还没做；
 - 设置面板的深色/浅色和 11 套配色已接通设置面板与候选窗；候选注释的“内容/位置”目前部分生效，自造词角标和候选排列仅保存配置；
-- 剪贴板只同步纯文本，且只在复制后约 0.7 秒内轮询到才推送；图片、文件和历史列表都没做；
+- 剪贴板只同步纯文本，图片、文件和「从手机、平板同步来的文字另存 100 条」那条上限都没做；
+- 剪贴板历史只在引擎运行时记录，引擎没跑时复制的内容不会进历史；
 - 仅用于开发验证，不是可日用版本。

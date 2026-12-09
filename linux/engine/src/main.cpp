@@ -5,14 +5,17 @@
 // handled by the surrounding IBus panel; the custom GTK3 window arrives in M2.
 
 #include "candidate_window.h"
+#include "clipboard_history.h"
 #include "clipboard_sync.h"
 #include "config.h"
 #include "logging.h"
+#include "relay.h"
 #include "schemes.h"
 #include "rime_engine.h"
 
 #include <ibus.h>
 #include <giomm.h>
+#include <nlohmann/json.hpp>
 
 #include <cstdio>
 
@@ -364,6 +367,162 @@ int main(int argc, char **argv)
             std::fprintf(stderr, "%s\n", failure.what());
             return 2;
         }
+    }
+
+    // Relay diagnostics: import a sync code, or round-trip the crypto without
+    // touching the network.
+    const bool relay_import =
+        argc > 2 && std::strcmp(argv[1], "--relay-import") == 0;
+    if (relay_import) {
+        WebDavSettings settings = load_webdav_settings();
+        try {
+            settings = apply_relay_code(argv[2], settings);
+        } catch (const std::exception &failure) {
+            std::fprintf(stderr, "%s\n", failure.what());
+            return 2;
+        }
+        settings.enabled = true;
+        std::string error;
+        if (!save_webdav_settings(settings, &error)) {
+            std::fprintf(stderr, "%s\n", error.c_str());
+            return 1;
+        }
+        std::printf("mode=%s\ngroup=%s\nurl=%s\ndevice=%s\n",
+                    settings.mode.c_str(), settings.group_id.c_str(),
+                    settings.url.c_str(), settings.device_id.c_str());
+        return 0;
+    }
+
+    // Self-check for the envelope: seal and open a sample entry with a throwaway
+    // key, then confirm a wrong key or another group is rejected.
+    const bool relay_selftest =
+        argc > 1 && std::strcmp(argv[1], "--relay-selftest") == 0;
+    if (relay_selftest) {
+        const std::vector<unsigned char> key(relay::envelope::kKeySize, 0x5A);
+        const std::string group = "a7a1a1de-0054-4249-9176-d46f5c02620e";
+        const std::string device = "11111111-2222-4333-8444-555555555555";
+        const relay::RelayItem item =
+            relay::RelayItem::from_text("你好，relay 测试", 1767000000000LL, "linux-test");
+
+        int failures = 0;
+        try {
+            const std::string file =
+                relay::envelope::seal(key, group, device, item);
+            relay::RelayItem opened;
+            if (!relay::envelope::open(key, group, device, file, &opened)) {
+                std::fprintf(stderr, "FAIL: round trip rejected\n");
+                ++failures;
+            } else if (opened.text != item.text || opened.stamp != item.stamp ||
+                       opened.hash != item.hash) {
+                std::fprintf(stderr, "FAIL: round trip content mismatch\n");
+                ++failures;
+            } else {
+                std::printf("ok round trip (%zu bytes)\n", file.size());
+            }
+
+            const std::vector<unsigned char> wrong(relay::envelope::kKeySize, 0x00);
+            if (relay::envelope::open(wrong, group, device, file, &opened)) {
+                std::fprintf(stderr, "FAIL: wrong key accepted\n");
+                ++failures;
+            } else {
+                std::printf("ok wrong key rejected\n");
+            }
+
+            if (relay::envelope::open(key, "00000000-0000-4000-8000-000000000000",
+                                      device, file, &opened)) {
+                std::fprintf(stderr, "FAIL: other group accepted\n");
+                ++failures;
+            } else {
+                std::printf("ok other group rejected\n");
+            }
+
+            std::string tampered = file;
+            tampered.back() = static_cast<char>(tampered.back() ^ 0x01);
+            if (relay::envelope::open(key, group, device, tampered, &opened)) {
+                std::fprintf(stderr, "FAIL: tampered file accepted\n");
+                ++failures;
+            } else {
+                std::printf("ok tampered file rejected\n");
+            }
+
+            const std::string uri =
+                relay::RelayCode(group, key, "https://dav.jianguoyun.com/dav/").to_uri();
+            const relay::RelayCode parsed = relay::RelayCode::parse(uri);
+            if (parsed.group_id != group || parsed.key != key ||
+                parsed.url != "https://dav.jianguoyun.com/dav/") {
+                std::fprintf(stderr, "FAIL: sync code round trip\n");
+                ++failures;
+            } else {
+                std::printf("ok sync code round trip\n");
+            }
+        } catch (const std::exception &failure) {
+            std::fprintf(stderr, "FAIL: %s\n", failure.what());
+            ++failures;
+        }
+        return failures == 0 ? 0 : 1;
+    }
+
+    // Clipboard history, driven by the settings panel. These never touch GTK or
+    // the network, so the panel can call them while the engine is running.
+    if (argc > 1 && std::strcmp(argv[1], "--clipboard-history") == 0) {
+        ClipboardHistory history;
+        const std::string what = argc > 2 ? argv[2] : "list";
+        if (what == "settings") {
+            const ClipboardHistorySettings s = history.settings();
+            nlohmann::json out = {{"enabled", s.enabled},
+                                  {"limit", s.limit},
+                                  {"keep_days", s.keep_days}};
+            std::printf("%s\n", out.dump().c_str());
+            return 0;
+        }
+        if (what == "set-settings" && argc > 5) {
+            ClipboardHistorySettings s;
+            s.enabled = std::strcmp(argv[3], "1") == 0;
+            s.limit = std::atoi(argv[4]);
+            s.keep_days = std::atoi(argv[5]);
+            history.set_settings(s);
+            std::printf("ok\n");
+            return 0;
+        }
+        if (what == "list") {
+            const std::string query = argc > 3 ? argv[3] : "";
+            const bool pinned_only = argc > 4 && std::strcmp(argv[4], "1") == 0;
+            nlohmann::json list = nlohmann::json::array();
+            for (const auto &entry : history.entries(query, pinned_only)) {
+                list.push_back({{"text", entry.text},
+                                {"hash", entry.hash},
+                                {"source", entry.source},
+                                {"stamp", entry.stamp},
+                                {"pinned", entry.pinned},
+                                {"bytes", entry.bytes()}});
+            }
+            std::printf("%s\n", list.dump().c_str());
+            return 0;
+        }
+        if (what == "record" && argc > 3) {
+            const bool added = history.record(
+                argv[3], "cli", static_cast<std::int64_t>(g_get_real_time() / 1000));
+            std::printf("%s\n", added ? "ok" : "skipped");
+            return 0;
+        }
+        if (what == "pin" && argc > 3) {
+            const bool pinned = argc <= 4 || std::strcmp(argv[4], "1") == 0;
+            std::printf("%s\n", history.set_pinned(argv[3], pinned) ? "ok" : "missing");
+            return 0;
+        }
+        if (what == "remove" && argc > 3) {
+            std::printf("%s\n", history.remove(argv[3]) ? "ok" : "missing");
+            return 0;
+        }
+        if (what == "clear") {
+            std::printf("%d\n", history.clear_unpinned());
+            return 0;
+        }
+        std::fprintf(stderr,
+                     "usage: --clipboard-history "
+                     "settings|set-settings <0|1> <limit> <days>|"
+                     "list [query] [pinned]|pin <hash> [0|1]|remove <hash>|clear\n");
+        return 1;
     }
 
     logging::info("starting (pid %d)", static_cast<int>(::getpid()));

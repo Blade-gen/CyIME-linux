@@ -3,16 +3,21 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <cstdint>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <glibmm/dispatcher.h>
 #include <glibmm/refptr.h>
 #include <gtkmm/clipboard.h>
 
+#include "relay.h"
+#include "relay_store.h"
 #include "webdav.h"
 
 // One clipboard entry, byte-compatible with the Android client's Profile JSON
@@ -47,17 +52,30 @@ bool profile_from_json(const std::string &body, ClipboardProfile *out);
 // Where the WebDAV account lives. Credentials never go into config.json: they
 // sit in their own 0600 file, and the password is never logged.
 struct WebDavSettings {
+    // "relay" is the encrypted per-device protocol the phone and Windows clients
+    // use (CyIME-Sync/<group>/clip/<device>.cyr); "plain" is the older single
+    // clipboard/current.json file.
+    std::string mode = "relay";
     bool enabled = false;
     std::string url;
     std::string user;
     std::string password;
     std::string folder = "CyIME";
+    // relay only: from the cyime://relay code.
+    std::string group_id;
+    std::string relay_key;  // base64url, 32 bytes decoded
+    // Stable id for this machine's .cyr file. Generated once and reused.
+    std::string device_id;
     // How often to look for a remote change, in seconds.
     int pull_seconds = 5;
 
     bool configured() const;
+    bool is_relay() const { return mode == "relay"; }
 
     DavConfig dav() const;
+
+    // Decoded relay key; empty when it is missing or malformed.
+    std::vector<unsigned char> relay_key_bytes() const;
 };
 
 // Load/save the WebDAV account. The file is created 0600; saving keeps the
@@ -65,6 +83,13 @@ struct WebDavSettings {
 // without knowing the secret.
 WebDavSettings load_webdav_settings();
 bool save_webdav_settings(const WebDavSettings &settings, std::string *error);
+
+// Path of the account file, for messages.
+std::string webdav_settings_path();
+
+// Parse a cyime://relay code and fill the account from it. Throws
+// std::invalid_argument with a user-readable message.
+WebDavSettings apply_relay_code(const std::string &code, WebDavSettings settings);
 
 // Clipboard sync engine.
 //
@@ -108,6 +133,8 @@ private:
     void run();             // worker: push queued entries, pull remote changes
     void push_locked(const ClipboardProfile &profile);
     void pull_locked();
+    void push_relay_locked(const ClipboardProfile &profile);
+    void pull_relay_locked();
     void set_error(const std::string &message);
 
     // Main loop only: the X11 selection is read and written here, never on the
@@ -126,6 +153,10 @@ private:
     std::string last_seen_hash_;  // selection text we already handled
     std::string remote_etag_;
     std::string applied_hash_;  // remote entry already written to the selection
+    // relay protocol state
+    std::int64_t relay_seen_ = 0;      // highest stamp this machine has seen
+    std::int64_t relay_uploaded_ = 0;  // stamp of our own last upload
+    std::map<std::string, std::string> relay_versions_;  // device -> ETag
     Glib::Dispatcher dispatcher_;
     Glib::RefPtr<Gtk::Clipboard> clipboard_;
     sigc::connection timeout_;

@@ -16,6 +16,9 @@ pkg_check_modules(PANGOCAIRO REQUIRED IMPORTED_TARGET pangocairo)
 # clipboard sync needs no libsoup/curl dependency. glib-networking provides the
 # TLS backend at runtime.
 pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0)
+# AES-256-GCM for the encrypted relay files; libcrypto ships with the base system
+# (libssl3 is pulled in by curl and friends), only the headers are a build dep.
+pkg_check_modules(CRYPTO REQUIRED IMPORTED_TARGET libcrypto)
 
 add_executable(cyime-linux-engine
     engine/src/main.cpp
@@ -27,10 +30,13 @@ add_executable(cyime-linux-engine
     engine/src/logging.cpp
     engine/src/schemes.cpp
     engine/src/webdav.cpp
+    engine/src/relay.cpp
+    engine/src/relay_store.cpp
+    engine/src/clipboard_history.cpp
     engine/src/clipboard_sync.cpp)
 target_link_libraries(cyime-linux-engine
     PRIVATE PkgConfig::IBUS PkgConfig::RIME PkgConfig::GTKMM PkgConfig::PANGOCAIRO
-            PkgConfig::GIO)
+            PkgConfig::GIO PkgConfig::CRYPTO)
 target_compile_options(cyime-linux-engine PRIVATE -Wall -Wextra)
 
 set(CYIME_ENGINE_EXEC
