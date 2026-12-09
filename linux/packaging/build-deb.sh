@@ -22,14 +22,20 @@ ARCH=$(dpkg --print-architecture)
 PKG="cyime-linux_${VERSION}_${ARCH}"
 STAGE="$WORK/$PKG"
 
-echo "==> configuring"
-cmake -S "$ROOT/linux" -B "$ROOT/build" -G Ninja \
-      -DCMAKE_BUILD_TYPE=Release >/dev/null
+# Use a dedicated build tree: the configured prefix is baked into the generated
+# launcher, .desktop and IBus component, so it must be /usr at configure time.
+# Reusing a developer build tree (configured with /usr/local) produced a
+# .desktop pointing at /usr/local/bin and an empty <exec> in the component.
+BUILD="$ROOT/build/deb-$ARCH"
+echo "==> configuring (prefix $PREFIX)"
+cmake -S "$ROOT/linux" -B "$BUILD" -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX="$PREFIX" >/dev/null
 echo "==> building"
-cmake --build "$ROOT/build"
+cmake --build "$BUILD"
 
 echo "==> staging into $STAGE"
-DESTDIR="$STAGE" cmake --install "$ROOT/build" --prefix "$PREFIX" >/dev/null
+DESTDIR="$STAGE" cmake --install "$BUILD" >/dev/null
 
 install -d "$STAGE/DEBIAN"
 SIZE=$(du -sk "$STAGE" | cut -f1)
