@@ -52,7 +52,7 @@ const NAV_ITEMS = [
     { id: 'theme', label: '主题与定制', icon: 'theme' },
     { id: 'layout', label: '布局与显示', icon: 'layout' },
     { id: 'toolbar', label: '悬浮工具栏', icon: 'toolbar' },
-    { id: 'language', label: '语言与输入方案', icon: 'globe' },
+    { id: 'language', label: '语言与输入方案', icon: 'languages' },
     { id: 'dictionary', label: '词库管理', icon: 'dictionary' },
     { id: 'smart', label: '智能联想', icon: 'prediction' },
     { id: 'models', label: '模型管理', icon: 'models' },
@@ -588,7 +588,8 @@ headerbar.cyime-header,
 }
 .sidebar { background-color: ${side}; border-right-color: ${line}; }
 .nav-row:hover { background-color: ${hover}; }
-.nav-row:selected { background-color: ${navSelected}; border-left-color: ${text}; }
+.nav-row:selected { background-color: ${navSelected}; }
+.nav-indicator.active { background-color: ${text}; }
 .nav-label { color: ${text}; }
 .brand-title, .page-title, .card-title, .form-label { color: ${text}; }
 .brand-subtitle, .page-subtitle, .card-desc, .form-desc, .sidebar-status, .sidebar-status-text, .about-note { color: ${muted}; }
@@ -674,6 +675,11 @@ function buildWindow(application, config, scheduleSave) {
     const brand = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 8 });
     brand.get_style_context().add_class('brand-row');
     const menuButton = flatButton('menu', '收起侧栏');
+    // A horizontal GtkBox only honours `fill` on its main axis; on the cross
+    // axis the child is stretched to the row height. Pin the button to its own
+    // size from the start so it does not change height when the brand text is
+    // hidden and the row gets shorter.
+    menuButton.set_valign(Gtk.Align.START);
     brand.pack_start(menuButton, false, false, 0);
 
     const logo = imageFromFile(logoPath, 32);
@@ -681,7 +687,7 @@ function buildWindow(application, config, scheduleSave) {
 
     const brandText = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
     brandText.pack_start(label('CyIME', 'brand-title'), false, false, 0);
-    brandText.pack_start(label('Windows · 设置', 'brand-subtitle'), false, false, 0);
+    brandText.pack_start(label('Linux · 设置', 'brand-subtitle'), false, false, 0);
     brand.pack_start(brandText, true, true, 0);
     sidebar.pack_start(brand, false, false, 0);
 
@@ -729,10 +735,25 @@ function buildWindow(application, config, scheduleSave) {
         else
             sidebar.get_style_context().remove_class('collapsed');
         search.set_visible(!collapsed);
-        navScroll.set_visible(!collapsed);
         status.set_visible(!collapsed);
         logo.set_visible(!collapsed);
         brandText.set_visible(!collapsed);
+        // The rail is only 56px wide, so a scrollbar would eat the icon column.
+        // Wheel scrolling still works, the indicator is just not drawn.
+        navScroll.set_policy(Gtk.PolicyType.NEVER,
+            collapsed ? Gtk.PolicyType.NEVER : Gtk.PolicyType.AUTOMATIC);
+        // Windows keeps the navigation usable when the rail is collapsed: drop
+        // the labels, keep the icons and the rows clickable, and surface the
+        // label as a tooltip instead.
+        for (const [id, row] of navRows) {
+            const navLabel = navLabels.get(id);
+            if (navLabel)
+                navLabel.set_visible(!collapsed);
+            const rowBox = navBoxes.get(id);
+            if (rowBox)
+                rowBox.set_halign(collapsed ? Gtk.Align.CENTER : Gtk.Align.FILL);
+            row.set_tooltip_text(collapsed && navLabel ? navLabel.get_text() : null);
+        }
         sidebar.set_size_request(collapsed ? 56 : 236, -1);
         menuButton.set_tooltip_text(collapsed ? '展开侧栏' : '收起侧栏');
     };
@@ -751,6 +772,9 @@ function buildWindow(application, config, scheduleSave) {
     root.pack_start(contentScroll, true, true, 0);
 
     const navRows = new Map();
+    const navBoxes = new Map();
+    const navLabels = new Map();
+    const navIndicators = new Map();
     const rowTargets = new Map();
     const pages = new Map();
 
@@ -1004,17 +1028,48 @@ function buildWindow(application, config, scheduleSave) {
         const row = new Gtk.ListBoxRow();
         row.get_style_context().add_class('nav-row');
         const box = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 18 });
+        box.get_style_context().add_class('nav-box');
         box.pack_start(iconImage(item.icon, 18), false, false, 0);
-        box.pack_start(label(item.label, 'nav-label'), true, true, 0);
-        row.add(box);
+        const navLabel = label(item.label, 'nav-label');
+        box.pack_start(navLabel, true, true, 0);
+        // Short accent bar for the selected row. It is an overlay child because a
+        // CSS border can only span the full row height and would also shift the
+        // row content when it appears.
+        const indicator = new Gtk.Box();
+        indicator.get_style_context().add_class('nav-indicator');
+        indicator.set_size_request(3, 18);
+        indicator.set_halign(Gtk.Align.START);
+        indicator.set_valign(Gtk.Align.CENTER);
+        const overlay = new Gtk.Overlay();
+        overlay.add(box);
+        overlay.add_overlay(indicator);
+        row.add(overlay);
         navList.add(row);
         navRows.set(item.id, row);
+        navBoxes.set(item.id, box);
+        navLabels.set(item.id, navLabel);
+        navIndicators.set(item.id, indicator);
         stack.add_named(pages.get(item.id), item.id);
     }
+
+    // The accent bar lives in an overlay child, so :selected on the row does not
+    // reach it through CSS; drive it with an explicit class instead.
+    const applyIndicator = row => {
+        for (const [id, candidateRow] of navRows) {
+            const indicator = navIndicators.get(id);
+            if (!indicator)
+                continue;
+            if (candidateRow === row)
+                indicator.get_style_context().add_class('active');
+            else
+                indicator.get_style_context().remove_class('active');
+        }
+    };
 
     navList.connect('row-selected', (_box, row) => {
         if (!row)
             return;
+        applyIndicator(row);
         for (const [id, candidateRow] of navRows) {
             if (candidateRow === row) {
                 stack.set_visible_child_name(id);
@@ -1040,6 +1095,7 @@ function buildWindow(application, config, scheduleSave) {
     const firstRow = navRows.get('home');
     if (firstRow) {
         navList.select_row(firstRow);
+        applyIndicator(firstRow);
         navList.grab_focus();
     }
 

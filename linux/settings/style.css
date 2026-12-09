@@ -50,7 +50,28 @@ window.fullscreen {
 }
 
 .sidebar.collapsed .brand-row {
-  padding: 16px 0 10px 0;
+  /* Keep the same 10px left padding as the expanded row: the button is 36px
+   * wide, so 10 + 36 + 10 == the 56px collapsed sidebar. The button therefore
+   * never moves while the sidebar shrinks around it (a margin-based centring
+   * applied one frame later made it jump left first). */
+  padding: 16px 10px 10px 10px;
+}
+
+/* Collapsed rail: same rows as Windows, labels dropped in main.js, icons
+ * centred in the 56px strip. */
+.sidebar.collapsed .nav-list {
+  padding: 0 8px;
+}
+
+.sidebar.collapsed .nav-row {
+  /* Shorter rows make all 16 entries fit without scrolling; the accent bar is
+   * an overlay, so the row only has to centre the icon. */
+  min-height: 40px;
+  margin: 1px 0;
+}
+
+.sidebar.collapsed .nav-box {
+  padding: 0;
 }
 
 .brand-row {
@@ -61,6 +82,12 @@ window.fullscreen {
   background-color: transparent;
   border: none;
   padding: 6px;
+  /* Square 36x36 hit area: 24px content + 2*6px padding. */
+  min-width: 24px;
+  min-height: 24px;
+  /* Nudge down so the ☰ sits optically on the two-line brand block instead of
+   * on the first line only. Fixed offset keeps it still across collapse. */
+  margin-top: 3px;
   border-radius: 6px;
   color: #3b3b3b;
 }
@@ -119,10 +146,17 @@ entry:focus {
 
 .nav-row {
   min-height: 42px;
-  padding: 0 17px;
+  /* No padding here: it would also inset the overlay that carries the accent
+   * bar. The row content is padded by .nav-box instead. */
+  padding: 0;
   margin: 2px 0;
   border-radius: 8px;
-  border-left: 3px solid transparent;
+}
+
+.nav-box {
+  /* 20px on the left keeps the icon where the old 3px accent border used to
+   * push it; the accent itself is now .nav-indicator. */
+  padding: 0 17px 0 20px;
 }
 
 .nav-row:hover {
@@ -131,7 +165,20 @@ entry:focus {
 
 .nav-row:selected {
   background-color: #e4e4e4;
-  border-left-color: #4b4b4b;
+}
+
+/* Short rounded accent next to the selected item, same height as the icon. It
+ * is drawn as an overlay child so it never participates in the row layout. */
+.nav-indicator {
+  min-width: 3px;
+  min-height: 18px;
+  margin-left: 6px;
+  border-radius: 2px;
+  background-color: transparent;
+}
+
+.nav-indicator.active {
+  background-color: #4b4b4b;
 }
 
 .nav-label {
