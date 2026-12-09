@@ -44,7 +44,7 @@ CyIME-linux 的目标是把 CyIME 的输入体验带到 Linux 桌面。目前仓
 - [x] M4 打包（.deb）、日志与错误提示、发布流程
 - [x] M5 上游输入方案：雾凇拼音（rime-ice）与内置方案集
 - [x] M6 剪贴板同步与 WebDAV（同步协议参照 Android 端实现，同一账号与手机互通）
-- [ ] M7 对齐 Windows 版尚未移植的菜单功能
+- [ ] M7 对齐 Windows 版尚未移植的菜单功能（逐项清单见[架构文档](linux/docs/architecture.md#m7-功能清单)）
 - [ ] M8 Wayland 候选窗后端
 
 > [!NOTE]
