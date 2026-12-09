@@ -3,7 +3,7 @@
   <name>org.freedesktop.IBus.CyimeLinux</name>
   <description>CyIME Linux (unofficial)</description>
   <exec>@CYIME_ENGINE_EXEC@</exec>
-  <version>0.1.0</version>
+  <version>@PROJECT_VERSION@</version>
   <author>CyIME-linux contributors</author>
   <license>GPL-3.0</license>
   <homepage>https://github.com/Blade-gen/CyIME-linux</homepage>

@@ -14,7 +14,7 @@ namespace {
 constexpr const char *kSharedDataDir = "/usr/share/rime-data";
 constexpr const char *kDistributionName = "CyIME Linux";
 constexpr const char *kDistributionCodeName = "cyime-linux";
-constexpr const char *kDistributionVersion = "0.1.0";
+constexpr const char *kDistributionVersion = "0.1.1";
 constexpr const char *kAppName = "rime.cyime-linux";
 }  // namespace
 
