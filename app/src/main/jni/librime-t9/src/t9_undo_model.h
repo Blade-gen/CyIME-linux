@@ -234,6 +234,8 @@ private:
     // 阶段 B：删除"完整输入位置最后的未删元素"（unassigned 数字 或 分词键），
     // 且位置 ≥ delete_min_pos_（当前删除区起始）。返回是否有删除。
     bool DeleteLastActiveElement();
+    // 编辑条改出来、拼音就是原样数字的左选段（撤销它看不出变化），见 Backspace。
+    bool IsEditedPlainKeyChoice(const T9SegmentOp& op) const;
     // 删最后分词键（位置元素）：移除 separator_positions 末尾 + 栈中对应 kSeparator op。
     // 供简拼模式（AbbrevBackspace）在段全部撤销后按位置删除分词键。
     bool DeleteLastSeparator();

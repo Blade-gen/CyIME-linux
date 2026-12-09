@@ -26,6 +26,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,8 +44,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.kingzcheung.xime.settings.BackupManager
+import com.kingzcheung.xime.settings.KeySettingsBackup
 import com.kingzcheung.xime.settings.PortableBackup
 import com.kingzcheung.xime.settings.PortableBackupIO
 import kotlinx.coroutines.Dispatchers
@@ -72,8 +75,64 @@ fun BackupSettingsContent(onBack: () -> Unit, onOpenWebDav: () -> Unit = {}) {
     val busy = busyOp != null
     var message by remember { mutableStateOf<String?>(null) }
     var pendingImport by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingKeyImport by remember { mutableStateOf<KeySettingsBackup.Plan?>(null) }
+    var keyMessage by remember { mutableStateOf<String?>(null) }
     var pendingPortable by remember { mutableStateOf<PortableBackup.Plan?>(null) }
     var portableMessage by remember { mutableStateOf<String?>(null) }
+
+    val keyExport = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busyOp = "exportKeys"
+        keyMessage = null
+        scope.launch {
+            keyMessage = runCatching { withContext(Dispatchers.IO) { KeySettingsBackup.exportTo(context, uri) } }
+                .fold(
+                    onSuccess = { it },
+                    onFailure = { "导出失败：${it.message ?: "请检查所选位置后重试"}" },
+                )
+            busyOp = null
+        }
+    }
+
+    val keyImport = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busyOp = "readKeys"
+        keyMessage = null
+        scope.launch {
+            runCatching { withContext(Dispatchers.IO) { KeySettingsBackup.readFrom(context, uri) } }
+                .onSuccess { pendingKeyImport = it }
+                .onFailure { keyMessage = "无法导入：${it.message ?: "请检查文件后重试"}" }
+            busyOp = null
+        }
+    }
+
+    pendingKeyImport?.let { plan ->
+        AlertDialog(
+            onDismissRequest = { pendingKeyImport = null },
+            title = { Text("恢复自定义按键") },
+            text = { Text("将覆盖当前的自定义按键符号、滑动动作、符号栏及符号预设。词库、主题和其他设置不会改变。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingKeyImport = null
+                    busyOp = "importKeys"
+                    keyMessage = null
+                    scope.launch {
+                        keyMessage = runCatching { withContext(Dispatchers.IO) { KeySettingsBackup.apply(context, plan) } }
+                            .fold(
+                                onSuccess = { "自定义按键已恢复" },
+                                onFailure = { "恢复失败：${it.message ?: "未知错误"}" },
+                            )
+                        busyOp = null
+                    }
+                }) { Text("覆盖并恢复") }
+            },
+            dismissButton = { TextButton(onClick = { pendingKeyImport = null }) { Text("取消") } },
+        )
+    }
 
     fun portableOperation(operation: String, work: suspend () -> String?) {
         busyOp = operation
@@ -273,6 +332,67 @@ fun BackupSettingsContent(onBack: () -> Unit, onOpenWebDav: () -> Unit = {}) {
                         }
                     }
                 }
+            )
+
+            SettingsSection(
+                title = "自定义按键备份",
+                content = {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            "单独保存上下角标符号、滑动动作、固定符号栏和符号预设，不影响词库、主题及其他设置。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Button(
+                                onClick = {
+                                    val date = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+                                    keyExport.launch("CyIME-按键配置-$date${KeySettingsBackup.FILE_SUFFIX}")
+                                },
+                                modifier = Modifier.weight(1f).testTag("backup-keys-export"),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                enabled = !busy,
+                            ) {
+                                BusyIcon(busyOp == "exportKeys") {
+                                    Icon(Icons.TwoTone.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
+                                Text("导出按键", modifier = Modifier.padding(start = 6.dp))
+                            }
+                            OutlinedButton(
+                                onClick = { keyImport.launch(arrayOf("*/*")) },
+                                modifier = Modifier.weight(1f).testTag("backup-keys-import"),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                enabled = !busy,
+                            ) {
+                                BusyIcon(busyOp == "readKeys" || busyOp == "importKeys") {
+                                    Icon(Icons.TwoTone.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
+                                Text("导入按键", modifier = Modifier.padding(start = 6.dp))
+                            }
+                        }
+                        keyMessage?.let {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("backup-keys-message"),
+                            )
+                        }
+                    }
+                    HorizontalDivider()
+                    KeyEditorJumpRow(
+                        title = "管理符号预设",
+                        detail = "在「$KEY_EDITOR_TITLE」查看、保存和载入符号预设",
+                        tag = "backup-key-editor-jump",
+                        modifier = Modifier.settingsSearchAnchor("管理符号预设"),
+                    )
+                },
             )
 
             SettingsSection(

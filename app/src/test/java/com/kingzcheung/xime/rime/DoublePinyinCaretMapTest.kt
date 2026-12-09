@@ -137,5 +137,9 @@ class DoublePinyinCaretMapTest {
         assertEquals(2, snapT9DoublePinyinCaret("7484", 1, 1))
         assertEquals(0, snapT9DoublePinyinCaret("7484", 1, -1))
         assertEquals(4, snapT9DoublePinyinCaret("7484", 4))
+        // 编辑条上画成空格的自动分割（不在缓冲里）也是字的分界（12-06）。
+        assertEquals(4, snapT9DoublePinyinCaret("vedvma", 3, 0, listOf(2, 4)))
+        assertEquals(2, snapT9DoublePinyinCaret("vedvma", 3, -1, listOf(2, 4)))
+        assertEquals(2, snapT9DoublePinyinCaret("ve'dvma", 2, 0, listOf(4)))
     }
 }

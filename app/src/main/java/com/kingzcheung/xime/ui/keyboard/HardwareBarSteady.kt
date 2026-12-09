@@ -60,3 +60,63 @@ internal fun HardwareCursorAnchor.inHost(originX: Float, originY: Float): Hardwa
  */
 internal fun hardwareSteadyAnchor(live: HardwareCursorAnchor?, start: HardwareCursorAnchor?): HardwareCursorAnchor? =
     if (live == null || start == null) live else HardwareCursorAnchor(start.left, live.top, start.right, live.bottom)
+
+internal data class HardwarePlacementMemory(
+    val position: HardwareCandidatePosition,
+    val line: HardwareCandidateExclusion,
+)
+
+/**
+ * 同一轮组字输入内的候选卡跨帧位置稳定层（#916）：
+ * 若光标仍处于上次接受位置对应的同一行（行中心偏移未达半个行高），且上一帧位置在当前卡片尺寸下仍满足视口边距、
+ * 与当前输入行及工具条至少保留 [minGapPx]（空间滞回，小于初次定位的默认间距），则继续沿用上一帧合法位置，
+ * 避免临界区 1~2px 光标或卡片高度微扰触发上下翻跳。真实换行、越界或工具条遮挡时立即释放旧位置。
+ */
+internal fun steadyHardwarePlacement(
+    preferred: HardwareCandidatePosition,
+    previous: HardwarePlacementMemory?,
+    line: HardwareCandidateExclusion,
+    toolbar: HardwareCandidateExclusion?,
+    viewWidth: Int,
+    viewHeight: Int,
+    cardWidth: Int,
+    cardHeight: Int,
+    marginPx: Int,
+    minGapPx: Int,
+): HardwarePlacementMemory {
+    val next = HardwarePlacementMemory(preferred, line)
+    val old = previous ?: return next
+    val oldHeight = old.line.bottom - old.line.top
+    val newHeight = line.bottom - line.top
+    if (oldHeight <= 0 || newHeight <= 0) return next
+
+    // 使用两倍中心坐标避免浮点误差；行中心偏移达到半个行高时视为真实换行或滚动，重新定位。
+    val centerDelta = kotlin.math.abs(
+        (line.top + line.bottom) - (old.line.top + old.line.bottom)
+    )
+    if (centerDelta >= minOf(oldHeight, newHeight)) {
+        return next
+    }
+
+    val p = old.position
+    fun fits(at: Int, size: Int, extent: Int): Boolean {
+        if (size <= 0 || size > extent) return false
+        val margin = marginPx.coerceIn(0, (extent - size) / 2)
+        return at >= margin && at <= extent - size - margin
+    }
+    if (!fits(p.x, cardWidth, viewWidth) || !fits(p.y, cardHeight, viewHeight)) {
+        return next
+    }
+
+    val g = minGapPx.coerceAtLeast(0)
+    val padded = HardwareCandidateExclusion(
+        p.x - g,
+        p.y - g,
+        p.x + cardWidth + g,
+        p.y + cardHeight + g,
+    )
+    if (padded.overlaps(line) || padded.overlaps(toolbar)) {
+        return next
+    }
+    return old
+}

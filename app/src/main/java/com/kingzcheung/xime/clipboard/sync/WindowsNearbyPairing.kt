@@ -100,7 +100,7 @@ internal class WindowsNearbyPairing(
          * 搜得到电脑、连不上（#500）：发现靠电脑往外发的广播，连接是手机连进电脑，电脑的网络是「公用网络」时
          * Windows 防火墙只挡后者，手机原来只显示 OkHttp 的英文超时。证书不对（SSLException）照旧说原因。
          */
-        const val UNREACHABLE = "连不上这台电脑，多半是电脑的防火墙挡住了手机：请在电脑上把当前网络设为「专用网络」，再重试"
+        const val UNREACHABLE = "连不上这台电脑：可能是电脑当前网络为「公用网络」被防火墙拦截，或校园/研究室 Wi-Fi 开启了设备隔离。可在电脑改为「专用网络」重试，或改用下方「通过网盘同步」"
 
         fun failureMessage(e: Exception, fallback: String = "无法连接电脑"): String =
             if (e is java.io.IOException && e !is javax.net.ssl.SSLException) UNREACHABLE else e.message ?: fallback

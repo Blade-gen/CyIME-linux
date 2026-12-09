@@ -36,6 +36,12 @@ class OverlappedHandwritingRecognizer(
      * 按打分的尺度定：字母模板的余弦约 0.85，汉字模型里字母的概率低得多，约 0.1。
      */
     private val letterCost: Float = TEMPLATE_LETTER_COST,
+    /**
+     * 中文：整段笔迹宽是高的这么多倍以上时，当作从左往右并排写了几个字，按位置切（同日语），
+     * 只有整段像一个字的分数够高时才仍当一个字。0 = 不看（一直按叠写）。
+     * 12-07 评测（训练后才来的 324 人，留出一半人验证）：两字词首选 33.0→38.0%，常用字不变。
+     */
+    private val hanWideRatio: Float = 0f,
 ) {
     /**
      * 单个切分段（一个字）。
@@ -52,6 +58,15 @@ class OverlappedHandwritingRecognizer(
         val replacesPending: Boolean = false,
         /** 中文叠写仅末段携带，供用户用一个字替换本次识别的全部切分段。 */
         val wholeCandidates: List<HandwritingCandidate> = emptyList(),
+        /** 这一段的笔画（中文末段才带）：停顿后接着写同一个字时，和下一批笔画合起来重认（见 [HandwritingJoin]）。 */
+        val ink: List<List<Pair<Float, Float>>> = emptyList(),
+        /** 和候选队列里的这一段（上一批的最后一个字）合成了一个字：上屏前替换掉它。 */
+        val joins: Segment? = null,
+        /** 合并前这一段自己的候选：队列末尾已经不是 [joins]（已上屏、已删除）时退回用它。 */
+        val separate: List<HandwritingCandidate> = emptyList(),
+        /** 外部插件（[ExternalHandwriting]）认的：候选是整串，[externalInk] 是这段候选对应的全部笔迹（下一批接着合起来认）。 */
+        val external: Boolean = false,
+        val externalInk: List<List<StrokePoint>> = emptyList(),
     )
 
     /**
@@ -94,14 +109,20 @@ class OverlappedHandwritingRecognizer(
         }
         val n = bounded.size
         if (n == 0) return Result(emptyList(), 0f, 0f)
-        val layout = if (sideBySide || lettersApart) SideBySide(bounded) else null
+        val layout = when {
+            sideBySide || lettersApart -> SideBySide(bounded)
+            hanWideRatio > 0f && n >= 2 -> SideBySide(bounded).takeIf { it.aspect >= hanWideRatio }
+            else -> null
+        }
+        // 中文写得很宽：按并排切，但整段像一个字时仍当一个字（左右结构的字也会写得偏宽）
+        val hanWide = layout != null && !sideBySide && !lettersApart
         val startedAt = System.nanoTime()
         val cachedBefore = segCache.size
 
         // 叠写（中文）先认整段：没有换字停顿、整段当一个字的分数够高时，下面的 DP 不管怎么切，
         // 最后都会被“一个字”先验改回这一整段（见 DP 之后的合并判断），结果完全一样。
         // 先认这一段就够了，不必把每个子段都送模型（n 笔要认 n(n+1)/2 次，10 笔 55 次）。
-        if (layout == null && !hasPauseBoundary(gaps)) {
+        if ((layout == null || hanWide) && !hasPauseBoundary(gaps)) {
             val merged = segmentCandidates(0, n, bounded, predictFn)
             val mergedScore = merged.firstOrNull()?.score ?: 0f
             if (mergedScore >= MERGED_CHAR_MIN_SCORE) {
@@ -204,6 +225,10 @@ class OverlappedHandwritingRecognizer(
             }
             // 例如「炤」的两个部件都能独立成字。复用已按语言和字表过滤的整字结果，保留原切分首选。
             if (n <= maxStrokesPerSegment) wholeCandidates = merged
+        } else if (bestK >= 2 && !sideBySide && !lettersApart && n <= maxStrokesPerSegment) {
+            // 中文有换字停顿、或按并排切开时：整段当一个字的结果也放进备选（不改首选；候选栏排在连写前三名之后）。
+            // 12-07 评测：常用字前五 84.9→87.2%，生僻字前五 75.9→81.6%，首选和两字词不变。
+            wholeCandidates = segmentCandidates(0, n, bounded, predictFn)
         }
 
         val segments = mutableListOf<Segment>()
@@ -256,22 +281,6 @@ class OverlappedHandwritingRecognizer(
     /** 笔画缓冲被裁剪或清空时调用，使段缓存失效。 */
     fun reset() {
         segCache.clear()
-    }
-
-    /**
-     * 窗口滑窗：头部裁剪 k 笔后调用。段缓存 key 平移（(j,i)→(j-k,i-k)），
-     * 被裁笔画之外的段全部复用，无需重新推理。
-     */
-    fun onStrokesTrimmed(k: Int) {
-        if (k <= 0) return
-        val shifted = HashMap<Long, List<HandwritingCandidate>>()
-        for ((key, candidates) in segCache) {
-            val j = (key / 1000L).toInt()
-            val i = (key % 1000L).toInt()
-            if (i > k) shifted[(j - k).toLong() * 1000L + (i - k)] = candidates
-        }
-        segCache.clear()
-        segCache.putAll(shifted)
     }
 
     private fun segmentCandidates(
@@ -339,6 +348,13 @@ class OverlappedHandwritingRecognizer(
         }
 
         private val lineHeight = gapNeeded / SIDE_GAP_RATIO
+
+        /** 整段笔迹的宽高比（中文按这个判断是不是并排写了几个字）。 */
+        val aspect: Float = run {
+            val left = minX.minOrNull() ?: 0f
+            val right = maxX.maxOrNull() ?: 0f
+            if (right < left) 0f else (right - left) / lineHeight
+        }
         private val letterGap = lineHeight * LETTER_GAP_RATIO
 
         /** 这一段没往右推进，或最左边退回到前面笔迹最右边以内超过 [OVERLAP_FREE_RATIO] 行高时，退得越多罚得越多（最多 [OVERLAP_PENALTY]）。 */
@@ -415,6 +431,9 @@ class OverlappedHandwritingRecognizer(
     }
 
     companion object {
+        /** 中文：笔迹宽是高的这么多倍以上才按并排写看（12-07 评测选的，1.4 时两字词只到 34.5%）。 */
+        const val HAN_WIDE_RATIO = 1.2f
+
         /** 并排书写时，字与字之间的空隙至少为整行高度的这个比例才算换字。 */
         const val SIDE_GAP_RATIO = 0.4f
 

@@ -248,40 +248,44 @@ object CustomKeyboardLayouts {
     /** 方案用的自建布局：布局自己的拼音方案，或双拼在这个布局上的版本（见 DoublePinyinSchemes.isOnLayout）。 */
     fun forSchema(id: String) = find(id) ?: DoublePinyinSchemes.layoutOf(id)?.let { cached.firstOrNull { layout -> layout.id == it } }
     fun isCustom(id: String) = id in BuiltinLetterLayouts.ids || id.startsWith("custom_pinyin_")
+    internal fun parseJson(text: String): List<CustomKeyboardLayout> {
+        val array = JSONArray(text)
+        return (0 until array.length()).map { i ->
+            val o = array.getJSONObject(i)
+            val version = o.optInt("formatVersion", 1)
+            val savedRows = o.getString("rows").split('/').map { it.split(',') }
+            val migratedRows = if (version < 2 && savedRows.getOrNull(1)?.lastOrNull() == ";")
+                savedRows.mapIndexed { index, row -> if (index == 1) row.dropLast(1) + CustomKeyboardLayout.EMPTY_SLOT else row }
+            else savedRows
+            // 版本 3 才有键宽；旧布局按字母数占位，读出来和以前一样。
+            val widths = if (version >= 3) {
+                val cells = migratedRows.flatten()
+                val saved = o.optJSONObject("widths")
+                buildMap {
+                    saved?.keys()?.forEach { key ->
+                        val width = saved.optDouble(key).toFloat()
+                        if (width.isFinite() && width > 0f) {
+                            val side = migratedRows.size == 3 && CustomKeyboardLayout.isSideKey(key)
+                            if (side || key in cells) {
+                                val min = if (side) CustomKeyboardLayout.MIN_SIDE_WIDTH else CustomKeyboardLayout.MIN_WIDTH
+                                put(key, width.coerceIn(min, CustomKeyboardLayout.MAX_WIDTH))
+                            }
+                        }
+                    }
+                }
+            } else emptyMap()
+            CustomKeyboardLayout(o.getString("id"), o.getString("name"),
+                migratedRows, o.optBoolean("redVowels"), o.optBoolean("redMoved", true), widths)
+        }.also { list -> require(list.all { it.valid() } && list.map { it.id }.distinct().size == list.size) }
+    }
+
     @Synchronized fun load(context: Context): List<CustomKeyboardLayout> {
         val file = File(context.filesDir, "custom-keyboard-layouts.json")
         if (!file.exists()) {
             cached = emptyList()
             persist(context, cached)
         } else {
-            val array = JSONArray(file.readText())
-            cached = (0 until array.length()).map { i ->
-                val o = array.getJSONObject(i)
-                val version = o.optInt("formatVersion", 1)
-                val savedRows = o.getString("rows").split('/').map { it.split(',') }
-                val migratedRows = if (version < 2 && savedRows.getOrNull(1)?.lastOrNull() == ";")
-                    savedRows.mapIndexed { index, row -> if (index == 1) row.dropLast(1) + CustomKeyboardLayout.EMPTY_SLOT else row }
-                else savedRows
-                // 版本 3 才有键宽；旧布局按字母数占位，读出来和以前一样。
-                val widths = if (version >= 3) {
-                    val cells = migratedRows.flatten()
-                    val saved = o.optJSONObject("widths")
-                    buildMap {
-                        saved?.keys()?.forEach { key ->
-                            val width = saved.optDouble(key).toFloat()
-                            if (width.isFinite() && width > 0f) {
-                                val side = migratedRows.size == 3 && CustomKeyboardLayout.isSideKey(key)
-                                if (side || key in cells) {
-                                    val min = if (side) CustomKeyboardLayout.MIN_SIDE_WIDTH else CustomKeyboardLayout.MIN_WIDTH
-                                    put(key, width.coerceIn(min, CustomKeyboardLayout.MAX_WIDTH))
-                                }
-                            }
-                        }
-                    }
-                } else emptyMap()
-                CustomKeyboardLayout(o.getString("id"), o.getString("name"),
-                    migratedRows, o.optBoolean("redVowels"), o.optBoolean("redMoved", true), widths)
-            }.also { list -> require(list.all { it.valid() } && list.map { it.id }.distinct().size == list.size) }
+            cached = parseJson(file.readText())
         }
         return cached
     }
@@ -406,6 +410,13 @@ object CustomKeyboardLayouts {
         SchemaManager.setEnabledSchemas(context, (remaining + "rime_ice").distinct())
         notifyChanged(context)
     }
+    /** 布局管理里的「滑动精确选字母」：存开关、重写导入方案的布局版本，再按改布局一样通知部署。在后台线程调用。 */
+    fun setImportedExactSwipe(context: Context, on: Boolean) {
+        SettingsPreferences.getPrefsPublic(context).edit().putBoolean(DoublePinyinSchemes.IMPORTED_EXACT_SWIPE, on).commit()
+        DoublePinyinSchemes.syncLayouts(context)
+        notifyChanged(context)
+    }
+
     private fun notifyChanged(context: Context) {
         SettingsPreferences.getPrefsPublic(context).edit().putString(STATUS, "等待应用布局")
             .putLong(REVISION, System.currentTimeMillis()).apply()

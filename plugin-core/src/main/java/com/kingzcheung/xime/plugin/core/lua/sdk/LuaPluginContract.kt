@@ -56,13 +56,20 @@ package com.kingzcheung.xime.plugin.core.lua.sdk
  * ### 候选词变换（可选，manifest 声明 `capabilities.candidate_transform: true` 才调用）
  * - `transformCandidates(request)` -> { candidates: item[] } 或 nil（不干预）
  *   `request`: { input_text: string, preedit: string, ascii_mode: bool,
- *                candidates: { { text: string, comment: string }, ... } }
+ *                candidates: { { text: string, comment: string }, ... },
+ *                target: "app" | "tool_panel", panel_plugin_id?: string }
  *   每项 item 二选一：
  *   - { engine_index: int }  引用引擎候选（0 基，越界/重复被丢弃），comment 可选覆盖显示注释
  *   - { text: string, comment?: string } 插件候选，用户点击后直接上屏 text
  *   - 响应候选总数上限 20（超限截断）；返回 nil / 超时 / 报错 / 格式错误 → 宿主回退原始候选
  *   - 调用发生在按键路径（key-processing 线程，硬超时 15ms）：实现必须纯内存计算，
  *     禁止网络/文件 IO，连续超时 3 次本会话禁用
+ * - 面板候选（manifest `capabilities.tool.panel_candidates: true`，不必声明 candidate_transform）：
+ *   用户在**本插件面板的输入框**里打字时，宿主只调用本插件的 transformCandidates，
+ *   request.target = "tool_panel"、panel_plugin_id = 本插件 id；插件候选（text 项）点了
+ *   上屏到应用并关面板（不进面板输入框、不学习），engine_index 项照旧打进面板输入框。
+ *   键和编码都是当前布局和引擎的（九键/14 键/双拼/合并键/自建布局都能用），插件只看候选。
+ *   用途：拆字（面板里打「日非」的读音，候选栏直接给「暃」）。
  *
  * ### 快捷发送只读（可选，manifest 声明 `capabilities.quick_send_read: true` 才注入）
  * - `host.quickSend.list()` -> { { id, text, code, timestamp, isPinned }, ... }

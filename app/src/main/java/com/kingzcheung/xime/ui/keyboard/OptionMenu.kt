@@ -216,6 +216,11 @@ internal fun Modifier.toolbarPressMenu(
     scope: kotlinx.coroutines.CoroutineScope,
     onLongPress: () -> Unit,
     onClick: () -> Unit,
+    /**
+     * 从按下算起这么久手指还没离开按下的地方、也没指到哪一行，就收起列表、把这次按住交还给外面
+     * （工具栏按满两秒拖动排序，12-07：长按列表不能挡掉原来的排序）。null 时列表一直开到松手。
+     */
+    handOffAfterMillis: Long? = null,
 ): Modifier = this
     .onGloballyPositioned { state.origin = it.positionOnScreen() }
     // 键不随每次重组换：工具栏重组（候选、音量变了）时正在按的手势不能被打断
@@ -253,16 +258,27 @@ internal fun Modifier.toolbarPressMenu(
                     state.rows.clear()
                     state.open = true
                     val loading = scope.launch { state.options = runCatching { menu.load() }.getOrNull() }
+                    // 列表在长按时间到时打开；交还的时间从这一刻按事件时间往后算（不读系统时钟，测试里也一样）。
+                    var lastAt = down.uptimeMillis + viewConfiguration.longPressTimeoutMillis
+                    var still = true
+                    var handedOff = false
                     try {
                         while (true) {
-                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            val wait = handOffAfterMillis?.takeIf { still }?.let { down.uptimeMillis + it - lastAt }
+                            val event = if (wait == null) awaitPointerEvent()
+                                else withTimeoutOrNull(wait.coerceAtLeast(1L)) { awaitPointerEvent() }
+                            if (event == null) { handedOff = true; break }
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            lastAt = change.uptimeMillis
+                            if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) still = false
                             change.consume()
                             state.highlighted = optionMenuSelection(state.rowList(), state.origin + change.position, state.highlighted)
+                            if (state.highlighted != null) still = false
                             if (!change.pressed) break
                         }
                         val options = state.options
                         val chosen = state.highlighted?.let { options?.options?.getOrNull(it) }
-                        if (options != null && chosen != null && chosen != options.selected) menu.onChoose(options.key, chosen)
+                        if (!handedOff && options != null && chosen != null && chosen != options.selected) menu.onChoose(options.key, chosen)
                     } finally {
                         loading.cancel()
                         state.open = false

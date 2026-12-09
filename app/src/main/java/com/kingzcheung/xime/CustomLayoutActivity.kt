@@ -118,6 +118,7 @@ internal fun CustomLayoutManager(themeId: String, dark: Boolean, createNew: Bool
     var selected by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+    var importedExactSwipe by remember { mutableStateOf(DoublePinyinSchemes.importedExactSwipe(context)) }
     var deleteId by remember { mutableStateOf<String?>(null) }
     var discard by remember { mutableStateOf(false) }
     var symbols by rememberSaveable { mutableStateOf(editSymbols) }
@@ -196,6 +197,23 @@ internal fun CustomLayoutManager(themeId: String, dark: Boolean, createNew: Bool
                         onCopy = { edit(layout.copy(id = CustomKeyboardLayout.fresh().id, name = (layout.name.take(27) + " 副本"))) },
                         onDelete = { deleteId = layout.id })
                 }
+            }
+            if (layouts.any { it.mergedGroups.isNotEmpty() }) SettingsSection(title = "导入方案配合并键") {
+                com.kingzcheung.xime.ui.settings.SettingsToggleItem(Icons.Filled.MoreVert, "滑动精确选字母",
+                    "导入的方案（如万象 Pro）用在合并键布局上时，左滑、右滑只选键上的那一个字母。" +
+                        "打开后每次部署要多编一份很大的拼写索引，带辅助码的方案可能多等几分钟；" +
+                        "关着时点按和滑动都按键上任一字母查词，部署和 26 键一样快。自带拼音和双拼不受这个开关影响",
+                    checked = importedExactSwipe,
+                    lockMessage = if (busy) "正在应用更改" else null,
+                    onCheckedChange = { on ->
+                        importedExactSwipe = on
+                        busy = true
+                        scope.launch {
+                            runCatching { withContext(Dispatchers.IO) { CustomKeyboardLayouts.setImportedExactSwipe(context, on) } }
+                                .onFailure { message = "无法应用：${it.message}"; importedExactSwipe = !on }
+                            busy = false
+                        }
+                    })
             }
             SettingsNote("可调整字母排列和键宽，保留原词库。自建的单字母布局可用于英文直接输入、英文单词和日文罗马字。")
             if (message.isNotBlank()) SettingsNote(message)

@@ -76,8 +76,8 @@ class SymbolEditorVariantsRenderTest {
         assertTrue(rule.onAllNodesWithText("“", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         shot("symbol-editor-number-row-both")
 
-        // 关掉下方角标：又是另一套。
-        rule.onNodeWithTag("settings-search-anchor:下方角标提示").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        // 关掉下方角标：又是另一套（12-07 合并为「键上显示的角标」四选一）。
+        rule.onNodeWithTag("corner-hints:up").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         waitForVariant(CornerVariant.NR_UP)
         shot("symbol-editor-number-row-up")
 

@@ -22,7 +22,7 @@ interface AsrBackend {
     fun start(): Boolean
     /** Legacy online plugins have no language contract; preserve Chinese and reject unverified routing. */
     fun start(language: InputLanguage): Boolean {
-        require(language == InputLanguage.CHINESE) { "当前语音后端尚未声明${language.displayName}支持，请使用本地多语言模型" }
+        require(language == InputLanguage.CHINESE) { "当前语音服务不支持${language.displayName}，请改用本机多语言模型" }
         return start()
     }
     /** Only true if the current recognizer and its configured pipeline support this language. */
@@ -30,6 +30,8 @@ interface AsrBackend {
     /** 最近一次 onResult 的文字是否自带标点（内置在线接口返回服务端原文）。默认 false：本地模型、
      *  插件和在线失败后的本地回退都按原有空格化处理，只有真正产出标点的后端才声明。 */
     val resultKeepsPunctuation: Boolean get() = false
+    /** 是否为本机离线识别后端（不上传任何音频）。仅本地后端在停止录音产出的定稿允许进入混合模式的在线文本校正。 */
+    val isLocalBackend: Boolean get() = false
     fun processAudioChunk(buffer: ByteArray)
     fun stop()
     fun cancel()

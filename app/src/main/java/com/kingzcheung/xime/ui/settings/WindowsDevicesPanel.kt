@@ -26,6 +26,7 @@ fun WindowsDevicesPanel() {
     val paired by WindowsDevices.paired.collectAsState()
     val saved by WindowsDevices.saved.collectAsState()
     val reachable by WindowsDevices.reachable.collectAsState()
+    val failureHint by WindowsDevices.failureHint.collectAsState()
     val confirmation by WindowsDevices.confirmation.collectAsState()
     var scanning by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -62,7 +63,7 @@ fun WindowsDevicesPanel() {
             runCatching { WindowsDevices.confirmConnection(requestId) }
                 .onFailure { error = it.message ?: "连接保存失败，请重试" }
         }, onCancel = { error = null; WindowsDevices.cancelPairing() },
-        saved = saved, reachable = reachable, onUse = { error = null; WindowsDevices.use(it) })
+        saved = saved, reachable = reachable, onUse = { error = null; WindowsDevices.use(it) }, failureHint = failureHint)
     DeviceHostPanel()
 }
 
@@ -76,7 +77,7 @@ internal fun WindowsDevicesPanelContent(
     onScan: () -> Unit, onRetry: () -> Unit, onConnect: (WindowsPeer) -> Unit,
     onForget: (WindowsPeer) -> Unit, onEnabled: (Boolean) -> Unit, onConfirm: (Long) -> Unit, onCancel: () -> Unit = {},
     saved: List<WindowsPeer> = listOfNotNull(paired), reachable: Map<String, Boolean> = emptyMap(),
-    onUse: (WindowsPeer) -> Unit = {},
+    onUse: (WindowsPeer) -> Unit = {}, failureHint: String? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
     SettingsSection(title = "连接状态", content = {
@@ -86,6 +87,14 @@ internal fun WindowsDevicesPanelContent(
                 else if (!enabled) "已记住 ${saved.size} 台设备；本机同步已暂停，可在下方开启。"
                 else if (saved.size > 1) "已记住 ${saved.size} 台设备，自动连接当前网络里能连上的那台。"
                 else "已记住 ${paired.name}，设备可用时自动重连。", style = MaterialTheme.typography.bodyMedium)
+            if (failureHint != null && (paired == null || reachable[paired.id] != true)) {
+                Text(
+                    failureHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("windows-failure-hint"),
+                )
+            }
             confirmation?.let { pending ->
                 Text("${pending.computerName} · 连接码", style = MaterialTheme.typography.bodyMedium)
                 Text(pending.code, style = MaterialTheme.typography.headlineSmall,

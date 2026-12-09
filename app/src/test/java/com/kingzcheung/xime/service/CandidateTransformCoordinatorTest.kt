@@ -121,4 +121,26 @@ class CandidateTransformCoordinatorTest {
             CandidateTransformCoordinator.buildDisplay(items = emptyList(), engineCandidates = engine)
         )
     }
+
+    @Test
+    fun `面板里给的插件候选点了上屏到应用，引擎引用照旧`() {
+        val result = CandidateTransformCoordinator.buildDisplay(
+            items = listOf(
+                CandidateTransformItem(engineIndex = null, text = "暃", comment = "日+非"),
+                CandidateTransformItem(engineIndex = 0, text = null, comment = null),
+            ),
+            engineCandidates = engine,
+            panelCommit = true,
+        )!!
+        assertEquals(listOf("暃", "你好"), result.candidates.map { it.text })
+        assertTrue(result.actions[0].isPluginCandidate)
+        assertTrue(result.actions[0].panelCommit)
+        assertFalse(result.actions[1].panelCommit)
+        // 不在面板里：插件候选照旧上屏到当前输入目标
+        val plain = CandidateTransformCoordinator.buildDisplay(
+            items = listOf(CandidateTransformItem(engineIndex = null, text = "暃", comment = null)),
+            engineCandidates = engine,
+        )!!
+        assertFalse(plain.actions[0].panelCommit)
+    }
 }

@@ -79,22 +79,27 @@ fun ClipboardView(
     onRecognizeDocument: (() -> Unit)? = null,
     onOpenSearch: (() -> Unit)? = null,
     onTranslateText: ((String) -> Unit)? = null,
+    phrases: Boolean = false,
 ) {
     // Old tab 1 bookmarks now open the same pinned clipboard records.
-    ConnectedClipboardBoard(clipboardItems, selectedTab == 2, imagesExpanded,
-        onBack = { onBack?.invoke() }, onQuickSend = {},
-        onSelectText = onSelectItem, onRemoveText = viewModel::removeClipboardItems,
-        onAddQuick = {}, onSplit = onSplitWords,
-        onImageSelect = { onImageSelect?.invoke(it) },
-        onImageShare = { image, pkg -> onImageShare?.invoke(image, pkg) },
-        onSystemPaste = { onSystemImagePaste?.invoke() },
-        onPullRemote = if (pullRemoteAvailable) onPullRemote else null,
-        onAddPinned = onQuickSendAddClick,
-        onEditText = onQuickSendEditItem,
-        onRecognizeDocument = onRecognizeDocument,
-        onOpenSearch = onOpenSearch,
-        onTranslateText = onTranslateText,
-        modifier = modifier.padding(bottom = bottomPaddingDp.dp))
+    // 常用语（phrases = true）与剪贴板（phrases = false）直接互切时重新按各自入口初始化分组定位（#874）。
+    androidx.compose.runtime.key(phrases) {
+        ConnectedClipboardBoard(clipboardItems, selectedTab == 2, imagesExpanded,
+            onBack = { onBack?.invoke() }, onQuickSend = {},
+            onSelectText = onSelectItem, onRemoveText = viewModel::removeClipboardItems,
+            onAddQuick = {}, onSplit = onSplitWords,
+            onImageSelect = { onImageSelect?.invoke(it) },
+            onImageShare = { image, pkg -> onImageShare?.invoke(image, pkg) },
+            onSystemPaste = { onSystemImagePaste?.invoke() },
+            onPullRemote = if (pullRemoteAvailable) onPullRemote else null,
+            onAddPinned = onQuickSendAddClick,
+            onEditText = onQuickSendEditItem,
+            onRecognizeDocument = onRecognizeDocument,
+            onOpenSearch = onOpenSearch,
+            onTranslateText = onTranslateText,
+            phrases = phrases,
+            modifier = modifier.padding(bottom = bottomPaddingDp.dp))
+    }
 }
 
 @Composable

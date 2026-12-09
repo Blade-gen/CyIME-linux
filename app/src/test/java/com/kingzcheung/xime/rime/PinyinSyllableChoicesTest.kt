@@ -27,6 +27,19 @@ class PinyinSyllableChoicesTest {
         assertEquals(1, snapshot(options = options).selectedIndex)
     }
 
+    @Test fun oneReadingShowsOnceEvenWhenTwoSpansReachIt() {
+        // 12-06 wengu with 邻键纠错: weng over all four keys and wen corrected to weng over three keys.
+        val records = arrayOf("635\tweng\t0\t4\t0", "580\tsen\t0\t3\t0", "634\twen\t0\t3\t0", "635\tweng\t0\t3\t0")
+        val options = parsePinyinSyllableOptions(records, "wengu", 0)
+        assertEquals(listOf("weng", "sen", "wen"), options.map { it.pinyin })
+        assertEquals(4, options.first().end)
+        // The chosen one stays, in the place of the first.
+        val chosen = parsePinyinSyllableOptions(records.copyOf().also { it[3] = "635\tweng\t0\t3\t1" }, "wengu", 0)
+        assertEquals(listOf("weng", "sen", "wen"), chosen.map { it.pinyin })
+        assertEquals(3, chosen.first().end)
+        assertEquals(0, snapshot(input = "wengu", options = chosen).selectedIndex)
+    }
+
     @Test fun selectionIsBoundToSchemaRevisionRawInputAndConfirmedPrefix() {
         val choice = snapshot(input = "niBUGJ", protectedLength = 2, protectedText = "你")
         assertTrue(choice.matches("double_pinyin_flypy_14jian", 41, "niBUGJ", 2, "你"))

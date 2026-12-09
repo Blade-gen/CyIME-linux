@@ -44,6 +44,10 @@ sealed interface CandidateBarState {
     ) : CandidateBarState
 
     companion object {
+        /** 只留刚到的短信验证码，别的复制内容都不出；没有验证码就是空栏。 */
+        fun smsCodeOnly(display: ClipboardDisplay): CandidateBarState =
+            display.smsVerificationCode?.let { ClipboardDisplay(candidates = listOf(it), smsVerificationCode = it) } ?: Idle
+
         fun from(
             candidates: List<String>,
             candidateComments: List<String>,

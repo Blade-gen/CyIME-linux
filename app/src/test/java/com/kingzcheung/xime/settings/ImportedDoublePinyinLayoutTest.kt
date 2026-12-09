@@ -248,4 +248,54 @@ class ImportedDoublePinyinLayoutTest {
             assertEquals(userFile, target.readText())
         } finally { root.deleteRecursively() }
     }
+
+    /**
+     * 12-08 群友：万象 Pro 配 14 键，改一下方案再部署要等十分钟（1.16.8 起）。每一位都能混用点按和精确字母，
+     * 144 条派生规则，拼写索引 7.8 MB → 61 MB。「滑动精确选字母」关着（默认）时只有一条 xlit，拼写数量不增加。
+     */
+    @Test fun tapOnlyVariantHasOneCollapseRule() {
+        val groups = listOf("qw", "er", "ty", "ui", "op", "as", "df", "gh", "jk", "l", "zx", "cv", "bn", "m")
+        val source = checkNotNull(DoublePinyinSchemes.importedLayoutSource("wanxiang_pro", wanxiang))
+        val id = DoublePinyinScheme.layoutVariantId(source.id, layout)
+        fun rules(exactSwipe: Boolean) = DoublePinyinScheme.importedLayoutSchema(source.id, source.name, id, "14", groups,
+            source.semicolon, source.reservedKeys, source.scheme, exactSwipe)
+            .lineSequence().map { it.trim().trimStart('-', ' ').trim('"') }.filter { it.startsWith("derive/") || it.startsWith("xlit/") }.toList()
+        assertEquals(listOf("xlit/wryipsfhkxvn/qetuoadgjzcb/"), rules(exactSwipe = false))
+        assertEquals(144, rules(exactSwipe = true).size)
+        val tapOnly = DoublePinyinScheme.importedLayoutSchema(source.id, source.name, id, "14", groups,
+            source.semicolon, source.reservedKeys, source.scheme, exactSwipe = false)
+        // 没有精确码表时原生层把左滑当普通字母送。
+        assertFalse(tapOnly.contains("cyime_exact_letters"))
+        assertTrue(tapOnly.contains("__include: wanxiang_pro.schema:/"))
+        assertTrue(tapOnly.contains("translator/prism: $id"))
+        // 三个字母的键：后两个都换成第一个；没有合并键时不加规则。
+        assertEquals("xlit/bcy/aax/", DoublePinyinScheme.mergedCollapse(listOf("abc", "xy", "m")))
+        assertNull(DoublePinyinScheme.mergedCollapse(listOf("a", "b")))
+    }
+
+    /** 只点按时索引里没有键上后一个字母的拼写：右滑送来的 w 键上 e 要换成 w，不在合并键上的字母不动。 */
+    @Test fun tapOnlySendsTheFirstLetterOfTheKey() {
+        val groups = listOf("we", "ui", "l")
+        assertEquals("w", DoublePinyinSchemes.tapOnlyLetter(groups, "e"))
+        assertEquals("w", DoublePinyinSchemes.tapOnlyLetter(groups, "w"))
+        assertEquals("u", DoublePinyinSchemes.tapOnlyLetter(groups, "i"))
+        assertEquals("l", DoublePinyinSchemes.tapOnlyLetter(groups, "l"))
+        assertEquals("a", DoublePinyinSchemes.tapOnlyLetter(groups, "a"))
+    }
+
+    @Test fun syncWritesTheTapOnlyVariantWhenExactSwipeIsOff() {
+        val dir = java.nio.file.Files.createTempDirectory("imported-tap-only").toFile()
+        try {
+            val source = checkNotNull(DoublePinyinSchemes.importedLayoutSource("wanxiang_pro", wanxiang))
+            val merged = listOf("q", "e").fold(CustomKeyboardLayout.fresh().copy(id = layout)) { row, key -> row.merge(key) }
+            val target = File(dir, DoublePinyinScheme.layoutVariantId("wanxiang_pro", layout) + ".schema.yaml")
+            DoublePinyinSchemes.syncImportedLayoutFiles(dir, listOf(merged), listOf(source), exactSwipe = false)
+            assertTrue(target.readText().contains("xlit/"))
+            assertFalse(target.readText().contains("derive/"))
+            // 打开开关后同一个文件换回完整规则，部署哈希跟着变。
+            DoublePinyinSchemes.syncImportedLayoutFiles(dir, listOf(merged), listOf(source), exactSwipe = true)
+            assertTrue(target.readText().contains("derive/"))
+            assertTrue(target.readText().contains("cyime_exact_letters"))
+        } finally { dir.deleteRecursively() }
+    }
 }

@@ -449,14 +449,18 @@ void T9RescoreSentences(const T9ScriptQuery& q, const T9NgramModel* ngram, bool 
         for (const auto& word : sentence.components()) {
           const size_t from = byte;
           byte += word.text.size();
-          if (std::none_of(word.text.begin(), word.text.end(),
-                           [](char ch) { return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z'); }))
-            continue;
+          const bool has_latin = std::any_of(word.text.begin(), word.text.end(),
+                                             [](char ch) { return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z'); });
           const auto first = std::lower_bound(at.begin(), at.end(), from);
           const auto last = std::lower_bound(at.begin(), at.end(), byte);
           if (first == at.end() || last == at.end() || *first != from || *last != byte) continue;
-          wholes.push_back({static_cast<size_t>(first - at.begin()), static_cast<size_t>(last - at.begin()),
-                            word.weight + kDictionaryToModel});
+          const size_t char_start = static_cast<size_t>(first - at.begin());
+          const size_t char_end = static_cast<size_t>(last - at.begin());
+          if (!has_latin) {
+            if (char_end - char_start < 2 || word_id(word.text) != ::T9NgramModel::kUnseen) continue;
+            if (word.commit_count <= 0 && word.weight < -13.5) continue;
+          }
+          wholes.push_back({char_start, char_end, word.weight + kDictionaryToModel});
         }
       }
       struct State { double value; int32_t prev2, prev1; bool started; };
@@ -857,6 +861,228 @@ void T9PreferMergedTailWord(const T9ScriptQuery& q, const T9NgramModel* ngram, d
   first->set_weight(sentence->weight());
   first->set_quality(sentence->quality());
   sentences->push_front(first);
+}
+
+namespace {
+// Grammar-eval-1207 (HSK 考试大纲 2025 语法 18 再, 167 又): over 28,503 clauses of real text the word model chose 在 for
+// 再 (能在多介绍一些吗, 然后请在帮我找个景点) and 有 for 又 (居然有浪费了我近二十分钟) where a modal or a sequence
+// word before it asks for the adverb; it learnt them from chat that writes them so. A rule only proposes the other
+// character in such a place; the word model, plus the bonus, still decides.
+const char* const kZaiPrev[] = {"请", "能", "可以", "先", "然后", "不要", "别", "得", "想", "要不", "麻烦", "您", "下次",
+                                "明天", "以后", "回头", "等会"};
+// Words that end in one of those characters without being it (联想在, 只能在, 觉得在, 特别在).
+const char* const kZaiPrevNot[] = {"联想", "思想", "理想", "梦想", "感想", "回想", "幻想", "设想", "构想", "猜想", "预想",
+                                   "空想", "妄想", "可能", "功能", "性能", "本能", "技能", "才能", "体能", "智能", "职能",
+                                   "万能", "只能", "记得", "觉得", "值得", "获得", "取得", "使得", "显得", "懂得", "难得",
+                                   "免得", "舍得", "赢得", "晓得", "特别", "区别", "分别", "类别", "级别", "性别", "告别",
+                                   "识别", "差别", "个别", "派别", "判别", "鉴别"};
+// 在 before a place, a person or a frame word is the preposition (请在这里, 能在网上, 可以在家).
+const char* const kZaiNextNot[] = {"这", "那", "哪", "家", "路", "我", "你", "他", "她", "它", "此", "一", "北", "南", "东",
+                                   "西", "网", "店", "附近", "旁", "酒店", "景点", "公司", "学校", "床", "手", "心", "里",
+                                   "外", "上", "下", "中", "前", "后", "国", "房", "门", "楼", "车", "屋", "原", "当",
+                                   "其", "每", "各", "某", "所", "咱", "大", "小", "没有", "不", "于", "内", "线", "现场",
+                                   "外面", "里面", "期间", "同", "台", "京", "市", "省", "县", "村", "街", "城", "机场",
+                                   "地铁", "医院"};
+// A frame closed a few characters later (在合同上签字, 在客人没有要求的情况下) keeps 在.
+const char* const kZaiFrame[] = {"上", "中", "里", "时", "时候", "情况下", "之前", "之后", "以前", "以后", "方面",
+                                 "期间", "之间", "面前", "身边", "旁边", "附近", "那里", "这里", "哪里"};
+const char* const kYouPrev[] = {"居然", "竟然", "怎么", "结果", "今天", "刚刚", "然后", "而且", "并且", "却", "大概",
+                                "突然", "后来", "于是", "又", "还是", "总是", "老是", "每次", "这次", "这回", "没想到",
+                                "谁知", "了"};
+// 有 before these is the verb 有 (居然有人, 而且有点, 还是有关系).
+const char* const kYouNextNot[] = {"了", "点", "些", "人", "个", "一", "没", "的", "很", "什么", "多", "时", "意思",
+                                   "必要", "关系", "问题", "机会", "可能", "道理", "用", "名", "钱", "事", "空", "病",
+                                   "效", "利", "力", "趣", "理", "劲", "数", "限", "幸", "感", "这", "那", "哪", "几",
+                                   "两", "三", "不少", "好", "东西", "办法", "信心", "希望", "在", "着", "过"};
+// 有 before these is not the verb 有 (公司有被收购了, 她有不太会, 我有怎么会怀疑你).
+const char* const kYouNext[] = {"被", "把", "不能", "不会", "不想", "不太", "不得不", "不是", "怎么", "开始", "回到", "出现",
+                                "一次", "一本", "一批", "一种"};
+// 再 before a place, or opening a frame closed later (不会再京东买, 再看第三部之前): the preposition 在.
+const char* const kZai2Place[] = {"京东", "网上", "这家", "那家", "第一家", "电梯", "旁边", "家里", "外面", "这里", "那里",
+                                  "店里", "淘宝", "天猫", "当当", "亚马逊", "超市", "实体店", "本店", "此店", "这个店",
+                                  "这儿", "那儿"};
+const char* const kZai2Frame[] = {"的时候", "之前", "以前", "的过程中", "前后"};
+const char* const kZai2NextNot[] = {"也", "见", "次", "说", "加上", "一次", "来一"};
+template <size_t N>
+bool EndsWithAny(const string& s, size_t end, const char* const (&list)[N]) {
+  for (const char* w : list) {
+    const size_t n = std::strlen(w);
+    if (n <= end && s.compare(end - n, n, w) == 0) return true;
+  }
+  return false;
+}
+template <size_t N>
+bool StartsWithAny(const string& s, size_t at, const char* const (&list)[N]) {
+  for (const char* w : list)
+    if (s.compare(at, std::strlen(w), w) == 0) return true;
+  return false;
+}
+// Byte offsets of the characters of `text` where the rule (0: 在 to 再, 1: 有 to 又, 2: 再 to 在) proposes the other
+// character.
+vector<size_t> GrammarRulePlaces(const string& text, int rule) {
+  vector<size_t> at;
+  for (size_t i = 0; i < text.size();) {
+    const unsigned char c = static_cast<unsigned char>(text[i]);
+    at.push_back(i);
+    i += c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+  }
+  vector<size_t> places;
+  static const string kZai = "在", kYou = "有", kZai2 = "再", kLe = "了", kDe = "的";
+  for (size_t k = 1; k + 1 < at.size(); ++k) {
+    const size_t b = at[k], next = at[k + 1];
+    if (rule == 0 && text.compare(b, kZai.size(), kZai) == 0) {
+      if (!EndsWithAny(text, b, kZaiPrev) || EndsWithAny(text, b, kZaiPrevNot) || StartsWithAny(text, next, kZaiNextNot))
+        continue;
+      bool frame = false;
+      for (size_t j = k + 2; j < at.size() && j <= k + 13 && !frame; ++j) frame = StartsWithAny(text, at[j], kZaiFrame);
+      if (!frame) places.push_back(b);
+    } else if (rule == 1 && text.compare(b, kYou.size(), kYou) == 0) {
+      const bool noun = StartsWithAny(text, next, kYouNextNot);
+      // 有 + one or two characters + 了 (回国后有学了两年): a verb with 了 after it, not a noun.
+      const bool le = !noun && ((k + 2 < at.size() && text.compare(at[k + 2], kLe.size(), kLe) == 0) ||
+                                (k + 3 < at.size() && text.compare(at[k + 3], kLe.size(), kLe) == 0 &&
+                                 text.compare(at[k + 2], kDe.size(), kDe) != 0));
+      if ((EndsWithAny(text, b, kYouPrev) && !noun) || StartsWithAny(text, next, kYouNext) || le) places.push_back(b);
+    } else if (rule == 2 && text.compare(b, kZai2.size(), kZai2) == 0) {
+      if (StartsWithAny(text, next, kZai2NextNot)) continue;
+      bool frame = StartsWithAny(text, next, kZai2Place);
+      for (size_t j = k + 2; j < at.size() && j <= k + 13 && !frame; ++j) frame = StartsWithAny(text, at[j], kZai2Frame);
+      if (frame) places.push_back(b);
+    }
+  }
+  return places;
+}
+}  // namespace
+
+void T9PreferGrammarVariant(const T9ScriptQuery& q, const T9NgramModel* ngram, double zai_bonus, double you_bonus,
+                            double zai_place_bonus, double interjection_bonus, double ba_bonus,
+                            double bian_bonus, const std::unordered_map<string, SyllableId>* syllable_ids,
+                            deque<an<Sentence>>* sentences) {
+  if (!ngram || sentences->empty() || (zai_bonus <= 0 && you_bonus <= 0 && zai_place_bonus <= 0 &&
+                                       interjection_bonus <= 0 && ba_bonus <= 0 && bian_bonus <= 0))
+    return;
+  const an<Sentence> front = sentences->front();
+  if (!front || front->components().empty()) return;
+  const string& text = front->text();
+  // HSK 27/267 叹词: a sentence that starts with the one-character word 爱/娃/瓦/阿 may start with the interjection
+  // 哎/哇/哇/啊 instead (哎社会就是多了这样的商家, 哇实在是太厉害了); same reading.
+  static const std::pair<string, string> kInterjections[] = {{"爱", "哎"}, {"娃", "哇"}, {"瓦", "哇"}, {"阿", "啊"}};
+  string interjection;
+  const string& first_word = front->components().front().text;
+  if (interjection_bonus > 0 && text.size() > 2 * first_word.size())
+    for (const auto& pair : kInterjections)
+      if (first_word == pair.first) interjection = pair.second;
+  // HSK 215/216/300-302/391 把字句 (14 keys: 把 shares its keys with 那 and 拿): a one-character word 那/拿/吧/爸/八...
+  // with a disposal verb a few characters later (那酒店的地址给我一下吧, 拿闹钟关上了) is weighed against 把. The word
+  // then reads ba, so it is changed only where the typed keys spell ba over its letters.
+  static const char* const kBaFrom[] = {"那", "拿", "哪", "吧", "爸", "八", "巴", "粑", "拔", "呐", "娜"};
+  static const char* const kBaLater[] = {"给我", "给你", "给他", "给她", "发给", "交给", "送给", "扔给", "递给", "还给",
+                                         "告诉", "放在", "放到", "放进", "搁", "关上", "关了", "打开", "填好", "写好",
+                                         "写得", "弄", "改成", "换成", "当成", "当做", "看成", "变成", "翻译成", "带到",
+                                         "处理", "锁了", "熄灭", "翻了", "买下来", "取消", "删了", "删掉", "扔了", "扔掉",
+                                         "吃了", "吃光", "喝了", "忘了", "剪", "洗干净", "收拾", "整理", "准备好", "搬",
+                                         "拿走", "拿出", "发一下", "发过来", "发我", "订了", "退了", "修好", "点齐", "给忘"};
+  vector<size_t> ba_places;
+  vector<size_t> ba_words;
+  SyllableId ba_id = -1;
+  if (ba_bonus > 0 && syllable_ids) {
+    const auto found = syllable_ids->find("ba");
+    if (found != syllable_ids->end()) ba_id = found->second;
+  }
+  if (ba_id >= 0) {
+    const auto& words = front->components();
+    const auto& lengths = front->word_lengths();
+    size_t byte = 0, from = front->start() - q.start;
+    for (size_t i = 0; i < words.size() && i < lengths.size(); ++i) {
+      const string& w = words[i].text;
+      const size_t to_pos = from + lengths[i];
+      bool candidate = std::any_of(std::begin(kBaFrom), std::end(kBaFrom), [&](const char* c) { return w == c; }) &&
+                       byte + w.size() + 3 * 3 <= text.size();
+      if (candidate) {
+        // a disposal verb 1..12 characters after the word
+        bool later = false;
+        size_t at = byte + w.size(), chars = 0;
+        while (at < text.size() && chars < 12 && !later) {
+          const unsigned char c = static_cast<unsigned char>(text[at]);
+          at += c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+          ++chars;
+          if (chars >= 1 && at < text.size()) later = StartsWithAny(text, at, kBaLater);
+        }
+        const auto edges = q.syllables.edges.find(from);
+        bool spelt = false;
+        if (edges != q.syllables.edges.end()) {
+          const auto span = edges->second.find(to_pos);
+          spelt = span != edges->second.end() && span->second.count(ba_id);
+        }
+        if (later && spelt) { ba_places.push_back(byte); ba_words.push_back(i); }
+      }
+      byte += w.size();
+      from = to_pos;
+    }
+  }
+  // HSK 395 承接 便 (14 keys: 便 shares its keys with 年): a sentence that starts with the one-character word
+  // 年/边/编/念 (年跟着它来到了一群象中) is weighed against 便 where the keys also spell bian.
+  SyllableId bian_id = -1;
+  if (bian_bonus > 0 && syllable_ids && text.size() >= 4 * first_word.size()) {
+    static const char* const kBianFrom[] = {"年", "边", "编", "念"};
+    const auto found = syllable_ids->find("bian");
+    const bool lone = std::any_of(std::begin(kBianFrom), std::end(kBianFrom),
+                                  [&](const char* c) { return first_word == c; });
+    if (found != syllable_ids->end() && lone && !front->word_lengths().empty()) {
+      const size_t from = front->start() - q.start, to_pos = from + front->word_lengths().front();
+      const auto edges = q.syllables.edges.find(from);
+      if (edges != q.syllables.edges.end()) {
+        const auto span = edges->second.find(to_pos);
+        if (span != edges->second.end() && span->second.count(found->second)) bian_id = found->second;
+      }
+    }
+  }
+  string to[] = {"再", "又", "在", interjection, "把", "便"};
+  const double bonus[] = {zai_bonus, you_bonus, zai_place_bonus, interjection.empty() ? 0.0 : interjection_bonus,
+                          ba_places.empty() ? 0.0 : ba_bonus, bian_id < 0 ? 0.0 : bian_bonus};
+  double base = std::numeric_limits<double>::quiet_NaN();
+  string best_text;
+  vector<size_t> best_places;
+  int best_rule = -1;
+  double best_gain = 0;
+  for (int rule = 0; rule < 6; ++rule) {
+    if (bonus[rule] <= 0) continue;
+    const vector<size_t> places =
+        rule == 3 || rule == 5 ? vector<size_t>{0} : rule == 4 ? ba_places : GrammarRulePlaces(text, rule);
+    if (places.empty()) continue;
+    if (std::isnan(base)) base = T9TextLogProb(ngram, text);
+    string changed = text;
+    for (size_t b : places) changed.replace(b, to[rule].size(), to[rule]);
+    const double gain = T9TextLogProb(ngram, changed) + bonus[rule] - base;
+    if (gain > best_gain) { best_gain = gain; best_text = changed; best_places = places; best_rule = rule; }
+  }
+  if (best_rule < 0) return;
+  // The same words with the character changed inside them: same code (再 and 在, 又 and 有 read alike), same weights.
+  auto variant = New<Sentence>(q.translator->language());
+  size_t byte = 0, stop = 0;
+  const auto& words = front->components();
+  const auto& lengths = front->word_lengths();
+  for (size_t i = 0; i < words.size(); ++i) {
+    DictEntry word = words[i];
+    for (size_t b : best_places)
+      if (b >= byte && b < byte + word.text.size()) {
+        word.text.replace(b - byte, to[best_rule].size(), to[best_rule]);
+        // 把 replaces a whole one-character word of another reading (na): it reads ba.
+        if (best_rule == 4 || best_rule == 5) {
+          word.code.clear();
+          word.code.push_back(best_rule == 4 ? ba_id : bian_id);
+        }
+      }
+    byte += words[i].text.size();
+    stop += i < lengths.size() ? lengths[i] : 0;
+    variant->Extend(word, stop, front->weight());
+  }
+  if (variant->text() != best_text) return;
+  variant->Offset(front->start());
+  variant->set_syllabifier(q.syllabifier);
+  variant->set_weight(front->weight());
+  variant->set_quality(front->quality());
+  sentences->push_front(variant);
 }
 
 }  // namespace rime

@@ -63,6 +63,28 @@ class GlideRankingTest {
         assertTrue(GlideRanking.WEIGHT * GlideRanking.MAX_GAP < 0.5)
     }
 
+    @Test fun t9ContextRerankKeepsSameShapeFreedomButCapsDifferentPathOverride() {
+        // 同线词（高兴 4269464 vs 高中 42694664）：收窄 diffShapeMaxGap 后仍照常按上下文重排。
+        assertEquals(
+            listOf("4269464", "42694664"),
+            GlideRanking.rerank(candidates, wordsOf, GlideContextScorer(lm, "我很"),
+                diffShapeMaxGap = GlideScoringProfile.T9.diffShapeMaxGap).map { it.word },
+        )
+        // 异线词（不同形状）：几何明显更好的首选（领先 0.06）在九键下绝不被强上下文跨路径反杀。
+        val diffPath = listOf(
+            GlideCandidate("94646364", 0.20f, shape = 0.12f),
+            GlideCandidate("94643664", 0.26f, shape = 0.18f),
+        )
+        val diffWords: (String) -> List<String> = { code ->
+            when (code) { "94646364" -> listOf("高中"); "94643664" -> listOf("高兴"); else -> emptyList() }
+        }
+        assertEquals(
+            "94646364",
+            GlideRanking.rerank(diffPath, diffWords, GlideContextScorer(lm, "我很"),
+                diffShapeMaxGap = GlideScoringProfile.T9.diffShapeMaxGap).first().word,
+        )
+    }
+
     @Test fun tailIsTheTrailingHanText() {
         assertEquals("今天我很", GlideContextScorer.tailOf("abc今天我很"))
         assertEquals("", GlideContextScorer.tailOf("我很 "))

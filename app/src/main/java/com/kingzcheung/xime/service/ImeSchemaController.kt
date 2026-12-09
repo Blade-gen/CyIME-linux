@@ -69,6 +69,28 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
     /** 进英文之前的语言：在英文单词方案上按语言键回到这里（[com.kingzcheung.xime.settings.EnglishSchemes.nativeLanguage]）。 */
     private var nativeBeforeEnglish: InputLanguage? = null
 
+    /**
+     * 换语言前结束这一轮输入，语言键和长按语言列表共用：逐字上屏的英文、字母语言只清掉候选栏里的这个词；
+     * 打着拼音时字母原样上屏，不上屏首选（Gboard 规则，用户 2026-10-24）。输入框没收下时返回 false，不换语言。
+     */
+    private suspend fun finishInputBeforeLanguageChange(): Boolean {
+        val candState = service.candidateState.value
+        if (candState.pendingEnglishText.isNotEmpty()) {
+            // 英文直接上屏模式：编码字符已逐字落盘，切模式只需结束本轮输入（清状态），
+            // 不可再 commitText 否则会重复输出整个词。
+            withContext(Dispatchers.Main) {
+                service.candidateState.value = service.candidateState.value.copy(
+                    pendingEnglishText = "",
+                    associationCandidates = emptyList()
+                )
+            }
+        } else if (candState.isComposing || service.rimeEngine.getInput().isNotEmpty() ||
+            service.t9PartialSegments.isNotEmpty()) {
+            if (!service.textCommit.commitCompositionAndLiteral(asTyped = true)) return false
+        }
+        return true
+    }
+
     /** [englishProfile]：这一次切到英文用的方案（菜单点了「直接输入」），null 按「语言与方案」里选的。 */
     internal suspend fun switchInputMethod(targetLanguage: InputLanguage? = null,
         useLanguageKeyPreference: Boolean = false,
@@ -119,20 +141,7 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
         val candState = service.candidateState.value
         val pendingEnglish = candState.pendingEnglishText
         FileLogger.i(XimeInputMethodService.TAG, "switchInputMethod: start, pendingEnglishLen=${pendingEnglish.length}, isComposing=${candState.isComposing}, candidates=${candState.candidates.size}")
-        if (pendingEnglish.isNotEmpty()) {
-            // 英文直接上屏模式：编码字符已逐字落盘，切模式只需结束本轮输入（清状态），
-            // 不可再 commitText 否则会重复输出整个词。
-            withContext(Dispatchers.Main) {
-                service.candidateState.value = service.candidateState.value.copy(
-                    pendingEnglishText = "",
-                    associationCandidates = emptyList()
-                )
-            }
-        } else if (candState.isComposing || service.rimeEngine.getInput().isNotEmpty() ||
-            service.t9PartialSegments.isNotEmpty()) {
-            // 打拼音时切语言：字母原样上屏，不上屏首选（Gboard 规则，用户 2026-10-24）。
-            if (!service.textCommit.commitCompositionAndLiteral(asTyped = true)) return false
-        }
+        if (!finishInputBeforeLanguageChange()) return false
         if (changesSchema) {
             // Selecting a first T9/native candidate may only consume a prefix. Preserve the
             // complete remaining preview before replacing its engine, using the normal checked
@@ -811,6 +820,10 @@ internal class ImeSchemaController(private val service: XimeInputMethodService) 
             try {
                 val targetLanguage = InputModes.languageOf(schemaId, service.uiState.value.schemas)
                 if (targetLanguage !in LanguagePreferences.enabled(service)) return@postRimeJob
+                // 长按语言列表换语言：和语言键一样先结束没打完的拼音，不留在新键盘的候选栏里（12-07 平板：
+                // 中文打着 bu ga 选德语，德语键盘上方还挂着「不尴 不大」；越南语的 qweas 带回了中文 14 键）。
+                // 同一语言里换布局不动。
+                if (targetLanguage != currentLanguage() && !finishInputBeforeLanguageChange()) return@postRimeJob
                 val englishSource = if (targetLanguage == InputLanguage.ENGLISH)
                     service.uiState.value.nativeKeyboardLayout() else null
                 applyPageSizeSetting(schemaId)

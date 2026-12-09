@@ -246,4 +246,24 @@ class LuaCandidateTransformTest {
         assertEquals(CandidateTransformOutcome.Failed, rt.transformCandidates(request()))
         rt.close()
     }
+
+    @Test
+    fun `面板里打字时请求带 target 和面板插件 id，平时是 app`() {
+        val rt = runtime(
+            """
+            local plugin = {}
+            function plugin.transformCandidates(req)
+              return { candidates = { { text = req.target .. ":" .. tostring(req.panel_plugin_id) } } }
+            end
+            return plugin
+            """.trimIndent()
+        )
+        assertTrue(rt.load())
+        val app = rt.transformCandidates(request())
+        assertEquals("app:nil", (app as CandidateTransformOutcome.Success).items[0].text)
+        val panel = rt.transformCandidates(request().copy(
+            target = CandidateTransformRequest.TARGET_TOOL_PANEL, panelPluginId = "com.example.chaizi"))
+        assertEquals("tool_panel:com.example.chaizi", (panel as CandidateTransformOutcome.Success).items[0].text)
+        rt.close()
+    }
 }

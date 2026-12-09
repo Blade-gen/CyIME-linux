@@ -136,9 +136,13 @@ fun KeyboardLayout(
     val choonpuOnShift = longVowelKey == JapaneseLongVowelKey.SHIFT && shiftKeyConfigured
     val choonpuBesideL = longVowelKey == JapaneseLongVowelKey.SEPARATE ||
         longVowelKey == JapaneseLongVowelKey.SHIFT && !shiftKeyConfigured
-    val keyRows = remember(cfgVer, isAsciiMode, uiState.currentSchemaId, letterLayout, choonpuBesideL) {
+    // 注音「对齐排列」（键盘布局设置，默认关）：四排注音键上下对齐，ㄦ 和删除键挪到底排（ZhuyinKeys.alignedRows）。
+    val zhuyinAligned = !isAsciiMode && uiState.inputProfile.layout.kind == com.kingzcheung.xime.settings.LayoutKind.ZHUYIN &&
+        LocalKeyboardInputPreferences.current.zhuyinAligned
+    val keyRows = remember(cfgVer, isAsciiMode, uiState.currentSchemaId, letterLayout, choonpuBesideL, zhuyinAligned) {
         (letterLayout?.typingRows() ?: KeysConfigHelper.getKeyRows(uiState.currentSchemaId, isAsciiMode))
             .let { if (choonpuBesideL) withChoonpuKey(it) else it }
+            .let { if (zhuyinAligned) com.kingzcheung.xime.service.ZhuyinKeys.alignedRows(it) else it }
     }
     // Typewise honeycomb: a fourth letter row, short rows offset half a key, hexagonal letter caps.
     val honeycomb = letterLayout?.honeycomb == true
@@ -200,18 +204,6 @@ fun KeyboardLayout(
         candidateState != null) remember(candidateState) {
         androidx.compose.runtime.derivedStateOf { awaitsDoublePinyinFinal(candidateState.value.inputText) }
     } else null
-    // 统一辅助码（语言与方案 › 辅助码，默认关；选了形码表也算开着）：全拼、双拼的 26 键和 14 键打拼音时 Shift 键变成「辅」，
-    // 点它给刚打完的字补形码、笔画或声调（AuxCodeController），开着时高亮，再点收起。
-    val auxOnShift = if (LocalKeyboardInputPreferences.current.auxCodeEnabled && !isAsciiMode && candidateState != null &&
-        com.kingzcheung.xime.service.AuxCodeController.layoutSupports(uiState.inputProfile.scheme, uiState.inputProfile.layout.kind))
-        remember(candidateState) {
-            androidx.compose.runtime.derivedStateOf {
-                candidateState.value.auxCodeOpen || auxCodeKeyShown(candidateState.value.inputText, ingOnShift?.value == true)
-            }
-        } else null
-    val auxOpenOnShift = if (auxOnShift != null && candidateState != null) remember(candidateState) {
-        androidx.compose.runtime.derivedStateOf { candidateState.value.auxCodeOpen }
-    } else null
     // 注音（大千）：11 列，下面三行 10 键缩进半键，没有 Shift，删除键在第四行末尾。
     val zhuyin = !isAsciiMode && uiState.inputProfile.layout.kind == com.kingzcheung.xime.settings.LayoutKind.ZHUYIN
     // 数字行（默认关）：字母上方一排，键和顺序在「按键符号 → 数字行」里改；注音不加（见 [numberRowShown]）。
@@ -233,6 +225,9 @@ fun KeyboardLayout(
     val splitGapSetting = LocalSplitGapPreview.current?.value ?: LocalKeyboardInputPreferences.current.let {
         if (metricConfiguration.screenWidthDp > metricConfiguration.screenHeightDp) it.splitGapLandscape else it.splitGapPortrait
     }
+    val splitOuterDp = splitOuterSetting(LocalSplitOuterPreview.current?.value, LocalKeyboardInputPreferences.current.let {
+        if (metricConfiguration.screenWidthDp > metricConfiguration.screenHeightDp) it.splitOuterLandscape else it.splitOuterPortrait
+    })
     // 键盘区在窗口里的左边（px）：折叠屏上要知道折痕落在键盘的哪里。
     var splitAreaLeftPx by remember { mutableStateOf(Float.NaN) }
     BoxWithConstraints(modifier.then(if (splitKeyboard && splitGap != null)
@@ -251,18 +246,21 @@ fun KeyboardLayout(
     }
     val baseSplitGapFraction = if (splitKeyboard) SplitKeyboardGeometry.resolvedGap(
         splitGapSetting, maxWidth.value, splitGutterDp, physicalTargetCellDp, foldPanels) else 0f
-    val foldSides = foldPanels?.let { FoldKeyboardGeometry.centeredSides(it,
-        FoldKeyboardGeometry.halfWidth(maxWidth.value, baseSplitGapFraction, splitGutterDp), splitGutterDp) }
-    val splitAreaWidth = maxWidth.value - (foldSides?.let { it.first + it.second } ?: 0f)
-    val splitGapFraction = foldSides?.let {
-        FoldKeyboardGeometry.gapAfterSides(maxWidth.value, baseSplitGapFraction, splitGutterDp, it) } ?: baseSplitGapFraction
+    // 外侧留白：用户拖过外侧边就按他拖的（0 = 贴边，任何屏都一样）；没拖过时平常贴边，折叠屏内屏居中在折痕两边。
+    val splitPlacement = if (!splitKeyboard) null else SplitPlacement.resolve(maxWidth.value, baseSplitGapFraction,
+        splitGutterDp, foldPanels, splitOuterDp)
+    val foldSides = splitPlacement?.takeIf { it.hasSides }?.sides
+    val splitAreaWidth = splitPlacement?.areaWidth(maxWidth.value) ?: maxWidth.value
+    val splitGapFraction = splitPlacement?.gapFraction ?: baseSplitGapFraction
     val splitGapDp = (splitGapFraction * splitAreaWidth).dp
-    // 工具栏、候选栏分到两侧时也只排在两半上面，不排到外侧留白里。
-    if (splitGap != null) {
+    // 工具栏、候选栏也只排在两半上面，不排到外侧留白里。只有分体排键的这一份写；退场时只清自己写的（[SplitKeyboardGap.releaseOuter]）。
+    if (splitGap != null && splitKeyboard) {
         val outer = foldSides?.takeUnless { splitAreaLeftPx.isNaN() }?.let { (left, right) ->
             (splitAreaLeftPx + left * pixelsPerDp) to (splitAreaLeftPx + (maxWidth.value - right) * pixelsPerDp)
         }
-        androidx.compose.runtime.SideEffect { splitGap.updateOuter(outer) }
+        val outerOwner = remember { Any() }
+        androidx.compose.runtime.SideEffect { splitGap.updateOuter(outerOwner, outer) }
+        DisposableEffect(splitGap) { onDispose { splitGap.releaseOuter(outerOwner) } }
     }
     // 「中文键盘字母显示大写」：键盘里读 uppercaseKeyLabels 的地方（26 键三种行、14 键左右滑提示）按当前语言取值，只用于显示，不保存。
     val keyLabelPrefs = LocalKeyboardInputPreferences.current.let {
@@ -326,8 +324,10 @@ fun KeyboardLayout(
         SplitKeyboardGeometry.splitStraddlingPairs(keyRows[2], letterSideKeyWeight),
     ) + keyRows.drop(3) else keyRows
     // 按住 !@# 当 Ctrl：俄、韩语键盘的字母键按位置发 26 键同一格的 Ctrl+字母（用户 11-17）。
+    // 键区节点跨方案、中英切换保留：换新的 shiftSlideTargets 不等布局回调就知道键区在哪（用户 12-07 拖线没了）。
+    val keyboardArea = remember { KeyboardArea() }
     val shiftSlideTargets = remember(uiState.currentSchemaId, isAsciiMode) {
-        ShiftSlideTargets(ctrlLetterOf = KeysConfigHelper::ctrlLetter)
+        ShiftSlideTargets(ctrlLetterOf = KeysConfigHelper::ctrlLetter, area = keyboardArea)
     }
     val dragSpace = LocalKeyDragSpace.current
     val shiftMode by viewModel.shiftMode.collectAsStateWithLifecycle()
@@ -483,11 +483,11 @@ fun KeyboardLayout(
     val glidePrefs = LocalKeyboardInputPreferences.current
     val glideProfile = uiState.inputProfile
     // 导入的自定义编码方案在「滑行输入」里给它选了全拼或某套双拼时也滑行（#303）。
-    val chineseGlideEncoding = if (isAsciiMode || !glidePrefs.chineseGlideTyping) null else
+    val chineseGlideEncoding = if (isAsciiMode || !glidePrefs.chineseGlideActive) null else
         com.kingzcheung.xime.glide.chineseGlideEncoding(glideProfile, uiState.currentSchemaId, glidePrefs.externalGlideEncodings)
     val chineseGlide = chineseGlideEncoding != null
-    val glideEnabled = (isAsciiMode && glidePrefs.glideTyping && callbacks.onGlideWord != null || chineseGlide && callbacks.onGlideCode != null) &&
-        glidePrefs.cursorGesture != CursorGestureMode.KEYBOARD && !(isVoiceMode && !isVoiceSticky)
+    val glideEnabled = (isAsciiMode && glidePrefs.englishGlideActive && callbacks.onGlideWord != null || chineseGlide && callbacks.onGlideCode != null) &&
+        !(isVoiceMode && !isVoiceSticky)
     // 键盘上手写（12-04，和角标上下滑、滑行三选一）：只在中文全拼、双拼 26 键；KeyboardView 开着时才提供。
     // 滑行开着时不提供（KeyboardView 已按 keyboardHandwritingActive 判过），这里再挡一下 14 键、注音和英文。
     val keyboardInk = LocalKeyboardInk.current?.takeIf {
@@ -705,7 +705,7 @@ fun KeyboardLayout(
             .onGloballyPositioned { coordinates ->
                 keyboardBounds = coordinates.boundsInRoot()
                 liveKeyboardBounds.coordinates = coordinates
-                shiftSlideTargets.keyboardBounds = dragSpace.bounds(coordinates)
+                shiftSlideTargets.track(coordinates, dragSpace)
             }
             // 轨迹原点与键位同用键盘卡片坐标（未旋转时与 boundsInRoot 相同），旋转的悬浮键盘滑行落在手指下的键。
             .glideTyping(glideEnabled, geometry, { shiftSlideTargets.keyboardBounds.topLeft }, glideTrail, onGlideTrace, onGlideProgress,
@@ -876,7 +876,7 @@ fun KeyboardLayout(
                             val row1 = renderRows.getOrElse(1) { listOf("a", "s", "d", "f", "g", "h", "j", "k", "l") }
                             val row1Inset = if (zhuyin) (splitCellDp / 2f).dp else standardRowInset
                                 ?: if ((if (LocalCustomLayout.current != null) row1.sumOf { it.length } else row1.size) > 9) 0.dp else 16.dp
-                            val (row1Start, row1End) = fourteenHomeRowInsets(fourteenKey, evenMergedKeys,
+                            val (row1Start, row1End) = if (zhuyinAligned) 0f to 0f else fourteenHomeRowInsets(fourteenKey, evenMergedKeys,
                                 row1Inset.value, (standardRowEndInset ?: row1Inset).value)
                             KeyboardRowWithConfig(
                                 keys = row1,
@@ -948,7 +948,7 @@ fun KeyboardLayout(
                                 ),
                                 isShifted = false,
                                 isAsciiMode = isAsciiMode,
-                                edgeInset = (splitCellDp / 2f).dp,
+                                edgeInset = if (zhuyinAligned) 0.dp else (splitCellDp / 2f).dp,
                                 onSwipeStateChange = { state, bounds -> processSwipeState(state, bounds) },
                                 onKeyPressDown = onKeyPressDown,
                                 onKeyRelease = onKeyRelease,
@@ -970,8 +970,6 @@ fun KeyboardLayout(
                             val shiftSlot = Modifier.weight(letterSideKeyWeight)
                             SemicolonShiftKey(
                                 ingActive = ingOnShift,
-                                auxActive = auxOnShift,
-                                auxOpen = auxOpenOnShift,
                                 onKeyPress = onKeyPress,
                                 onKeyPressDown = onKeyPressDown,
                                 backgroundColor = specialKeyBackgroundColor,
@@ -1179,7 +1177,8 @@ fun KeyboardLayout(
                                 configVersion = cfgVer,
                             )
                             // 删除键原来只有一个注音键宽，挨着 ㄥ 容易按错（#375）：加宽到一键半，这一行十个键各窄一点。
-                            if (zhuyin && !(isVoiceMode && !isVoiceSticky)) deleteKey(Modifier.weight(ZHUYIN_DELETE_KEY_WEIGHT))
+                            // 对齐排列时删除键在底排（下面「注音对齐排列的 ㄦ 和删除键」）。
+                            if (zhuyin && !zhuyinAligned && !(isVoiceMode && !isVoiceSticky)) deleteKey(Modifier.weight(ZHUYIN_DELETE_KEY_WEIGHT))
                         }
                         Spacer(Modifier.height(honeycombOverhang))
                     }
@@ -1190,13 +1189,16 @@ fun KeyboardLayout(
                     // 空格左侧逗号、右侧句号；只开逗号时沿用原配置的逗号键。
                     val bottomPrefs = LocalKeyboardInputPreferences.current
                     val commaOnLeft = bottomPrefs.qwertyCommaKey
-                    val periodOnRight = bottomPrefs.qwertyPeriodKey
+                    // 注音对齐排列：空格右边放 ㄦ 和删除键，不放句号键（句号在逗号键上滑和长按里）。
+                    val periodOnRight = bottomPrefs.qwertyPeriodKey && !zhuyinAligned
                     val punctuationFull = LocalKeyboardPunctuation.current?.full ?: !isAsciiMode
                     val (leftPunctuation, rightPunctuation) = spacePunctuationKeys(commaOnLeft, periodOnRight,
                         punctuationFull, english = isAsciiMode || uiState.inputProfile.language.typesLettersDirectly,
                         japanese = LocalKeyboardPunctuation.current?.japanese == true)
                     val punctuationCount = (if (commaOnLeft) 1 else 0) + (if (periodOnRight) 1 else 0)
-                    val bottomSpaceWeight = bottom.space + bottom.punctuation * (1 - punctuationCount)
+                    val zhuyinBottomKeyWeight = bottom.punctuation * com.kingzcheung.xime.service.ZhuyinKeys.ALIGNED_BOTTOM_KEY_WEIGHT
+                    val bottomSpaceWeight = bottom.space + bottom.punctuation * (1 - punctuationCount) -
+                        if (zhuyinAligned) zhuyinBottomKeyWeight * 2 else 0f
                     // 键面写什么就上屏什么：只有与当前宽度一致的全角标点走普通按键；
                     // 半角模式下滑的全角标点、中文状态的半角标点都原样上屏，避免被宽度设置转回去。
                     val commitPunctuation: (String) -> Unit = { text ->
@@ -1419,6 +1421,45 @@ fun KeyboardLayout(
                                 backgroundColor = keyBackgroundColor.copy(alpha = 0.5f),
                                 modifier = Modifier.weight(bottom.punctuation)
                             ) else PunctuationKey(rightPunctuation, "qwerty-period-key", rightSplit)
+                        }
+
+                        // 注音对齐排列的 ㄦ 和删除键：同 Gboard 直线型，排在空格右边。
+                        if (zhuyinAligned) {
+                            if (isVoiceMode && !isVoiceSticky) {
+                                DummyKeyButton(
+                                    backgroundColor = keyBackgroundColor.copy(alpha = 0.5f),
+                                    modifier = Modifier.weight(zhuyinBottomKeyWeight)
+                                )
+                                DummyKeyButton(
+                                    backgroundColor = specialKeyBackgroundColor.copy(alpha = 0.5f),
+                                    modifier = Modifier.weight(zhuyinBottomKeyWeight)
+                                )
+                            } else {
+                                KeyboardRowWithConfig(
+                                    modifier = Modifier.weight(zhuyinBottomKeyWeight).fillMaxHeight(),
+                                    keys = listOf(com.kingzcheung.xime.service.ZhuyinKeys.ALIGNED_BOTTOM_KEY),
+                                    onKeyPress = onKeyPress,
+                                    config = KeyboardRowConfig(
+                                        keyBackgroundColor = keyBackgroundColor,
+                                        keyTextColor = keyTextColor,
+                                        keyboardBackgroundColor = keyboardBackgroundColor,
+                                        shadowEnabled = shadowEnabled,
+                                        shadowElevation = shadowElevation,
+                                        shadowShapeRadius = shadowShapeRadius,
+                                    ),
+                                    isShifted = false,
+                                    isAsciiMode = isAsciiMode,
+                                    onSwipeStateChange = { state, bounds -> processSwipeState(state, bounds) },
+                                    onKeyPressDown = onKeyPressDown,
+                                    onKeyRelease = onKeyRelease,
+                                    swipeDownHintsEnabled = swipeDownHintsEnabled,
+                                    swipeUpHintsEnabled = swipeUpHintsEnabled,
+                                    onCommitText = onCommitText,
+                                    onGestureAction = onGestureAction,
+                                    configVersion = cfgVer,
+                                )
+                                deleteKey(Modifier.weight(zhuyinBottomKeyWeight))
+                            }
                         }
 
                         // 中/英切换 + 回车（硬编码 + 配置驱动）

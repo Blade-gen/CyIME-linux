@@ -3,12 +3,16 @@ package com.kingzcheung.xime.service
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Handler
+import android.view.inputmethod.ExtractedText
 import android.view.inputmethod.InputConnection
+import com.kingzcheung.xime.settings.IncognitoState
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.settings.InputLanguage
 import com.kingzcheung.xime.speech.RecognitionState
 import com.kingzcheung.xime.speech.SpeechRecognitionManager
 import com.kingzcheung.xime.speech.SpeechSegment
+import com.kingzcheung.xime.speech.VoiceTextCorrector
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -18,12 +22,14 @@ import org.junit.runner.RunWith
 import org.mockito.ArgumentMatchers.anyInt
 import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.Mock
+import org.mockito.Mockito.clearInvocations
 import org.mockito.Mockito.never
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.junit.MockitoJUnitRunner
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.then
 import org.mockito.kotlin.whenever
@@ -65,6 +71,11 @@ class VoiceRecognitionHandlerFinishTest {
 
     /** mock mainHandler 的 postDelayed 队列，可手动推进超时。 */
     private val posted = mutableListOf<Runnable>()
+    private var activeCorrector: VoiceTextCorrector? = null
+    private var offlineBuildFlag = false
+    private var fakeNowMs = 1_000L
+    private var remoteSinkFn: ((String) -> Unit)? = null
+    private var segmentedCallback: ((List<SpeechSegment>, Boolean) -> Unit)? = null
 
     private lateinit var onResult: (String) -> Unit
     private lateinit var onPartial: (String) -> Unit
@@ -86,6 +97,10 @@ class VoiceRecognitionHandlerFinishTest {
         whenever(mockPrefs.getBoolean(eq(SettingsPreferences.KEY_STT_AUTO_PUNCTUATION), any<Boolean>()))
             .thenAnswer { autoPunctuation }
         whenever(mockManager.finishTimeoutMs).thenReturn(8000L)
+        whenever(mockMainHandler.post(any<Runnable>())).thenAnswer {
+            it.getArgument<Runnable>(0).run()
+            true
+        }
         whenever(mockMainHandler.postDelayed(any<Runnable>(), anyLong())).thenAnswer {
             posted.add(it.getArgument(0))
             true
@@ -93,6 +108,22 @@ class VoiceRecognitionHandlerFinishTest {
         whenever(mockMainHandler.removeCallbacks(any<Runnable>())).thenAnswer {
             posted.remove(it.getArgument<Runnable>(0))
         }
+        doAnswer { inv ->
+            @Suppress("UNCHECKED_CAST")
+            segmentedCallback = inv.getArgument<(List<SpeechSegment>, Boolean) -> Unit>(0)
+            null
+        }.whenever(mockManager).segmentedTextCallback = any()
+        whenever(mockManager.segmentedTextCallback).thenAnswer { segmentedCallback }
+
+        IncognitoState.manual = false
+        IncognitoState.sensitiveEditor = false
+        IncognitoState.passwordField = false
+        IncognitoState.clipboardSearch = false
+        TerminalEditor.active = false
+        activeCorrector = null
+        offlineBuildFlag = false
+        fakeNowMs = 1_000L
+        remoteSinkFn = null
 
         handler = VoiceRecognitionHandler(
             context = mockContext,
@@ -103,7 +134,11 @@ class VoiceRecognitionHandlerFinishTest {
             onVoiceComplete = { voiceCompleteCount++ },
             managerFactory = { mockManager },
             mainHandler = mockMainHandler,
+            remoteTyping = { remoteSinkFn },
             traditionalConverter = { traditional },
+            correctorFactory = { activeCorrector },
+            isOfflineBuild = { offlineBuildFlag },
+            clockMs = { fakeNowMs },
         )
         handler.initialize()
 
@@ -946,5 +981,342 @@ class VoiceRecognitionHandlerFinishTest {
         onResult.invoke("说话语音")
         // 词表同样转过：简体写的「说话」配上「說話」，正体写的「語音」照样配上；换上的字也是转过的（假表里没有「讲」，「话」转成「話」）
         verify(mockInputConnection).commitText(eq("讲話糾錯"), eq(1))
+    }
+
+    @After
+    fun resetPrivacyAndTerminalGlobals() {
+        IncognitoState.manual = false
+        IncognitoState.sensitiveEditor = false
+        IncognitoState.passwordField = false
+        IncognitoState.clipboardSearch = false
+        TerminalEditor.active = false
+    }
+
+    private class ControllableCorrector : VoiceTextCorrector {
+        data class CallRecord(
+            val text: String,
+            val language: InputLanguage,
+            val callback: (String?) -> Unit,
+            var cancelled: Boolean = false,
+        )
+        val calls = mutableListOf<CallRecord>()
+        override fun request(
+            text: String,
+            language: InputLanguage,
+            callback: (String?) -> Unit,
+        ): () -> Unit {
+            val rec = CallRecord(text, language, callback)
+            calls += rec
+            return { rec.cancelled = true }
+        }
+    }
+
+    private fun emitLocalStopFinal(text: String, language: InputLanguage = InputLanguage.CHINESE) {
+        val cb = checkNotNull(segmentedCallback) { "segmentedTextCallback not registered" }
+        val parts = if (text.isEmpty()) emptyList()
+        else listOf(SpeechSegment(text, language, serverPunctuation = false, localStopFinal = true))
+        cb(parts, false)
+    }
+
+    @Test
+    fun `hybrid mode #1-#3 previews partials with zero network calls requests once on local final and commits corrected text`() {
+        val corrector = ControllableCorrector()
+        activeCorrector = corrector
+        handler.startRecognition()
+
+        // #1 识别期间收到 partial：立即预览，网络请求次数为 0
+        segmentedCallback!!.invoke(
+            listOf(SpeechSegment("我们采用的是持续学席", InputLanguage.CHINESE, false, localStopFinal = false)),
+            true,
+        )
+        verify(mockInputConnection).setComposingText(eq("我们采用的是持续学席"), eq(1))
+        assertEquals(0, corrector.calls.size)
+
+        // 松手并收到本地定稿（#2）：只发起一次文本校正
+        handler.finishRecognition()
+        emitLocalStopFinal("我们采用的是持续学席算法")
+        assertEquals(1, corrector.calls.size)
+        assertEquals("我们采用的是持续学席算法", corrector.calls.single().text)
+        assertEquals(0, voiceCompleteCount)
+
+        // #3 在线校正成功：替换旧 composing 并正确提交一次
+        corrector.calls.single().callback("我们采用的是持续学习算法")
+        verify(mockInputConnection).finishComposingText()
+        verify(mockInputConnection).deleteSurroundingText(eq("我们采用的是持续学席".length), eq(0))
+        verify(mockInputConnection, times(1)).commitText(eq("我们采用的是持续学习算法"), eq(1))
+        assertEquals(1, voiceCompleteCount)
+    }
+
+    @Test
+    fun `hybrid mode #4-#5 commits complete local final on 600ms timeout and ignores late online response`() {
+        val corrector = ControllableCorrector()
+        activeCorrector = corrector
+        handler.startRecognition()
+        onPartial("我们采用的是")
+        handler.finishRecognition()
+        emitLocalStopFinal("我们采用的是持续学席算法")
+        assertEquals(1, corrector.calls.size)
+
+        // posted[0] is finishTimeoutRunnable (8500ms), posted[1] is 600ms correction timeout
+        assertEquals(2, posted.size)
+        val correctionTimeout = posted.last()
+        correctionTimeout.run()
+
+        // #4 必须提交完整本地定稿（而非不完整的 partial "我们采用的是"），并取消在途 HTTP 请求
+        assertTrue(corrector.calls.single().cancelled)
+        verify(mockInputConnection).commitText(eq("持续学席算法"), eq(1))
+        assertEquals(1, voiceCompleteCount)
+
+        // #5 超时后在线结果迟到：不再二次提交
+        corrector.calls.single().callback("我们采用的是持续学习算法")
+        verify(mockInputConnection, never()).commitText(eq("我们采用的是持续学习算法"), anyInt())
+        assertEquals(1, voiceCompleteCount)
+    }
+
+    @Test
+    fun `hybrid mode #4b overall finish timeout also commits complete local final instead of partial`() {
+        val corrector = ControllableCorrector()
+        activeCorrector = corrector
+        handler.startRecognition()
+        onPartial("前半句")
+        handler.finishRecognition()
+        emitLocalStopFinal("前半句后半句完整定稿")
+        val overallFinishTimeout = posted.first()
+        overallFinishTimeout.run()
+
+        assertTrue(corrector.calls.single().cancelled)
+        verify(mockInputConnection).commitText(eq("后半句完整定稿"), eq(1))
+        assertEquals(1, voiceCompleteCount)
+    }
+
+    @Test
+    fun `hybrid mode #6 local ASR timeout before final keeps existing partial fallback with zero online requests`() {
+        val corrector = ControllableCorrector()
+        activeCorrector = corrector
+        handler.startRecognition()
+        onPartial("本地识别卡住前的预览")
+        handler.finishRecognition()
+        assertEquals(1, posted.size)
+        posted.single().run()
+
+        assertEquals(0, corrector.calls.size)
+        verify(mockInputConnection).finishComposingText()
+        assertEquals(1, voiceCompleteCount)
+    }
+
+    @Test
+    fun `hybrid mode #7 SenseVoice without partials enters finishing runs online correction and handles empty final`() {
+        val corrector = ControllableCorrector()
+        activeCorrector = corrector
+        handler.startRecognition()
+        // 无任何 partial，直接松手
+        handler.finishRecognition()
+        assertEquals(RecognitionState.PROCESSING, currentState.voiceRecognitionState)
+        assertEquals(0, voiceCompleteCount)
+
+        emitLocalStopFinal("持续学席")
+        assertEquals(1, corrector.calls.size)
+        corrector.calls.single().callback("持续学习")
+        verify(mockInputConnection).commitText(eq("持续学习"), eq(1))
+        assertEquals(1, voiceCompleteCount)
+
+        // 空结果定稿立即结束收尾，不等 600ms
+        handler.startRecognition()
+        handler.finishRecognition()
+        emitLocalStopFinal("")
+        assertEquals(1, corrector.calls.size)
+        assertEquals(2, voiceCompleteCount)
+    }
+
+    @Test
+    fun `hybrid mode #8 rapid consecutive hold to talk commits first local final without polluted callback into second session`() {
+        val corrector = ControllableCorrector()
+        activeCorrector = corrector
+
+        // 第一轮录音并松手进入校正等待
+        handler.startRecognition()
+        onPartial("第一句")
+        handler.finishRecognition()
+        emitLocalStopFinal("第一句完整本地定稿")
+        assertEquals(1, corrector.calls.size)
+        val firstCall = corrector.calls.first()
+
+        // 用户立刻第二次按下空格开始新会话：先提交第一句完整本地定稿、取消旧请求、不误触发 onVoiceComplete 关掉新语音界面
+        handler.startRecognition()
+        assertTrue(firstCall.cancelled)
+        verify(mockInputConnection).commitText(eq("完整本地定稿"), eq(1))
+        assertEquals(0, voiceCompleteCount)
+
+        // 第一句迟到的在线结果到达：绝不能污染第二句会话
+        firstCall.callback("第一句迟到的云端改写")
+        verify(mockInputConnection, never()).commitText(eq("第一句迟到的云端改写"), anyInt())
+
+        // 第二句正常完成并校正
+        onPartial("持续学席")
+        handler.finishRecognition()
+        emitLocalStopFinal("持续学席")
+        assertEquals(2, corrector.calls.size)
+        corrector.calls.last().callback("持续学习")
+        verify(mockInputConnection).commitText(eq("持续学习"), eq(1))
+        assertEquals(1, voiceCompleteCount)
+    }
+
+    @Test
+    fun `hybrid mode #9-#11 manual input cursor move text selection and session switch cancel pending correction safely`() {
+        val corrector = ControllableCorrector()
+        activeCorrector = corrector
+
+        // #9 用户手动输入取消待校正结果
+        handler.startRecognition()
+        onPartial("持续学席")
+        handler.finishRecognition()
+        emitLocalStopFinal("持续学席")
+        handler.abandonPendingOnManualInput()
+        assertTrue(corrector.calls.last().cancelled)
+        corrector.calls.last().callback("持续学习")
+        verify(mockInputConnection, never()).commitText(any(), anyInt())
+        clearInvocations(mockInputConnection)
+
+        // #10a 合法的 composing Binder 回执不会误取消，但用户移动光标或框选文字立即取消且绝不 deleteSurroundingText
+        whenever(mockInputConnection.getExtractedText(any(), anyInt())).thenAnswer {
+            ExtractedText().apply { startOffset = 0; selectionStart = 10; selectionEnd = 10 }
+        }
+        handler.startRecognition()
+        onPartial("持续学席")
+        handler.finishRecognition()
+        emitLocalStopFinal("持续学席")
+        // 宿主回传 setComposingText("持续学席") 的正常光标回执 [10, 14) -> 不应取消
+        handler.onEditorSelectionChanged(10, 10, 14, 14, 10, 14)
+        assertFalse(corrector.calls.last().cancelled)
+        // 用户在等待期间点到别处选中了一段文字 [2, 6) -> 立即取消，绝不删字或盖字
+        handler.onEditorSelectionChanged(14, 14, 2, 6, -1, -1)
+        assertTrue(corrector.calls.last().cancelled)
+        corrector.calls.last().callback("持续学习")
+        verify(mockInputConnection, never()).deleteSurroundingText(anyInt(), anyInt())
+        verify(mockInputConnection, never()).commitText(any(), anyInt())
+        clearInvocations(mockInputConnection)
+
+        // #10b 提交前最后核对：即便 onUpdateSelection 尚未到达，光标前文字已被改写时也拒绝删除用户文字
+        whenever(mockInputConnection.getExtractedText(any(), anyInt())).thenReturn(null)
+        whenever(mockInputConnection.getTextBeforeCursor(anyInt(), anyInt())).thenReturn("用户刚打的字")
+        handler.startRecognition()
+        onPartial("持续学席")
+        handler.finishRecognition()
+        emitLocalStopFinal("持续学席")
+        corrector.calls.last().callback("持续学习")
+        verify(mockInputConnection, never()).deleteSurroundingText(anyInt(), anyInt())
+        verify(mockInputConnection, never()).commitText(any(), anyInt())
+        whenever(mockInputConnection.getTextBeforeCursor(anyInt(), anyInt())).thenReturn(null)
+        clearInvocations(mockInputConnection)
+
+        // #11 切换应用或输入框（inputSessionId 变化）：拒绝旧会话结果
+        currentState = currentState.copy(inputSessionId = 42L)
+        handler.startRecognition()
+        onPartial("持续学席")
+        handler.finishRecognition()
+        emitLocalStopFinal("持续学席")
+        currentState = currentState.copy(inputSessionId = 43L)
+        corrector.calls.last().callback("持续学习")
+        assertTrue(corrector.calls.last().cancelled)
+        verify(mockInputConnection, never()).commitText(any(), anyInt())
+    }
+
+    @Test
+    fun `hybrid mode #12-#19 enforces incognito guard fallback multi-language formatting pipeline first-edition scope and offline block`() {
+        val corrector = ControllableCorrector()
+        activeCorrector = corrector
+
+        // #12a 密码框 / 无痕模式：网络请求次数为 0
+        IncognitoState.sensitiveEditor = true
+        handler.startRecognition()
+        onPartial("密码语音")
+        handler.finishRecognition()
+        emitLocalStopFinal("密码语音")
+        assertEquals(0, corrector.calls.size)
+        verify(mockInputConnection).finishComposingText()
+        IncognitoState.sensitiveEditor = false
+        clearInvocations(mockInputConnection)
+
+        // #12b 在途等待期间切换到无痕模式：立即取消网络请求并回退本地定稿
+        handler.startRecognition()
+        onPartial("持续学席")
+        handler.finishRecognition()
+        emitLocalStopFinal("持续学席")
+        assertEquals(1, corrector.calls.size)
+        IncognitoState.manual = true
+        handler.onIncognitoChanged(true)
+        assertTrue(corrector.calls.single().cancelled)
+        verify(mockInputConnection).finishComposingText()
+        IncognitoState.manual = false
+
+        // #14 & #15 服务器返回空结果或篡改金额/否定词：回退本地定稿，且不弹 ASR 错误提示
+        currentState = currentState.copy(voiceNotice = null)
+        handler.startRecognition()
+        handler.finishRecognition()
+        emitLocalStopFinal("转账给王小明五千元")
+        corrector.calls.last().callback("转账给王小明三千元")
+        verify(mockInputConnection).commitText(eq("转账给王小明五千元"), eq(1))
+        assertEquals(null, currentState.voiceNotice)
+
+        // #16 语言中途切换：多段定稿保留原行为（不走单语种在线改写）
+        val callsBeforeMulti = corrector.calls.size
+        handler.startRecognition()
+        onPartial("你好 world")
+        handler.finishRecognition()
+        segmentedCallback!!.invoke(
+            listOf(
+                SpeechSegment("你好", InputLanguage.CHINESE, false, localStopFinal = false),
+                SpeechSegment("world", InputLanguage.ENGLISH, false, localStopFinal = true),
+            ),
+            false,
+        )
+        assertEquals(callsBeforeMulti, corrector.calls.size)
+
+        // #17 繁体、数字规范化与用户自定义纠错词表：在线校正结果照常经过原有转换管线
+        traditional = this::fakeTraditional
+        whenever(mockPrefs.getBoolean(eq(SettingsPreferences.KEY_STT_ARABIC_NUMBERS), any<Boolean>())).thenReturn(true)
+        whenever(mockPrefs.getBoolean(eq(SettingsPreferences.KEY_STT_CORRECTIONS), any<Boolean>())).thenReturn(true)
+        whenever(mockPrefs.getString(eq(SettingsPreferences.KEY_STT_CORRECTIONS_TEXT), any())).thenReturn("说话 讲话")
+        handler.startRecognition()
+        handler.finishRecognition()
+        emitLocalStopFinal("说话三百二十五")
+        corrector.calls.last().callback("说话三百二十五语音")
+        verify(mockInputConnection).commitText(eq("讲話325語音"), eq(1))
+        traditional = null
+        whenever(mockPrefs.getBoolean(eq(SettingsPreferences.KEY_STT_ARABIC_NUMBERS), any<Boolean>())).thenReturn(false)
+        whenever(mockPrefs.getBoolean(eq(SettingsPreferences.KEY_STT_CORRECTIONS), any<Boolean>())).thenReturn(false)
+
+        // #18 终端、隔空输入、连续听写：第一版保持原有行为，0 次在线校正请求
+        val callsBeforeSpecial = corrector.calls.size
+        TerminalEditor.active = true
+        handler.startRecognition()
+        handler.finishRecognition()
+        emitLocalStopFinal("终端命令")
+        TerminalEditor.active = false
+
+        val remoteCaptured = mutableListOf<String>()
+        remoteSinkFn = { remoteCaptured += it }
+        handler.startRecognition()
+        onPartial("隔空说话")
+        handler.finishRecognition()
+        emitLocalStopFinal("隔空说话")
+        assertEquals(listOf("隔空说话"), remoteCaptured)
+        remoteSinkFn = null
+
+        currentState = currentState.copy(voiceSticky = true)
+        handler.startRecognition()
+        onPartial("工具栏听写")
+        handler.finishRecognition()
+        emitLocalStopFinal("工具栏听写")
+        currentState = currentState.copy(voiceSticky = false)
+        assertEquals(callsBeforeSpecial, corrector.calls.size)
+
+        // #19 离线 APK：即使配置了校正器也不发起任何在线请求
+        offlineBuildFlag = true
+        handler.startRecognition()
+        handler.finishRecognition()
+        emitLocalStopFinal("离线包语音")
+        assertEquals(callsBeforeSpecial, corrector.calls.size)
+        verify(mockInputConnection).commitText(eq("离线包语音"), eq(1))
     }
 }

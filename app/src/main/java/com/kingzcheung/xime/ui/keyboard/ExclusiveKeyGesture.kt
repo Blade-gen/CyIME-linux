@@ -60,6 +60,8 @@ internal data class KeyGestureActions(
     val onLongPressSelect: ((String) -> Unit)? = null,
     val onLongPressFeedback: () -> Unit = {},
     val longPressTimeoutMillis: Long? = null,
+    /** 有长按列表、没给 [longPressTimeoutMillis] 时按多久弹出；字母键按「长按时长」滑条换算后传进来（12-07）。 */
+    val bubbleTimeoutMillis: Long = LETTER_BUBBLE_LONG_PRESS_MS,
     /**
      * [onLongPress] 到点立刻输入的那个字（「长按输入」的角标、九键数字）：同一刻气泡换成它，按住一直显示，松手消失。
      * 不受按压气泡开关限制，和长按菜单一样是选择反馈。
@@ -131,7 +133,7 @@ internal fun letterSwipeCornerLabels(key: String): Pair<String?, String?> {
  */
 internal fun KeyGestureActions.longPressDelayMillis(systemTimeoutMillis: Long): Long? =
     if (longPressItems.isEmpty() && onLongPress == null) null
-    else longPressTimeoutMillis ?: if (longPressItems.isNotEmpty()) 400L else systemTimeoutMillis
+    else longPressTimeoutMillis ?: if (longPressItems.isNotEmpty()) bubbleTimeoutMillis else systemTimeoutMillis
 
 /**
  * [reserveDragForGlide]：这个键上的拖动留给滑行（九键滑行、26 键英文/中文滑行），键自己不做上下滑、拂动。

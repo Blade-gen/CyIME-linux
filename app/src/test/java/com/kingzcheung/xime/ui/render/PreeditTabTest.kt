@@ -299,7 +299,7 @@ class PreeditTabTest {
                         LocalPreeditToneData provides toneData.value) {
                         CandidateBar(state = if (nineKey.value) state.copy(preeditText = "jiu shi'zhe yang'") else state,
                             visuals = CandidateBarVisuals(Color.Transparent, palette.candidateText, Color.Gray, palette.accent,
-                                palette.selectedText, preservePreeditSeparators = nineKey.value),
+                                palette.selectedText),
                             callbacks = CandidateBarCallbacks(onCandidateSelect = {}, onCancelInput = {}, onShowMoreCandidates = {}),
                             onEditPreedit = {}, modifier = Modifier.fillMaxWidth())
                     }
@@ -310,14 +310,15 @@ class PreeditTabTest {
         render("preedit-tab-tones.png")
 
         rule.runOnIdle { style.value = SettingsPreferences.PREEDIT_STYLE_BUBBLE }
-        rule.onNodeWithTag("candidate-preedit-text", true).assert(hasShown("jiù'shì'zhè'yàng"))
+        // 12-06 他定：空格是自动分割，分词号是手动分割。字母键盘的气泡也不再把自动分割换成 '。
+        rule.onNodeWithTag("candidate-preedit-text", true).assert(hasShown("jiù shì zhè yàng"))
 
         rule.runOnIdle { nineKey.value = true }
         rule.onNodeWithTag("candidate-preedit-text", true).assert(hasShown("jiù shì'zhè yàng'"))
         rule.runOnIdle { toneData.value = null }
         rule.onNodeWithTag("candidate-preedit-text", true).assert(hasShown("jiu shi'zhe yang'"))
         rule.runOnIdle { nineKey.value = false }
-        rule.onNodeWithTag("candidate-preedit-text", true).assert(hasShown("jiu'shi'zhe'yang"))
+        rule.onNodeWithTag("candidate-preedit-text", true).assert(hasShown("jiu shi zhe yang"))
     }
 
     @Test fun nineKeyBubbleRetainsAutomaticSpacesAndManualApostrophesWithEditingEnabled() {
@@ -325,8 +326,7 @@ class PreeditTabTest {
         rule.setContent {
             Column(Modifier.fillMaxWidth().background(Color.White).padding(16.dp)) {
                 com.kingzcheung.xime.ui.keyboard.PreeditLabel(
-                    reading.value, CandidateBarVisuals(Color.White, Color.Black, Color.Gray,
-                        preservePreeditSeparators = true), onEdit = {}, maxLines = 2)
+                    reading.value, CandidateBarVisuals(Color.White, Color.Black, Color.Gray), onEdit = {}, maxLines = 2)
             }
         }
         val label = rule.onNodeWithTag("candidate-preedit-text", true)

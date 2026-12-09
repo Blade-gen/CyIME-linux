@@ -21,8 +21,9 @@ constexpr int kMaxPlace = 27;
 struct Entry { std::string code; std::string text; int place = 0; std::string schema; };  // place 0 = front
 
 // Loads the pins and registers the "cyime_pins" filter. librime's engine appends that filter after every
-// schema's own filters (engine.cc, InitializeComponents), so no schema lists it. Call once after Rime is
-// initialized, before sessions are created.
+// schema's own filters (engine.cc, InitializeComponents), so no schema lists it. The same filter also keeps every
+// menu to one emoji, third at the earliest (emoji_limit.h). Call once after Rime is initialized, before sessions are
+// created.
 void Initialize(const std::string& user_dir);
 // The code a pin belongs to: a segment's input without the ' and space delimiters.
 std::string NormalizeCode(const std::string& input);

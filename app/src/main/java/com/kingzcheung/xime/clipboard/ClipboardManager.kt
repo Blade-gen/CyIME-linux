@@ -283,7 +283,9 @@ class ClipboardManager private constructor(private val context: Context) {
                             lastSmsClipTimestamp = timestamp
                             val handler = Handler(Looper.getMainLooper())
                             val now = System.currentTimeMillis()
-                            if (smsCodeSuggested(timestamp, now)) {
+                            // 短信接收已经直接交过同一条（见 SmsCodeInbox）：不再提示第二次，用户点掉了也不冒回来。
+                            if (smsCodeSuggested(timestamp, now) && !isOfferedSmsCode(text, now)) {
+                                offeredSmsCode = SmsCodeInbox.Code(text, timestamp)
                                 _verificationCode.value = ClipboardItem(text = text, timestamp = timestamp)
                                 handler.postDelayed({ dismissVerificationCode(timestamp) },
                                     minOf(timestamp + SMS_CODE_SUGGESTION_MS, expiresAt) - now)
@@ -292,6 +294,9 @@ class ClipboardManager private constructor(private val context: Context) {
                         }
                         return
                     }
+                    // 短信应用自己「自动复制验证码」、或点通知里的「复制验证码」，复制的正是刚到的验证码：
+                    // 不是新内容，候选栏里的验证码留着，也不进剪贴板历史（同自动复制的验证码，用完就丢）。
+                    if (isOfferedSmsCode(text, System.currentTimeMillis())) return
                     _verificationCode.value = null
                     // 通讯录插件开着时，复制的正好是联系人名字或号码：不记进键盘剪贴板。
                     if (!private && !com.kingzcheung.xime.contacts.ContactSuggestions.isContactText(text))
@@ -353,6 +358,26 @@ class ClipboardManager private constructor(private val context: Context) {
     val clipboardItems: StateFlow<List<ClipboardItem>> = _clipboardItems.asStateFlow()
     private val _verificationCode = MutableStateFlow<ClipboardItem?>(null)
     val verificationCode: StateFlow<ClipboardItem?> = _verificationCode.asStateFlow()
+    /** 已经给候选栏提示过的那条短信验证码：剪贴板里再读到同一条（我们自己写的、或短信应用自动复制的）不再提示第二次。 */
+    @Volatile private var offeredSmsCode: SmsCodeInbox.Code? = null
+
+    init {
+        // 短信验证码由短信接收直接交来，不等读剪贴板（见 SmsCodeInbox）。
+        scope.launch { SmsCodeInbox.latest.collect { code -> if (code != null) offerSmsCode(code) } }
+    }
+
+    private fun offerSmsCode(code: SmsCodeInbox.Code) {
+        val now = System.currentTimeMillis()
+        if (offeredSmsCode == code || !smsCodeSuggested(code.arrivedAt, now)) return
+        offeredSmsCode = code
+        _verificationCode.value = ClipboardItem(text = code.text, timestamp = code.arrivedAt)
+        Handler(Looper.getMainLooper()).postDelayed({ dismissVerificationCode(code.arrivedAt) },
+            code.arrivedAt + SMS_CODE_SUGGESTION_MS - now)
+    }
+
+    /** 这段文字就是刚提示过的短信验证码（还在系统剪贴板保留期内）。 */
+    private fun isOfferedSmsCode(text: String, now: Long): Boolean =
+        offeredSmsCode?.let { it.text == text.trim() && now - it.arrivedAt < SMS_CODE_LIFETIME_MS } == true
 
     /** 监听或弹出键盘时已经读过的那一条（系统给每次复制记的时间），同一条不再读第二次。 */
     @Volatile private var lastReadClipTimestamp = -1L
@@ -420,6 +445,10 @@ class ClipboardManager private constructor(private val context: Context) {
 
     internal fun rememberBoardPosition(position: ClipboardBoardPosition) {
         boardPosition = position
+    }
+
+    internal fun clearBoardPosition() {
+        boardPosition = null
     }
 
     /** 关闭时仍释放旧页，重新打开时只读到上次浏览过的范围。 */

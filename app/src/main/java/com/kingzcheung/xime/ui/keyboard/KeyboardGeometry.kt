@@ -118,9 +118,6 @@ internal fun floatingStoredHeightBounds(hostHeightDp: Int, landscape: Boolean): 
     return FLOATING_RESIZE_ABSOLUTE_MIN_HEIGHT_DP.coerceAtMost(bounds.first)..bounds.last
 }
 
-/** 悬浮键盘允许的最大高宽比。只限制畸形，不强制等比缩放。 */
-internal fun floatingResizeMaxAspect(landscape: Boolean): Float = if (landscape) 0.95f else 1.35f
-
 /** 高度包含44dp工具栏与四行按键，不含悬浮拖条及系统导航栏。 */
 /**
  * 固定键盘高度范围。[minHeightDp] 默认是原来的 244dp：算默认高度时一律用默认值，默认高度和 1.15.104 一样；

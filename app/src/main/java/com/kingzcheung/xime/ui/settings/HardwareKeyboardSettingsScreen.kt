@@ -2,7 +2,6 @@ package com.kingzcheung.xime.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -129,17 +128,11 @@ private fun FloatingBarEdgeOption(selected: com.kingzcheung.xime.settings.Hardwa
             Text("工具栏位置", style = MaterialTheme.typography.titleSmall)
             Text("固定在屏幕边缘后，无法拖动工具栏",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val choices = listOf<Pair<com.kingzcheung.xime.settings.HardwareToolbarEdge?, String>>(null to "自由拖动") +
-                com.kingzcheung.xime.settings.HardwareToolbarEdge.entries.map { it to "固定在${it.label}" }
-            choices.forEach { (edge, label) ->
-                Row(Modifier.fillMaxWidth().testTag("hardware-fixed-edge:${edge?.key ?: "free"}")
-                    .selectable(selected == edge, role = Role.RadioButton) { onSelect(edge) }
-                    .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = selected == edge, onClick = null)
-                    Spacer(Modifier.width(12.dp))
-                    Text(label, style = MaterialTheme.typography.titleSmall)
-                }
-            }
+            // 12-07：五档一档一行的单选改成一条分段按钮。
+            SettingsSegmented(listOf<com.kingzcheung.xime.settings.HardwareToolbarEdge?>(null) +
+                com.kingzcheung.xime.settings.HardwareToolbarEdge.entries, selected,
+                { it?.label ?: "自由拖动" }, "hardware-fixed-edge", Modifier.padding(top = 10.dp),
+                key = { it?.key ?: "free" }, onSelect = onSelect)
         }
     }
 }

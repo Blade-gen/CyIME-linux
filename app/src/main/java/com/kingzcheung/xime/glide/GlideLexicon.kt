@@ -218,7 +218,8 @@ object GlideLexicon {
         before: String = "", left: String? = null): T9GlideResult {
         if (dictionary) {
             val decoder = cachedDecoder(if (doublePinyin == null) "t9" else "t9sp", doublePinyin, T9Glide.keyboard(keys),
-                T9Glide.MAX_ENDPOINT, minPath = T9Glide.MIN_PATH) { t9Codes(context, doublePinyin).index.keys.toList() }
+                GlideScoringProfile.T9.maxEndpoint, minPath = T9Glide.MIN_PATH,
+                profile = GlideScoringProfile.T9) { t9Codes(context, doublePinyin).index.keys.toList() }
             val decoded = decoder.decode(xs, ys, limit = maxOf(T9_RANK_POOL, 1 + alternatives.coerceAtLeast(0)))
             if (decoded.isNotEmpty()) {
                 val reranked = runCatching {
@@ -229,7 +230,8 @@ object GlideLexicon {
                         ChineseGlideContext.model(context.applicationContext.filesDir)?.let { GlideContextScorer(it, text) }
                     }
                     GlideRanking.rerank(pool.sortedWith(compareBy<GlideCandidate> { it.cost }.thenBy { it.word }),
-                        t9WordsOf(context, doublePinyin), scorer, T9GlideMemory.preferred(context.filesDir, line))
+                        t9WordsOf(context, doublePinyin), scorer, T9GlideMemory.preferred(context.filesDir, line),
+                        diffShapeMaxGap = GlideScoringProfile.T9.diffShapeMaxGap)
                 }.getOrElse { decoded }.map { it.word }
                 // 前面已有组合时，同一条线上挑能和它连成词的编码；连不成照旧。
                 val ranked = if (before.isEmpty()) reranked else runCatching {
@@ -332,13 +334,28 @@ object GlideLexicon {
     const val T9_RANK_POOL = 3
     private const val T9_WORDS_PER_CODE = 4
 
+    /**
+     * 九键滑行实时预览：直接按当前轨迹解出首选数字串并查内存词表出词，不占 Rime 引擎队列。
+     * 已有组合 [before] 时优先查「前组合 + 这一笔」整词，查不到再退回本笔词。须在后台线程调用。
+     */
+    fun t9PreviewWord(context: Context, keys: Map<Char, LetterKeyRect>, xs: FloatArray, ys: FloatArray,
+        dictionary: Boolean, doublePinyin: DoublePinyinScheme?, before: String = "", left: String? = null): String? {
+        if (!dictionary) return null
+        val result = t9Glide(context, keys, xs, ys, true, doublePinyin, alternatives = 0, before = before, left = left)
+        val digits = result.digits
+        if (digits.isEmpty()) return null
+        val wordOf = t9WordOf(context, doublePinyin)
+        return (if (before.isNotEmpty()) wordOf(before + digits) else null) ?: wordOf(digits)
+    }
+
     private fun cachedDecoder(kind: String, source: Any?, keyboard: GlideKeyboard,
         maxEndpoint: Float = GlideDecoder.MAX_ENDPOINT, syllables: (() -> List<String>)? = null,
         minPath: Float = GlideDecoder.MIN_PATH_KEYS, phrases: (() -> GlidePhrases?)? = null,
+        profile: GlideScoringProfile = GlideScoringProfile.QWERTY,
         words: () -> List<String>): GlideDecoder =
         synchronized(this) {
             cached[kind]?.takeIf { (cachedSource, decoder) -> cachedSource == source && decoder.revision == keyboard.revision }?.second
-                ?: GlideDecoder(keyboard, words(), maxEndpoint, syllables?.invoke(), minPath, phrases).also { cached[kind] = source to it }
+                ?: GlideDecoder(keyboard, words(), maxEndpoint, syllables?.invoke(), minPath, phrases, profile).also { cached[kind] = source to it }
         }
 
     fun keyboard(keys: Map<Char, LetterKeyRect>): GlideKeyboard {

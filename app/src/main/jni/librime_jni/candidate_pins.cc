@@ -1,4 +1,5 @@
 #include "candidate_pins.h"
+#include "emoji_limit.h"
 #include <algorithm>
 #include <ctime>
 #include <filesystem>
@@ -6,6 +7,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <utility>
 #include <rime/candidate.h>
 #include <rime/component.h>
 #include <rime/composition.h>
@@ -181,6 +183,57 @@ std::vector<detail::Placed> PinsOf(const std::string& code) {
   return placed;
 }
 
+// 候选里的表情最多一个、最早排第三（emoji_limit.h）：读出的候选按 emoji_limit::Placement 放，第一个表情前面不够两个别的
+// 候选时先压着，够了再出；后面的表情都不出。用户固定的表情（`pinned`）原样放过，有一个就不再出别的表情。
+class EmojiLimitTranslation : public Translation {
+ public:
+  EmojiLimitTranslation(an<Translation> source, std::set<std::string> pinned, bool pinned_emoji)
+      : source_(std::move(source)), pinned_(std::move(pinned)), placement_(pinned_emoji) {
+    Advance();
+  }
+  bool Next() override {
+    if (exhausted()) return false;
+    Advance();
+    return !exhausted();
+  }
+  an<Candidate> Peek() override { return current_; }
+
+ private:
+  // Only emoji a simplifier (simplifier@emoji) put after a word; punct lists and the user's phrases are left alone.
+  bool Limited(const an<Candidate>& candidate) const {
+    return candidate->type() == "simplified" && !pinned_.count(candidate->text()) &&
+           emoji_limit::IsEmoji(candidate->text());
+  }
+  void Advance() {
+    current_.reset();
+    if (placement_.HeldDue()) {
+      current_ = std::move(held_);
+      held_.reset();
+      placement_.ShowHeld();
+      return;
+    }
+    while (!source_->exhausted()) {
+      auto candidate = source_->Peek();
+      source_->Next();
+      if (!candidate) continue;
+      switch (placement_.Offer(Limited(candidate))) {
+        case emoji_limit::Placement::Action::kShow: current_ = candidate; return;
+        case emoji_limit::Placement::Action::kHold: held_ = candidate; break;
+        case emoji_limit::Placement::Action::kDrop: break;
+      }
+    }
+    // Fewer than two other candidates: the held emoji cannot be third, so it is not shown.
+    set_exhausted(true);
+  }
+  an<Translation> source_;
+  std::set<std::string> pinned_;
+  emoji_limit::Placement placement_;
+  an<Candidate> held_;
+  an<Candidate> current_;
+};
+
+// Appended by the engine after every schema's own filters (engine.cc): the emoji limit for every menu, then the pins
+// of the code when it has any.
 class PinFilter : public Filter {
  public:
   explicit PinFilter(const Ticket& ticket) : Filter(ticket) {}
@@ -189,12 +242,20 @@ class PinFilter : public Filter {
     pinned_.clear();
     if (!engine_ || !segment || !engine_->context()) return false;
     const auto& input = engine_->context()->composition().input();
-    if (segment->end <= segment->start || segment->end > input.size()) return false;
-    pinned_ = PinsOf(NormalizeCode(input.substr(segment->start, segment->end - segment->start)));
-    return !pinned_.empty();
+    if (segment->end > segment->start && segment->end <= input.size())
+      pinned_ = PinsOf(NormalizeCode(input.substr(segment->start, segment->end - segment->start)));
+    return true;
   }
   an<Translation> Apply(an<Translation> translation, CandidateList*) override {
-    if (pinned_.empty() || !translation) return translation;
+    if (!translation) return translation;
+    std::set<std::string> texts;
+    bool pinned_emoji = false;
+    for (const auto& pin : pinned_) {
+      texts.insert(pin.text);
+      pinned_emoji = pinned_emoji || emoji_limit::IsEmoji(pin.text);
+    }
+    translation = New<EmojiLimitTranslation>(translation, std::move(texts), pinned_emoji);
+    if (pinned_.empty()) return translation;
     return New<PinTranslation>(translation, pinned_);
   }
 

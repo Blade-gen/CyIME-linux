@@ -76,4 +76,26 @@ class PreparationProgressTest {
         assertEquals("1 KB", PreparationProgress.sizeText(10))
         assertEquals("38 MB", PreparationProgress.sizeText(38L * 1024 * 1024 + 5))
     }
+
+    /** 12-08：万象 Pro 配合并键布局算拼写索引要几分钟，期间不写文件，加载页以前只有「正在加载词库」。 */
+    @Test fun buildDetailNamesTheSchemaBeingCompiled() {
+        assertEquals("正在写 rime_ice.table.bin（38 MB）", PreparationProgress.buildDetailFor("rime_ice.table.bin", 38L * 1024 * 1024))
+        val detail = PreparationProgress.buildDetailFor("wanxiang_pro_custom_pinyin_ab.schema.yaml", 130_000)
+        assertTrue(detail, detail.contains("wanxiang_pro_custom_pinyin_ab.schema.yaml") && detail.contains("拼写索引"))
+        assertEquals("wanxiang_pro_custom_pinyin_ab", PreparationProgress.targetOf(detail))
+        assertEquals("rime_ice", PreparationProgress.targetOf("正在写 rime_ice.prism.bin（3 MB）"))
+        assertEquals("dicts.jichu.pro", PreparationProgress.targetOf("正在写 dicts.jichu.pro.table.bin（1 MB）"))
+        assertEquals(null, PreparationProgress.targetOf("正在检查哪些词库要重新编译"))
+    }
+
+    @Test fun slowReportSaysWhereItIs() {
+        val state = PreparationProgress.State(PreparationProgress.Step.COMPILE, "正在写 rime_ice.prism.bin（3 MB）",
+            done = 1, total = 3, stepStartedAt = 10_000, lastChangeAt = 40_000)
+        assertEquals("CyIME 1.16.9 · 第 3/3 步 编译词库 · 词典 1/3 · 正在写 rime_ice.prism.bin（3 MB） · 共等了 1 分 35 秒 · 这一项已 1 分 0 秒没变",
+            PreparationProgress.slowReport(state, "1.16.9", since = 5_000, now = 100_000))
+        // 进度记录比加载页盖上还早：这次引擎还没报过进度，不拿上一次的记录冒充。
+        assertEquals("CyIME 1.16.9 · 这次还没有进度记录 · 共等了 1 分 0 秒",
+            PreparationProgress.slowReport(state, "1.16.9", since = 50_000, now = 110_000))
+        assertEquals("59 秒", PreparationProgress.durationText(59))
+    }
 }

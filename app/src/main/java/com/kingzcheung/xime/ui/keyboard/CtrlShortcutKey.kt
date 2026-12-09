@@ -56,11 +56,14 @@ internal fun Modifier.ctrlSymbolKeyGesture(
     val shortcut by rememberUpdatedState(onShortcut)
     val pressed by rememberUpdatedState(onPressedChange)
     val scope = rememberCoroutineScope()
-    onGloballyPositioned { bounds = Rect(dragSpace.point(it), it.size.toSize()) }.pointerInput(targets) {
+    val node = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    onGloballyPositioned { node[0] = it; bounds = Rect(dragSpace.point(it), it.size.toSize()) }.pointerInput(targets) {
         awaitEachGesture {
             // 先于键帽自己的手势拿到按下（Initial），键帽只负责画。
             val first = awaitFirstDown(pass = PointerEventPass.Initial)
             first.consume()
+            // 按下这一刻现量键的位置（同 [LiveBounds]），拖线起点和键区用同一刻的坐标。
+            node[0]?.takeIf { it.isAttached }?.let { bounds = Rect(dragSpace.point(it), it.size.toSize()) }
             pressed(true)
             down()
             targets.beginCtrl { shortcut(it) }

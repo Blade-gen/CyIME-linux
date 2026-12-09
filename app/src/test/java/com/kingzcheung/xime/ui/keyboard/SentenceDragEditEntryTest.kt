@@ -12,7 +12,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 拖选改局部给 26 键和内置 14 键的全拼、双拼；其它方案照旧用长按首选里的拆词重选，两种入口不同时出现。 */
+/** 拖选改局部给 26 键、内置 14 键和每键送一个小写字母的合并键布局的全拼、双拼；其它方案照旧用长按首选里的拆词重选，两种入口不同时出现。 */
 class SentenceDragEditEntryTest {
     private fun profile(scheme: InputScheme, layout: InputLayout) =
         InputProfile(InputLanguage.CHINESE, scheme, layout, EngineProfile.Rime("test"))
@@ -23,7 +23,8 @@ class SentenceDragEditEntryTest {
         assertFalse("双拼九键", usesSentenceDragEdit(profile(InputScheme.DOUBLE_PINYIN, InputLayout.T9)))
         assertTrue("全拼 14 键", usesSentenceDragEdit(profile(InputScheme.PINYIN, InputLayout.MERGED14)))
         assertTrue("双拼 14 键", usesSentenceDragEdit(profile(InputScheme.DOUBLE_PINYIN, InputLayout.MERGED14)))
-        assertFalse("自建合并键布局", usesSentenceDragEdit(profile(InputScheme.PINYIN,
+        // 没读到的合并键布局（不知道每个键送什么）不开；读到的自建十八键见 [CustomMergedSentenceEditTest]。
+        assertFalse("没读到的合并键布局", usesSentenceDragEdit(profile(InputScheme.PINYIN,
             InputLayout("custom_17", "自建", LayoutKind.MERGED))))
         assertFalse("五笔", usesSentenceDragEdit(profile(InputScheme.WUBI, InputLayout.QWERTY)))
         assertFalse("全拼九键", usesSentenceDragEdit(profile(InputScheme.PINYIN, InputLayout.T9)))

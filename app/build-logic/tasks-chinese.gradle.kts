@@ -886,7 +886,11 @@ val prepareChineseDictionaries by tasks.registering {
             // Since 2026-10-20 the word model only reorders Rime's four sentences (sentence_rescore): the
             // joint decoder above cost +40% per key, the rescoring +5% for most of the sentence gain. 26-key
             // never passes the committed text, so the first word is not scored as a sentence start.
+            // 2026-12-07 语法规则（grammar-eval-1207，HSK 考试大纲语法 18 再/167 又/17 在/27 叹词/把字句/395 便）：规则只提议换字，
+            // 词模型加奖励分决定（cyime_rime/t9_sentence_rescore.cc T9PreferGrammarVariant）；奖励分在评测集诊断一半上定。
             "\nt9:\n  sentence_rescore: true\n  joint_decoder: false\n  joint_requires_ngram: true\n  source_budget: 16\n  pool_budget: 16\n" +
+            "  grammar_zai_bonus: 2\n  grammar_you_bonus: 3\n  grammar_zai_place_bonus: 3\n  grammar_interjection_bonus: 3\n" +
+            "  grammar_ba_bonus: 1.5\n  grammar_bian_bonus: 3\n" +
             "  dictionary_beam: 64\n  sentence_beam: 8\n  result_budget: 12\n  display_sentences: 1\n" +
             // 2026-11-23: still one whole sentence (asked 10-10: a long input recommends one sentence), then the
             // first sentence cut at its word boundaries, longest first, so a wrong tail is fixed by picking the
@@ -1221,7 +1225,10 @@ val prepareChineseDictionaries by tasks.registering {
                 check(schema.split("    - script_translator\n").size == 2) { "Upstream double_pinyin_flypy translator list changed" }
                 schema.replace("    - script_translator\n", "    - script_translator\n    - lua_translator@*cyime_rare_chars\n") +
                     "\ncyime_rare_double_pinyin: true\n" +
+                    // 2026-12-07 语法规则，同上面 26 键 t9 段（grammar-eval-1207）。
                     "\nt9:\n  sentence_rescore: true\n  rescore_keys_per_syllable: 2\n  ngram_model: t9_ngram\n" +
+                    "  grammar_zai_bonus: 2\n  grammar_you_bonus: 3\n  grammar_zai_place_bonus: 3\n  grammar_interjection_bonus: 3\n" +
+                    "  grammar_ba_bonus: 1.5\n  grammar_bian_bonus: 3\n" +
                     "  ngram_sentence_start: false\n  rescore_rime_weight: 0.15\n  near_homophone_penalty: 3.0\n" +
                     "  menu_prefixes: 3\n" +
                     // 2026-12-04 停顿后让词组模型自己再拼句，同全拼（上面 26 键 t9 段）；拼句设置值同 26 键。云端 3ec5d6b + v10d：

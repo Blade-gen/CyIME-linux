@@ -49,6 +49,18 @@ class HardwareKeyboardPreferencesTest {
         assertEquals(setOf("com.example.emu"), HardwareKeyboardPreferences.read(context).passthroughApps)
     }
 
+    @Test fun toolbarPositionSurvivesAndStaysInRange() {
+        // #849：拖到的位置记在设置里，换输入法、进程重启后还在；不带实体键盘设置的前缀，拖一下不重读设置。
+        assertNull(HardwareKeyboardPreferences.toolbarPosition(context))
+        HardwareKeyboardPreferences.setToolbarPosition(context, 0.25f, 0.4f)
+        assertEquals(0.25f to 0.4f, HardwareKeyboardPreferences.toolbarPosition(context))
+        assertTrue(strings.keys.none { it.startsWith(HardwareKeyboardPreferences.PREFIX) })
+        HardwareKeyboardPreferences.setToolbarPosition(context, 1.5f, -1f)
+        assertEquals(1f to 0f, HardwareKeyboardPreferences.toolbarPosition(context))
+        strings["hardware_toolbar_position"] = "x,0.5"
+        assertNull(HardwareKeyboardPreferences.toolbarPosition(context))
+    }
+
     @Test fun lastAppIsRememberedForTheSettingsPage() {
         assertNull(HardwareKeyboardPreferences.lastApp(context))
         HardwareKeyboardPreferences.noteLastApp(context, "com.example.remote")

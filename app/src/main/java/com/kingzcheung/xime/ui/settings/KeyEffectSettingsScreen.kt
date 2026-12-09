@@ -208,142 +208,46 @@ fun KeyEffectSettingsContent(
                     }
 
                     if (uiState.hapticMode == "enabled") {
-                        // 线性马达点击触感的机型上时长由马达决定，滑条不起作用就不显示。
-                        if (!uiState.hapticPrimitives) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 16.dp),
-                            thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        )
-                        Column(modifier = Modifier.settingsSearchAnchor("按键振动时长").padding(16.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "按键振动时长",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (uiState.pressDuration == 0) "系统默认" else "${uiState.pressDuration} ms",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Slider(
-                                value = uiState.pressDuration.toFloat(),
-                                onValueChange = { viewModel.setPressDuration(it.toInt()) },
-                                valueRange = 0f..100f,
-                                steps = 19
-                            )
+                        // 12-07：原来四条滑条（点按/长按 × 时长 ms/振幅 0–255），要懂马达参数才会调，多数机器上又只有一种起作用。
+                        // 合成两条强度滑条：每档同时定好时长和振幅，机器认哪个用哪个；拖到哪档就按那档振一下（见 VibrationStrength）。
+                        val view = androidx.compose.ui.platform.LocalView.current
+                        val context = androidx.compose.ui.platform.LocalContext.current
+                        val feedback = androidx.compose.runtime.remember {
+                            com.kingzcheung.xime.service.FeedbackManager(context.applicationContext).also { it.initialize() }
                         }
-
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 16.dp),
-                            thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        )
-                        Column(modifier = Modifier.settingsSearchAnchor("长按振动时长").padding(16.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "长按振动时长",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (uiState.longPressDuration == 0) "系统默认" else "${uiState.longPressDuration} ms",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Slider(
-                                value = uiState.longPressDuration.toFloat(),
-                                onValueChange = { viewModel.setLongPressDuration(it.toInt()) },
-                                valueRange = 0f..100f,
-                                steps = 19
-                            )
-                        }
-                        }
-
-                        if (uiState.hasAmplitudeControl || uiState.hapticPrimitives) {
+                        androidx.compose.runtime.DisposableEffect(feedback) { onDispose { feedback.release() } }
+                        @Composable
+                        fun StrengthRow(title: String, detail: String, longPress: Boolean, duration: Int, amplitude: Int,
+                            tag: String, save: (Int, Int) -> Unit) {
                             HorizontalDivider(
                                 modifier = Modifier.padding(start = 16.dp),
                                 thickness = 0.5.dp,
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                             )
-                            Column(modifier = Modifier.settingsSearchAnchor("按键振动振幅").padding(16.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "按键振动振幅",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = if (uiState.pressAmplitude == 0) "系统默认" else "${uiState.pressAmplitude}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Slider(
-                                    value = uiState.pressAmplitude.toFloat(),
-                                    onValueChange = { viewModel.setPressAmplitude(it.toInt()) },
-                                    valueRange = 0f..255f,
-                                    steps = 50
-                                )
-                            }
-
-                            HorizontalDivider(
-                                modifier = Modifier.padding(start = 16.dp),
-                                thickness = 0.5.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                            )
-                            Column(modifier = Modifier.settingsSearchAnchor("长按振动振幅").padding(16.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "长按振动振幅",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = if (uiState.longPressAmplitude == 0) "系统默认" else "${uiState.longPressAmplitude}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Slider(
-                                    value = uiState.longPressAmplitude.toFloat(),
-                                    onValueChange = { viewModel.setLongPressAmplitude(it.toInt()) },
-                                    valueRange = 0f..255f,
-                                    steps = 50
-                                )
+                            val level = com.kingzcheung.xime.settings.VibrationStrength.levelOf(duration, amplitude, uiState.hapticPrimitives)
+                            SettingsChoiceRow(title, detail) {
+                                SettingsStepSlider(com.kingzcheung.xime.settings.VibrationStrength.LEVELS.toList(), level,
+                                    label = com.kingzcheung.xime.settings.VibrationStrength::label, default = 0, tag = tag,
+                                    onChange = { next ->
+                                        if (next != level) {
+                                            val (d, a) = com.kingzcheung.xime.settings.VibrationStrength.values(next,
+                                                uiState.hapticPrimitives, uiState.hasAmplitudeControl)
+                                            save(d, a)
+                                            // 每换一档振一下，手上感觉到就是键盘里的样子。
+                                            view.post { feedback.hapticFeedback(view, longPress = longPress) }
+                                        }
+                                    },
+                                    onCommit = {})
                             }
                         }
-
-                        Text(
-                            text = if (uiState.hapticPrimitives) "设为 0 时用默认强度"
-                                else "设为 0 时用系统默认振动",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
-                        )
+                        StrengthRow("点按振动", "打字时每个键的振动", false, uiState.pressDuration, uiState.pressAmplitude,
+                            "vibration-press-strength") { d, a ->
+                            viewModel.setPressDuration(d); viewModel.setPressAmplitude(a)
+                        }
+                        StrengthRow("长按振动", "长按出符号、连删时的振动", true, uiState.longPressDuration, uiState.longPressAmplitude,
+                            "vibration-long-press-strength") { d, a ->
+                            viewModel.setLongPressDuration(d); viewModel.setLongPressAmplitude(a)
+                        }
                     }
                 })
             }

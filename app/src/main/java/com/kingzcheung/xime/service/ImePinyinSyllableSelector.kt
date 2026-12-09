@@ -3,8 +3,8 @@ package com.kingzcheung.xime.service
 import com.kingzcheung.xime.rime.PinyinSyllableChoices
 import com.kingzcheung.xime.settings.InputLanguage
 import com.kingzcheung.xime.settings.InputLayout
-import com.kingzcheung.xime.settings.InputScheme
-import com.kingzcheung.xime.settings.LayoutKind
+import com.kingzcheung.xime.settings.LayoutFeature
+import com.kingzcheung.xime.settings.LayoutFeatures
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -12,8 +12,8 @@ import kotlinx.coroutines.withContext
 internal class ImePinyinSyllableSelector(private val service: XimeInputMethodService) {
     private fun eligible(state: InputUIState): Boolean = !state.isAsciiMode &&
         state.inputProfile.language == InputLanguage.CHINESE &&
-        state.inputProfile.scheme in setOf(InputScheme.PINYIN, InputScheme.DOUBLE_PINYIN) &&
-        state.inputProfile.layout.kind != LayoutKind.T9
+        // 哪些布局有左栏选读音由 LayoutFeatures 定（九键用自己的拼音栏）。
+        LayoutFeatures.supports(LayoutFeature.SYLLABLE_RAIL, state.inputProfile)
 
     fun request(revision: Long, reply: (PinyinSyllableChoices?) -> Unit) {
         val owner = service.uiState.value

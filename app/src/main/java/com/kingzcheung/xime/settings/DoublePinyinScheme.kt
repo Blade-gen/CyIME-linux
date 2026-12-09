@@ -526,15 +526,20 @@ data class DoublePinyinScheme(
         /**
          * 引用原方案和它的 .custom.yaml，使用独立 prism；保留原词库、用户词典、辅助码及编码类型。
          * 双拼的后两位可能是直接辅助码（dv+y）；万象等还可以在方案内部切换到最长六位的全拼。
+         *
+         * [exactSwipe] 关（默认，见 [DoublePinyinSchemes.importedExactSwipe]）：只用一条 xlit 把合并键的字母都换成键上第一个字母，
+         * 点按、左右滑都当「这个键上的任一字母」，拼写数量不增加。开：每一位都能混用点按和滑动精确字母，
+         * 拼写按位数翻倍。12-08 群友万象 Pro 配 14 键：144 条派生规则，拼写索引 7.8 MB → 61 MB，
+         * 只改一行补丁的部署 3 秒 → 89 秒（云端 x86；手机上是十分钟），1.16.8 起一直这样。
          */
         fun importedLayoutSchema(baseId: String, baseName: String, variantId: String, layoutName: String,
             groups: List<String>, semicolon: Boolean, reservedKeys: String = "",
-            scheme: InputScheme = InputScheme.DOUBLE_PINYIN): String {
+            scheme: InputScheme = InputScheme.DOUBLE_PINYIN, exactSwipe: Boolean = true): String {
             val name = "\"" + baseName.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
             val exact = MergedLetterSpelling(groups, reservedKeys)
             val positions = if (scheme == InputScheme.DOUBLE_PINYIN) 0..3 else 0..5
             val derives = (if (semicolon) listOf("derive/;/l/") else emptyList()) +
-                exact.derives(positions) + mergedDerives(groups, positions)
+                if (exactSwipe) exact.derives(positions) + mergedDerives(groups, positions) else listOfNotNull(mergedCollapse(groups))
             return buildString {
                 append("$GENERATED_MARK$variantId\n")
                 append("schema:\n  schema_id: $variantId\n  name: $name\n  language: zh\n  input_scheme: ${scheme.id}\n")
@@ -548,10 +553,21 @@ data class DoublePinyinScheme(
                     append("    translator/enable_correction: false\n")
                     append("    translator/preedit_format: []\n")
                 }
-                append("    speller/cyime_exact_letters: \"${exact.aliases}\"\n")
-                append("    speller/algebra/+:\n")
-                derives.forEach { append("      - \"$it\"\n") }
+                // 没有这一项时原生层把左滑当普通字母送（rime_jni.cc processMarkedKey），不查精确码。
+                if (exactSwipe) append("    speller/cyime_exact_letters: \"${exact.aliases}\"\n")
+                if (derives.isNotEmpty()) {
+                    append("    speller/algebra/+:\n")
+                    derives.forEach { append("      - \"$it\"\n") }
+                }
             }
+        }
+
+        /** 合并键只点按时的一条规则：每个键上后面的字母都换成第一个字母（点按送的那个）；没有合并键时为 null。 */
+        internal fun mergedCollapse(groups: List<String>): String? {
+            val merged = groups.filter { it.length > 1 && it.all { c -> c in 'a'..'z' } }
+            if (merged.isEmpty()) return null
+            return "xlit/" + merged.joinToString("") { it.drop(1) } + "/" +
+                merged.joinToString("") { it.take(1).repeat(it.length - 1) } + "/"
         }
 
         /** 用户可以新建布局，也可以直接在内置字母排列上合并按键，保存后沿用它的布局 ID。 */

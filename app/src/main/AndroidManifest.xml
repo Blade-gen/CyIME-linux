@@ -28,6 +28,10 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     
     <queries>
+        <!-- 谷歌手写插件（另装、默认关）：只用来找到它的识别服务，见 ExternalHandwriting -->
+        <intent>
+            <action android:name="com.cyletix.cyime.action.HANDWRITING_RECOGNIZER" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.SEND" />
             <data android:mimeType="image/*" />

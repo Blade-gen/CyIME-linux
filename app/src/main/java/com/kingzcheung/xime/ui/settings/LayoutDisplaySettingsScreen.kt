@@ -203,7 +203,7 @@ private fun LayoutDisplayPage(
                 SettingsSection(title = "分体与键宽", content = {
                     val split = com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences().splitKeyboardEnabled
                     SettingsToggleItem(SplitKeyboardIcon, "分体键盘",
-                        "26 键和 14 键分成左右两半，九键分成数字和字母两半，屏幕窄时不分",
+                        "26 键和 14 键分成左右两半，九键分成数字和字母两半；手机竖屏不分，折叠屏展开时可以分",
                         checked = split, onCheckedChange = { SettingsPreferences.setSplitKeyboardEnabled(context, it) })
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     val rightG = com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences().splitRightG
@@ -230,6 +230,14 @@ private fun LayoutDisplayPage(
                         // 分体按 26 键中线拆左右，均匀排布在分体时不起作用：置灰并说明，不让它看着开着却没用。
                         lockMessage = if (split) "关闭「分体键盘」后可用" else null)
                     if (!split) EvenMergedKeysLegend(evenMerged)
+                    // 注音键盘两种排法（#271/#272、注音用户 11-26，同 Gboard「交错排列的注音键盘」开关）：只在开了注音时显示。
+                    if (remember(context) { com.kingzcheung.xime.settings.SchemaManager.isSchemaEnabled(context, "cyime_zhuyin") }) {
+                        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                        val input = com.kingzcheung.xime.ui.keyboard.rememberKeyboardInputPreferences()
+                        SettingsToggleItem(Icons.TwoTone.ViewWeek, "注音键盘对齐排列",
+                            "注音键上下对齐，ㄦ 和删除键放到最下面一排；关掉是大千的交错排法",
+                            checked = input.zhuyinAligned, onCheckedChange = { input.copy(zhuyinAligned = it).save(context) })
+                    }
                 })
             }
             if (page == null) item {
@@ -740,7 +748,7 @@ private fun LayoutDisplayPage(
                     }
                     // 首选上拖选改局部（11-24 他：默认打开，只给长句；11-26 门槛从超过 6 个字放到 5 个字）；按住不拖、关着时长按首选照旧出固定、删除的卡片。
                     var sentenceDragEdit by remember { mutableStateOf(SettingsPreferences.isSentenceDragEdit(context)) }
-                    CandidateSwitchRow("拖选长句片段重新选词", "首选词达到 5 个字时，长按并横向拖动可选中片段重新选词。长按不拖动可固定或删除。全拼和双拼的 26 键、内置 14 键及自建单字母布局支持上滑后左右滑动修改单字。九键全拼完整输入后，可上滑选择同音字，点击整句确认，按退格取消。",
+                    CandidateSwitchRow("拖选长句片段重新选词", "首选词达到 5 个字时，长按并横向拖动可选中片段重新选词。长按不拖动可固定或删除。全拼和双拼的 26 键、14 键及自建布局（含十八键等合并键布局）支持上滑后左右滑动修改单字。九键全拼完整输入后，可上滑选择同音字，点击整句确认，按退格取消。",
                         sentenceDragEdit, {
                             sentenceDragEdit = it
                             SettingsPreferences.setSentenceDragEdit(context, it)
@@ -858,6 +866,7 @@ private fun LayoutDisplayPage(
             }
 
             if (page == "key_tips") item { KeyTipsSettings() }
+            if (page == "gestures") item { KeySlideModeSection() }
             // 角标怎么输入、键上显示 12-04 搬进「自定义按键」（用户：自定义按键相关的设置放到一起），这里只留一行指过去。
             if (page == "gestures") item {
                 SettingsSection(title = "角标与长按", content = {

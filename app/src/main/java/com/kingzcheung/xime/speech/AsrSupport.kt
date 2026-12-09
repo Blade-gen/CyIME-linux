@@ -43,6 +43,9 @@ internal object AsrSupport {
 
     fun updateRetention() { warmBackend?.syncKeepAlive() }
 
+    /** 按麦克风说 [language] 时模型是否已在内存里；没用过语音（没有后端）就是不在。后台线程调。 */
+    fun dictationResident(language: InputLanguage): Boolean = warmBackend?.dictationResident(language) ?: false
+
     /** 没用过语音时没有后端，什么都不做。 */
     fun keyboardHidden() { warmBackend?.keyboardHidden() }
 
@@ -55,5 +58,6 @@ internal object AsrSupport {
             backend?.releaseModel()
             FileLogger.i(TAG, "offline ASR model released")
         }
+        VoiceModelResidency.changed()
     }
 }

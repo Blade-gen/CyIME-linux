@@ -190,8 +190,12 @@ fun MenuItemButton(
         verticalArrangement = Arrangement.Center
     ) {
         if (item.toolbarItem != null) {
-            ToolbarButtonIcon(item = item.toolbarItem, tint = content.copy(alpha = if (on) 1f else 0.7f),
-                modifier = Modifier.size(26.dp), active = on)
+            val tint = content.copy(alpha = if (on) 1f else 0.7f)
+            // 语音放在菜单里时同工具栏：离线模型已在内存就稍微变绿 / 绿色主题加小圆点（用户 12-07）。
+            val readyMark = if (!on && item.toolbarItem.id == com.kingzcheung.xime.keyboard.ToolbarButton.VOICE.id &&
+                voiceModelReady()) voiceReadyMark(tint, null) else null
+            ToolbarButtonIcon(item = item.toolbarItem, tint = readyMark?.iconTint ?: tint,
+                modifier = Modifier.size(26.dp).voiceReadyDot(readyMark?.dot), active = on)
         } else if (item.textIcon != null) {
             Text(
                 text = item.textIcon,

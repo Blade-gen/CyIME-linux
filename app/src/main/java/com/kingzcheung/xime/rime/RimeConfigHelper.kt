@@ -100,16 +100,23 @@ object RimeConfigHelper {
     suspend fun applySchemaChanges(context: Context): Boolean {
         val before = SettingsPreferences.getDeploymentHash(context)
         val wasDone = SettingsPreferences.isDeploymentDone(context)
+        val startedAt = android.os.SystemClock.elapsedRealtime()
         val usable = preparationMutex.withLock {
+            val lockedAt = android.os.SystemClock.elapsedRealtime()
             preparedInProcess = false
             // 也报给 PreparationProgress：设置向导这时在等这把锁，不报的话只看到一根不动的进度条、不知道在等什么。
             PreparationProgress.enter(PreparationProgress.Step.COPY)
             val (user, shared) = initializeRimeDataAsync(context)
+            val dataAt = android.os.SystemClock.elapsedRealtime()
             PreparationProgress.enter(PreparationProgress.Step.ENGINE)
             RimeEngine.getInstance().initialize(user, shared)
+            val initAt = android.os.SystemClock.elapsedRealtime()
             PreparationProgress.enter(PreparationProgress.Step.COMPILE, "正在检查哪些词库要重新编译")
             val usable = ensureDeployment(context) || (retryWithoutCellEnglish(context) && ensureDeployment(context)) ||
             (addBuiltinWhenNothingCompiles(context) && ensureDeployment(context))
+            // 进共享日志：用户说「启停方案、部署要等很久」时，看是等锁、准备文件、起引擎还是编译慢（12-08 群友）。
+            FileLogger.w(TAG, "applySchemaChanges: wait=${lockedAt - startedAt}ms data=${dataAt - lockedAt}ms " +
+                "init=${initAt - dataAt}ms deploy=${android.os.SystemClock.elapsedRealtime() - initAt}ms usable=$usable")
             if (usable) PreparationProgress.enter(PreparationProgress.Step.DONE)
             preparedInProcess = usable
             usable
@@ -438,6 +445,9 @@ object RimeConfigHelper {
             val currentHash = computeDeploymentHash(context)
             val storedHash = SettingsPreferences.getDeploymentHash(context)
             val hashMs = android.os.SystemClock.elapsedRealtime() - hashStartedAt
+            // 部署只写 build/，不改这些输入：哈希、分方案摘要各算一次，存的时候直接用，不再把词典整个读两三遍。
+            // 用部署前算的值也更稳：部署期间设置页又改了文件时，存的是旧哈希，下次照样会重新部署。
+            val parts by lazy { deploymentParts(context) }
             if (damaged.isEmpty() && currentHash.isNotEmpty() && currentHash == storedHash && deploymentUsable(context)) {
                 // 升级前部署的还没有分方案摘要：补存一次，下次启停方案就能走快路。
                 if (storedDeploymentParts(context) == null) storeDeploymentParts(context)
@@ -455,7 +465,7 @@ object RimeConfigHelper {
             try {
             var deployed: Boolean
             // 只启停了方案、或只改了留着的方案的补丁：快路只重编方案列表和新开、改了的方案，几秒内完；不行再走下面原来的部署。
-            val quick = if (buildExists && damaged.isEmpty()) quickSchemaListChange(context) else null
+            val quick = if (buildExists && damaged.isEmpty()) quickSchemaListChange(context, parts) else null
             val quickStartedAt = android.os.SystemClock.elapsedRealtime()
             val quickDone = quick != null && engine.deploySchemaListChange(quick.added + quick.changed) &&
                 (quick.added + quick.changed).all { missingBuildArtifact(buildDir, it) == null }
@@ -499,7 +509,7 @@ object RimeConfigHelper {
                 usable = deployed && deploymentUsable(context)
             }
             if (usable) {
-                storeDeploymentHash(context)
+                storeDeploymentHash(context, currentHash, parts)
                 SettingsPreferences.setDeploymentDone(context, true)
                 return true
             }
@@ -577,11 +587,11 @@ object RimeConfigHelper {
         initializeRimeDataAsync(context)
     }
 
-    fun storeDeploymentHash(context: Context) {
-        val hash = computeDeploymentHash(context)
+    fun storeDeploymentHash(context: Context, hash: String = computeDeploymentHash(context),
+                            parts: Map<String, String>? = null) {
         if (hash.isNotEmpty()) {
             SettingsPreferences.setDeploymentHash(context, hash)
-            storeDeploymentParts(context)
+            storeDeploymentParts(context, parts ?: deploymentParts(context))
             SettingsPreferences.getPrefsPublic(context).edit().putLong(DEPLOYMENT_HASH_AT, System.currentTimeMillis()).apply()
         }
     }
@@ -759,8 +769,8 @@ object RimeConfigHelper {
         return parts
     }
 
-    private fun storeDeploymentParts(context: Context) {
-        val json = org.json.JSONObject().apply { deploymentParts(context).forEach { (key, value) -> put(key, value) } }
+    private fun storeDeploymentParts(context: Context, parts: Map<String, String> = deploymentParts(context)) {
+        val json = org.json.JSONObject().apply { parts.forEach { (key, value) -> put(key, value) } }
         SettingsPreferences.getPrefsPublic(context).edit().putString(DEPLOYMENT_PARTS, json.toString()).apply()
     }
 
@@ -771,7 +781,7 @@ object RimeConfigHelper {
     }.getOrNull()
 
     /** 哈希变了但只启停了方案：返回要做的；还有别的变化（词典、方案文件、default 的其他设置）返回 null，走原来的部署。 */
-    private fun quickSchemaListChange(context: Context): SchemaListChange? {
+    private fun quickSchemaListChange(context: Context, now: Map<String, String>): SchemaListChange? {
         val stored = storedDeploymentParts(context) ?: return null
         val rimeDir = File(context.filesDir, "rime")
         val build = File(rimeDir, "build")
@@ -781,7 +791,6 @@ object RimeConfigHelper {
             val newestSource = listOf("$id.schema.yaml", "$id.custom.yaml").maxOf { File(rimeDir, it).lastModified() }
             return output.isFile && output.lastModified() >= newestSource && missingBuildArtifact(build, id) == null
         }
-        val now = deploymentParts(context)
         // 别的方案用 __include/__patch 引了这个方案的内容（xxx.schema:/…）时，改它要连引它的一起重编：交给原来的部署。
         val texts = (now.keys - SHARED_PART).associateWith { id ->
             listOf("$id.schema.yaml", "$id.custom.yaml").joinToString("\n") { File(rimeDir, it).takeIf { f -> f.isFile }?.readText().orEmpty() }

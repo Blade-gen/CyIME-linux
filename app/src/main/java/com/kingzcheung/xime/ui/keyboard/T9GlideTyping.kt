@@ -99,10 +99,14 @@ internal class DigitStroke(
 internal fun Modifier.t9GlideTyping(
     keys: Map<Char, Rect>?, trail: GlideTrail, rootOrigin: () -> Offset,
     admission: () -> Long?, onStroke: (xs: FloatArray, ys: FloatArray) -> Unit,
+    onProgress: ((points: () -> GlideTrace) -> Unit)? = null,
+    onEnd: (() -> Unit)? = null,
 ): Modifier {
     val origin = rememberUpdatedState(rootOrigin)
     val ticket = rememberUpdatedState(admission)
     val submit = rememberUpdatedState(onStroke)
+    val progress = rememberUpdatedState(onProgress)
+    val finish = rememberUpdatedState(onEnd)
     // 「长按输入」时数字按满设定时长就已上屏，之后再拖动不能又滑出一串键。
     val holdMs = rememberUpdatedState(LocalKeyboardInputPreferences.current.glideHoldMs)
     if (keys == null) return this
@@ -129,6 +133,7 @@ internal fun Modifier.t9GlideTyping(
                 val times = arrayListOf(down.uptimeMillis)
                 var moved = false
                 var claimed = false
+                var submitted = false
                 try {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -175,6 +180,7 @@ internal fun Modifier.t9GlideTyping(
                         if (!change.pressed) {
                             // Root coordinates, same as the key rectangles.
                             if (claimed) {
+                                submitted = true
                                 // 出了数字区的点拉回边上再认：抬手时甩出键区、贴着左栏划，起止点照样对得上键。
                                 val inside = path.map { stroke.clamp(it + offset) }
                                 val xs = FloatArray(inside.size) { inside[it].x }
@@ -187,9 +193,19 @@ internal fun Modifier.t9GlideTyping(
                             } else next = awaitNextDown(event)
                             break
                         }
-                        if (claimed) trail.points = path.toList()
+                        if (claimed) {
+                            if (trail.points.isEmpty()) trail.startGesture()
+                            trail.points = path.toList()
+                            progress.value?.invoke {
+                                val inside = path.map { stroke.clamp(it + offset) }
+                                GlideTrace(FloatArray(inside.size) { inside[it].x }, FloatArray(inside.size) { inside[it].y }, LongArray(0))
+                            }
+                        }
                     }
-                } finally { trail.points = emptyList() }
+                } finally {
+                    if (claimed && !submitted) finish.value?.invoke()
+                    trail.points = emptyList()
+                }
             }
         }
     }

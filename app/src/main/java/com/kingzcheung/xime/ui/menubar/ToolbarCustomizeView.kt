@@ -64,6 +64,8 @@ fun ToolbarCustomizeView(
     modifier: Modifier = Modifier,
     /** 当前键盘工具栏／菜单里会出现的入口；其他键盘专用的不列出，保存时保留原位（见 [QuickActionLayout.restoreHidden]）。 */
     isShown: (String) -> Boolean = { true },
+    /** 开关现在开没开：按状态换图标的（全角/半角、简繁、深色模式）照键盘上当前的样子画。 */
+    isActive: (String) -> Boolean = { false },
 ) {
     val allButtons = ToolbarButton.CUSTOMIZABLE.map { ToolbarButtonItem.Builtin(it) } +
         ToolbarBlanks.ALL_IDS.map { ToolbarButtonItem.Blank(it) } + pluginButtons
@@ -126,7 +128,7 @@ fun ToolbarCustomizeView(
                             .padding(horizontal = 12.dp, vertical = 10.dp)
                             .testTag("quick-action:$id"),
                             verticalAlignment = Alignment.CenterVertically) {
-                            ToolbarButtonIcon(item = item, tint = keyTextColor.copy(alpha = .8f), modifier = Modifier.size(22.dp))
+                            ToolbarButtonIcon(item = item, tint = keyTextColor.copy(alpha = .8f), modifier = Modifier.size(22.dp), active = isActive(id))
                             Spacer(Modifier.width(12.dp))
                             Text(item.label, color = keyTextColor, fontSize = 15.sp, modifier = Modifier.weight(1f))
                             Icon(Icons.Default.DragIndicator, contentDescription = "长按拖动${item.label}",

@@ -54,6 +54,7 @@ internal class ImeGlassBlurWindow(
     private var disposed = false
     private var blurRadiusPx = 0
     private var cornerRadiusPx = 0f
+    private var cornerRadiiPx: FloatArray? = null
     private var region: Rect? = null
     private var regionMeasuredAt: IntOffset? = null
     private var dialog: Dialog? = null
@@ -63,6 +64,7 @@ internal class ImeGlassBlurWindow(
     private var appliedRegion: Rect? = null
     private var appliedBlurRadius = -1
     private var appliedCornerRadius = -1f
+    private var appliedCornerRadii: FloatArray? = null
     private var appliedSamsungBlur = false
     private var opacity = 1f
     private var appliedOpacity = -1f
@@ -98,15 +100,23 @@ internal class ImeGlassBlurWindow(
         refresh()
     }
 
-    /** Radius values are physical pixels; the window API supports a uniform corner radius. */
-    fun configure(enabled: Boolean, blurRadiusPx: Int, cornerRadiusPx: Float = 0f) {
+    /**
+     * Radius values are physical pixels. When [cornerRadiiPx] (8 floats: `[tl,tl, tr,tr, br,br, bl,bl]`)
+     * is supplied, the outline clips each corner independently (e.g. square bottom corners flush with CandidateBar).
+     */
+    fun configure(enabled: Boolean, blurRadiusPx: Int, cornerRadiusPx: Float = 0f, cornerRadiiPx: FloatArray? = null) {
         val radius = blurRadiusPx.coerceAtLeast(0)
         val corner = cornerRadiusPx.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f
-        if (this.enabled == enabled && this.blurRadiusPx == radius && this.cornerRadiusPx == corner) return
+        val radii = cornerRadiiPx?.takeIf { it.size == 8 }?.let { src ->
+            FloatArray(8) { i -> src[i].takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f }
+        }
+        if (this.enabled == enabled && this.blurRadiusPx == radius && this.cornerRadiusPx == corner &&
+            this.cornerRadiiPx.contentEquals(radii)) return
         if (this.enabled != enabled) failedToken = null
         this.enabled = enabled
         this.blurRadiusPx = radius
         this.cornerRadiusPx = corner
+        this.cornerRadiiPx = radii
         refresh()
     }
 
@@ -296,12 +306,19 @@ internal class ImeGlassBlurWindow(
             window.attributes = window.attributes.apply { alpha = opacity }
             appliedOpacity = opacity
         }
-        val corner = cornerRadiusPx.coerceAtMost(minOf(bounds.width(), bounds.height()) / 2f)
-        val cornerChanged = appliedCornerRadius != corner
+        val maxCorner = minOf(bounds.width(), bounds.height()) / 2f
+        val corner = cornerRadiusPx.coerceAtMost(maxCorner)
+        val clampedRadii = cornerRadiiPx?.let { src -> FloatArray(8) { i -> src[i].coerceAtMost(maxCorner) } }
+        val cornerChanged = appliedCornerRadius != corner || !appliedCornerRadii.contentEquals(clampedRadii)
         if (cornerChanged) {
-            background?.cornerRadius = corner
+            if (clampedRadii != null) {
+                background?.cornerRadii = clampedRadii
+            } else {
+                background?.cornerRadius = corner
+            }
             window.decorView.invalidateOutline()
             appliedCornerRadius = corner
+            appliedCornerRadii = clampedRadii
         }
         val useSamsung = !blurAvailable && SamsungWindowBlur.usableFor(context)
         if (appliedBlurRadius != blurRadiusPx || appliedSamsungBlur != useSamsung ||
@@ -310,7 +327,7 @@ internal class ImeGlassBlurWindow(
             // to radius zero when the device disables blur, preserving the transparent fallback.
             if (useSamsung) {
                 window.setBackgroundBlurRadius(0)
-                check(SamsungWindowBlur.apply(window.decorView, blurRadiusPx, corner)) { "One UI window blur rejected" }
+                check(SamsungWindowBlur.apply(window.decorView, blurRadiusPx, corner, clampedRadii)) { "One UI window blur rejected" }
             } else {
                 if (appliedSamsungBlur) SamsungWindowBlur.clear(window.decorView)
                 window.setBackgroundBlurRadius(blurRadiusPx)
@@ -328,6 +345,7 @@ internal class ImeGlassBlurWindow(
         appliedRegion = null
         appliedBlurRadius = -1
         appliedCornerRadius = -1f
+        appliedCornerRadii = null
         appliedOpacity = -1f
         if (previous != null) {
             if (appliedSamsungBlur) previous.window?.decorView?.let(SamsungWindowBlur::clear)

@@ -304,7 +304,18 @@ struct PhraseContext {
   const T9NgramModel* model = nullptr;
   string left;
   double weight = 0;
+  // translator/cyime_fuzzy_lead_margin (14 keys, ln units; 0 = off): see FuzzyLeads.
+  double fuzzy_lead_margin = 0;
 };
+
+// 14 keys (2026-12-08, 「14 键本身就有这种重码，所以尽可能用权重去修」): a key covers two letters, so the keys typed
+// spell many readings, and the one read through a fuzzy spelling is often the word meant: DO is 佛 (fo) as typed and
+// 都 (dou with the u left off, a fuzzy spelling since 11-30), and 都 is 6.6 times as common. A fuzzy-read word whose
+// dictionary weight (its fuzzy penalty included) is at least [margin] above the typed word's keeps first place;
+// the two rules below that put the typed word first otherwise still apply. Corrections are not weighed here.
+static bool FuzzyLeads(const an<Phrase>& fuzzy, const an<Phrase>& typed, double margin) {
+  return margin > 0 && fuzzy && typed && fuzzy->weight() - typed->weight() >= margin;
+}
 
 class PolicyTranslation : public Translation {
  public:
@@ -346,6 +357,15 @@ class PolicyTranslation : public Translation {
         tail_.push_back(cand);
       }
     }
+    // 2026-12-07 #871 v3 follow-up (他主打 14 键：「都、我、没有、不要」的首选被英文抢走绝对不行；规则不加例外): on 14 keys
+    // an English word not picked before never comes first while there is a Chinese candidate. Raising common short
+    // words (k14_english common_short_quality) put go before 后, do before 都, my before 没有, by before 不要 for 70 short
+    // codes; words that led a single weak reading before (it for UT before 哦有) follow the same rule. The first Chinese
+    // candidate goes back in front before anything below orders the menu, so the rules that look at the first
+    // candidate (an exact reading before a corrected one: 后 before 头 for GO) work as before, and the English word
+    // follows (ok second for OJ). Learned words keep the place their user frequency gives them. Nine keys unchanged.
+    // Checked again at the end: a rule below can put the word back in front (CEO typed as CEO passes the guessed 测评).
+    K14EnglishNotFirst();
     // Chinese candidates use native matching evidence and native weights only.
     // Preserve the slots of English, dates, commands and pinned non-Phrase items.
     struct Ranked { an<Candidate> candidate; int group; double coverage; };
@@ -428,7 +448,8 @@ class PolicyTranslation : public Translation {
           const auto p = whole_word(c);
           return p && !p->fuzzy_spelling();
         });
-        if (typed != head_.end()) std::rotate(first, typed, typed + 1);
+        if (typed != head_.end() && !FuzzyLeads(whole_word(*first), whole_word(*typed), context.fuzzy_lead_margin))
+          std::rotate(first, typed, typed + 1);
       }
     }
     // A whole English word should not lose to guessed Chinese abbreviations.
@@ -693,7 +714,10 @@ class PolicyTranslation : public Translation {
                  ((!numeric && WholeAndSpelt(c, end_)) || p->spelt_in_full()) && !HanCharacters(p->text()).empty() &&
                  p->type() != "completion" && !Corrected(p) && !p->fuzzy_spelling();
         });
-        if (exact != head_.end()) std::rotate(head_.begin(), exact, exact + 1);
+        if (exact != head_.end() &&
+            (Corrected(top) || !FuzzyLeads(top, As<Phrase>(Candidate::GetGenuineCandidate(*exact)),
+                                           context.fuzzy_lead_margin)))
+          std::rotate(head_.begin(), exact, exact + 1);
       }
     }
     // 2026-11-09「打完前面有 B站，顿一下被挤到后面」: the readings added after a pause (omission, swapped letters)
@@ -890,12 +914,24 @@ class PolicyTranslation : public Translation {
           std::rotate(head_.begin(), typed, typed + 1);
       }
     }
+    K14EnglishNotFirst();
     if (particles) particles->Promote(input, particle_start, head_, hidden, seen_);
     Advance();
   }
   bool Next() override { current_.reset(); Advance(); return !exhausted(); }
   an<Candidate> Peek() override { return current_; }
  private:
+  // 14 keys: an English word not picked before (cyime_k14_english) gives the first place to the first Chinese candidate.
+  void K14EnglishNotFirst() {
+    if (head_.size() < 2) return;
+    const auto top = As<Phrase>(Candidate::GetGenuineCandidate(head_.front()));
+    if (!top || !top->language() || top->language()->name() != "cyime_k14_english" || top->entry().commit_count > 0 ||
+        !HanCharacters(top->text()).empty()) return;
+    const auto chinese = std::find_if(head_.begin() + 1, head_.end(), [](const an<Candidate>& c) {
+      return !HanCharacters(c->text()).empty();
+    });
+    if (chinese != head_.end()) std::rotate(head_.begin(), chinese, chinese + 1);
+  }
   // A word in the user's own dictionary: picked before (user_phrase, or a table word with commits).
   static bool Learned(const an<Candidate>& c) {
     const auto p = As<Phrase>(Candidate::GetGenuineCandidate(c));
@@ -1123,6 +1159,7 @@ class CandidatePolicy : public Filter {
         pause_sentences_)
       spelling_policies[engine_->context()] = this;
     engine_->schema()->config()->GetDouble("t9/correction_lead_bias", &correction_lead_bias_);
+    engine_->schema()->config()->GetDouble("translator/cyime_fuzzy_lead_margin", &fuzzy_lead_margin_);
     // cyime_pause_correction (double pinyin, two keys a syllable): the pause prism (cyime_omission_schema) reads one
     // key left out, pressed twice or swapped with its neighbour. margin is the word-model gate (ln units): such a
     // reading is offered only when its text is that much more likely than the first candidate's. max_keys is the
@@ -1267,6 +1304,7 @@ class CandidatePolicy : public Filter {
         engine_->context()->get_property("cyime_aux").empty()) {
       context = {edit_model_.get(), engine_->context()->get_property("cyime_left_context"), phrase_context_weight_};
     }
+    context.fuzzy_lead_margin = fuzzy_lead_margin_;
     return New<PolicyTranslation>(source, input, numeric, omission,
                                   edits, idle && numeric ? pending_digit_edit : nullptr,
                                   whole || tail ? &particles_ : nullptr, tail ? comp.back().start : 0, short_letters,
@@ -1309,6 +1347,8 @@ class CandidatePolicy : public Filter {
   bool merged_corrections_ = false;
   // How much more common than 2000 times (ln units, either sign) a corrected word must be to lead the word as typed.
   double correction_lead_bias_ = 0.0;
+  // translator/cyime_fuzzy_lead_margin (PhraseContext::fuzzy_lead_margin).
+  double fuzzy_lead_margin_ = 0.0;
   BasicParticleChoices particles_;
   bool selected_tail_ = false;
   bool full_pinyin_ = false;

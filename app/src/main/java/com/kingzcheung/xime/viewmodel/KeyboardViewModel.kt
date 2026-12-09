@@ -79,6 +79,7 @@ data class KeyboardUiState(
     val voiceRightActive: Boolean = false,
     val voicePluginName: String = "",
     val voiceNotice: String? = null,
+    val forgetUndoMessage: String? = null,
     val schemePreparing: String? = null,
     val voiceRecognitionState: RecognitionState = RecognitionState.IDLE,
     val voiceRecognizedText: String = "",
@@ -671,11 +672,14 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
         _syncViewState()
     }
 
-    /** 同一工具栏图标再次点击，回到打开工具前的页面。 */
+    /** 同一工具栏图标再次点击，回到打开工具前的页面；剪贴板与常用语（phrases）互切时直接切换而不先收起（#874）。 */
     fun toggleOverlay(route: OverlayRoute, initialBackStack: List<OverlayRoute> = emptyList()) {
         val currentRoute = (_page.value as? KeyboardPage.Overlay)?.route
-        // Text, images and legacy pinned links are one clipboard tool, not separate toggles.
-        if (currentRoute == route || currentRoute is OverlayRoute.Clipboard && route is OverlayRoute.Clipboard) leaveClipboard()
+        // Text, images and legacy pinned links are one clipboard tool; phrases has its own toolbar toggle.
+        if (currentRoute == route ||
+            (currentRoute is OverlayRoute.Clipboard && route is OverlayRoute.Clipboard && currentRoute.phrases == route.phrases)) {
+            leaveClipboard()
+        }
         // 从方向盘（编辑）面板打开剪贴板：记住编辑面板，粘贴或收起剪贴板后回到它，而不是回主键盘。
         else if (currentRoute == OverlayRoute.Edit && route is OverlayRoute.Clipboard && initialBackStack.isEmpty()) pushOverlay(route)
         else showOverlay(route, initialBackStack)

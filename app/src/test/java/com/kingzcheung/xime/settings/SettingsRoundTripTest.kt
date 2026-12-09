@@ -103,6 +103,21 @@ class SettingsRoundTripTest {
             splitGapLandscape = changed.splitGapLandscape, sideSymbols = changed.sideSymbols))
     }
 
+    /** 分体外侧边（12-07）：0 是「贴边」也要记住，不能当成没调过；横竖屏各一份；清掉回到自动。 */
+    @Test fun splitOuterEdgeKeepsZeroAndStaysPerOrientation() {
+        for (landscape in listOf(false, true)) assertEquals(null, S.getSplitOuterDp(context, landscape))
+        S.setSplitOuterDp(context, true, 0f)
+        S.setSplitOuterDp(context, false, 37.5f)
+        assertEquals(0f, S.getSplitOuterDp(context, true))
+        assertEquals(37.5f, S.getSplitOuterDp(context, false))
+        assertEquals(0f, KeyboardInputPreferences.read(context).splitOuterLandscape)
+        S.setSplitOuterDp(context, true, -1f)
+        assertEquals(null, S.getSplitOuterDp(context, true))
+        assertEquals(37.5f, S.getSplitOuterDp(context, false))
+        S.setSplitOuterDp(context, false, null)
+        assertEquals(null, S.getSplitOuterDp(context, false))
+    }
+
     /**
      * 新装横竖屏都默认固定（用户 10-31），但用户自己切成悬浮后，下次弹出键盘、转回这个方向都还是悬浮，
      * 位置、宽度、旋转角也原样；横竖屏各存一份，改一个方向不动另一个。

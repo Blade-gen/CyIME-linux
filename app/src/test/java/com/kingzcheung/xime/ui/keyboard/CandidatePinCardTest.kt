@@ -118,4 +118,29 @@ class CandidatePinCardTest {
         rule.onNodeWithText("取消固定").performClick()
         assertEquals(1, pins)
     }
+
+    /** 他 12-07「九键也能长按换字」：九键长按首选的卡片多一排字，点一个字就去换这个字的同音字；固定和忘记照旧。 */
+    @Test
+    fun t9CardOffersSameReadingCharacters() {
+        val swapped = mutableListOf<Int>()
+        rule.setContent {
+            MaterialTheme {
+                ForgetLearningConfirm("明天", null, Modifier.requiredSize(380.dp, 300.dp),
+                    onCancel = { cancels++ }, onConfirm = { forgets++ }, pinned = false, onPin = { pins++ },
+                    swapChars = listOf("明", "天"), onSwapChar = { swapped += it })
+            }
+        }
+        rule.onNodeWithText("点一个字换同音字").assertIsDisplayed()
+        rule.onNodeWithText("固定首位").assertIsDisplayed()
+        rule.onNodeWithTag("forget-learning-confirm-char-part-1").performClick()
+        assertEquals(listOf(1), swapped)
+        assertEquals(0, pins)
+        assertEquals(0, forgets)
+    }
+
+    @Test
+    fun otherLayoutsHaveNoSameReadingRow() {
+        show(pinned = false)
+        rule.onNodeWithText("点一个字换同音字").assertDoesNotExist()
+    }
 }

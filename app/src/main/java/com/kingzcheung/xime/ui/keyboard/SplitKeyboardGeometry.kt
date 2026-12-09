@@ -64,11 +64,40 @@ internal object SplitKeyboardGeometry {
     const val FALLBACK_GAP_FRACTION = 0.25f
     /** 每半至少保留的单键宽度。 */
     const val MIN_UNIT_DP = 28f
-    /** 屏幕宽度不到这个值（手机竖屏）时分体太窄，自动用完整键盘；转到够宽的方向再分开（用户 11-05）。 */
+    /** 屏幕宽度不到这个值时分体太窄，自动用完整键盘；转到够宽的方向再分开（用户 11-05）。 */
     const val MIN_SCREEN_WIDTH_DP = 600
+    /** 较短边不到这个值的设备算手机（Android 平板、折叠屏内屏的较短边都在 600dp 以上）。 */
+    const val PHONE_MAX_SMALLEST_WIDTH_DP = 600
+    /** 竖折痕离窗口中线超过窗口宽的这个比例，不当作「窗口跨在折痕两边」（三折叠只露一块、副屏）。 */
+    private const val MAX_FOLD_OFFCENTER = 0.2f
 
-    /** 这个屏幕宽度上分体放得下；分体两半总是贴边占满屏宽，所以按屏宽判断，不按键盘宽。 */
-    fun fitsScreen(screenWidthDp: Int): Boolean = screenWidthDp >= MIN_SCREEN_WIDTH_DP
+    /**
+     * 这块屏幕上分体能不能分开（他 12-07「竖屏禁用，除非折叠屏」）：
+     * - 窗口跨在一条竖折痕两边（折叠屏展开，系统通过 FoldingFeature 报告）：分体；
+     * - 手机竖屏（较短边不到 [PHONE_MAX_SMALLEST_WIDTH_DP]、高不小于宽）：不分体，哪怕调了显示大小屏宽超过 600dp；
+     * - 其余（手机横屏、平板）：屏宽够 [MIN_SCREEN_WIDTH_DP] 就分体。分体两半贴边占满屏宽，所以按屏宽判断，不按键盘宽。
+     * 普通手机不报折痕；折叠屏合上用外屏时也不报，外屏竖着就是手机竖屏。
+     */
+    fun fitsScreen(screenWidthDp: Int, screenHeightDp: Int, smallestWidthDp: Int, fold: KeyboardFold?): Boolean {
+        if (spansVerticalFold(fold)) return true
+        val phonePortrait = smallestWidthDp in 1 until PHONE_MAX_SMALLEST_WIDTH_DP && screenHeightDp >= screenWidthDp
+        if (phonePortrait) return false
+        return screenWidthDp >= MIN_SCREEN_WIDTH_DP
+    }
+
+    /** 用系统配置和当前折痕判断（[KeyboardFoldState.fold] 只在输入法服务里有值，设置页等其他地方是 null）。 */
+    fun fitsScreen(configuration: android.content.res.Configuration, fold: KeyboardFold? = KeyboardFoldState.fold): Boolean =
+        fitsScreen(configuration.screenWidthDp, configuration.screenHeightDp, configuration.smallestScreenWidthDp, fold)
+
+    /** 输入法窗口横跨一条竖折痕：折痕在窗口里面、靠近中线（左右两块屏都有键盘）。 */
+    fun spansVerticalFold(fold: KeyboardFold?): Boolean {
+        if (fold == null || !fold.vertical) return false
+        val width = fold.windowWidth
+        if (!width.isFinite() || width <= 0f) return false
+        if (fold.left <= 0f || fold.right >= width) return false
+        val middle = (fold.left + fold.right) / 2f
+        return kotlin.math.abs(middle - width / 2f) <= width * MAX_FOLD_OFFCENTER
+    }
 
     /** 取消键宽上限后，键区左右仍保留的外边距（与 [keyboardGridMetrics] 的 gutter 一致）。 */
     fun gutterDp(floating: Boolean, horizontalInsetDp: Float = 8f): Float {
@@ -97,7 +126,9 @@ internal object SplitKeyboardGeometry {
      * 拖中缝内侧边时，缝宽（两半之外的全部空余）每像素变几倍：平常两边各让一半，是 2；
      * 折叠屏两半居中在各自那块屏时，空余一半给中缝、一半给外侧留白，中缝的边只走四分之一，要 4 倍才跟手。
      */
-    fun gapDragFactor(widthDp: Float): Float = if (foldPanels(widthDp) != null) 4f else 2f
+    fun gapDragFactor(widthDp: Float, outerDp: Float? = null): Float =
+        // 用户拖过外侧边（[SplitPlacement]）后两边留白固定，中缝两边各让一半，和平常一样是 2。
+        if (outerDp == null && foldPanels(widthDp) != null) 4f else 2f
 
     /**
      * 自动缝宽：让每半的按键回到标定的实体键距；屏幕不够宽时只留最小可用缝。
@@ -263,6 +294,18 @@ internal class SplitKeyboardGap {
     }
 
     /**
+     * 各行缝量到的公共左右边（窗口横坐标），不管中缝此刻挖不挖、填不填。调节界面打开时中缝算被盖住、
+     * 开了「填满留空处」时中缝被填上，[hole] 都是 null，但两半的内侧边还在那里，调节框的两条竖线要落在它上面
+     * （12-07 折叠屏内屏视频：竖线按居中估算画在了按键里面）。
+     */
+    fun rowEdgesX(): Pair<Float, Float>? {
+        if (rows.isEmpty()) return null
+        val left = rows.values.maxOf { it.left }
+        val right = rows.values.minOf { it.right }
+        return if (right - left < 1f) null else left to right
+    }
+
+    /**
      * 正在挖中缝（[cutout] 不为空）：挖法是用 Clear 清掉键盘自己画的底色，键盘外层必须是一张单独的离屏图，
      * 否则会连窗口里垫在下面的东西一起清掉。只读状态，可在 graphicsLayer 块里读。
      */
@@ -302,15 +345,24 @@ internal class SplitKeyboardGap {
     }
 
     /**
-     * 两半最外侧的边（窗口横坐标 px）：折叠屏两半居中在各自那块屏、外侧留白时才有，平常为 null（两半贴着键盘边）。
-     * 分到两侧的工具栏按它排，不把图标排进留白里。
+     * 两半最外侧的边（窗口横坐标 px）：两半外侧留白（折叠屏居中在折痕两边、用户拖过外侧边）时才有，平常为 null（两半贴着键盘边）。
+     * 候选栏／工具栏整行按它让开两边（[splitBarOuterInsets]），不把图标、候选排进留白里。
      */
     var outerX by mutableStateOf<Pair<Float, Float>?>(null)
         private set
+    /** 最后写 [outerX] 的那份键盘（26 键／九键分体）；别的键盘退场时不能把它的值清掉。 */
+    private var outerOwner: Any? = null
 
-    fun updateOuter(value: Pair<Float, Float>?) {
+    fun updateOuter(owner: Any, value: Pair<Float, Float>?) {
+        outerOwner = owner
         if (outerX == value) return
         outerX = value
+    }
+
+    fun releaseOuter(owner: Any) {
+        if (outerOwner !== owner) return
+        outerOwner = null
+        outerX = null
     }
 
     /** 卡片外侧圆角（像素）和上下两角是否圆；两半靠中缝的那侧照这个画圆角（GitHub #78）。 */
@@ -330,10 +382,15 @@ internal class SplitKeyboardGap {
      * 要清掉的形状（窗口坐标）：中缝矩形，加上两半靠中缝四个角圆角外的那一小块。
      * 没有圆角时就是 [hole] 本身。触摸区仍按 [hole] 的矩形让出，角上那几个像素不影响按键。
      */
+    fun cutoutCornerRadii(bottom: Float): Pair<Float, Float>? {
+        val hole = hole(bottom) ?: return null
+        return SplitKeyboardGeometry.innerCornerRadii(cornerRadius, cornerTop, cornerBottom,
+            reachesTop = !barTop.isNaN(), holeHeight = hole.height)
+    }
+
     fun cutout(bottom: Float): Path? {
         val hole = hole(bottom) ?: return null
-        val (rt, rb) = SplitKeyboardGeometry.innerCornerRadii(cornerRadius, cornerTop, cornerBottom,
-            reachesTop = !barTop.isNaN(), holeHeight = hole.height)
+        val (rt, rb) = cutoutCornerRadii(bottom) ?: (0f to 0f)
         return Path().apply {
             val l = hole.left; val r = hole.right; val t = hole.top; val b = hole.bottom
             moveTo(l - rt, t)
@@ -391,6 +448,13 @@ internal fun SplitGapTouchCover() {
 
 /** 调节会话中的缝宽预览；null 表示沿用已保存值。 */
 internal val LocalSplitGapPreview = staticCompositionLocalOf<MutableState<Float?>?> { null }
+
+/** 调节会话中的外侧边预览（dp）；null 表示沿用已保存值，负数表示「重置」回自动。 */
+internal val LocalSplitOuterPreview = staticCompositionLocalOf<MutableState<Float?>?> { null }
+
+/** 现在生效的外侧边设置（dp，见 [SplitPlacement]）：调节中先用预览值；null 为自动（平常贴边，折叠屏居中在折痕两边）。 */
+internal fun splitOuterSetting(preview: Float?, saved: Float?): Float? =
+    if (preview != null) preview.takeIf { it >= 0f } else saved
 
 /** 每行插入的缝；row 0 带旧测试标签，其余按行号区分。 */
 @Composable

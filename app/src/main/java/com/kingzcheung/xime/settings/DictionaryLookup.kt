@@ -65,17 +65,58 @@ object DictionaryLookup {
     }
 
     /** The codes the word has in a .dict.yaml (text<TAB>code[<TAB>weight] after the `...` header end). */
-    internal fun codes(file: File, word: String): List<String> {
-        if (!file.isFile) return emptyList()
-        val prefix = word + "\t"
-        val out = mutableListOf<String>()
-        var body = false
-        file.useLines { lines ->
-            for (line in lines) {
-                if (!body) { if (line.trim() == "...") body = true; continue }
-                if (line.startsWith(prefix)) line.split('\t').getOrNull(1)?.takeIf { it.isNotBlank() }?.let(out::add)
+    internal fun codes(file: File, word: String): List<String> = scan(listOf(file), setOf(word))[word]?.codes.orEmpty()
+
+    /** 一个词在词库文件里的读音（按权重从高到低）和最高权重；没写权重是 null。 */
+    internal data class TableEntry(val codes: List<String>, val weight: Long?)
+
+    /**
+     * 逐行扫 [files]（Rime .dict.yaml），只收 [wanted] 里的词。按文件头 `columns:` 认列（腾讯词表只有 text、weight 两列，
+     * 没写 columns 是 text、code、weight），一个词多个文件、多个读音合在一起。
+     */
+    internal fun scan(files: List<File>, wanted: Set<String>): Map<String, TableEntry> {
+        if (wanted.isEmpty()) return emptyMap()
+        val found = HashMap<String, MutableList<Pair<String?, Long?>>>()
+        for (file in files) {
+            if (!file.isFile) continue
+            var body = false
+            var inColumns = false
+            val columns = mutableListOf<String>()
+            var codeAt = 1
+            var weightAt = 2
+            file.useLines { lines ->
+                for (line in lines) {
+                    if (!body) {
+                        val trimmed = line.trim()
+                        when {
+                            trimmed == "..." -> {
+                                body = true
+                                if (columns.isNotEmpty()) { codeAt = columns.indexOf("code"); weightAt = columns.indexOf("weight") }
+                            }
+                            line.startsWith("columns:") -> {
+                                inColumns = true
+                                line.substringAfter(':').trim().removePrefix("[").removeSuffix("]").split(',')
+                                    .map { it.trim() }.filter { it.isNotEmpty() }.let(columns::addAll)
+                            }
+                            inColumns && trimmed.startsWith("- ") -> columns += trimmed.removePrefix("- ").substringBefore('#').trim()
+                            inColumns && trimmed.isNotEmpty() && !trimmed.startsWith("#") -> inColumns = false
+                        }
+                        continue
+                    }
+                    val tab = line.indexOf('\t')
+                    if (tab <= 0 || line[0] == '#') continue
+                    val text = line.substring(0, tab)
+                    if (text !in wanted) continue
+                    val parts = line.split('\t')
+                    val code = parts.getOrNull(codeAt)?.trim()?.takeIf { codeAt >= 0 && it.isNotEmpty() }
+                    val weight = parts.getOrNull(weightAt)?.trim()?.takeIf { weightAt >= 0 }?.toLongOrNull()
+                    found.getOrPut(text) { mutableListOf() } += code to weight
+                }
             }
         }
-        return out.distinct()
+        return found.mapValues { (_, rows) ->
+            TableEntry(rows.sortedByDescending { it.second ?: Long.MIN_VALUE }.mapNotNull { it.first }.distinct(),
+                rows.mapNotNull { it.second }.maxOrNull())
+        }
     }
 }

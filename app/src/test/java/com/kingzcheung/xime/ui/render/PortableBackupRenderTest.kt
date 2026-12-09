@@ -8,8 +8,15 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
 import com.kingzcheung.xime.settings.PortableBackup
+import com.kingzcheung.xime.settings.QwertySwipeSymbols
 import com.kingzcheung.xime.ui.settings.PortableMergeDialog
+import com.kingzcheung.xime.ui.settings.QwertySymbolEditor
 import com.kingzcheung.xime.ui.settings.WebDavSettingsContent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.ui.settings.BackupSettingsContent
@@ -31,6 +38,9 @@ class PortableBackupRenderTest {
         rule.setContent { XimeTheme { BackupSettingsContent(onBack = {}) } }
         rule.onNodeWithText("导出备份").performScrollTo().assertIsEnabled()
         rule.onNodeWithText("从备份恢复").assertIsEnabled()
+        rule.onNodeWithText("导出按键").performScrollTo().assertIsDisplayed().assertIsEnabled()
+        rule.onNodeWithText("导入按键").assertIsDisplayed().assertIsEnabled()
+        rule.onNodeWithText("管理符号预设").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("导入 JSON").performScrollTo().assertIsDisplayed().assertIsEnabled()
         rule.onNodeWithText("导出 JSON").assertIsDisplayed().assertIsEnabled()
         System.getenv("CYIME_RENDER_OUT")?.let { out ->
@@ -74,5 +84,30 @@ class PortableBackupRenderTest {
         rule.onNodeWithText("上传跨端备份（JSON）").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
         rule.onNodeWithText("上传 ZIP").assertIsNotEnabled()
         capture("portable-webdav.png")
+    }
+
+    @Test fun backupPageShowsKeySectionAndSymbolEditorUsesPresetLabels() {
+        QwertySwipeSymbols.saveVersion(rule.activity, "测试预设", QwertySwipeSymbols.slotIds.associateWith { "★" })
+        val showEditor = androidx.compose.runtime.mutableStateOf(false)
+        rule.setContent {
+            XimeTheme {
+                Surface(Modifier.requiredSize(420.dp, 1180.dp)) {
+                    if (!showEditor.value) BackupSettingsContent(onBack = {})
+                    else QwertySymbolEditor(onBack = {})
+                }
+            }
+        }
+        rule.onNodeWithText("自定义按键备份").assertIsDisplayed()
+        rule.onNodeWithText("导出按键").assertIsDisplayed().assertIsEnabled()
+        rule.onNodeWithText("导入按键").assertIsDisplayed().assertIsEnabled()
+        rule.onNodeWithText("管理符号预设").assertIsDisplayed()
+        capture("backup-key-section.png")
+
+        rule.runOnIdle { showEditor.value = true }
+        rule.waitForIdle()
+        rule.onNodeWithTag("symbol-menu").performClick()
+        rule.onNodeWithText("保存符号预设").assertIsDisplayed()
+        rule.onNodeWithText("载入符号预设").assertIsDisplayed()
+        capture("symbol-preset-menu.png")
     }
 }

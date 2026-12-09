@@ -3,19 +3,10 @@ package com.kingzcheung.xime.clipboard
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 用户 11-09：剪贴板图片太矮，可选按图片比例（有上限）或矮。11-17：默认改成完整。11-18：完整铺满宽度，超出面板的下半截裁掉，不留两边空白。 */
+/** 用户 11-09：剪贴板图片太矮。11-17：默认改成完整。11-18：完整铺满宽度，超出面板的下半截裁掉，不留两边空白。12-07：设置去掉，面板固定用完整。 */
 class ClipboardImageHeightTest {
     private val width = 160f
     private val records = 500f
-
-    @Test fun fullIsTheDefaultAndAChosenHeightStays() {
-        assertEquals(ClipboardImageHeight.FULL, clipboardImageHeight(null))
-        assertEquals(ClipboardImageHeight.FULL, clipboardImageHeight("whatever"))
-        // Someone who picked a height before keeps it.
-        assertEquals(ClipboardImageHeight.STANDARD, clipboardImageHeight("standard"))
-        assertEquals(ClipboardImageHeight.RATIO, clipboardImageHeight("ratio"))
-        assertEquals(ClipboardImageHeight.LOW, clipboardImageHeight("low"))
-    }
 
     @Test fun standardKeepsTheOldShape() {
         assertEquals(200f, clipboardImageCardHeight(ClipboardImageHeight.STANDARD, width, records, aspect = 3f), .01f)

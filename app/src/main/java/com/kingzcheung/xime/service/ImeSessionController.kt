@@ -44,6 +44,11 @@ internal fun pauseInputLetters(input: String, merged14: Boolean): Boolean =
 /** 方案里也有、但由设置页开关决定的 Rime 开关：不从 user.yaml 恢复，见 [ImeSessionController.applyCandidateOptions]。 */
 private val SETTING_SWITCHES = setOf("traditionalization", "emoji")
 
+/** 词库是简体、「繁体输出」靠 traditionalization 显示繁体的方案；学词要按简体对词条（#698）。 */
+internal val SIMPLIFIED_DICTIONARY_SCHEMES = setOf(
+    InputScheme.PINYIN, InputScheme.DOUBLE_PINYIN, InputScheme.WUBI, InputScheme.WUBI_PINYIN, InputScheme.STROKE,
+)
+
 /**
  * 输入会话组合/UI 更新与方案开关。
  *
@@ -73,20 +78,16 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
         omissionPause.onComposition(state.inputText.length, android.os.SystemClock.uptimeMillis())
         val ui = service.uiState.value
         val profile = ui.inputProfile
-        // 双拼 26 键（11-16）停一下后也补：少打一个键、同一个键多按一下、两个键打反。
+        // 哪些布局停一下后补：26 键全拼/双拼（11-16）、14 键全拼（11-20，输入是大写代表字母 QETUOADGJZCB，l、m 单独）、
+        // 乱序十七这类每键一个字母的合并键盘。由 LayoutFeatures 按布局能力定，没做的（合并键双拼、自建合并键等）在那里登记。
         val doublePinyin = profile.scheme == com.kingzcheung.xime.settings.InputScheme.DOUBLE_PINYIN
-        // 每个键只出一个字母的合并键盘（乱序十七的 17 键）：编码和 26 键双拼一样是一个个字母，停一下后照样补。
-        fun singleLetterKeys(layout: com.kingzcheung.xime.settings.InputLayout) =
-            layout.kind == com.kingzcheung.xime.settings.LayoutKind.MERGED &&
-                com.kingzcheung.xime.settings.KeysConfigHelper.isSingleLetterSection(layout.id)
-        // 14 键全拼（11-20）停一下后也补，三种同双拼；输入是合并键的大写代表字母（QETUOADGJZCB），l、m 单独。
+        val traits = com.kingzcheung.xime.settings.LayoutTraits.of(profile.layout)
         val merged14 = profile.scheme == com.kingzcheung.xime.settings.InputScheme.PINYIN &&
-            profile.layout.kind == com.kingzcheung.xime.settings.LayoutKind.MERGED
+            traits.tap == com.kingzcheung.xime.settings.TapCode.MERGED_CAPITAL
         if (ascii || !service.isChineseMode || !state.isComposing || state.hasPrevPage ||
             profile.language != InputLanguage.CHINESE ||
-            (profile.scheme != com.kingzcheung.xime.settings.InputScheme.PINYIN && !doublePinyin) ||
-            (profile.layout.kind != com.kingzcheung.xime.settings.LayoutKind.ALPHABETIC && !merged14 &&
-                !(doublePinyin && singleLetterKeys(profile.layout))) ||
+            !com.kingzcheung.xime.settings.LayoutFeatures.supports(
+                com.kingzcheung.xime.settings.LayoutFeature.PAUSE_CORRECTION, profile, traits) ||
             profile.mode != com.kingzcheung.xime.settings.InputMode.KEYBOARD ||
             state.inputText.length !in 4..80 || !pauseInputLetters(state.inputText, merged14)) return
         // 停顿后只补漏键和打反两种读法（双拼、14 键还有多键）：都关了就不再算一遍（引擎也不查，这里省掉这次调用）。
@@ -190,20 +191,25 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
             val mergedCands = ArrayList<String>(baseCands.size + t9PluginInjections.size)
             val mergedComments = ArrayList<String>(mergedCands.size)
             val mergedActions = ArrayList<CandidateAction>(mergedCands.size)
+            byAnchor[null]?.filter { it.panelCommit }?.forEach { inj ->
+                mergedCands.add(inj.snapshot.text)
+                mergedComments.add(inj.snapshot.comment)
+                mergedActions.add(CandidateAction.plugin(inj.snapshot.text, true))
+            }
             for ((idx, cand) in baseCands.withIndex()) {
                 byAnchor[idx]?.forEach { inj ->
                     mergedCands.add(inj.snapshot.text)
                     mergedComments.add(inj.snapshot.comment)
-                    mergedActions.add(CandidateAction.plugin(inj.snapshot.text))
+                    mergedActions.add(CandidateAction.plugin(inj.snapshot.text, inj.panelCommit))
                 }
                 mergedCands.add(cand)
                 mergedComments.add(baseComments.getOrElse(idx) { "" })
                 mergedActions.add(CandidateAction.engine(idx))
             }
-            byAnchor[null]?.forEach { inj ->
+            byAnchor[null]?.filterNot { it.panelCommit }?.forEach { inj ->
                 mergedCands.add(inj.snapshot.text)
                 mergedComments.add(inj.snapshot.comment)
-                mergedActions.add(CandidateAction.plugin(inj.snapshot.text))
+                mergedActions.add(CandidateAction.plugin(inj.snapshot.text, inj.panelCommit))
             }
             // 九键滑行的备选（#214）：插在首选之后；已经分段上屏了一部分时不给（这一笔已不是整个组合）。
             if (service.t9PartialSegments.isEmpty() && mergedCands.isNotEmpty()) {
@@ -236,7 +242,7 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
             isComposing = inputText.isNotEmpty()
         }
 
-        displayText = com.kingzcheung.xime.rime.editablePreeditText(displayText, service.uiState.value.currentSchemaId, isAsciiMode)
+        displayText = com.kingzcheung.xime.rime.editablePreeditText(displayText, service.uiState.value.currentSchemaId, isAsciiMode, inputText)
         // 用户开始实际输入时，清除候选栏中残留的 inline suggestions
         if (displayText.isNotEmpty() || displayCandidates.isNotEmpty()) {
             service.dismissInlineSuggestions()
@@ -395,7 +401,7 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
             isComposing = result.inputText.isNotEmpty()
         }
 
-        displayText = com.kingzcheung.xime.rime.editablePreeditText(displayText, service.uiState.value.currentSchemaId, isAsciiMode)
+        displayText = com.kingzcheung.xime.rime.editablePreeditText(displayText, service.uiState.value.currentSchemaId, isAsciiMode, result.inputText)
         // 用户开始实际输入时，清除候选栏中残留的 inline suggestions
         if (displayText.isNotEmpty() || displayCandidates.isNotEmpty()) {
             service.dismissInlineSuggestions()
@@ -614,6 +620,11 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
         if (!RimeEngine.isInitialized()) return false
         val prefs = SettingsPreferences.getPrefsPublic(service)
         val traditional = prefs.getBoolean(KeyboardInputPreferences.TRADITIONAL_OUTPUT_KEY, false)
+        // 繁体输出时学词、减学习按简体对词条（#698）。只对词库是简体、靠 traditionalization 显示繁体的中文方案：
+        // 仓颉、注音码表本身是繁体，日语等其他语言和自定义编码的词库不一定是简体，都不转。
+        service.rimeEngine.learnAsSimplified = traditional &&
+            service.uiState.value.inputProfile.language == com.kingzcheung.xime.settings.InputLanguage.CHINESE &&
+            scheme in SIMPLIFIED_DICTIONARY_SCHEMES
         // 日语长音键：默认 L 键就是 ー；选了单独的 ー 键时 L 是字母 l。翻译器读选项，显示与退格读同一个值。
         val lLetter = !com.kingzcheung.xime.ui.keyboard.JapaneseLongVowelKey.fromName(
             prefs.getString(KeyboardInputPreferences.JAPANESE_LONG_VOWEL_KEY, null)).lIsLongVowel

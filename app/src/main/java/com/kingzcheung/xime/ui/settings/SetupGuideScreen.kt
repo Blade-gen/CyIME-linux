@@ -523,8 +523,8 @@ private fun AnswerSection(facts: SetupFacts, answers: SetupAnswers, onAnswers: (
             note = "整句模型用于改善九键、14 键、26 键和双拼的长句选词。") { onAnswers(answers.copy(sentenceModel = it)) }
     }
     GuideQuestion("语音输入模式", listOf(
-        Triple(VoiceUse.OFTEN, "实时识别", "说话时实时显示文字，停顿后自动纠错并添加标点"),
-        Triple(VoiceUse.SOMETIMES, "整句识别", "说完一句后显示带标点的识别结果，模型占用空间较小"),
+        Triple(VoiceUse.OFTEN, "边说边出字", "说话时实时显示文字，停顿后自动纠错并添加标点"),
+        Triple(VoiceUse.SOMETIMES, "停顿后出字", "说完一句后显示带标点的识别结果，模型占用空间较小"),
         Triple(VoiceUse.NEVER, "不用语音", "关闭语音输入，仅保留字幕所需的语音模型"),
     ), answers.voice, "setup-voice") { onAnswers(answers.copy(voice = it)) }
     val speaker = facts.sizes[BuiltinModelCatalog.SPEAKER_MODEL]?.takeIf { it > 0 }?.let { "(${SetupGuidePlanner.mbText(it)})" }.orEmpty()

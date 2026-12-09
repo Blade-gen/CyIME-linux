@@ -15,12 +15,14 @@ internal val MenuSettingsTitles: Map<ToolbarButton, String> = mapOf(
     ToolbarButton.OCR to "已安装的模型",
     ToolbarButton.FLOAT to "键盘尺寸与位置",
     ToolbarButton.FLOATING to "键盘尺寸与位置",
+    ToolbarButton.ONE_HANDED to "键盘尺寸与位置",
     ToolbarButton.ARRANGE to "工具栏与菜单排列",
     ToolbarButton.HANDWRITING_LOOKUP to "手写",
     ToolbarButton.VOICE to "语音转文本",
     ToolbarButton.CAPTION to "字幕",
     ToolbarButton.SOUND to "按键效果",
     ToolbarButton.GLASS to "玻璃效果",
+    ToolbarButton.DAY_NIGHT to "显示模式",
     ToolbarButton.INCOGNITO to "无痕模式",
     ToolbarButton.TRADITIONAL to "繁体输出",
     ToolbarButton.GLIDE to "滑行输入",
@@ -28,7 +30,7 @@ internal val MenuSettingsTitles: Map<ToolbarButton, String> = mapOf(
     ToolbarButton.FOURTEEN_SWIPE to "左右滑动选字母",
     ToolbarButton.KANA_HINTS to "假名方向提示",
     ToolbarButton.FLICK_DISC to "拂动时显示方向圆盘",
-    ToolbarButton.TYPO_REPORT to "输入纠错记录",
+    ToolbarButton.TYPO_REPORT to "错词反馈",
     ToolbarButton.FEEDBACK_LOG to "问题反馈",
 )
 

@@ -14,6 +14,24 @@ class CandidateStrokeFilterTest {
         assertFalse(table.matches("王国", "hsp"))
         assertFalse(table.matches("未知", "h"))
     }
+    @Test fun mainlandStrokeOrderReplacesTaiwanOrderWhenTheTableHasOne() {
+        val table = CandidateStrokeTable.parse(sequenceOf(
+            "name: stroke", "...",
+            "草\tshhsszhhhs", "是\tszhhhshpn",
+            "#The following entries inherited from the original table (duplicate entries removed), for compatibility with Mainland China's standard Hanzi glyph.",
+            "# 以下詞條繼承自原碼表（已去重），用以兼容大陸規範字形。",
+            "草\thssszhhhs",
+            "# 以下詞條為人手增加，是CNS11643及源碼表以外的筆順資料",
+            "草\thshsszhhhs", "重\tphsh",
+        ))
+        // 草字头按大陆规范 一丨丨：点 丨 不再出草字头的字。
+        assertFalse(table.matches("草", "s"))
+        assertTrue(table.matches("草", "hs"))
+        assertFalse(table.matches("草", "hsh"))
+        // 大陆那段没有的字照旧。
+        assertTrue(table.matches("是", "s"))
+        assertTrue(table.matches("重", "p"))
+    }
     @Test fun shortLeftDotMatchesBothDotAndAmbiguousShortFallingStroke() {
         val table = CandidateStrokeTable(mapOf("雷" to listOf("hnzsnnnnszhsh"), "某" to listOf("hpzs")))
         val shortLeft = listOf(Offset(40f, 0f), Offset(26f, 18f))

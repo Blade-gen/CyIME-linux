@@ -19,7 +19,7 @@ class OverlappedHandwritingRecognizerTest {
 
     private fun cand(ch: String, score: Float) = listOf(HandwritingCandidate(ch, score))
 
-    @Test fun `保留真实连写首选并复用整字推理但明确换字时不附整字`() {
+    @Test fun `保留真实连写首选并复用整字推理明确换字时整字只作备选`() {
         // 既有「我们」连写样本的整字首选为「戕」0.324，降低合并阈值会把两字吞掉。
         var wholeCalls = 0
         val recognizer = OverlappedHandwritingRecognizer()
@@ -37,7 +37,10 @@ class OverlappedHandwritingRecognizerTest {
         assertEquals(1, wholeCalls)
         val paused = recognize(listOf(0, 80, 80, 80, 900, 80, 80, 80))
         assertEquals(listOf("我", "们"), paused.map { it.candidates.first().char })
-        assertTrue(paused.all { it.wholeCandidates.isEmpty() })
+        // 12-07：有换字停顿时首选照旧是两个字，整段当一个字的结果只放在末段备选里（候选栏排在连写前三名之后）
+        assertTrue(paused.first().wholeCandidates.isEmpty())
+        assertEquals("戕", paused.last().wholeCandidates.single().char)
+        assertEquals(1, wholeCalls)
     }
 
     @Test fun `弱候选且没有换字停顿时不把单字拆成多个字`() {

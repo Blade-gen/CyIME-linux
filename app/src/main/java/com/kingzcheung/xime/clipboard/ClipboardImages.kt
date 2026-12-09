@@ -375,6 +375,9 @@ class ClipboardImages internal constructor(
     /** 「图片占用上限」（MB），见 [CLIPBOARD_IMAGE_CACHE_MB_OPTIONS]。 */
     fun cacheLimitMb(): Int = clipboardImageCacheMb(boardPrefs.getInt(CLIPBOARD_IMAGE_CACHE_MB_KEY, DEFAULT_CLIPBOARD_IMAGE_CACHE_MB))
 
+    /** 剪贴板图片现在占了多少字节（设置页「保存」那一栏显示用）。读目录，放在后台线程调。 */
+    fun cacheUsedBytes(): Long = directory.listFiles().orEmpty().filter { it.isFile }.sumOf { it.length() }
+
     /** 改「图片占用上限」：存下来，马上按新上限删最旧的没固定的图片。 */
     fun setCacheLimitMb(mb: Int) {
         boardPrefs.edit().putInt(CLIPBOARD_IMAGE_CACHE_MB_KEY, clipboardImageCacheMb(mb)).apply()

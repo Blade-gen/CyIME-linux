@@ -23,7 +23,16 @@ data class CandidateTransformRequest(
     /** 当前引擎候选（ascii 过滤前的原始数组，宿主在非 ascii + 非 T9 场景才发起请求）。 */
     val candidates: List<CandidateTransformCandidate>,
     val asciiMode: Boolean,
-)
+    /** 打字打进哪里：[TARGET_APP]（应用输入框）或 [TARGET_TOOL_PANEL]（插件自己面板的输入框）。 */
+    val target: String = TARGET_APP,
+    /** target 是面板时，是哪个插件的面板（就是被调用的这个插件）；否则 null。 */
+    val panelPluginId: String? = null,
+) {
+    companion object {
+        const val TARGET_APP = "app"
+        const val TARGET_TOOL_PANEL = "tool_panel"
+    }
+}
 
 /** 插件响应中的单个候选项：引用引擎候选（engineIndex）或插件自有文本（text）二选一。 */
 data class CandidateTransformItem(

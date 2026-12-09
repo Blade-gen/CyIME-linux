@@ -42,14 +42,16 @@ internal class ImePreeditEditor(private val service: XimeInputMethodService) {
             val prefix = if (t9) service.t9PartialSegments.joinToString("") { it.text }
                 else snapshot.getOrNull(3).orEmpty()
             val shownReading = snapshot.getOrNull(4).orEmpty().removePrefix(prefix).trim()
-            val display = PinyinEditDisplay(normalized, if (t9) t9EditReading(state.currentSchemaId, input, shownReading) else shownReading, t9, includeAutomaticBoundaries = !t9, isMerged14 = com.kingzcheung.xime.settings.InputProfiles.describe(state.currentSchemaId).layout == com.kingzcheung.xime.settings.InputLayout.MERGED14, groups = com.kingzcheung.xime.settings.CustomKeyboardLayouts.forSchema(state.currentSchemaId)?.rows?.flatten() ?: if (com.kingzcheung.xime.settings.InputProfiles.describe(state.currentSchemaId).layout == com.kingzcheung.xime.settings.InputLayout.MERGED14) com.kingzcheung.xime.rime.merged14Groups else emptyList())
+            val display = PinyinEditDisplay(normalized, if (t9) t9EditReading(state.currentSchemaId, input, shownReading) else shownReading, t9, includeAutomaticBoundaries = false, isMerged14 = com.kingzcheung.xime.settings.InputProfiles.describe(state.currentSchemaId).layout == com.kingzcheung.xime.settings.InputLayout.MERGED14, groups = com.kingzcheung.xime.settings.CustomKeyboardLayouts.forSchema(state.currentSchemaId)?.rows?.flatten() ?: if (com.kingzcheung.xime.settings.InputProfiles.describe(state.currentSchemaId).layout == com.kingzcheung.xime.settings.InputLayout.MERGED14) com.kingzcheung.xime.rime.merged14Groups else emptyList())
             val text = display.text
-            // Keep the visible separators in the editor buffer. Merely opening/moving
-            // does not rewrite Rime or lock a nine-key translation; a real edit does.
+            // 编辑缓冲只放按键和手动分词号；自动分割只在编辑条上画成空格，退格删不到（12-06 用户定的规则）。
+            // Merely opening/moving does not rewrite Rime or lock a nine-key translation; a real edit does.
+            val breaks = editBreaks(state.currentSchemaId, t9, input, text, shownReading)
             val session = if (input.isEmpty() || text.isEmpty() || unsupportedCode) null
             else PinyinEditSession(state.inputSessionId, state.currentSchemaId, input,
                 if (t9) "" else input.take(confirmed), prefix, text,
-                if (t9) com.kingzcheung.xime.rime.mapCodeOffset(input, text, snapshot.getOrNull(1)?.toIntOrNull() ?: input.length) else display.displayOffset(((snapshot.getOrNull(1)?.toIntOrNull() ?: input.length) - confirmed).coerceIn(0, normalized.length)), t9, if (t9) engine.t9GetRemainingDigits() else "", service.uiState.value.t9RightCandidateSelectedCount)
+                if (t9) com.kingzcheung.xime.rime.mapCodeOffset(input, text, snapshot.getOrNull(1)?.toIntOrNull() ?: input.length) else display.displayOffset(((snapshot.getOrNull(1)?.toIntOrNull() ?: input.length) - confirmed).coerceIn(0, normalized.length)), t9, if (t9) engine.t9GetRemainingDigits() else "", service.uiState.value.t9RightCandidateSelectedCount,
+                automaticBreaks = breaks)
             withContext(Dispatchers.Main) {
                 if (service.uiState.value.inputSessionId == state.inputSessionId &&
                     service.uiState.value.currentSchemaId == state.currentSchemaId) {
@@ -194,8 +196,19 @@ internal class ImePreeditEditor(private val service: XimeInputMethodService) {
                 caret = display.displayOffset(caret)
                 text = display.text
             }
+            // 改了编码就按引擎新的读音重找自动分割；只挪光标时分割不变。九键引擎给的是整段读音；
+            // 字母键盘光标后的键 Rime 原样回显，那一段沿用改之前的分界（mergeEditBreaks）。
+            // 字母键盘按 Rime 自己的读音找：14 键光标在编码中间时显示用的读音是编辑缓冲本身，
+            // 没有分割（12-07 平板 f6：zhedu| ma，前面的空格没了）。26 键两者本来一样。
+            val breakReading = if (session.isT9) result.preeditText.removePrefix(session.protectedText).trim()
+                else engine.rawPinyinEditReading()
+            val breaks = if (!changed) session.automaticBreaks else editBreaks(session.schemaId, session.isT9,
+                result.inputText, text, breakReading).let { fresh ->
+                if (session.isT9 || caret >= text.length) fresh
+                else com.kingzcheung.xime.rime.mergeEditBreaks(fresh, session.automaticBreaks, session.text, session.caret, text, caret)
+            }
             val next = session.copy(expectedInput = result.inputText, text = text, caret = caret,
-                t9RemainingDigits = if (session.isT9) engine.t9GetRemainingDigits() else "")
+                t9RemainingDigits = if (session.isT9) engine.t9GetRemainingDigits() else "", automaticBreaks = breaks)
             liveSession = next
             withContext(Dispatchers.Main) {
                 if (!owner.isActive() || !isOwnerCurrent(session)) return@withContext
@@ -225,7 +238,7 @@ internal class ImePreeditEditor(private val service: XimeInputMethodService) {
      */
     private fun snapDoublePinyin(session: PinyinEditSession, caret: Int, direction: Int): Int {
         if (session.isT9) return if (com.kingzcheung.xime.settings.DoublePinyinSchemes.isT9(session.schemaId))
-            com.kingzcheung.xime.rime.snapT9DoublePinyinCaret(session.text, caret, direction) else caret
+            com.kingzcheung.xime.rime.snapT9DoublePinyinCaret(session.text, caret, direction, session.automaticBreaks) else caret
         if (com.kingzcheung.xime.settings.InputProfiles.describe(session.schemaId).scheme !=
             com.kingzcheung.xime.settings.InputScheme.DOUBLE_PINYIN) return caret
         val snapshot = service.rimeEngine.readPinyinEditSnapshot()
@@ -256,6 +269,33 @@ internal class ImePreeditEditor(private val service: XimeInputMethodService) {
         }
         val digits = keys.filter { it != '\'' && !it.isWhitespace() }
         return if (digits.isNotEmpty() && digits.all { it in '2'..'9' } && reading.all { it.code < 128 }) digits else reading
+    }
+
+    /**
+     * 编辑条上要画成空格的自动分割（第几个键后面），见 [PinyinEditSession.automaticBreaks]。[keys] 是引擎的原始输入，
+     * [text] 是编辑缓冲，[reading] 是去掉已选字后的引擎读音。读音和按键对不上（纠错读音、双拼显示全拼等）时不画。
+     */
+    private fun editBreaks(schemaId: String, t9: Boolean, keys: String, text: String, reading: String): List<Int> {
+        if (reading.isEmpty() || reading.any { it.code > 0x7f && it != 'ü' && it != 'Ü' } ||
+            PinyinEditBuffer.isStrokeCode(schemaId)) return emptyList()
+        if (t9 && com.kingzcheung.xime.settings.DoublePinyinSchemes.isT9(schemaId)) {
+            val codes = com.kingzcheung.xime.rime.t9DoublePinyinKeys(keys, reading,
+                com.kingzcheung.xime.settings.DoublePinyinSchemes.find(schemaId)) ?: return emptyList()
+            if (codes.count { it != '\'' } != text.count { it != '\'' }) return emptyList()
+            return com.kingzcheung.xime.rime.t9DoublePinyinEditBreaks(codes, reading)
+        }
+        val profile = com.kingzcheung.xime.settings.InputProfiles.describe(schemaId)
+        val groups = com.kingzcheung.xime.settings.CustomKeyboardLayouts.forSchema(schemaId)?.rows?.flatten()
+            ?: if (profile.layout == com.kingzcheung.xime.settings.InputLayout.MERGED14) com.kingzcheung.xime.rime.merged14Groups else emptyList()
+        fun plain(c: Char) = if (c == 'ü' || c == 'Ü') 'v' else c.lowercaseChar()
+        return com.kingzcheung.xime.rime.automaticEditBreaks(text, reading) { a, b ->
+            when {
+                t9 -> com.kingzcheung.xime.rime.t9KeyOf(plain(a)) == com.kingzcheung.xime.rime.t9KeyOf(plain(b))
+                groups.isNotEmpty() -> com.kingzcheung.xime.rime.groupRepresentative(plain(a), groups) ==
+                    com.kingzcheung.xime.rime.groupRepresentative(plain(b), groups)
+                else -> plain(a) == plain(b)
+            }
+        }
     }
 
     private fun isOwnerCurrent(session: PinyinEditSession): Boolean = service.uiState.value.let {

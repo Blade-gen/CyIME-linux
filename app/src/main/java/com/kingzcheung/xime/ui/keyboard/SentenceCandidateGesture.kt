@@ -77,3 +77,17 @@ internal fun Modifier.sentenceCandidateGesture(
 internal fun spansSeveralCharacters(sentence: String?, start: Int, end: Int): Boolean =
     if (sentence != null && start in 0..end && end <= sentence.length) sentence.codePointCount(start, end) > 1
     else end > start + 1
+
+/**
+ * 九键能换同音字的字在首选里的位置（UTF-16 下标）：只算汉字；九键按字换读音只认一个 char 的字，
+ * 补充平面的生僻字（𠮷）、字母、数字、标点不给换。
+ */
+internal fun t9SwappableCharacters(sentence: String): List<IntRange> = buildList {
+    var index = 0
+    while (index < sentence.length) {
+        val codePoint = sentence.codePointAt(index)
+        val size = Character.charCount(codePoint)
+        if (size == 1 && Character.UnicodeScript.of(codePoint) == Character.UnicodeScript.HAN) add(index until index + 1)
+        index += size
+    }
+}

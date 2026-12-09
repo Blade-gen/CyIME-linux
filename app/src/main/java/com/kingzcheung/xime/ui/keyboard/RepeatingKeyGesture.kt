@@ -12,6 +12,12 @@ import kotlin.math.abs
 
 class DeleteDragSession(val move: (Int) -> Unit, val finish: () -> Unit)
 
+/**
+ * 按住删除连删的那一次触摸（12-07）：开始连删前记下光标前的字，松手时记下删掉了多少，
+ * 之后下滑撤回能放回来（和左右滑删字、上滑清空同一个撤回手势）。[finish] 只调一次。
+ */
+class DeleteHoldSession(val finish: () -> Unit)
+
 internal data class RepeatingKeyActions(
     val onTap: () -> Unit,
     val onPress: () -> Unit,
@@ -26,6 +32,8 @@ internal data class RepeatingKeyActions(
     // 上下动作对调后，预览仍从原提示所在一侧出现（“清空”标在上方，下拉时也从上方移入）。
     val swappedVertical: Boolean = false,
     val startDeleteDrag: (() -> DeleteDragSession)? = null,
+    /** 删除键按住连删：开始连删时调一下，松手（或滑走）时结束；null 表示这个键不记撤回。 */
+    val startDeleteHold: (() -> DeleteHoldSession)? = null,
     /** 按住后每隔多久再来一下；删除键按「长按删除速度」，其他键 30 ms。 */
     val repeatIntervalMs: Long = 30L,
     /** 上下滑松手生效的距离；删除键按「清空滑动距离」，其他键 80dp。 */
@@ -54,6 +62,9 @@ internal suspend fun PointerInputScope.detectRepeatingKeyGestures(
         var repeated = false
         var crossed = false
         var drag: DeleteDragSession? = null
+        var hold: DeleteHoldSession? = null
+        // 结束连删记录要排在松手动作（下滑撤回）前面：按住删多了、不松手往下一滑，同一次触摸就能放回。
+        fun finishHold() { hold?.let { hold = null; it.finish() } }
         // 右滑是对称的向后删除（Delete）：起手方向定下后本次触摸不再换向。
         var forwardDrag = false
         var lastCount = 0
@@ -89,6 +100,7 @@ internal suspend fun PointerInputScope.detectRepeatingKeyGestures(
                 actions.onPreview(SwipeState())
                 return@launch
             }
+            if (hold == null) hold = actions.startDeleteHold?.invoke()
             while (repeat.isActive) {
                 actions.onPress()
                 repeat.dispatch(onHold)
@@ -167,6 +179,7 @@ internal suspend fun PointerInputScope.detectRepeatingKeyGestures(
                     repeat.stop()
                     timer?.cancel()
                     KeyPressOrder.settleOlderThan(press)
+                    finishHold()
                     when {
                         up -> actions.onUp?.invoke()
                         downSwipe -> actions.onDown?.invoke()
@@ -184,6 +197,7 @@ internal suspend fun PointerInputScope.detectRepeatingKeyGestures(
                 drag?.finish?.invoke()
                 repeat.stop()
                 timer?.cancel()
+                finishHold()
                 actions.onRelease()
                 actions.onPreview(SwipeState())
             }

@@ -101,14 +101,6 @@ data class KeyboardConfig(
 )
 
 /**
- * 键盘行布局配置，从 xime.yaml keyboard.<section>.layout 加载。
- * rows[i] 为第 i 行的按键 ID 列表。
- */
-data class KeyboardLayoutConfig(
-    val rows: List<List<String>> = emptyList(),
-)
-
-/**
  * 键盘阴影配置，从 xime.yaml keyboard.shadow 加载。
  */
 data class KeyboardShadowConfig(
@@ -169,25 +161,6 @@ data class KeyboardColorsConfig(
         const val FALLBACK_BG_LIGHT: Long = 0xE3E4E8
         const val FALLBACK_BG_DARK: Long = 0x202020
     }
-}
-
-/**
- * 从 YAML node 解析 KeyboardConfig。
- *
- * 支持两种格式：
- * - 字符串 `"q"` → 等价于 GestureDef(label="q", action="commit", value="q")
- * - 对象 `{ label: "复制", action: "copy" }` → 完整定义
- */
-private fun parseKeyboardConfig(raw: com.charleskorn.kaml.YamlMap?): KeyboardConfig? {
-    if (raw == null) return null
-    val keysNode = raw["keys"] as? com.charleskorn.kaml.YamlMap ?: return KeyboardConfig()
-    val keys = mutableMapOf<String, KeyGestureConfig>()
-    for ((keyNode, valueNode) in keysNode.entries) {
-        val key = (keyNode as? com.charleskorn.kaml.YamlScalar)?.content ?: continue
-        val gestureMap = valueNode as? com.charleskorn.kaml.YamlMap ?: continue
-        keys[key] = parseKeyGestureConfig(gestureMap)
-    }
-    return KeyboardConfig(keys)
 }
 
 private fun parseKeyGestureConfig(map: com.charleskorn.kaml.YamlMap): KeyGestureConfig {
@@ -668,7 +641,6 @@ object KeysConfigHelper {
 
     // 字体配置缓存
     private var keyboardFontConfig: KeyboardFontConfig = KeyboardFontConfig()
-    fun getKeyboardFontConfig(): KeyboardFontConfig = keyboardFontConfig
     
     // 按键布局模式缓存（中文 qwerty / 英文 qwerty_en）
     private var _buttonLayoutZh: ButtonLayout = ButtonLayout.STANDARD
@@ -755,17 +727,30 @@ object KeysConfigHelper {
     fun ownSectionForSchema(schemaId: String): String? = _schemaSectionBindings[schemaId]
 
     /**
-     * 判断自定义键盘 section 是否为「单字母按键」布局（无双字母合并键，如乱序十七 `qwerty_lxsq17`）。
-     * 单字母布局每个键只发送单个确定字符，可直接支持局部修改而不受 14/17/18 合并键限制。
+     * 布局里有没有一个键上不止一个字母（14/17/18 键的 we、自建十八键的 we）。乱序十七每键一个字母，没有。
+     * 只给 [LayoutTraits.of] 用：功能开不开按 [LayoutFeatures] 定，别处不直接问这个。
      */
-    internal fun isSingleLetterSection(layoutId: String): Boolean {
-        if (layoutId in setOf("qwerty_14", "qwerty_17", "qwerty_18")) return false
+    internal fun hasMergedKeys(layoutId: String): Boolean {
+        CustomKeyboardLayouts.find(layoutId)?.let { return it.mergedGroups.isNotEmpty() }
+        return _mergedRows[layoutId].orEmpty().flatten().any { it.length > 1 }
+    }
+
+    /**
+     * 合并键布局里每个键点按都只送一个小写字母：自建布局（we 键送 w，长按/左滑再出 e）、乱序十七、内置 17/18 键。
+     * 编码就是这些字母，首选上拖选改局部时按的键原样接到编码后面，和 26 键一样能改（12-07 群友：自建十八键不能局部修改）。
+     * 14 键送大写代表字母，另外处理；键送大写、数字、符号的导入布局不算，仍用长按首选里的拆词重选。
+     */
+    internal fun tapsSingleLetters(layoutId: String): Boolean {
+        if (layoutId == "qwerty_14") return false
+        CustomKeyboardLayouts.find(layoutId)?.let { layout ->
+            return layout.valid() && layout.typingRows().flatten().all { it == ";" || it.isNotEmpty() && it.all { c -> c in 'a'..'z' } }
+        }
         val rows = _mergedRows[layoutId] ?: return false
         if (rows.isEmpty()) return false
         val configs = _mergedGestureConfigs[layoutId].orEmpty()
         return rows.flatten().all { cell ->
             val value = configs[cell]?.tap?.value?.takeIf { it.isNotEmpty() } ?: cell
-            cell.length == 1 && value.length == 1
+            value.length == 1 && value[0] in 'a'..'z'
         }
     }
 
@@ -2062,18 +2047,6 @@ object KeysConfigHelper {
             ?: key
     }
 
-    /** 获取某个按键指定手势的显示标签。 */
-    fun getGestureLabel(key: String, gesture: String, isAsciiMode: Boolean = false): String? {
-        val kc = getKeyGesture(key, isAsciiMode) ?: return null
-        return when (gesture) {
-            "tap" -> kc.tap?.label
-            "swipe_up" -> kc.swipeUp?.label
-            "swipe_down" -> kc.swipeDown?.label
-            "long_press" -> kc.longPress?.values?.firstOrNull()?.label
-            else -> null
-        }
-    }
-
     // ── 旧公开 API（兼容） ──
     
     fun getConfig(): KeysConfig = config
@@ -2123,11 +2096,6 @@ object KeysConfigHelper {
     /** 获取下滑动作类型 */
     fun getSwipeDownAction(key: String, isAsciiMode: Boolean = false): GestureAction? {
         return getKeyGesture(key, isAsciiMode)?.swipeDown?.action
-    }
-
-    /** 获取下滑显示位置：key（按键上）或 bubble（气泡） */
-    fun getSwipeDownDisplay(key: String, isAsciiMode: Boolean = false): DisplayMode {
-        return getKeyGesture(key, isAsciiMode)?.swipeDown?.display ?: DisplayMode.BOTH
     }
 
     /** 获取上滑显示位置：key（按键上）或 bubble（气泡） */

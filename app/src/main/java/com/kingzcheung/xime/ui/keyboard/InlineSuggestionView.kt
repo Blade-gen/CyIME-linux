@@ -26,14 +26,15 @@ import com.kingzcheung.xime.platform.AndroidPlatform
  *
  * [maxWidthPx]：最宽这么多（像素），多出来的裁掉。建议是贴在单独图层上的，Compose 外面的裁剪管不到它，
  * 只有它自己这个 View 的边界能裁住，所以宽度要在这里限住（12-02：长账号伸出去盖住收起键）。
- * [shown]：false 时把那层图藏起来（横滑时没整条露出来的那条），View 和位置照旧留着，滑进来再显示。
+ *
+ * 那层图一直显示，不藏不放（12-07：藏起再放出来，SurfaceView 换了新图层，密码管理器那层没接回去，建议全黑）。
+ * 放不下的由 [AutofillSuggestionBar] 分页，不靠藏。
  */
 @Composable
 fun InlineSuggestionView(
     suggestion: Any?,
     modifier: Modifier = Modifier,
     maxWidthPx: Int = 0,
-    shown: Boolean = true,
 ) {
     if (!AndroidPlatform.inlineSuggestions) return
 
@@ -56,15 +57,14 @@ fun InlineSuggestionView(
             )
         }
 
-        val view = InlineSuggestionViews.views[realSuggestion]
+        val view = InlineSuggestionViews[realSuggestion]
         if (view != null) {
             val widthLimit = if (maxWidthPx > 0) Modifier.widthIn(max = with(density) { maxWidthPx.toDp() }) else Modifier
             key(System.identityHashCode(realSuggestion)) {
                 AndroidView(
                     factory = { view },
                     modifier = Modifier.fillMaxHeight().then(widthLimit),
-                    onRelease = { it.showSurface(false) },
-                    update = { it.showSurface(shown) },
+                    update = { it.keepSurfaceVisible() },
                 )
             }
         }
@@ -72,17 +72,16 @@ fun InlineSuggestionView(
 }
 
 /**
- * 藏起、放出建议那层图。只设外面的 View 不够：SurfaceView 只看它自己的可见性，
- * 父 View 藏了，那层图照样浮在键盘上面。所以连里面的 SurfaceView 一起设。
+ * 保证建议那层图是显示着的（12-02 到 12-07 的版本会把它设成 INVISIBLE，进程里缓存的 View 可能还留着那个状态）。
+ * 本来就显示着时什么都不改，不会让 SurfaceView 换图层。
  */
 @RequiresApi(Build.VERSION_CODES.R)
-private fun InlineContentView.showSurface(shown: Boolean) {
-    val visibility = if (shown) View.VISIBLE else View.INVISIBLE
-    if (this.visibility != visibility) this.visibility = visibility
+private fun InlineContentView.keepSurfaceVisible() {
+    if (visibility != View.VISIBLE) visibility = View.VISIBLE
     fun walk(group: ViewGroup) {
         for (i in 0 until group.childCount) {
             when (val child = group.getChildAt(i)) {
-                is SurfaceView -> if (child.visibility != visibility) child.visibility = visibility
+                is SurfaceView -> if (child.visibility != View.VISIBLE) child.visibility = View.VISIBLE
                 is ViewGroup -> walk(child)
             }
         }

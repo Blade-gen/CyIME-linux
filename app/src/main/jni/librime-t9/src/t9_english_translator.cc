@@ -2,7 +2,13 @@
 #ifndef T9_ALGO_ONLY_BUILD
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <map>
+#include <set>
+#include <rime/deployer.h>
 #include <rime/segmentation.h>
+#include <rime/service.h>
 
 namespace rime {
 namespace {
@@ -13,6 +19,46 @@ bool T9EnglishSlotted(const Phrase& phrase) {
   return phrase.end() - phrase.start() >= 4 ||
          std::any_of(text.begin(), text.end(), [](char c) { return static_cast<unsigned char>(c) >= 0x80; });
 }
+// 2026-12-06 GitHub #871 (九键按 65 首屏没有 ok): English words of three letters or fewer and how common they are in
+// Chinese text (cyime_english_weights.txt: lowercase word, count on the Chinese dictionary's scale), only those at
+// least as common as its common line (the median count of base.dict's two-character words: ok, app, bug, you).
+// Loaded once from the user data directory, where prepareChineseDictionaries ships the file. Empty when the file is
+// missing: short words then stay as before.
+const std::map<string, double>& CommonShortWords() {
+  static const std::map<string, double> words = [] {
+    std::map<string, double> result;
+    std::ifstream in((Service::instance().deployer().user_data_dir / "cyime_english_weights.txt").string());
+    double common = 0;
+    std::vector<std::pair<string, double>> rows;
+    for (string line; std::getline(in, line);) {
+      if (line.rfind("#! common\t", 0) == 0) { common = std::atof(line.c_str() + 10); continue; }
+      const auto tab = line.find('\t');
+      if (line.empty() || line[0] == '#' || tab == string::npos || tab > 3) continue;
+      const string word = line.substr(0, tab);
+      if (std::all_of(word.begin(), word.end(), [](char c) { return c >= 'a' && c <= 'z'; }))
+        rows.emplace_back(word, std::atof(line.c_str() + tab + 1));
+    }
+    if (common > 0) for (const auto& row : rows) if (row.second >= common) result.insert(row);
+    return result;
+  }();
+  return words;
+}
+// A short English word typed letter for letter (one key per letter, ok for OJ), common in Chinese text and at least
+// min_count. Not an abbreviation's expansion (Windows Media Video for wmv, User ID for uid).
+string CommonShortWord(const Phrase& phrase, double min_count) {
+  const size_t keys = phrase.end() - phrase.start();
+  const string& text = phrase.text();
+  if (keys >= 4 || text.size() != keys) return {};
+  string key;
+  for (char c : text) {
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    if (c < 'a' || c > 'z') return {};
+    key += c;
+  }
+  const auto& words = CommonShortWords();
+  const auto it = words.find(key);
+  return it != words.end() && it->second >= min_count ? key : string();
+}
 bool HasHan(const string& text) {
   // A UTF-8 lead byte of U+4E00..U+9FFF (CJK unified ideographs).
   return std::any_of(text.begin(), text.end(), [](char c) {
@@ -22,8 +68,11 @@ bool HasHan(const string& text) {
 }
 class EnglishLearningTranslation : public CacheTranslation {
  public:
-  EnglishLearningTranslation(an<Translation> source, double exact_quality)
-      : CacheTranslation(source), exact_quality_(exact_quality) {}
+  // common_short_quality <= -1e9: off.
+  EnglishLearningTranslation(an<Translation> source, double exact_quality, double common_short_quality,
+                             double common_short_min)
+      : CacheTranslation(source), exact_quality_(exact_quality), common_short_quality_(common_short_quality),
+        common_short_min_(common_short_min) {}
   an<Candidate> Peek() override {
     auto candidate = CacheTranslation::Peek();
     auto phrase = As<Phrase>(candidate);
@@ -40,6 +89,15 @@ class EnglishLearningTranslation : public CacheTranslation {
       // the candidates cyime_candidate_policy places (candidate_policy.cc); completions keep theirs.
       phrase->set_quality(exact_quality_);
     }
+    // 2026-12-07 GitHub #871 (14 键打 ok 的两个键，翻 300 个也没有): 14 keys' short words keep quality -1, after every
+    // Chinese candidate. One common in Chinese text, typed letter for letter, gets common_short_quality instead (14
+    // keys: 0.2, as every short word has on nine keys): before the guessed abbreviations (评价 for OJ, about 0.001),
+    // still after Chinese spelling every key in full (above 1). Only raised, never lowered; one spelling per word.
+    if (phrase && common_short_quality_ > -1e9 && phrase->entry().commit_count <= 0 &&
+        (phrase->type() == "table" || phrase->type() == "user_table") && phrase->quality() < common_short_quality_ &&
+        ShortSlot(phrase)) {
+      phrase->set_quality(common_short_quality_);
+    }
     if (phrase && phrase->type() == "user_table" && phrase->entry().commit_count > 0) {
       // Learned whole words have full coverage, just like exact Chinese phrases.
       // Keep Rime's frequency/recency probability: repeated choices progressively
@@ -50,11 +108,24 @@ class EnglishLearningTranslation : public CacheTranslation {
   }
 
  private:
+  // One spelling per word: the first of OK / ok the dictionary gives is raised, the others keep initial_quality, so
+  // two forms of one word do not both go before the Chinese guesses.
+  bool ShortSlot(const an<Phrase>& phrase) {
+    const string key = CommonShortWord(*phrase, common_short_min_);
+    if (key.empty()) return false;
+    const auto placed = short_slotted_.emplace(key, phrase.get()).first;
+    return placed->second == phrase.get();
+  }
   double exact_quality_;
+  double common_short_quality_;
+  double common_short_min_;
+  std::map<string, const Phrase*> short_slotted_;
 };
 }  // namespace
 an<Translation> T9EnglishTranslator::Query(const string& input, const Segment& segment) {
-  an<Translation> exact = New<EnglishLearningTranslation>(TableTranslator::Query(input, segment), exact_quality_);
+  an<Translation> exact =
+      New<EnglishLearningTranslation>(TableTranslator::Query(input, segment), exact_quality_,
+                                      common_short_quality_, common_short_min_count_);
   if (exact_quality_ > -1e9 && exact && !exact->exhausted()) {
     // Rime merges translations by the quality of each one's next candidate, so a lower-quality word ahead of a
     // slotted one (bit before A股 for 248) kept that one after every Chinese candidate: order the whole words by

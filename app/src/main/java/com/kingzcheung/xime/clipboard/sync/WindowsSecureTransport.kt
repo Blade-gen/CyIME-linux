@@ -37,6 +37,7 @@ class WindowsSecureTransport internal constructor(
     private val peer: () -> WindowsPeer?,
     private val others: () -> List<WindowsPeer> = { emptyList() },
     private val onUnreachable: (WindowsPeer) -> Unit = {},
+    private val lanInfo: () -> LocalLanInfo = LanSyncDiagnostics::localLanInfo,
 ) : ClipboardSyncPlugin {
     constructor(peer: () -> WindowsPeer?) : this(Companion::request, peer)
     constructor(peer: () -> WindowsPeer?, others: () -> List<WindowsPeer>, onUnreachable: (WindowsPeer) -> Unit) :
@@ -61,6 +62,8 @@ class WindowsSecureTransport internal constructor(
     var sendAllowed: Boolean = true
         private set
     var receiveAllowed: Boolean = true
+        private set
+    @Volatile internal var lastDiagnosis: LanFailureDiagnosis? = null
         private set
     private var permissionIdentity: String? = null
     private fun permissions(p: WindowsPeer, body: JSONObject?) {
@@ -219,9 +222,12 @@ class WindowsSecureTransport internal constructor(
         }
         permissions(p, body)
         body?.let { statuses[key(p)] = it }
+        lastDiagnosis = null
         null
     } catch (e: CancellationException) { throw e }
-    catch (e: Exception) { e.message ?: "无法连接电脑" }
+    catch (e: Exception) {
+        LanSyncDiagnostics.diagnose(e, peer()?.origin, lanInfo()).also { lastDiagnosis = it }.summary
+    }
 
     /** Status of one of the other devices; null when it cannot be reached. */
     suspend fun status(p: WindowsPeer): JSONObject? = runCatching {

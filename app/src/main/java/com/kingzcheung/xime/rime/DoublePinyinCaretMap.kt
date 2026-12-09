@@ -147,12 +147,14 @@ internal fun t9DoublePinyinKeys(keys: String, reading: String, scheme: DoublePin
 
 /**
  * 九键双拼的编辑栏一个字两个键：点在一个字的两个键中间时落到字的分界（同 [snapDoublePinyinCaret]）。
- * 编辑栏里有分隔符就按分隔符算分界，没有（只显示数字）就两个键一组。[direction] 0 取最近（一样近取后面），1 往后，-1 往前。
+ * 编辑栏里有分隔符（含编辑条上画的自动分割）就按分隔符算分界，没有（只显示数字）就两个键一组。[direction] 0 取最近（一样近取后面），1 往后，-1 往前。
  */
-internal fun snapT9DoublePinyinCaret(text: String, caret: Int, direction: Int = 0): Int {
+internal fun snapT9DoublePinyinCaret(text: String, caret: Int, direction: Int = 0, automaticBreaks: List<Int> = emptyList()): Int {
     val position = caret.coerceIn(0, text.length)
     val boundaries = sortedSetOf(0, text.length)
-    if ('\'' in text) text.forEachIndexed { i, c -> if (c == '\'') { boundaries += i; boundaries += i + 1 } }
+    // 编辑条上画成空格的自动分割（不在缓冲里）也是字的分界。
+    automaticBreaks.forEach { boundaries += offsetAfterCodeKeys(text, it) }
+    if ('\'' in text || automaticBreaks.isNotEmpty()) text.forEachIndexed { i, c -> if (c == '\'') { boundaries += i; boundaries += i + 1 } }
     else for (k in 2 until codeKeysBefore(text, text.length) step 2) boundaries += offsetAfterCodeKeys(text, k)
     if (position in boundaries) return position
     val before = boundaries.floor(position) ?: 0

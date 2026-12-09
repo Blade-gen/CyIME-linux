@@ -276,6 +276,7 @@ object SpellingPatches {
                 listOf(fuzzyPart(schema, fuzzy) ?: return@write null) +
                     (if (typos.size == Typo.entries.size) emptyList<Part>() else typoParts(schema(), typos)) +
                     Part(LEAD_BIAS, leadLines(schema, lead)) +
+                    Part(FUZZY_LEAD_MARGIN, fuzzyLeadLines(schema, fuzzy)) +
                     Part(SymbolShortcodes.KEY, SymbolShortcodes.lines(schema()))
             } || changed
         }
@@ -381,11 +382,19 @@ object SpellingPatches {
     internal fun digitLines(schema: () -> String, digit: TypoStrength.Digit): List<String> =
         if (digit == TypoStrength.DIGIT_DEFAULT || !hasKey(schema(), DIGIT_MARGIN)) emptyList() else listOf("\"$DIGIT_MARGIN\": ${digit.margin}")
 
+    /**
+     * 14 键按权重让容错读音领先（translator/cyime_fuzzy_lead_margin，12-08）：开着「模糊音」时写成 0，照打的词照旧排第一
+     * （11-05 n/l 开着时 ne 出了 了 不出 呢）。模糊音关着、方案里没有这个键时不写、不读方案文件。
+     */
+    internal fun fuzzyLeadLines(schema: () -> String, fuzzy: Set<Fuzzy>): List<String> =
+        if (fuzzy.isEmpty() || !hasKey(schema(), FUZZY_LEAD_MARGIN)) emptyList() else listOf("\"$FUZZY_LEAD_MARGIN\": 0")
+
     private fun hasKey(schema: String, key: String): Boolean =
         Regex("(?m)^\\s*" + Regex.escape(key.substringAfterLast('/')) + ":[ \\t]*\\S").containsMatchIn(schema)
 
     private const val LEAD_BIAS = "t9/correction_lead_bias"
     private const val DIGIT_MARGIN = "t9/digit_edit_margin"
+    private const val FUZZY_LEAD_MARGIN = "translator/cyime_fuzzy_lead_margin"
     private const val TRANSPOSITION = "translator/cyime_transposition_correction"
     private const val EXTRA = "translator/cyime_extra_letter_correction"
     private const val DOUBLED = "translator/cyime_doubled_letter_correction"

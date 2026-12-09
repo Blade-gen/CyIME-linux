@@ -114,13 +114,15 @@ class ChineseGlideEncoding(val doublePinyin: com.kingzcheung.xime.settings.Doubl
 
 /**
  * 中文滑行适用的键盘：全拼、双拼的字母键盘（26 键、分体、自定义字母排列）。
- * 14 键、九键、注音、日文、五笔不滑行；双拼只认得出键位表的方案。
+ * 哪些布局滑行由 [com.kingzcheung.xime.settings.LayoutFeatures] 定：26 个字母各占一个键的都滑；
+ * 合并键（14/17/18 键、自建十八键）还没做、九键用九键滑行，都登记在那里。注音、日文、五笔不滑行；双拼只认得出键位表的方案。
  * 导入的自定义编码方案（字母键盘）在用户给它选了编码时也滑行（#303，见 [ExternalGlideEncodings]），[external] 是这份选择。
  * 不滑行时为空。
  */
 fun chineseGlideEncoding(profile: com.kingzcheung.xime.settings.InputProfile, schemaId: String,
     external: Map<String, String> = emptyMap()): ChineseGlideEncoding? {
-    if (profile.layout.kind != com.kingzcheung.xime.settings.LayoutKind.ALPHABETIC) return null
+    if (!com.kingzcheung.xime.settings.LayoutFeatures.supports(
+            com.kingzcheung.xime.settings.LayoutFeature.CHINESE_GLIDE, profile)) return null
     if (profile.scheme == com.kingzcheung.xime.settings.InputScheme.EXTERNAL) {
         val encoding = external[schemaId] ?: return null
         if (encoding == ExternalGlideEncodings.PINYIN) return ChineseGlideEncoding(null)

@@ -110,14 +110,34 @@ class InputGesturePresetsTest {
             InputGestureLock.Option.SEMICOLON_ON_SHIFT, true)?.message)
         assertNull(InputGestureLocks.lockFor(base, InputGestureLock.Option.SHIFT_SYLLABLE_SPLIT, true))
         assertNull(InputGestureLocks.lockFor(base, InputGestureLock.Option.SEMICOLON_ON_SHIFT, true))
-        // 辅助码（12-01 统一：全拼、双拼、14 键）打字时把 Shift 键变成「辅」，和 Shift 键分词互锁；辅助码开着时它说了算。
-        assertEquals("已被「辅助码」锁定", InputGestureLocks.lockFor(base.copy(auxCodeEnabled = true),
-            InputGestureLock.Option.SHIFT_SYLLABLE_SPLIT, true)?.message)
-        assertEquals("已被「Shift 键分词」锁定", InputGestureLocks.lockFor(base.copy(shiftSyllableSplit = true),
-            InputGestureLock.Option.DOUBLE_PINYIN_AUX_CODE, true)?.message)
-        assertEquals("已被「辅助码」锁定", InputGestureLocks.lockFor(base.copy(auxCodeEnabled = true, shiftSyllableSplit = true),
-            InputGestureLock.Option.SHIFT_SYLLABLE_SPLIT, true)?.message)
+        // 12-08：「辅」已统一移到候选栏，不再占 26/14 键 Shift 或九键「符」，因此九键/26 键辅助码与 Shift 键分词互不加锁。
+        assertNull(InputGestureLocks.lockFor(base.copy(auxCodeEnabled = true),
+            InputGestureLock.Option.SHIFT_SYLLABLE_SPLIT, true))
+        assertNull(InputGestureLocks.lockFor(base.copy(shiftSyllableSplit = true),
+            InputGestureLock.Option.DOUBLE_PINYIN_AUX_CODE, true))
         assertNull(InputGestureLocks.lockFor(base, InputGestureLock.Option.DOUBLE_PINYIN_AUX_CODE, true))
+    }
+
+    @Test fun `five key slide modes are strictly mutually exclusive`() {
+        var current = base
+        for (mode in KeySlideMode.selectableEntries) {
+            current = KeySlideMode.toggle(current, mode, enabled = true)
+            assertEquals(mode, KeySlideMode.resolved(current))
+            assertEquals(mode == KeySlideMode.CORNER_SYMBOL, current.cornerSwipeActive)
+            assertEquals(mode == KeySlideMode.FLICK, current.t9FlickLettersActive)
+            assertEquals(mode == KeySlideMode.FLICK, current.fourteenLetterSwipeActive)
+            assertEquals(mode == KeySlideMode.GLIDE, current.englishGlideActive || current.chineseGlideActive || current.t9GlideActive)
+            assertEquals(mode == KeySlideMode.STROKE_ASSIST, current.strokeAssistSlideActive)
+            assertEquals(mode == KeySlideMode.HANDWRITING, current.keyboardHandwritingActive)
+            if (mode != KeySlideMode.CORNER_SYMBOL) {
+                assertEquals("$mode forces corners to long press", CornerInputChoice.LONG_PRESS, CornerInputChoice.of(current))
+            }
+        }
+        val allOff = KeySlideMode.toggle(current, KeySlideMode.HANDWRITING, enabled = false)
+        assertEquals(KeySlideMode.NONE, KeySlideMode.resolved(allOff))
+        assertFalse(allOff.cornerSwipeActive || allOff.t9FlickLettersActive || allOff.fourteenLetterSwipeActive ||
+            allOff.englishGlideActive || allOff.chineseGlideActive || allOff.t9GlideActive ||
+            allOff.strokeAssistSlideActive || allOff.keyboardHandwritingActive)
     }
 
     @Test fun `twenty six key glide locks corner symbols to long press and says which glide`() {

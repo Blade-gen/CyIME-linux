@@ -12,11 +12,15 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kingzcheung.xime.clipboard.CLIPBOARD_SHOW_IN_BAR_KEY
-import com.kingzcheung.xime.ui.menubar.CLIPBOARD_CARD_MAX_LINES_KEY
+import com.kingzcheung.xime.clipboard.CLIPBOARD_LIST_LAYOUT_KEY
+import com.kingzcheung.xime.clipboard.migrateClipboardDisplayPrefs
+import com.kingzcheung.xime.ui.menubar.CLIPBOARD_CARD_TEXT_SIZE_KEY
 import com.kingzcheung.xime.ui.menubar.CLIPBOARD_CLOSE_AFTER_PASTE_KEY
 import com.kingzcheung.xime.ui.theme.XimeTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,24 +35,31 @@ import java.io.File
 class ClipboardPanelSettingsTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
+    // 剪贴板单例会带着上一个测试的旧库连接进来（Illegal connection pointer）：前后各清一次。
+    @Before fun dropStaleClipboard() = com.kingzcheung.xime.clipboard.ClipboardTestReset.reset()
+    @After fun dropClipboard() = com.kingzcheung.xime.clipboard.ClipboardTestReset.reset()
+
     private val prefs get() = ApplicationProvider.getApplicationContext<Context>()
         .getSharedPreferences("clipboard_board", Context.MODE_PRIVATE)
 
     @Test fun everyClipboardSettingIsOnThePageAndWritesThePanelsValue() {
         prefs.edit().clear().commit()
         rule.setContent { XimeTheme(darkTheme = false) { ClipboardPanelSettingsContent(onBack = {}, onNavigateToGroups = {}) } }
-        listOf("剪贴板分组", "卡片显示行数", "最近截图", "上屏后自动关闭剪贴板", "候选栏显示刚复制的内容", "历史记录", "数量上限", "保留时间").forEach {
+        listOf("排列", "文字大小", "最近图片", "剪贴板分组", "上屏后自动关闭剪贴板", "候选栏显示刚复制的内容", "保存", "数量上限", "保留时间").forEach {
             rule.onNodeWithText(it).performScrollTo()
         }
-        rule.onNodeWithTag("clipboard-card-lines:8").performScrollTo().performClick()
+        // 12-07 去掉的三个数字档位不再出现。
+        listOf("卡片显示行数", "图片高度", "显示几张图片").forEach { rule.onNodeWithText(it).assertDoesNotExist() }
+        rule.onNodeWithTag("clipboard-live-preview").assertExists()
+        rule.onNodeWithTag("clipboard-layout-choice:list").performScrollTo().performClick()
         rule.onNodeWithText("上屏后自动关闭剪贴板").performScrollTo().performClick()
         rule.onNodeWithText("候选栏显示刚复制的内容").performScrollTo().performClick()
         rule.waitForIdle()
-        assertEquals(8, prefs.getInt(CLIPBOARD_CARD_MAX_LINES_KEY, 4))
+        assertEquals(true, prefs.getBoolean(CLIPBOARD_LIST_LAYOUT_KEY, false))
         assertFalse(prefs.getBoolean(CLIPBOARD_CLOSE_AFTER_PASTE_KEY, true))
         assertFalse(prefs.getBoolean(CLIPBOARD_SHOW_IN_BAR_KEY, true))
         System.getenv("CYIME_RENDER_OUT")?.takeIf { it.isNotEmpty() }?.let { out ->
-            rule.onNodeWithText("剪贴板分组").performScrollTo()
+            rule.onNodeWithTag("clipboard-live-preview").performScrollTo()
             rule.waitForIdle()
             val root = rule.activity.window.decorView
             val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
@@ -56,6 +67,21 @@ class ClipboardPanelSettingsTest {
             File(out).mkdirs()
             File(out, "clipboard-panel-settings.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
+    }
+
+    /** 12-07：旧的「1 行」换成列表（#300 要的一条一行），其余旧值删掉；文字大小留着。 */
+    @Test fun oldDisplayChoicesAreCleanedUpOnce() {
+        prefs.edit().clear().putInt("card_max_lines", 1).putString("image_height", "low").putInt("recent_image_count", 8)
+            .putInt(CLIPBOARD_CARD_TEXT_SIZE_KEY, 130).commit()
+        assertEquals(true, migrateClipboardDisplayPrefs(prefs))
+        assertFalse(prefs.contains("card_max_lines") || prefs.contains("image_height") || prefs.contains("recent_image_count"))
+        assertEquals(130, prefs.getInt(CLIPBOARD_CARD_TEXT_SIZE_KEY, 100))
+        // 选过 8 行的人照旧平铺（行数自己算）。
+        prefs.edit().clear().putInt("card_max_lines", 8).commit()
+        assertEquals(false, migrateClipboardDisplayPrefs(prefs))
+        // 没有旧值时就是存着的平铺/列表。
+        prefs.edit().clear().putBoolean(CLIPBOARD_LIST_LAYOUT_KEY, true).commit()
+        assertEquals(true, migrateClipboardDisplayPrefs(prefs))
     }
 
     /** 用户 11-15：验证码、敏感内容、导出导入从「剪贴板与同步」挪到这一页；同步是插件，这里只有跳过去的入口。 */

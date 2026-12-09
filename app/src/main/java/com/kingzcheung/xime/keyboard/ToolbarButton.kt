@@ -18,7 +18,9 @@ import androidx.compose.material.icons.twotone.Settings
 import androidx.compose.material.icons.twotone.Subtitles
 import androidx.compose.material.icons.twotone.VolumeUp
 import androidx.compose.material.icons.twotone.PictureInPictureAlt
+import androidx.compose.material.icons.twotone.Smartphone
 import androidx.compose.material.icons.twotone.BlurOn
+import androidx.compose.material.icons.twotone.DarkMode
 import androidx.compose.material.icons.twotone.VisibilityOff
 import androidx.compose.material.icons.twotone.WidthFull
 import androidx.compose.material.icons.twotone.Padding
@@ -51,6 +53,7 @@ enum class ToolbarButton(
     CAPTION("caption", "字幕", Icons.TwoTone.Subtitles),
     SOUND("sound", "声音振动", Icons.TwoTone.VolumeUp),
     FLOATING("floating", "悬浮", Icons.TwoTone.PictureInPictureAlt),
+    ONE_HANDED("one_handed", "单手模式", Icons.TwoTone.Smartphone),
     GLASS("glass", "玻璃", Icons.TwoTone.BlurOn),
     INCOGNITO("incognito", "无痕", Icons.TwoTone.VisibilityOff),
     // 图标随状态切换（半角月牙 / 全角满圆），见 WidthShapeIcons.kt。
@@ -67,13 +70,18 @@ enum class ToolbarButton(
     FLICK_DISC("flick_disc", "拂动圆盘", Icons.TwoTone.Explore),
     // 「输入纠错记录」：正在打时点它记下这串键和候选，再打开那一页（report/TypoReports）。
     // 不在默认菜单里；打开「自动记录输入错误」时放进菜单一次（TypoReports.setRecording）。
-    TYPO_REPORT("typo_report", "反馈错词", Icons.TwoTone.ReportProblem),
+    TYPO_REPORT("typo_report", "错词反馈", Icons.TwoTone.ReportProblem),
     // 「问题反馈」：点一下开始录日志，再点结束并打开填问题的页面（feedback/Feedbacks）。
     // 不在默认菜单里；第一次在「问题反馈」页开始记录时放进菜单一次。
     FEEDBACK_LOG("feedback_log", "记录日志", Icons.TwoTone.BugReport),
     // 常用语（11-29 群友：要像讯飞那样工具栏一点就是自己收藏的内容）：打开剪贴板，直接在排在最前的分组上。
     // 不另存一套：常用语就是剪贴板分组里的记录，清空剪贴板时分组的不删。不在默认工具栏，「排列」里可加。
     PHRASES("phrases", "常用语", Icons.TwoTone.Bookmarks),
+    // 深色模式（用户 12-08：免得每次都进设置里找）：点一下在深色、浅色之间换，存的是「显示模式」同一项（dark_mode）。
+    // 开关类：开着＝现在是深色。图标随状态换：深色是月亮，浅色是太阳（ToolbarButtonIcon）。
+    // 「跟随系统」时也按现在实际的明暗显示，点一下改成固定的另一种；长按进「显示模式」可改回跟随系统。
+    // 所有布局都有，不看布局。
+    DAY_NIGHT("day_night", "深色模式", Icons.TwoTone.DarkMode),
     ARRANGE("arrange", "排列", Icons.TwoTone.Padding);
 
     companion object {
@@ -86,7 +94,7 @@ enum class ToolbarButton(
         /** 布局手势开关：默认排在菜单的“排列”之前（见 QuickActionLayout.defaultMenu），每个布局只显示适用的一两个。 */
         val LAYOUT_GESTURES = listOf(GLIDE, T9_FLICK, FOURTEEN_SWIPE, KANA_HINTS, FLICK_DISC)
         /** 开关类入口：菜单中显示开/关状态，工具栏中开启时高亮。 */
-        val TOGGLES = setOf(SOUND, FLOATING, GLASS, INCOGNITO, FULL_SHAPE, TRADITIONAL) + LAYOUT_GESTURES
+        val TOGGLES = setOf(SOUND, FLOATING, ONE_HANDED, GLASS, DAY_NIGHT, INCOGNITO, FULL_SHAPE, TRADITIONAL) + LAYOUT_GESTURES
 
         val CUSTOMIZABLE = entries.toList()
 

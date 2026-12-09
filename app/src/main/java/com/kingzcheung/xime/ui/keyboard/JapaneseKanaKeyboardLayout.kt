@@ -81,7 +81,7 @@ fun JapaneseKanaKeyboardLayout(
     ) {
         Box(bodyModifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize()
-            .onGloballyPositioned { ctrlTargets.keyboardBounds = dragSpace.bounds(it) }
+            .onGloballyPositioned { ctrlTargets.track(it, dragSpace) }
             .background(if (LocalKeyboardInputPreferences.current.frostedGlass.enabled) Color.Transparent else keyboardBackgroundColor)
             .padding(bottom = bottomPaddingDp.dp)) {
             Column(Modifier.weight(1f).fillMaxHeight()) {

@@ -154,4 +154,15 @@ class XmlRegistryParseTest {
         val button = XmlManager.parsePluginsXmlContent(xml).single().toolbarButtons.single()
         assertEquals("AI & 翻译", button.label)
     }
+
+    @Test
+    fun `面板候选的能力声明重启后还在`() {
+        val xml = registryXml("{&quot;tool&quot;:{&quot;display&quot;:&quot;PASSIVE&quot;,&quot;panelCandidates&quot;:true}}")
+        val tool = XmlManager.parsePluginsXmlContent(xml).single().capabilities?.tool
+        assertEquals(ToolResult.PASSIVE, tool?.display)
+        assertTrue(tool?.panelCandidates == true)
+        val old = XmlManager.parsePluginsXmlContent(registryXml("{&quot;tool&quot;:{&quot;display&quot;:&quot;PASSIVE&quot;}}"))
+            .single().capabilities?.tool
+        assertTrue(old?.panelCandidates == false)
+    }
 }

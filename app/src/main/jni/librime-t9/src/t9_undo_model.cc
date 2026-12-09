@@ -355,7 +355,22 @@ bool T9UndoModel::Backspace() {
     SetDeleteMinPosForOp(op);
     T9LOG("[UndoModel] Backspace A: undo top kind=%d segIdx=%d min=%d",
           static_cast<int>(op.kind), op.segment_index, delete_min_pos_);
-    return UndoOp(op);
+    // 编辑条改出来的「原样按键」段（拼音就是数字，见 ReplaceEditableSuffix）：撤销这一段看不出任何变化，
+    // 同一下接着删最后一个键。否则改完编码关掉编辑条后第一下退格没反应（12-07 平板 f6）。
+    const bool plain_keys = IsEditedPlainKeyChoice(op);
+    if (!UndoOp(op)) return false;
+    if (plain_keys) DeleteLastActiveElement();
+    return true;
+}
+
+bool T9UndoModel::IsEditedPlainKeyChoice(const T9SegmentOp& op) const {
+    if (op.kind != T9SegmentOp::kLC || op.segment_index < 0 ||
+        op.segment_index >= static_cast<int>(segments_.size())) return false;
+    const std::string& pinyin = segments_[op.segment_index].option.pinyin;
+    if (pinyin.empty() || !std::all_of(pinyin.begin(), pinyin.end(),
+            [](char c) { return c >= '2' && c <= '9'; })) return false;
+    return std::any_of(ops_.begin(), ops_.end(),
+        [](const T9SegmentOp& o) { return o.kind == T9SegmentOp::kEditBoundary; });
 }
 
 // ── 简拼模式回退（2026-08-06，用户裁定"先删剩余数字"）──

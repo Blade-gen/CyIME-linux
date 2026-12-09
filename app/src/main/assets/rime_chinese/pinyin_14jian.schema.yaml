@@ -48,6 +48,9 @@ engine:
     - fallback_segmentor
   translators:
     - punct_translator
+    # 英文词放在中文前面一个（2026-12-07 GitHub #871），理由同九键 t9_pinyin.schema.yaml：Rime 只在相邻的翻译器之间比候选，
+    # 排在生僻字补字后面的英文要等中文全出完才轮到。
+    - t9_english_translator@k14_english
     - script_translator
     # 中英混输（设置「中英混输」，默认关；关着时只看一下开关就返回）：一句里夹英文单词，整句一起出，和 26 键同一套
     # （引擎 librime_jni/mixed_input.cc，英文按 14 键的合并键查词，下面 cyime_mixed_order 用词模型决定排第几）。
@@ -55,7 +58,6 @@ engine:
     # 生僻字（设置「生僻字」，默认关；关着时只看一下开关就返回），见 lua/cyime_rare_chars.lua。
     - lua_translator@*cyime_rare_chars
     - reverse_lookup_translator
-    - t9_english_translator@k14_english
     - lua_translator@*uuid
   # 与 26 键、九键同一套候选规则：长按删掉的候选不再出现、同字候选去重（cyime_candidate_policy），再去重一次。
   filters:
@@ -92,11 +94,10 @@ speller:
     - fuzz/un$/uen/
     - fuzz/ui$/uei/
     - fuzz/iu$/iou/
-    - fuzz/([aeiou])ng$/$1gn/
+    # 不收韵母字母顺序打反（ang 打成 agn、ian 打成 ain、ao 打成 oa）：九键/14 键一个键几个字母，换序读法几乎都是别的音，
+    # 学过的词又按用户词优先，92462 出了 显存（xian c）、样本（yang b），打对的 在吗 排到第 64（12-07）。
     - fuzz/([dtngkhrzcs])o(u|ng)$/$1o/
     - fuzz/ong$/on/
-    - fuzz/ao$/oa/
-    - fuzz/([iu])a(o|ng?)$/a$1$2/
     # 每一位可独立为精确字母或合并键，不将精确字母重新映射成歧义编码。
     - derive/^(.{0})[qw](.*)$/$1Q$2/
     - derive/^(.{0})[er](.*)$/$1E$2/
@@ -193,6 +194,10 @@ translator:
   enable_correction: true
   cyime_neighbor_correction: true
   cyime_merged_key_neighbors: "Q:EA;E:QTD;T:EUG;U:TOJ;O:Ul;A:DQ;D:AGE;G:DJT;J:GlU;l:JO;Z:C;C:ZB;B:Cm;m:B"
+  # 一个键两个字母，按出来的键常拼出好几个读音（12-08「14 键本身就有这种重码，尽可能用权重去修」）：DO 照打是 佛，
+  # 少打 u 是 都（容错拼写）。容错读出的词比照打的词权重高出这么多（ln，含容错降权）时仍排第一：DO 出 都、TO 出 头；
+  # 整句集 1.4 万句一句不变，2 就太严（都 不够）。App 开着「模糊音」时写成 0，照打的词照旧排第一（11-05 ne 出 呢 不出 了）。
+  cyime_fuzzy_lead_margin: 1
   # 整句规则同 26 键（tasks-chinese.gradle.kts 由 app/data/sentence_final_particles.txt、sentence_measure_words.txt
   # 生成的那几行）：每个音节留 4 个单字同音备选，合并键读音多时“已”这类字才进得了整句（woyijiancha 出 我已检查）；
   # 语气词、量词不当句首，把/被不当句末。
@@ -243,6 +248,14 @@ recognizer:
 # 词组模型给 Rime 的四条整句重新打分（同 26 键；2026-10-20 电脑回归：整句首选 调参 LCCC 299→365、SMS 324→387，
 # 各列不变差，逐键 p95 约 +1.5%）。没有 t9_ngram.lm 时照原样只出一条。14 键不传前文，第一个词不按句首算。
 t9:
+  # 2026-12-07 语法规则（grammar-eval-1207，HSK 考试大纲语法）：再/又/在、句首叹词、把（同键的那/拿）、句首便（同键的年）。
+  # 规则只提议换字，词模型加奖励分决定；奖励分在评测集诊断一半上定，验收一半 14,314 句整句对 +42 −3。
+  grammar_zai_bonus: 2
+  grammar_you_bonus: 3
+  grammar_zai_place_bonus: 3
+  grammar_interjection_bonus: 3
+  grammar_ba_bonus: 1.5
+  grammar_bian_bonus: 3
   # 按偏一个键（太大了 打成 TAUDAJE 太大可、太低了 打成 TAUDUJE 态度可，后者差一点）：纠出的整词和整句也拿来和原样的整句一起
   # 让词组模型比，词组模型认为纠出的常见 e^7 倍以上（每纠一个音节算一次）才排第一，原样的退第二。打的键本身拼得
   # 出词时不造句，不纠；英文和专名照样第一（CTUmE 仍是 CyIME）。2026-11-22 门槛扫过 5～9，回归数字见 k14-correct-1122。
@@ -324,6 +337,10 @@ k14_english:
   # 再由它放到所有拼全了的中文候选后面，最早第 6 位。选过的词照常按用户词频往前排。2026-11-08 以前排在全部中文后面
   # （九键 shit 第 87、14 键 B站 第 118），等于打不出来。三个键以下的纯英文词不变。
   exact_quality: 1.01
+  # 三个键以下、在中文里常用的英文词（ok、app，cyime_english_weights.txt 过常用线）逐字母打出时，分数从 -1 提到 0.2，
+  # 和九键的短词一样：排在简拼猜的词（OJ 的 评价，0.001 左右）前面，拼全了的中文（1 以上）后面。同一个词只提一种写法，
+  # 不常用的、缩写展开的（UUD 的 User ID）不变（2026-12-07 #871：14 键 OJ 翻 300 个都没有 ok）。
+  common_short_quality: 0.2
   comment_format: []
   completion_limit: 3
   completion_keys: "QETUOADGJZCBlm"

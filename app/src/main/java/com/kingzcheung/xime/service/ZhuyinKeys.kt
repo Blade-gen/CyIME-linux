@@ -61,6 +61,26 @@ internal object ZhuyinKeys {
     /** 声调只跟在音节后面：没打字、刚打过声调或分隔符时不收。 */
     fun takesTone(input: String): Boolean = input.isNotEmpty() && input.last() !in TONES && input.last() != '\''
 
+    /**
+     * 注音键盘「对齐排列」开关（默认关 = 现在的大千交错排法）。#271/#272 和注音用户 yuzlyn 11-26 要的 Gboard「直线型」：
+     * 四排注音键上下对齐成 10 列（ㄅㄆㄇㄈ 一竖排），第一排末尾的 ㄦ 和删除键挪到最下面一排空格右边。
+     * 只换屏幕键盘的摆法，键码、方案、实体键盘都不变。
+     */
+    const val ALIGNED_LAYOUT_KEY = "zhuyin_aligned_layout"
+
+    /** 对齐排列时挪到底排的键（大千第一排第 11 个，键码 -）。 */
+    const val ALIGNED_BOTTOM_KEY = "ㄦ"
+
+    /** 对齐排列的四排注音键：去掉 ㄦ，每排 10 个，同一列上下对齐。 */
+    fun alignedRows(rows: List<List<String>>): List<List<String>> =
+        rows.map { row -> row.filterNot { it == ALIGNED_BOTTOM_KEY } }
+
+    /**
+     * 对齐排列时底排多出的两个键（ㄦ、删除）各占的份数：一个标点键宽，同 Gboard 直线型。
+     * 空格让出这两键的宽度；空格右边的句号键这时不放（句号在逗号键上滑、长按里都有），免得空格太短。
+     */
+    const val ALIGNED_BOTTOM_KEY_WEIGHT = 1f
+
     /** 参与邻键纠错的 37 个注音符号键的大千键码（声调键不纠，也不拿来替换）。 */
     private val CORRECTED_CODES: Set<Char> = CODES.filterNot { it in TONES }.toSet()
 

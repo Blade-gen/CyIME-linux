@@ -22,7 +22,8 @@ class T9GlideTest {
         }
     }
     private val entries = File("src/main/assets/glide_pinyin.txt").readLines().filter { it.isNotBlank() }.map { it.trim().split(' ') }
-    private val decoder = GlideDecoder(T9Glide.keyboard(keys), T9Glide.codes(entries), T9Glide.MAX_ENDPOINT)
+    private val decoder = GlideDecoder(T9Glide.keyboard(keys), T9Glide.codes(entries), GlideScoringProfile.T9.maxEndpoint,
+        profile = GlideScoringProfile.T9)
 
     private fun center(digit: Char) = keys.getValue(digit).let { (it.x + it.width / 2) to (it.y + it.height / 2) }
     private fun collapse(code: String) = buildString { for (c in code) if (isEmpty() || last() != c) append(c) }
@@ -84,5 +85,44 @@ class T9GlideTest {
             val (xs, ys) = trace(digits, Random(3), noise = 0f)
             assertEquals(word, digits, decoder.decode(xs, ys, limit = 1).single().word)
         }
+    }
+
+    /**
+     * 2026-12-09 顶层原则回归：九键按键大、物理容错高，实际划出的路径和拐点必须优先，
+     * 不能让词频更高的异线词（如 行动 94643664）反杀真实划出的词（性能 94646364）。
+     */
+    @Test fun actualTurnPathBeatsHigherFrequencyDifferentPath() {
+        val phoneW = 240f
+        val phoneH = 120f
+        val phoneKeys: Map<Char, LetterKeyRect> = buildMap {
+            for (digit in 2..9) {
+                val index = digit - 1
+                put('0' + digit, LetterKeyRect(index % 3 * (phoneW + 8f), index / 3 * (phoneH + 8f), phoneW, phoneH))
+            }
+        }
+        val phoneDecoder = GlideDecoder(T9Glide.keyboard(phoneKeys), T9Glide.codes(entries),
+            GlideScoringProfile.T9.maxEndpoint, profile = GlideScoringProfile.T9)
+        fun phoneCenter(digit: Char) = phoneKeys.getValue(digit).let { (it.x + it.width / 2f) to (it.y + it.height / 2f) }
+
+        // 划 性能 94646364，在中间拐角 6 处偏左 0.35 键宽（仍在 6 键内提前拐向 3），仍应识别为 性能 而非 行动。
+        val points = "94646364".mapIndexed { idx, ch ->
+            val (cx, cy) = phoneCenter(ch)
+            if (idx == 4) (cx - 0.35f * phoneW) to cy else cx to cy
+        }
+        val xs = points.map { it.first }.toFloatArray()
+        val ys = points.map { it.second }.toFloatArray()
+        assertEquals("94646364", phoneDecoder.decode(xs, ys, limit = 1).single().word)
+    }
+
+    /** 三档布局评分配置必须按按键物理大小严格单调分层（九键大键低容错 < 14/合并键中容错 < 26键小键高容错）。 */
+    @Test fun layoutScoringProfilesScaleByKeySize() {
+        val t9 = GlideScoringProfile.T9
+        val merged = GlideScoringProfile.MERGED
+        val qwerty = GlideScoringProfile.QWERTY
+        assertTrue(t9.priorWeight < merged.priorWeight && merged.priorWeight < qwerty.priorWeight)
+        assertTrue(t9.band < merged.band && merged.band < qwerty.band)
+        assertTrue(t9.maxEndpoint < merged.maxEndpoint && merged.maxEndpoint < qwerty.maxEndpoint)
+        assertTrue(t9.turnPenalty > merged.turnPenalty && merged.turnPenalty > qwerty.turnPenalty)
+        assertTrue(t9.diffShapeMaxGap < merged.diffShapeMaxGap && merged.diffShapeMaxGap < qwerty.diffShapeMaxGap)
     }
 }

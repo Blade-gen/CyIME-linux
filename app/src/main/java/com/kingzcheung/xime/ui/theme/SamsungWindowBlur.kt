@@ -12,7 +12,7 @@ import com.kingzcheung.xime.platform.DeviceVendor
 internal object SamsungWindowBlur {
     private data class Api(
         val builder: Constructor<*>, val mode: Int,
-        val radius: Method, val color: Method, val corners: Method,
+        val radius: Method, val color: Method, val corners: Method, val fourCorners: Method?,
         val build: Method, val apply: Method,
     )
 
@@ -23,12 +23,15 @@ internal object SamsungWindowBlur {
             val builder = Class.forName("android.view.SemBlurInfo\$Builder")
             fun Class<*>.method(name: String, vararg types: Class<*>): Method =
                 runCatching { getMethod(name, *types) }.getOrElse { getMethod("hidden_$name", *types) }
+            val f = Float::class.javaPrimitiveType!!
+            val fourCorners = runCatching { builder.method("setBackgroundCornerRadius", f, f, f, f) }.getOrNull()
             Api(
                 builder.getConstructor(Int::class.javaPrimitiveType),
                 info.getField("BLUR_MODE_WINDOW").getInt(null),
                 builder.method("setRadius", Int::class.javaPrimitiveType!!),
                 builder.method("setBackgroundColor", Int::class.javaPrimitiveType!!),
-                builder.method("setBackgroundCornerRadius", Float::class.javaPrimitiveType!!),
+                builder.method("setBackgroundCornerRadius", f),
+                fourCorners,
                 builder.method("build"), View::class.java.method("semSetBlurInfo", info),
             )
         }.onFailure { FileLogger.w("SamsungWindowBlur", "One UI live window blur API unavailable", it) }.getOrNull()
@@ -43,14 +46,21 @@ internal object SamsungWindowBlur {
     fun usableFor(context: android.content.Context): Boolean = isAvailable &&
         context.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode != true
 
-    fun apply(view: View, radiusPx: Int, cornerRadiusPx: Float): Boolean {
+    fun apply(view: View, radiusPx: Int, cornerRadiusPx: Float, cornerRadiiPx: FloatArray? = null): Boolean {
         val methods = api ?: return false
         return runCatching {
             val builder = methods.builder.newInstance(methods.mode)
             methods.radius.invoke(builder, radiusPx.coerceAtLeast(0))
             // Theme tint belongs to Compose. The native layer only blurs the real background.
             methods.color.invoke(builder, Color.TRANSPARENT)
-            methods.corners.invoke(builder, cornerRadiusPx)
+            if (cornerRadiiPx != null && cornerRadiiPx.size == 8 && methods.fourCorners != null) {
+                // GradientDrawable order is [tl,tl, tr,tr, br,br, bl,bl]; SemBlurInfo takes (topLeft, topRight, bottomLeft, bottomRight).
+                methods.fourCorners.invoke(builder, cornerRadiiPx[0], cornerRadiiPx[2], cornerRadiiPx[6], cornerRadiiPx[4])
+            } else {
+                val uniform = if (cornerRadiiPx != null && cornerRadiiPx.size == 8)
+                    minOf(cornerRadiiPx[0], cornerRadiiPx[2], cornerRadiiPx[4], cornerRadiiPx[6]) else cornerRadiusPx
+                methods.corners.invoke(builder, uniform)
+            }
             methods.apply.invoke(view, methods.build.invoke(builder))
         }.onFailure { FileLogger.w("SamsungWindowBlur", "One UI live window blur rejected", it) }.isSuccess
     }

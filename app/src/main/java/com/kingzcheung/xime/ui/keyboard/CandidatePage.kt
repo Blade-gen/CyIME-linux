@@ -101,10 +101,16 @@ data class CandidatePageState(
     val candidates: List<CandidateEntry> = emptyList(),
     val engineRevision: Long = 0L,
     val associationCandidates: List<String> = emptyList(),
-    val strokeInputActive: Boolean = false,
+    /**
+     * 笔画筛选：点候选区下面那一排「一 丨 丿 丶 乛」加一笔（12-06 他：展开页的列表本来就要上下滑，
+     * 在上面画笔画和滑动打架，根本用不了）。null 时不显示这一排（英文、手写候选、字表没读到）。
+     */
     val onStroke: ((Char) -> Unit)? = null,
-    val onStrokeDrawing: ((Boolean) -> Unit)? = null,
-    val onStrokeInk: ((androidx.compose.ui.geometry.Offset?) -> Unit)? = null,
+    /** 已经点了的笔画（h s p n z），这一排右边显示出来，点它清掉。 */
+    val strokeCode: String = "",
+    val onClearStrokes: (() -> Unit)? = null,
+    /** 候选栏上还有字（列表只放候选栏之后的）：列表空了不算「没有这样起笔的候选」。 */
+    val barHasCandidates: Boolean = false,
     val backgroundColor: Color,
     val textColor: Color,
     val keyBackgroundColor: Color = Color.Unspecified,
@@ -253,7 +259,7 @@ private fun CandidatePageContent(
     val isPinyinRail = state.railPinyinOptions.isNotEmpty()
     // 中间候选区滚动；翻页 = 滚动一屏
     val listState = remember { LazyListState() }
-    LaunchedEffect(state.engineRevision, state.singleCharFilter) {
+    LaunchedEffect(state.engineRevision, state.singleCharFilter, state.strokeCode) {
         if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0)
             listState.scrollToItem(0)
     }
@@ -424,18 +430,23 @@ private fun CandidatePageContent(
                             requestMore()
                         }
                     }
+                    Column(Modifier.fillMaxSize()) {
                     LazyColumn(
-                        modifier = Modifier.fillMaxSize()
-                            .candidateStrokeGesture(state.strokeInputActive, { state.onStroke?.invoke(it) },
-                                { state.onStrokeDrawing?.invoke(it) }, { state.onStrokeInk?.invoke(it) })
+                        modifier = Modifier.fillMaxWidth().weight(1f)
                             .onSizeChanged { viewportHeightPx = it.height }
                             .gamepadScrollRegion(listState, horizontal = false)
                             .testTag("expanded-candidates"),
                         state = listState,
-                        userScrollEnabled = !state.strokeInputActive,
                         flingBehavior = rememberCandidateFlingBehavior(),
                         contentPadding = PaddingValues(vertical = 6.dp)
                     ) {
+                        if (candidateRows.isEmpty() && state.strokeCode.isNotEmpty() && !state.barHasCandidates) {
+                            item(contentType = "strokeEmpty") {
+                                Text("没有这样起笔的候选，按退格删掉一笔",
+                                    color = state.textColor.copy(alpha = 0.6f), fontSize = 13.sp,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp).testTag("stroke-filter-empty"))
+                            }
+                        }
                         itemsIndexed(
                             candidateRows,
                             // Reflow changes row membership; do not reuse a cached row by its first word alone.
@@ -494,6 +505,10 @@ private fun CandidatePageContent(
                                 }
                             }
                         }
+                    }
+                    state.onStroke?.let { onStroke ->
+                        StrokeFilterRow(state.strokeCode, onStroke, state.onClearStrokes, keyBg, state.textColor)
+                    }
                     }
 
                 }
@@ -579,6 +594,49 @@ private fun CandidatePageContent(
         Spacer(Modifier.height(state.bottomPaddingDp.dp))
     }
 }
+
+/** 展开页候选区下面固定的一排笔画键：点一下加一笔（不滚动，和列表的上下滑不冲突）；最右边是已点的笔画，点它全清。 */
+@Composable
+private fun StrokeFilterRow(
+    code: String,
+    onStroke: (Char) -> Unit,
+    onClear: (() -> Unit)?,
+    keyBg: Color,
+    textColor: Color,
+) {
+    Row(
+        Modifier.fillMaxWidth().height(STROKE_FILTER_ROW_HEIGHT).padding(top = 2.dp, bottom = 4.dp)
+            .testTag("stroke-filter-row"),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        STROKE_FILTER_KEYS.forEach { (stroke, glyph) ->
+            RailKey(onClick = { onStroke(stroke) }, keyBg = keyBg, textColor = textColor, cornerRadius = 8.dp,
+                modifier = Modifier.weight(1f).fillMaxHeight().testTag("stroke-filter:$stroke")
+                    .semantics { contentDescription = "笔画 $glyph" }) {
+                Text(glyph, color = textColor, fontSize = 16.sp, maxLines = 1)
+            }
+        }
+        val shown = candidateStrokeLabel(code)
+        Box(
+            Modifier.weight(1.6f).fillMaxHeight().testTag("stroke-filter-code"),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (code.isEmpty()) {
+                Text("笔画筛选", color = textColor.copy(alpha = 0.5f), fontSize = 12.sp, maxLines = 1)
+            } else {
+                RailKey(onClick = { onClear?.invoke() }, keyBg = keyBg, textColor = textColor, cornerRadius = 8.dp,
+                    enabled = onClear != null,
+                    modifier = Modifier.fillMaxHeight().semantics { contentDescription = "清除笔画 $shown" }) {
+                    Text("$shown ✕", color = textColor, fontSize = 13.sp, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+private val STROKE_FILTER_ROW_HEIGHT = 38.dp
+private val STROKE_FILTER_KEYS = listOf('h' to "一", 's' to "丨", 'p' to "丿", 'n' to "丶", 'z' to "乛")
 
 /**
  * 候选条目：候选词与拼音注释拼进同一文本（注释用次级色 + 注释字体），

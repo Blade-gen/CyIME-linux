@@ -26,21 +26,6 @@ private fun iconResource(style: VisualStyle): Int = when (style) {
     else -> R.drawable.cyime_mark_facet
 }
 
-/** Shared generated vector. No baked-in tile, outer frame, or launcher mask in the artwork. */
-@Composable
-fun CyimeGeneratedIcon(style: VisualStyle, modifier: Modifier = Modifier, background: Boolean = false, themeAccent: Color? = null) {
-    val context = LocalContext.current
-    val painter = if (themeAccent == null) {
-        painterResource(iconResource(style))
-    } else {
-        val bitmap = remember(context, style, themeAccent) {
-            CyimeIconGenerator.renderThemed(context, style, themeAccent.toArgb())
-        }
-        remember(bitmap) { BitmapPainter(bitmap.asImageBitmap()) }
-    }
-    Image(painter, "CyIME · ${style.title}", modifier, contentScale = ContentScale.Fit)
-}
-
 /** Export the production vector, rather than a second drawing implementation. */
 object CyimeIconGenerator {
     fun render(context: Context, style: VisualStyle, pixels: Int = 432, adaptiveForeground: Boolean = false): Bitmap {

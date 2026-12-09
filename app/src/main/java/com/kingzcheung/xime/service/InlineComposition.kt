@@ -57,6 +57,11 @@ internal class InlineCompositionTracker {
 
     fun ended() { active = false; text = null; start = -1; anchor = -1; hostReportedSpan = false }
 
+    /** 新输入框里找到了宿主带过来的编码（[InlineHandoff]），已重新标成组合区：从 [start] 起接着记。 */
+    fun adopted(text: String, start: Int) {
+        active = true; this.text = text; caret = text.length; this.start = start; anchor = -1; hostReportedSpan = false
+    }
+
     /** 新的输入连接开始：旧组合区已不可再用，返回其拼音文字供核对。 */
     fun detach(): String? = text.takeIf { active }.also { ended() }
 }

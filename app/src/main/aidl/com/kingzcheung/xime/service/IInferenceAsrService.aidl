@@ -1,6 +1,7 @@
 package com.kingzcheung.xime.service;
 
 import com.kingzcheung.xime.service.IInferenceAsrCallback;
+import com.kingzcheung.xime.service.IAsrResidencyCallback;
 
 interface IInferenceAsrService {
     /** 加载 ASR 模型并开始识别（返回 false 表示模型缺失/加载失败） */
@@ -37,4 +38,11 @@ interface IInferenceAsrService {
     long memoryKb();
     /** 整句定稿用哪个模型（SpeechModelCatalog 的 SenseVoice / X-ASR id）；下一次录音开始时生效。 */
     oneway void setWholeSentenceFinalizer(String modelId);
+    /**
+     * 按这些设置按麦克风时要用的模型现在是否已在内存里（按下不用再加载）。只查不加载；
+     * 语言、整句定稿、定稿模型由输入法按当前设置传入（服务端的同名设置要到下次开始录音才同步）。
+     */
+    boolean isDictationResident(String modelId, String languageId, boolean wholeSentence, String finalizerId);
+    /** 登记模型装入/卸掉的通知（见 IAsrResidencyCallback）；登记方进程没了自动取消。 */
+    oneway void setResidencyCallback(IAsrResidencyCallback callback);
 }

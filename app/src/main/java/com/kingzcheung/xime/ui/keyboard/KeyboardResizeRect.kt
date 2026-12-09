@@ -29,30 +29,6 @@ internal data class ResizeRect(
 }
 
 
-/**
- * 进入调节时清理历史畸形尺寸。只在 session 初始化使用；拖动过程中仍严格遵守“哪条边被拖就只动哪条边”。
- * 保持原中心 X 与底边优先，必要时整体平移回 [bounds]。
- */
-internal fun ResizeRect.coerceFloatingResizeSeed(
-    bounds: ResizeRect,
-    minWidth: Float,
-    minHeight: Float,
-    maxHeight: Float,
-    maxAspect: Float,
-): ResizeRect {
-    val w = width.coerceIn(minWidth.coerceAtMost(bounds.width), bounds.width)
-    val aspectMaxHeight = w * maxAspect.coerceAtLeast(0.1f)
-    val h = height.coerceIn(
-        minHeight.coerceAtMost(bounds.height),
-        minOf(maxHeight, aspectMaxHeight, bounds.height).coerceAtLeast(minHeight.coerceAtMost(bounds.height)),
-    )
-    val preferredLeft = centerX - w / 2f
-    val preferredBottom = bottom
-    val left = preferredLeft.coerceIn(bounds.left, (bounds.right - w).coerceAtLeast(bounds.left))
-    val bottom = preferredBottom.coerceIn(bounds.top + h, bounds.bottom)
-    return ResizeRect(left, bottom - h, left + w, bottom)
-}
-
 internal fun ResizeRect.toRect(): Rect = Rect(Offset(left, top), Offset(right, bottom))
 
 internal fun Rect.toResizeRect(): ResizeRect = ResizeRect(left, top, right, bottom)

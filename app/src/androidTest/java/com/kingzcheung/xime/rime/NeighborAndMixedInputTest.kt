@@ -122,7 +122,8 @@ class NeighborAndMixedInputTest {
             e.setOption("cyime_mixed_input", true)
             for ((keys, expected) in listOf("woDebug" to "我Debug", "wodeGitHub" to "我的GitHub",
                         "wodeGit" to "我的Git", "wodeQZXV" to "我的QZXV", "women" to "我们",
-                        "danshi" to "但是")) checkFirst(keys, expected)
+                        "danshi" to "但是", "shenmejingranyouzhezhongbug" to "什么竟然有这种bug",
+                        "zhegebug" to "这个bug", "shenmejingranyouzhezhongbuguo" to "什么竟然有这种不过")) checkFirst(keys, expected)
             checkFirst("zhege'feature'mingtian'review'yixia", "这个feature明天review一下")
             checkFirst("wo'Debu", "我Debug", rank = 2)
             checkFirst("xi'an", "西安")

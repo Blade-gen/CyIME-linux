@@ -161,18 +161,10 @@ class ClipboardGroupRenderTest {
     @Test fun systemCopyReachesHistoryAndOrdinaryBoardAfterLeavingAnEmptyFilter() {
         val context = rule.activity
         KeyboardThemes.initFromConfig(context)
+        // 前面的测试可能留下绑着旧连接、旧 Context 的单例，它收不到这次的系统复制：前后各丢一次。
+        com.kingzcheung.xime.clipboard.ClipboardTestReset.reset()
         val manager = ClipboardManager.getInstance(context)
-        try { systemCopyReachesBoard(manager) } finally { dropClipboardManager(manager) }
-    }
-
-    /**
-     * ClipboardManager 是进程单例，后台协程会盯着分组变化写库；Robolectric 每个测试换一套 SQLite 连接，
-     * 留着它会让后面改分组的测试在旧连接上写库（Illegal connection pointer）。测完停掉并丢弃单例。
-     */
-    private fun dropClipboardManager(manager: ClipboardManager) {
-        (ClipboardManager::class.java.getDeclaredField("scope").apply { isAccessible = true }.get(manager)
-            as kotlinx.coroutines.CoroutineScope).coroutineContext[kotlinx.coroutines.Job]?.cancel()
-        ClipboardManager::class.java.getDeclaredField("instance").apply { isAccessible = true }.set(null, null)
+        try { systemCopyReachesBoard(manager) } finally { com.kingzcheung.xime.clipboard.ClipboardTestReset.reset() }
     }
 
     private fun systemCopyReachesBoard(manager: ClipboardManager) {

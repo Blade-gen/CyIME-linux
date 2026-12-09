@@ -10,6 +10,7 @@ class KeySpeculationTest {
         val ignored = mutableSetOf<Int>()
         var processedKeys = 0
         var restores = 0
+        var forgets = 0
         val reports = mutableListOf<String>()
         override fun input() = input
         override fun process(keycode: Int): String {
@@ -24,6 +25,7 @@ class KeySpeculationTest {
         override fun restore(input: String): Boolean { restores++; this.input = input; return true }
         override fun revision() = revision
         override fun report(event: String) { reports += event }
+        override fun forget() { forgets++ }
     }
 
     @Test fun aTapTakesTheResultComputedAtPressWithoutTouchingTheEngineAgain() {
@@ -121,5 +123,44 @@ class KeySpeculationTest {
         spec.drop()
         assertFalse(spec.hasPending)
         assertEquals(0, engine.restores)
+    }
+
+    @Test fun theSavedPressStateIsForgottenOnceItCanNoLongerBeNeeded() {
+        // 取用了：不用撤，原生层存的按下前组合丢掉。
+        FakeEngine("ni").let { engine ->
+            val spec = KeySpeculation(engine)
+            assertTrue(spec.begin('h'.code, "map"))
+            assertNotNull(spec.take('h'.code, 0, "map"))
+            assertEquals(1, engine.forgets)
+        }
+        // 没收这个键（编码没动）：没什么要撤，也丢掉。
+        FakeEngine("ni").apply { ignored += '1'.code }.let { engine ->
+            assertFalse(KeySpeculation(engine).begin('1'.code, ""))
+            assertEquals(1, engine.forgets)
+            assertEquals(0, engine.restores)
+        }
+        // 撤回时由 restore 用掉，不另外丢；会话没了 drop 时丢掉。
+        FakeEngine("ni").let { engine ->
+            val spec = KeySpeculation(engine)
+            assertTrue(spec.begin('h'.code, "map"))
+            spec.revert("access")
+            assertEquals(0, engine.forgets)
+            assertTrue(spec.begin('h'.code, "map"))
+            spec.drop()
+            assertEquals(1, engine.forgets)
+            spec.drop()
+            assertEquals(1, engine.forgets)
+        }
+    }
+
+    @Test fun pendingBeforeTellsAFirstKeyFromALaterOne() {
+        val engine = FakeEngine("")
+        val spec = KeySpeculation(engine)
+        assertNull(spec.pendingBefore)
+        assertTrue(spec.begin('n'.code, "first"))
+        assertEquals("", spec.pendingBefore)
+        assertNotNull(spec.take('n'.code, 0, "first"))
+        assertTrue(spec.begin('i'.code, "map"))
+        assertEquals("n", spec.pendingBefore)
     }
 }

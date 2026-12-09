@@ -1,30 +1,23 @@
 package com.kingzcheung.xime.ui.settings
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
 import com.kingzcheung.xime.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.kingzcheung.xime.clipboard.CLIPBOARD_IMAGE_CACHE_MB_OPTIONS
 import com.kingzcheung.xime.clipboard.ClipboardHistoryLimits
@@ -32,7 +25,9 @@ import com.kingzcheung.xime.clipboard.ClipboardImages
 import com.kingzcheung.xime.clipboard.clipboardImageCacheMbLabel
 import com.kingzcheung.xime.clipboard.ClipboardManager
 import com.kingzcheung.xime.clipboard.ClipboardRetention
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 剪贴板历史的「数量上限」和「保留时间」(用户 11-03)：选项和叫法同 Windows 版，另加「5000 条」「不限」给拿剪贴板存文档的人。
@@ -57,22 +52,30 @@ internal fun ClipboardHistoryLimitsSetting() {
         }
     }
     val shown = limits ?: ClipboardHistoryLimits(ClipboardRetention.DEFAULT_COUNT, ClipboardRetention.DEFAULT_DAYS)
-    SettingsSection(title = "历史记录", content = {
-        HistoryLimitChoices("数量上限", "超出时删除最早的，固定和分组的不算", ClipboardRetention.COUNT_OPTIONS,
-            shown.maxCount, ClipboardRetention::countLabel, "clipboard-max-count", enabled = limits != null) {
-            choose(shown.copy(maxCount = it))
+    // 用户 11-17：剪贴板图片限制大小，默认 200 MB，可以调。
+    val images = remember(context) { ClipboardImages.getInstance(context) }
+    var imageMb by remember { mutableStateOf(images.cacheLimitMb()) }
+    // 12-07：一组三个单选（14 个圆点）改成三条分段按钮，顶上一句现在存了多少，选的时候心里有数。
+    val textCount by manager.unpinnedCount.collectAsState()
+    var imageBytes by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(imageMb) { imageBytes = withContext(Dispatchers.IO) { runCatching { images.cacheUsedBytes() }.getOrNull() } }
+    SettingsSection(title = "保存", searchKey = "历史记录", content = {
+        Text(clipboardUsageLine(textCount, imageBytes), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp).testTag("clipboard-usage"))
+        SettingsChoiceRow("数量上限", "超出时删最早的，固定和分组的不算") {
+            SettingsSegmented(ClipboardRetention.COUNT_OPTIONS, shown.maxCount, ::shortCountLabel, "clipboard-max-count",
+                enabled = limits != null) { choose(shown.copy(maxCount = it)) }
         }
-        HistoryLimitChoices("保留时间", "到期自动删除，固定和分组的保留", ClipboardRetention.DAY_OPTIONS,
-            shown.keepDays, ClipboardRetention::daysLabel, "clipboard-keep-days", enabled = limits != null) {
-            choose(shown.copy(keepDays = it))
+        SettingsChoiceRow("保留时间", "到期自动删，固定和分组的保留") {
+            SettingsSegmented(ClipboardRetention.DAY_OPTIONS, shown.keepDays, ClipboardRetention::daysLabel, "clipboard-keep-days",
+                enabled = limits != null) { choose(shown.copy(keepDays = it)) }
         }
-        // 用户 11-17：剪贴板图片限制大小，默认 200 MB，可以调。
-        val images = remember(context) { ClipboardImages.getInstance(context) }
-        var imageMb by remember { mutableStateOf(images.cacheLimitMb()) }
-        HistoryLimitChoices("图片占用上限", "超出时删除最早的图片，固定的保留", CLIPBOARD_IMAGE_CACHE_MB_OPTIONS,
-            imageMb, ::clipboardImageCacheMbLabel, "clipboard-image-cache", enabled = true) {
-            imageMb = it
-            images.setCacheLimitMb(it)
+        SettingsChoiceRow("图片占用上限", "超出时删最早的图片，固定的保留") {
+            SettingsSegmented(CLIPBOARD_IMAGE_CACHE_MB_OPTIONS, imageMb, ::clipboardImageCacheMbLabel, "clipboard-image-cache") {
+                imageMb = it
+                images.setCacheLimitMb(it)
+            }
         }
     })
     pending?.let { (next, removed) ->
@@ -86,30 +89,15 @@ internal fun ClipboardHistoryLimitsSetting() {
     }
 }
 
-/** 单选样式同本页「卡片显示行数」。 */
-@Composable
-private fun HistoryLimitChoices(
-    title: String,
-    subtitle: String,
-    options: List<Int>,
-    selected: Int,
-    label: (Int) -> String,
-    tag: String,
-    enabled: Boolean,
-    onSelect: (Int) -> Unit,
-) {
-    Column(Modifier.settingsSearchAnchor(title).fillMaxWidth().padding(16.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
-        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        options.forEach { option ->
-            Row(Modifier.fillMaxWidth().testTag("$tag:$option")
-                .selectable(selected == option, enabled = enabled, role = Role.RadioButton) {
-                    if (option != selected) onSelect(option)
-                }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = selected == option, onClick = null, enabled = enabled)
-                Spacer(Modifier.width(12.dp))
-                Text(label(option), style = MaterialTheme.typography.titleSmall)
-            }
-        }
-    }
+/** 「保存」顶上那句：现在存了几条文字、图片占多大（还没读到就只说文字）。 */
+internal fun clipboardUsageLine(textCount: Int, imageBytes: Long?): String {
+    val text = "现在存着 ${textCount.coerceAtLeast(0)} 条未固定的文字"
+    val mb = imageBytes ?: return text
+    val size = if (mb >= 1024L * 1024 * 1024) "%.1f GB".format(mb / (1024.0 * 1024 * 1024))
+        else "${(mb + 512 * 1024) / (1024 * 1024)} MB"
+    return "$text，图片占 $size"
 }
+
+/** 分段按钮一格放得下的叫法：「1000」不带「条」，「不限」照旧。 */
+private fun shortCountLabel(count: Int): String =
+    if (count == ClipboardRetention.UNLIMITED) "不限" else count.toString()

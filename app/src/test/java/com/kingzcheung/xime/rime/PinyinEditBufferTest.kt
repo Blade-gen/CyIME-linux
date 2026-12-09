@@ -101,6 +101,9 @@ class PinyinEditBufferTest {
         assertEquals("ni'hao", editablePreeditText("ni hao", "double_pinyin_flypy", false))
         assertEquals("ni hao", editablePreeditText("ni hao", "double_pinyin_flypy", true))
         assertEquals("ni hao", editablePreeditText("ni hao", "english", false))
+        // 带原始输入时按它分自动、手动（12-06）：自动是空格，手动是 '。
+        assertEquals("ni hao", editablePreeditText("ni hao", "rime_ice", false, "nihao"))
+        assertEquals("xi'an", editablePreeditText("xi an", "rime_ice", false, "xi'an"))
     }
 
     @Test fun nineKeyCaretInsideTheReadingMapsToTheKeysBeforeIt() {
@@ -164,5 +167,78 @@ class PinyinEditBufferTest {
         assertFalse(isPreeditLetter('\u200B'))
         assertTrue(isPreeditLetter(';'))
         assertTrue(isPreeditLetter('7'))
+    }
+
+    /**
+     * 12-06 他：九键 zheduima 光标在中间时编码条不分割。「用空格表示自动分割，分词号表示手动分割，后者占用删除」。
+     * 编辑条按引擎读音找自动分割画成空格，缓冲里只有手动分词号。
+     */
+    @Test fun editorShowsAutomaticBreaksAsSpacesAndKeepsManualSeparators() {
+        fun t9(a: Char, b: Char) = t9KeyOf(a) == t9KeyOf(b)
+        val breaks = automaticEditBreaks("zheduima", "zhe dui ma", ::t9)
+        assertEquals(listOf(3, 6), breaks)
+        val shown = PreeditEditorText("zheduima", breaks)
+        assertEquals("zhe dui ma", shown.text)
+        // 光标在 dui 后面：画在空格前，紧贴 i；点空格两边都落在同一个键位上。
+        assertEquals(7, shown.displayOffset(6))
+        assertEquals(6, shown.rawOffset(7))
+        assertEquals(6, shown.rawOffset(8))
+        assertEquals(10, shown.displayOffset(8))
+        // 还没换成字母的数字也对得上。
+        assertEquals(listOf(3, 6), automaticEditBreaks("94338462", "zhe dui ma", ::t9))
+        // 手动分词号在缓冲里，不再算自动；引擎把它画成空格也一样。
+        assertEquals(listOf(6), automaticEditBreaks("zhe'duima", "zhe'dui ma", ::t9))
+        assertEquals(listOf(6), automaticEditBreaks("zhe'duima", "zhe dui ma", ::t9))
+        assertEquals("zhe'dui ma", PreeditEditorText("zhe'duima", listOf(6)).text)
+        // 读音和键数对不上（纠错、截短）时不画，不猜。
+        assertEquals(emptyList<Int>(), automaticEditBreaks("zheduima", "zhe dui m", ::t9))
+        // 14 键：显示层把自动分割也画成 '，缓冲里没有 ' 的位置都是自动分割。
+        fun k14(a: Char, b: Char) = groupRepresentative(a, merged14Groups) == groupRepresentative(b, merged14Groups)
+        assertEquals(listOf(3, 6), automaticEditBreaks("zheduima", "zhe'dui'ma", ::k14))
+        assertEquals(listOf(6), automaticEditBreaks("zhe'duima", "zhe'dui'ma", ::k14))
+        // 九键双拼：双拼键每个字之间都有 '，读音里空格是自动、' 是手动。
+        assertEquals(listOf(2, 4), t9DoublePinyinEditBreaks("ve'dv'ma", "zhe dui ma"))
+        assertEquals(listOf(4), t9DoublePinyinEditBreaks("ve'dv'ma", "zhe'dui ma"))
+    }
+
+    /** 26 键在 zhe dui|ma 中间改键：Rime 读成 zhe duima（光标后原样），光标后的分界沿用改之前的。 */
+    @Test fun letterLayoutEditInsideTheCodeKeepsBreaksAfterTheCaret() {
+        // 删掉 dui 的 i：光标前用新读音（zhe du），光标后 ma 前的分界从 6 挪到 5。
+        assertEquals(listOf(3, 5), mergeEditBreaks(listOf(3), listOf(3, 6), "zheduima", 6, "zhedu" + "ma", 5))
+        // 插一个手动分词号：那里不再算自动分割。
+        assertEquals(listOf(3), mergeEditBreaks(listOf(3), listOf(3, 6), "zheduima", 6, "zhedui'ma", 7))
+        // 光标在分界上删掉 e：zhe 和 dui 之间的分界跟着挪到 zh 后面。
+        assertEquals(listOf(2, 5), mergeEditBreaks(emptyList(), listOf(3, 6), "zheduima", 3, "zhduima", 2))
+        // 在 zhe 里插键：后面的分界整体往后挪一个键。
+        assertEquals(listOf(4, 7), mergeEditBreaks(emptyList(), listOf(3, 6), "zheduima", 2, "zhxeduima", 3))
+        // 14 键（12-07 平板 f6 zhedu| ma）：显示用的读音在光标在中间时就是缓冲本身，没分割；
+        // 按 Rime 原始读音找（合并键是大写原码），光标前的 zhe 后面照样有分割。
+        fun k14(a: Char, b: Char) = groupRepresentative(a, merged14Groups) == groupRepresentative(b, merged14Groups)
+        assertEquals(emptyList<Int>(), automaticEditBreaks("zheduma", "zheduma", ::k14))
+        val fresh = automaticEditBreaks("zheduma", "ZGE DU mA", ::k14)
+        assertEquals(listOf(3, 5), fresh)
+        assertEquals(listOf(3, 5), mergeEditBreaks(fresh, listOf(3, 6), "zheduima", 6, "zheduma", 5))
+        assertEquals("zhe du ma", PreeditEditorText("zheduma", listOf(3, 5)).text)
+    }
+
+    /** 手动分词号占一次删除；自动分割不在缓冲里，退格删的是它前面的字母。 */
+    @Test fun backspaceDeletesManualSeparatorButNeverAnAutomaticBreak() {
+        assertEquals("94338462" to 3, editT9Keys("zhe'duima", 4, "delete"))
+        assertEquals("9433862" to 5, editT9Keys("zheduima", 6, "delete"))
+    }
+
+    /** 字母键盘的气泡同样：按原始输入里手动 ' 的位置分，自动分割画空格（12-06）。 */
+    @Test fun letterLayoutPreeditMarksManualSeparatorsFromTheInput() {
+        fun same(a: Char, b: Char) = a.lowercaseChar() == b.lowercaseChar()
+        assertEquals("zhe dui ma", markPreeditSeparators("zhe'dui'ma", "zheduima", ::same))
+        assertEquals("xi'an", markPreeditSeparators("xi an", "xi'an", ::same))
+        assertEquals("zhe'dui ma", markPreeditSeparators("zhe'dui ma", "zhe'duima", ::same))
+        assertEquals("末尾的分词号照原样", "zhe'", markPreeditSeparators("zhe'", "zhe'", ::same))
+        assertEquals("这对 ma'ya", markPreeditSeparators("这对 ma'ya", "zheduima'ya", ::same))
+        // 双拼显示全拼：字母和键对不上，返回 null，照旧显示。
+        assertNull(markPreeditSeparators("zhe'dui'ma", "vedvma", ::same))
+        // 14 键：读音字母和合并键按组对。
+        fun k14(a: Char, b: Char) = groupRepresentative(a, merged14Groups) == groupRepresentative(b, merged14Groups)
+        assertEquals("zhe'dui ma", markPreeditSeparators("zhe'dui'ma", "ZHE'DUIMA".lowercase(), ::k14))
     }
 }

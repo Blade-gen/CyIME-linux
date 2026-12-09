@@ -40,7 +40,7 @@ internal fun KeyboardPanelSettingsContent(panel: KeyboardPanelLaunch.Panel, onBa
                 onCheckedChange = { SettingsPreferences.setInlineQuickActionEditing(context, it) })
             // 键盘下方那排按钮（用户 12-01，默认关）：共用底部留白，放什么在「编辑排列」里拖。
             SettingsToggleItem(Icons.TwoTone.CallToAction, "键盘底部按钮",
-                "竖屏时与底部留白共用一行",
+                "只在竖屏固定键盘时出现在键盘下方；横屏、悬浮或屏幕不够高时不出，按钮放进菜单",
                 checked = rememberBottomRowEnabled(),
                 onCheckedChange = { SettingsPreferences.setBottomRowEnabled(context, it) })
         }

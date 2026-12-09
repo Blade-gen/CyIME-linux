@@ -25,6 +25,8 @@ internal object GlideRanking {
         weight: Float = WEIGHT,
         maxGap: Double = MAX_GAP,
         habit: Double = HABIT,
+        /** 与最佳几何候选不同形状（异线）的词，上下文/习惯最多能反超多少 nat（九键大键收窄，防跨路径反杀）。 */
+        diffShapeMaxGap: Double = maxGap,
     ): List<GlideCandidate> {
         if (candidates.size < 2) return candidates
         val context = scorer?.takeIf { it.usable }
@@ -37,8 +39,17 @@ internal object GlideRanking {
         }
         val best = scores.filter { !it.isNaN() }.maxOrNull() ?: return candidates
         if (scores.all { it.isNaN() || it == best }) return candidates
+        val primaryShape = GlideDecoder.collapseRepeats(candidates.first().word)
+        val sameBest = if (diffShapeMaxGap < maxGap) {
+            candidates.indices.filter { !scores[it].isNaN() && GlideDecoder.collapseRepeats(candidates[it].word) == primaryShape }
+                .maxOfOrNull { scores[it] }
+        } else null
+        val cap = if (sameBest != null) minOf(best, sameBest + diffShapeMaxGap) else best
         val ranked = candidates.mapIndexed { index, candidate ->
-            val gap = scores[index].let { if (it.isNaN()) maxGap else (best - it).coerceIn(0.0, maxGap) }
+            val raw = scores[index]
+            val same = GlideDecoder.collapseRepeats(candidate.word) == primaryShape
+            val score = if (!raw.isNaN() && !same && raw > cap) cap else raw
+            val gap = if (score.isNaN()) maxGap else (cap - score).coerceIn(0.0, maxGap)
             candidate.copy(cost = candidate.cost + (weight * gap).toFloat())
         }
         return ranked.sortedWith(compareBy<GlideCandidate> { it.cost }.thenBy { it.word })

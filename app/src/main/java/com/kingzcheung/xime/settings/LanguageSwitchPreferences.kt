@@ -59,12 +59,26 @@ internal object LanguageSwitchPreferences {
     fun forRequest(configured: LanguageSwitchOptions, overrideMode: LanguageSwitchMode?): LanguageSwitchOptions =
         overrideMode?.let { LanguageSwitchOptions(it) } ?: configured
 
+    /**
+     * 「当前语言 ↔ 英文」时，在德语、越南语、俄语这类逐字上屏的语言上点语言键，先回排第一的语言（一般是中文），
+     * 不再和英文互切：12-07 他开了全部语言，从语言列表进了别的语言后，语言键只在那种语言和英文之间来回，
+     * 键盘一直是字母、回不到中文。排第一的就是这种语言、或没有别的语言时返回 null，照旧和英文互切；
+     * 日语、导入的未标注语言不在此列，仍是和英文互切。
+     */
+    fun homeFrom(current: InputLanguage, languageOrder: List<InputLanguage>, available: Set<InputLanguage>): InputLanguage? {
+        if (current == InputLanguage.ENGLISH || LetterLanguage.of(current) == null) return null
+        val home = (languageOrder + available).distinct()
+            .firstOrNull { it in available && it != InputLanguage.ENGLISH && it != InputLanguage.UNSPECIFIED }
+        return home?.takeIf { it != current }
+    }
+
     fun target(current: InputLanguage, nativeFallback: InputLanguage, options: LanguageSwitchOptions,
         languageOrder: List<InputLanguage>, available: Set<InputLanguage>): InputLanguage? {
         val ordered = (languageOrder + available).distinct().filter { it in available }
         return when (options.mode) {
             LanguageSwitchMode.CURRENT_ENGLISH ->
-                (if (current == InputLanguage.ENGLISH) nativeFallback else InputLanguage.ENGLISH)
+                (if (current == InputLanguage.ENGLISH) nativeFallback
+                    else homeFrom(current, languageOrder, available) ?: InputLanguage.ENGLISH)
                     .takeIf { it in available && it != current }
             LanguageSwitchMode.CYCLE -> {
                 if (ordered.isEmpty()) null else ordered[(ordered.indexOf(current) + 1) % ordered.size]

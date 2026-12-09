@@ -316,8 +316,8 @@ internal class CaptionSpeechSession(
      * proportion to time when there are none) and each piece goes to its own speaker.
      */
     private fun emitFinal(id: Long, final: Final, label: SpeakerTracker.Label) {
-        val runs = label.runs
-        val pieces = if (runs.size > 1) splitByTime(final, runs) else emptyList()
+        val runs = steadyRuns(label.runs, final.endMs)
+        val pieces = if (runs.size > 1) mergeShortPieces(splitByTime(final, runs)) else emptyList()
         if (pieces.size <= 1) {
             listener.onSegment(id, final.text, final.startMs, final.endMs, final.boundary, true, final.event)
             listener.onSpeaker(id, label.speakerId, true)
@@ -331,7 +331,7 @@ internal class CaptionSpeechSession(
         }
     }
 
-    private data class Piece(val speakerId: Int, val fromMs: Long, val toMs: Long, val text: String)
+    internal data class Piece(val speakerId: Int, val fromMs: Long, val toMs: Long, val text: String)
 
     private fun splitByTime(final: Final, runs: List<Pair<Int, Long>>): List<Piece> {
         val bounds = runs.mapIndexed { i, (who, from) -> Triple(who, from, if (i + 1 < runs.size) runs[i + 1].second else final.endMs) }
@@ -454,6 +454,56 @@ internal object CaptionSpeakers { const val SINGLE = 0 }
 
 /** Ids of sentence pieces split off at a change of voice; far above anything the segmenter numbers. */
 internal const val SPLIT_BASE = 1L shl 40
+
+/** A voice heard for less than this inside one sentence is not a turn of its own (see [steadyRuns]). */
+internal const val MIN_TURN_MS = 1_500L
+/** A piece with fewer letters than this is joined to its neighbour (see [mergeShortPieces]). */
+internal const val MIN_PIECE_LETTERS = 4
+
+/**
+ * The voices inside one sentence with every stretch shorter than [MIN_TURN_MS] given to the voice
+ * before it (the first stretch to the one after), shortest first. The tracker samples every 250 ms
+ * and a 500 ms wobble already counted as a change, so one sentence came out as a name per word
+ * (user 2026-12-07: 「每个人一个字 不知道怎么分的」).
+ */
+internal fun steadyRuns(runs: List<Pair<Int, Long>>, endMs: Long): List<Pair<Int, Long>> {
+    val out = runs.toMutableList()
+    fun length(i: Int) = (if (i + 1 < out.size) out[i + 1].second else endMs) - out[i].second
+    fun coalesce() { var i = 1; while (i < out.size) { if (out[i].first == out[i - 1].first) out.removeAt(i) else i++ } }
+    coalesce()
+    while (out.size > 1) {
+        val shortest = out.indices.minBy(::length)
+        if (length(shortest) >= MIN_TURN_MS) break
+        if (shortest == 0) out[1] = out[1].first to out[0].second
+        out.removeAt(shortest)
+        coalesce()
+    }
+    return out
+}
+
+/** Pieces of fewer than [MIN_PIECE_LETTERS] letters or digits go to the piece before (the first to the one after). */
+internal fun mergeShortPieces(pieces: List<CaptionSpeechSession.Piece>): List<CaptionSpeechSession.Piece> {
+    val out = pieces.toMutableList()
+    fun letters(p: CaptionSpeechSession.Piece) = p.text.count { it.isLetterOrDigit() }
+    var i = 0
+    while (out.size > 1 && i < out.size) {
+        if (letters(out[i]) >= MIN_PIECE_LETTERS) { i++; continue }
+        if (i == 0) { val next = out[1]; out[1] = next.copy(fromMs = out[0].fromMs, text = joinPieces(out[0].text, next.text)) }
+        else { val prev = out[i - 1]; out[i - 1] = prev.copy(toMs = out[i].toMs, text = joinPieces(prev.text, out[i].text)) }
+        out.removeAt(i)
+        i = maxOf(0, i - 1)
+    }
+    // Neighbours of one voice after a merge are one piece.
+    var k = 1
+    while (k < out.size) {
+        if (out[k].speakerId == out[k - 1].speakerId) { out[k - 1] = out[k - 1].copy(toMs = out[k].toMs, text = joinPieces(out[k - 1].text, out[k].text)); out.removeAt(k) } else k++
+    }
+    return out
+}
+
+/** Latin words keep a space between them; Chinese and Japanese are joined directly. */
+private fun joinPieces(a: String, b: String): String =
+    if (a.isNotEmpty() && b.isNotEmpty() && a.last().code < 0x2E80 && a.last().isLetterOrDigit() && b.first().code < 0x2E80 && b.first().isLetterOrDigit()) "$a $b" else a + b
 private const val CAPTION_MAX_SEGMENT_MS = 12_000
 private const val CAPTION_MIN_PAUSE_MS = 600
 private const val PROBE_MS = 750L

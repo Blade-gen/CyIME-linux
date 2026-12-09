@@ -81,9 +81,3 @@ internal fun CompactDropdownMenu(
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 0.dp, shadowElevation = CompactMenuStyle.Elevation, content = content)
 }
-
-@Composable
-internal fun CompactMenuDivider() {
-    HorizontalDivider(Modifier.padding(horizontal = CompactMenuStyle.HorizontalPadding), thickness = .5.dp,
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = .12f))
-}

@@ -11,6 +11,8 @@ import androidx.compose.ui.geometry.Rect
 internal class ShiftSlideTargets(
     private val candidates: CandidateDropTargets = CandidateDropTargets.shared,
     private val ctrlLetterOf: (Char) -> Char? = { it.lowercaseChar().takeIf { c -> c in 'a'..'z' } },
+    /** 键盘自己 remember 的键区节点；有它时 [keyboardBounds] 现量，不靠这份换新后的布局回调（见 [KeyboardArea]）。 */
+    private val area: KeyboardArea? = null,
 ) {
     /** [ctrl]：按住 !@# 拖到这里松手发 Ctrl+几；null 的键（俄语 х、ñ、候选）按住 !@# 时不是目标。 */
     data class Target(val key: String, val bounds: Rect, val ctrl: Char? = null, val commit: () -> Unit)
@@ -18,7 +20,16 @@ internal class ShiftSlideTargets(
     private val targets = mutableMapOf<Any, List<Target>>()
     /** 只在按住符号键当 Ctrl 时才算目标的键（九键数字键）；按住 Shift 拖过去不算。 */
     private val ctrlOnly = mutableSetOf<Any>()
-    var keyboardBounds: Rect = Rect.Zero
+    private var cachedKeyboardBounds: Rect = Rect.Zero
+    /** 键区位置，和拖线、字母格同一套坐标：有 [area] 时按这一刻现量，否则用 [track] 或直接赋值记下的值。 */
+    var keyboardBounds: Rect
+        get() = area?.bounds() ?: cachedKeyboardBounds
+        set(value) { cachedKeyboardBounds = value }
+    /** 键区布局回调：记下位置，并让 [area]（跨方案保留）跟上这个节点。 */
+    fun track(node: androidx.compose.ui.layout.LayoutCoordinates, space: KeyDragSpace) {
+        area?.track(node, space)
+        cachedKeyboardBounds = space.bounds(node)
+    }
     var hovered by mutableStateOf<Target?>(null)
         private set
     var drag by mutableStateOf<Drag?>(null)

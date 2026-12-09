@@ -19,7 +19,12 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal data class SpeechSegment(val text: String, val language: InputLanguage, val serverPunctuation: Boolean)
+internal data class SpeechSegment(
+    val text: String,
+    val language: InputLanguage,
+    val serverPunctuation: Boolean,
+    val localStopFinal: Boolean = false,
+)
 
 class SpeechRecognitionManager(
     private val context: Context,
@@ -126,7 +131,7 @@ class SpeechRecognitionManager(
             !OnlineSpeechPlugin.supports(context, language) && backendFactory == null) {
             releasePreStart()
             errorCallback?.invoke(if (language == InputLanguage.UNSPECIFIED) "当前方案未标注语言，请在「已安装的方案」里给它选语言"
-                else "当前在线语音插件尚未声明${language.displayName}支持，请使用本地多语言模型", true)
+                else "当前在线语音插件不支持${language.displayName}，请改用本机多语言模型", true)
             setState(RecognitionState.ERROR)
             return
         }
@@ -465,7 +470,8 @@ class SpeechRecognitionManager(
         // 默认一律本地模型；只有选了「优先使用在线接口」（测试通过才有这个选项）才先走在线，失败时这段改用本地。
         val useLocal = SettingsPreferences.isSttUseLocal(context)
         return if (useLocal) {
-            AsrBackendFactory.create(context) ?: createOnlineAsrBackend()
+            // 严格音频隐私边界：本地识别与「本地识别 + 在线文本校正」在本地引擎不可用时绝不静默回退上传音频。
+            AsrBackendFactory.create(context)
         } else {
             // 优先在线：内置在线语音或选中的语音插件。整段上传失败时，这段录音改用本地模型并提示。
             createOnlineAsrBackend() ?: AsrBackendFactory.create(context)
@@ -620,7 +626,12 @@ class SpeechRecognitionManager(
             @Volatile var reportedError: String? = null
             fun receive(text: String, partial: Boolean) {
                 if (!active) return
-                val segment = SpeechSegment(text.trim(), language, !partial && currentBackend.resultKeepsPunctuation)
+                val segment = SpeechSegment(
+                    text = text.trim(),
+                    language = language,
+                    serverPunctuation = !partial && currentBackend.resultKeepsPunctuation,
+                    localStopFinal = !partial && finishingBackend && currentBackend.isLocalBackend,
+                )
                 val result = if (segment.text.isEmpty()) prefix else prefix + segment
                 parts = result
                 if (switching) return

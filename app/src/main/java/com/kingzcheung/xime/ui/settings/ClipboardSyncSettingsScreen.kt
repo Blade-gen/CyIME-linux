@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.material3.RadioButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.twotone.Download
-import androidx.compose.material.icons.twotone.PushPin
 import androidx.compose.material.icons.twotone.Sync
 import androidx.compose.material.icons.twotone.Upload
 import androidx.compose.material3.Button
@@ -225,21 +223,12 @@ internal fun ClipboardPullIntervalSetting() {
     var seconds by remember { mutableStateOf(SettingsPreferences.getClipboardSyncPullIntervalS(context)) }
     var keepPulling by remember { mutableStateOf(SettingsPreferences.isClipboardSyncKeepPulling(context)) }
     SettingsSection(title = "自动拉取", content = {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("拉取间隔", style = MaterialTheme.typography.titleSmall)
-            Text("打开键盘时，若距上次同步已达到设定间隔，则重新获取数据", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            com.kingzcheung.xime.clipboard.sync.PULL_INTERVAL_CHOICES_S.forEach { option ->
-                Row(Modifier.fillMaxWidth().testTag("clipboard-sync-pull-interval:$option")
-                    .selectable(seconds == option, role = androidx.compose.ui.semantics.Role.RadioButton) {
-                        seconds = option
-                        SettingsPreferences.setClipboardSyncPullIntervalS(context, option)
-                    }
-                    .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = seconds == option, onClick = null)
-                    Spacer(Modifier.width(12.dp))
-                    Text("$option 秒", style = MaterialTheme.typography.titleSmall)
-                }
+        // 12-07：四档一档一行的单选改成一条分段按钮。
+        SettingsChoiceRow("拉取间隔", "打开键盘时，离上次同步超过这么久就重新拉取") {
+            SettingsSegmented(com.kingzcheung.xime.clipboard.sync.PULL_INTERVAL_CHOICES_S.toList(), seconds, { "$it 秒" },
+                "clipboard-sync-pull-interval") {
+                seconds = it
+                SettingsPreferences.setClipboardSyncPullIntervalS(context, it)
             }
         }
         SettingsToggleItem(
@@ -301,41 +290,42 @@ internal fun ClipboardExportSetting() {
         androidx.activity.compose.rememberLauncherForActivityResult(
             androidx.activity.result.contract.ActivityResultContracts.CreateDocument(f.mimeType)) { uri -> export(uri) }
     }
-    SettingsSection(title = "导出剪贴板", content = {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("导出格式", style = MaterialTheme.typography.titleSmall)
-            Text("只导出文字记录，不含图片", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            com.kingzcheung.xime.clipboard.ClipboardExportFormat.entries.forEach { option ->
-                Row(Modifier.fillMaxWidth().testTag("clipboard-export-format:${option.extension}")
-                    .selectable(format == option, role = androidx.compose.ui.semantics.Role.RadioButton) { format = option }
-                    .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = format == option, onClick = null)
-                    Spacer(Modifier.width(12.dp))
-                    Text("${option.label}(.${option.extension})", style = MaterialTheme.typography.titleSmall)
+    // 12-07：原来是一整组（三个格式单选 + 一个开关 + 一个按钮）。改成一行，点了再在对话框里选格式。
+    var choosing by remember { mutableStateOf(false) }
+    SettingsItem(
+        icon = Icons.TwoTone.Upload,
+        title = "导出剪贴板",
+        subtitle = message ?: if (busy) "正在导出…" else "存成 TXT、Markdown 或 JSON 文件，不含图片",
+        onClick = { if (!busy) choosing = true },
+    )
+    if (choosing) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { choosing = false },
+        title = { Text("导出剪贴板") },
+        text = {
+            Column {
+                Text("格式", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp))
+                SettingsSegmented(com.kingzcheung.xime.clipboard.ClipboardExportFormat.entries, format,
+                    { it.label }, "clipboard-export-format", key = { it.extension }) { format = it }
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp)
+                    .selectable(includePinned, role = androidx.compose.ui.semantics.Role.Checkbox) { includePinned = !includePinned }
+                    .padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(checked = includePinned, onCheckedChange = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("包含固定内容", style = MaterialTheme.typography.bodyLarge)
                 }
             }
-        }
-        SettingsToggleItem(
-            icon = Icons.TwoTone.PushPin,
-            title = "包含固定内容",
-            subtitle = "导出时也包含固定的记录",
-            checked = includePinned,
-            onCheckedChange = { includePinned = it },
-        )
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        },
+        confirmButton = {
             Button(onClick = {
+                choosing = false
                 launchers.getValue(format).launch(com.kingzcheung.xime.clipboard.ClipboardExport.fileName(format, System.currentTimeMillis()))
-            }, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("clipboard-export")) {
-                Icon(Icons.TwoTone.Upload, contentDescription = null)
-                Text("导出", modifier = Modifier.padding(start = 6.dp))
-            }
-            message?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp))
-            }
-        }
-    })
+            }, modifier = Modifier.testTag("clipboard-export")) { Text("导出") }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = { choosing = false }) { Text("取消") }
+        },
+    )
 }
 
 /**
@@ -374,21 +364,11 @@ internal fun ClipboardImportSetting() {
             message = result.fold({ it.message }, { "导入失败：${it.message ?: "未知错误"}" })
         }
     }
-    SettingsSection(title = "导入剪贴板", content = {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("从导出的文件导入", style = MaterialTheme.typography.titleSmall)
-            Text("选导出的 TXT、Markdown 或 JSON 文件，已有的不会重复",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button(onClick = {
-                launcher.launch(arrayOf("text/*", "application/json", "application/octet-stream"))
-            }, enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 12.dp).testTag("clipboard-import")) {
-                Icon(Icons.TwoTone.Download, contentDescription = null)
-                Text("选择文件导入", modifier = Modifier.padding(start = 6.dp))
-            }
-            message?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp))
-            }
-        }
-    })
+    // 12-07：原来是一整组带说明和大按钮；改成一行，点了直接选文件。
+    SettingsItem(
+        icon = Icons.TwoTone.Download,
+        title = "导入剪贴板",
+        subtitle = message ?: if (busy) "正在导入…" else "选导出过的文件，已有的不会重复",
+        onClick = { if (!busy) launcher.launch(arrayOf("text/*", "application/json", "application/octet-stream")) },
+    )
 }

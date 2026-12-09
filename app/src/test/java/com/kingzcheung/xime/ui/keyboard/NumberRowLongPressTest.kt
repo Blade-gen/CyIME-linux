@@ -40,6 +40,7 @@ class NumberRowLongPressTest {
     private fun show() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         KeysConfigHelper.loadConfig(app)
+        AppFonts.initialize(app)
         com.kingzcheung.xime.ui.theme.KeyboardThemes.initFromConfig(app)
         rule.setContent {
             CompositionLocalProvider(LocalKeyboardInputPreferences provides KeyboardInputPreferences(numberRow = true)) {

@@ -17,12 +17,15 @@ data class CandidateAction(
     val commitText: String,
     val isPrivate: Boolean = false,
     val glideInput: String? = null,
+    /** 插件面板候选（[CandidateTransformCoordinator] 在插件面板里打字时给的）：点了上屏到应用并关面板，不进面板输入框。 */
+    val panelCommit: Boolean = false,
 ) {
     val isPluginCandidate: Boolean get() = engineIndex < 0
 
     companion object {
         fun engine(index: Int) = CandidateAction(engineIndex = index, commitText = "")
-        fun plugin(text: String) = CandidateAction(engineIndex = -1, commitText = text)
+        fun plugin(text: String, panelCommit: Boolean = false) =
+            CandidateAction(engineIndex = -1, commitText = text, panelCommit = panelCommit)
         fun contact(text: String) = CandidateAction(engineIndex = -1, commitText = text, isPrivate = true)
         fun glide(text: String, input: String) = CandidateAction(engineIndex = -1, commitText = text, glideInput = input)
     }

@@ -489,9 +489,6 @@ object HandwritingTemplates {
     /** 无痕（手动开启、密码框、宿主声明不要个性化学习、剪贴板搜索）时不学，与打字同一规则。 */
     internal fun learningAllowed(): Boolean = !com.kingzcheung.xime.settings.IncognitoState.active
 
-    /** 这种文字的特征模型在、模板库里至少有一个字时，就开放模板手写。 */
-    fun isUsable(context: Context, script: Script): Boolean = script.available(context) && count(context, script) > 0
-
     internal fun labelsWithCount(context: Context, script: Script): Map<String, Int> =
         synchronized(this) { entries(context, script).groupingBy { it.label }.eachCount() }
 }

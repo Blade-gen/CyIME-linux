@@ -50,6 +50,19 @@ class DirectAuxCodeTest {
         assertFalse(map.containsKey("T"))
     }
 
+    @Test fun strokeDirectTableSuppliesDepAndDepsForDeWhenNoSeparateShapeTableIsChosen() {
+        assertEquals("de", DoublePinyinScheme.SHOUDAO.code("de"))
+        val strokeFile = File("build/generated/stroke-assets/rime_chinese/stroke.dict.yaml")
+            .takeIf { it.isFile } ?: File(".gradle/stroke-data").listFiles()?.firstOrNull { it.name.endsWith(".stroke.dict.yaml") }
+        if (strokeFile != null) {
+            val data = AuxCodeTables.directTable({ strokeFile.inputStream() },
+                AuxCodeController.STROKE_DIRECT_SCHEMA, emptyList(), false)
+            val map = rows(data.toString(Charsets.UTF_8))
+            assertTrue('的' in map.getValue("p"))
+            assertTrue('的' in map.getValue("ps"))
+        }
+    }
+
     private val tiny = AuxCodeTables(mapOf("对" to 16, "台" to 4, "云" to 4), emptyMap(),
         mapOf("对" to listOf("yc"), "台" to listOf("tc"), "云" to listOf("yv", "yc")))
 

@@ -230,8 +230,197 @@ fun SpeechToTextSettingsContent(
                 }
             }
 
-            OnlineSpeechApiSection()
+            var useLocalSpeech by remember { mutableStateOf(SettingsPreferences.isSttUseLocal(context)) }
+            if (com.kingzcheung.xime.speech.VoiceTextCorrectionApi.isSupported()) {
+                OnlineTextCorrectionSection(useLocal = useLocalSpeech)
+                OnlineSpeechApiSection(onUseLocalChanged = { useLocalSpeech = it })
+            }
             Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
+}
+
+private fun formatCorrectionTimeout(ms: Int): String = when (ms) {
+    1000 -> "1 秒"
+    else -> "$ms 毫秒"
+}
+
+/**
+ * 混合语音「本地识别 + 在线文本校正」（#919）：
+ * 与 [OnlineSpeechApiSection] 的音频识别地址、密钥、模型完全独立，不上传任何原始录音；
+ * 密钥单独保存在 `voice_text_correction`，不进备份，离线版不显示。
+ */
+@Composable
+internal fun OnlineTextCorrectionSection(
+    useLocal: Boolean = SettingsPreferences.isSttUseLocal(LocalContext.current),
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val api = com.kingzcheung.xime.speech.VoiceTextCorrectionApi
+    val saved = remember { api.config(context) }
+    var baseUrl by remember { mutableStateOf(saved.baseUrl) }
+    var apiKey by remember { mutableStateOf(saved.apiKey) }
+    var model by remember { mutableStateOf(saved.model) }
+    var enabled by remember { mutableStateOf(SettingsPreferences.isSttOnlineCorrection(context)) }
+    var timeoutMs by remember { mutableStateOf(SettingsPreferences.getSttOnlineCorrectionTimeoutMs(context)) }
+    var expanded by remember {
+        mutableStateOf(api.presets.none { it.url == saved.baseUrl && it.model == saved.model })
+    }
+    var menu by remember { mutableStateOf(false) }
+    var custom by remember { mutableStateOf(api.presets.none { it.url == saved.baseUrl }) }
+    var status by remember { mutableStateOf(api.status(context)) }
+    var testing by remember { mutableStateOf(false) }
+    var configured by remember { mutableStateOf(api.isConfigured(context)) }
+    var providerLabel by remember { mutableStateOf(api.providerLabel(context)) }
+
+    fun save() {
+        api.save(context, com.kingzcheung.xime.speech.VoiceTextCorrectionApi.Config(baseUrl, apiKey, model))
+        status = api.status(context)
+        configured = api.isConfigured(context)
+        providerLabel = api.providerLabel(context)
+        if (!configured && enabled) {
+            enabled = false
+            SettingsPreferences.setSttOnlineCorrection(context, false)
+        }
+    }
+
+    val lockReason = when {
+        !useLocal -> "已被『优先使用在线语音』锁定：仅在本地识别启用时生效"
+        !configured -> "请先在下方填写 API 密钥"
+        else -> null
+    }
+
+    SettingsSection(title = "在线文本校正") {
+        SettingsToggleItem(
+            icon = Icons.TwoTone.Tune,
+            title = "本地识别后在线校正",
+            subtitle = "本地边说边出字，松手后将识别文字发给在线模型校正同音字（服务商：$providerLabel）；不上传录音，无痕模式、密码框及超时自动用本地结果",
+            checked = enabled && useLocal && configured,
+            lockMessage = lockReason,
+            onCheckedChange = { next ->
+                if (configured && useLocal) {
+                    enabled = next
+                    SettingsPreferences.setSttOnlineCorrection(context, next)
+                }
+            },
+        )
+        SettingsChoiceRow(
+            title = "校正等待上限",
+            detail = "超过 ${formatCorrectionTimeout(timeoutMs)} 仍未返回时立即上屏本地结果，不阻塞打字",
+        ) {
+            SettingsSegmented(
+                options = api.TIMEOUT_OPTIONS_MS,
+                selected = timeoutMs,
+                label = ::formatCorrectionTimeout,
+                tag = "speech-correction-timeout",
+                enabled = useLocal,
+                onSelect = { next ->
+                    timeoutMs = next
+                    SettingsPreferences.setSttOnlineCorrectionTimeoutMs(context, next)
+                },
+            )
+        }
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { menu = true },
+                    enabled = !testing,
+                    modifier = Modifier.testTag("speech-correction-preset"),
+                ) {
+                    Text(
+                        if (custom) "自定义接口"
+                        else api.presets.firstOrNull { it.url == baseUrl }?.name ?: "自定义接口"
+                    )
+                }
+                androidx.compose.material3.DropdownMenu(
+                    expanded = menu,
+                    onDismissRequest = { menu = false },
+                ) {
+                    api.presets.forEach { preset ->
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(preset.name) },
+                            onClick = {
+                                if (baseUrl != preset.url) apiKey = ""
+                                baseUrl = preset.url
+                                model = preset.model
+                                custom = false
+                                expanded = false
+                                menu = false
+                                save()
+                            },
+                        )
+                    }
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text("自定义接口") },
+                        onClick = {
+                            custom = true
+                            expanded = true
+                            menu = false
+                        },
+                    )
+                }
+            }
+            TextButton(onClick = { expanded = !expanded }) {
+                Text(if (expanded) "收起校正接口配置" else "修改校正接口配置")
+            }
+            if (expanded) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = baseUrl,
+                    onValueChange = { baseUrl = it; save() },
+                    label = { Text("接口地址") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("speech-correction-api-url"),
+                )
+            }
+            androidx.compose.material3.OutlinedTextField(
+                value = apiKey,
+                onValueChange = { apiKey = it; save() },
+                label = { Text("API 密钥") },
+                singleLine = true,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth().testTag("speech-correction-api-key"),
+            )
+            if (expanded) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = model,
+                    onValueChange = { model = it; save() },
+                    label = { Text("校正模型") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("speech-correction-api-model"),
+                )
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "状态：$status",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (status.startsWith("可用")) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f).testTag("speech-correction-api-status"),
+                )
+                androidx.compose.material3.OutlinedButton(
+                    enabled = !testing && configured,
+                    onClick = {
+                        save()
+                        testing = true
+                        status = "测试中…"
+                        scope.launch {
+                            status = withContext(Dispatchers.IO) { api.test(context) }
+                            testing = false
+                        }
+                    },
+                    modifier = Modifier.testTag("speech-correction-api-test"),
+                ) {
+                    Text("检测连接")
+                }
+            }
+            Text(
+                "密钥仅保存在本机，不随备份导出。仅发送当次识别文本与语种，不上传原始音频、输入框上下文或剪贴板；第三方接口的数据留存受所选服务商约束。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -241,7 +430,7 @@ fun SpeechToTextSettingsContent(
  * 密钥只存本机、不进备份。打开「优先使用在线语音」后说话先走在线，失败时这段改用本地模型。
  */
 @Composable
-internal fun OnlineSpeechApiSection() {
+internal fun OnlineSpeechApiSection(onUseLocalChanged: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val api = com.kingzcheung.xime.speech.OnlineSpeechApi
@@ -282,6 +471,7 @@ internal fun OnlineSpeechApiSection() {
         if (route == api.BUILTIN_ID && !configured && preferOnline) {
             preferOnline = false
             SettingsPreferences.setSttUseLocal(context, true)
+            onUseLocalChanged(true)
         }
     }
     fun choose(id: String) {
@@ -291,6 +481,7 @@ internal fun OnlineSpeechApiSection() {
         if (!routeReady(id) && preferOnline) {
             preferOnline = false
             SettingsPreferences.setSttUseLocal(context, true)
+            onUseLocalChanged(true)
         }
     }
     // 火山引擎(豆包)：密钥一栏是 API Key 或 Access Token，模型一栏是资源 ID，旧版鉴权多一栏 App ID。
@@ -370,6 +561,7 @@ internal fun OnlineSpeechApiSection() {
                 preferOnline = it
                 if (it) SettingsPreferences.setSttOnlinePluginId(context, route)
                 SettingsPreferences.setSttUseLocal(context, !it)
+                onUseLocalChanged(!it)
             })
     }
 }

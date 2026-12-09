@@ -5,12 +5,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -21,6 +25,7 @@ import com.kingzcheung.xime.service.AuxCodeController
 /**
  * 辅助码的笔画 + 声调小键盘（九键、14 键、没选形码表的 26 键按「辅」后盖在键区上）。
  * 给刚打完拼音的那个字补开头几笔、声调，候选马上跟着筛；点「完成」或再按「辅」收起，接着打下一个字。
+ * 删除键与主键盘各布局共用 [SwipeableIconKeyButton]：先退辅助码、退空自动回退删拼音，支持按住连删、上滑清空、下滑撤回（12-08）。
  *
  *   一  丨  丿  ⌫
  *   丶  乛  轻  取消
@@ -31,6 +36,8 @@ import com.kingzcheung.xime.service.AuxCodeController
 internal fun AuxCodePad(
     onKeyPress: (String) -> Unit,
     onKeyPressDown: ((String) -> Unit)?,
+    onKeyRelease: ((String) -> Unit)? = null,
+    onDelete: () -> Unit = { onKeyPress("delete") },
     keyBackgroundColor: Color,
     keyTextColor: Color,
     specialKeyBackgroundColor: Color,
@@ -39,6 +46,7 @@ internal fun AuxCodePad(
     modifier: Modifier = Modifier,
 ) {
     val gap = 4.dp
+    val prefs = LocalKeyboardInputPreferences.current
     @Composable
     fun RowScope.Key(label: String, key: String, special: Boolean = false, weight: Float = 1f, description: String = label) {
         KeyButton(
@@ -59,7 +67,27 @@ internal fun AuxCodePad(
             Key("一", "${AuxCodeController.PAD_PREFIX}h", description = "横")
             Key("丨", "${AuxCodeController.PAD_PREFIX}s", description = "竖")
             Key("丿", "${AuxCodeController.PAD_PREFIX}p", description = "撇")
-            Key("⌫", AuxCodeController.BACK, special = true, description = "退一个辅助码")
+            SwipeableIconKeyButton(
+                icon = rememberVectorPainter(Icons.AutoMirrored.Filled.Backspace),
+                onClick = onDelete,
+                onLongClick = onDelete,
+                onPress = { onKeyPressDown?.invoke("delete") },
+                onRelease = { onKeyRelease?.invoke("delete") },
+                backgroundColor = specialKeyBackgroundColor,
+                iconColor = specialKeyTextColor,
+                swipeText = "清空".takeUnless { prefs.hideFunctionKeyHints },
+                onSwipe = { onKeyPress("clear_composition") },
+                followSymbolSwipeDirection = true,
+                upFeedback = KeyFlickFeedback.DELETE,
+                swipeUpLabel = "上滑清空",
+                downFeedback = KeyFlickFeedback.UNDO,
+                swipeDownLabel = "下滑撤回",
+                onSwipeUp = { onKeyPress("clear_all") },
+                onSwipeDown = { onKeyPress("undo_clear") },
+                distanceDelete = prefs.swipeDistanceDelete,
+                deleteKey = true,
+                modifier = Modifier.weight(1f).fillMaxHeight().testTag("aux-pad:delete").semantics { contentDescription = "删除" },
+            )
         }
         Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(gap)) {
             Key("丶", "${AuxCodeController.PAD_PREFIX}n", description = "点")

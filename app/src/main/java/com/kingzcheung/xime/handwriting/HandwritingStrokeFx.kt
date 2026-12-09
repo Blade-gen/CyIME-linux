@@ -26,37 +26,10 @@ const val HW_FADE_GAP_MS = 400L
  */
 object HandwritingStrokeFx {
 
-    /**
-     * 停顿分割阈值（自适应）：笔画越多字越接近写完，定型越快；
-     * 起笔阶段保守（1~2 笔时停顿多半是构思，防慢写者单字中途被误分割）。
-     *
-     * @param windowStrokes 当前识别窗口（未固化）笔画数。
-     */
-    fun splitPauseMs(windowStrokes: Int): Long =
-        (HW_SPLIT_PAUSE_BASE_MS - (windowStrokes - 1) * HW_SPLIT_PAUSE_STEP_MS)
-            .coerceAtLeast(HW_SPLIT_PAUSE_MIN_MS)
-
     /** 窗口的笔间时间间隔（gaps[j] = 第 j 笔起笔与上一笔收笔的间隔，gaps[0]=0）。 */
     fun windowGaps(window: List<List<StrokePoint>>): List<Long> =
         window.mapIndexed { idx, stroke ->
             if (idx == 0) 0L else stroke.first().timeMs - window[idx - 1].last().timeMs
         }
 
-    /**
-     * 计算"已完成字"的笔画数（淡出范围）：从最后一段往前找第一个
-     * 换字停顿边界（间隔 ≥ [HW_FADE_GAP_MS]），该边界之前的段全部视为已完成。
-     * 找不到（全程连笔，单字书写中途）返回 0——不淡出。
-     */
-    fun settledStrokesBeforeCurrent(
-        segments: List<Segment>,
-        gaps: List<Long>,
-    ): Int {
-        for (k in segments.size - 1 downTo 1) {
-            val start = segments[k].startStroke
-            if (start < gaps.size && gaps[start] >= HW_FADE_GAP_MS) {
-                return start
-            }
-        }
-        return 0
-    }
 }

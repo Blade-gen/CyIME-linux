@@ -13,6 +13,10 @@ cylm:
   params: "mu=0.04;eos=0.6;abbrev_full=-4;incremental=1;beam=8;per_span=8;per_span_abbrev=16;per_span1=24;nbest=4;t9_beam=6;t9_per_span=6;skip_inner=1;hit_cap=5000;word_cap=50000;id_cap=50000;dec_cap=25000;nbest=16;typo=-3;typo_first=8.4;adapt_add=1.0"
   budget_ms: 6
 t9:
+  # 2026-12-07 语法规则（grammar-eval-1207）：再/又/在。奖励分在九键诊断一半上定；把/便/叹词在九键诊断一半上不涨，不开。
+  grammar_zai_bonus: 2
+  grammar_you_bonus: 3
+  grammar_zai_place_bonus: 1
   joint_decoder: true
   source_budget: 128
   pool_budget: 64
@@ -178,10 +182,14 @@ engine:
   translators:
     - t9_date_translator
     - punct_translator
+    # 英文词放在中文前面一个（2026-12-07 GitHub #871：65 前 300 个都没有 ok）。Rime 只在相邻的两个翻译器之间比候选，
+    # 原来英文排在生僻字后面：生僻字表（规范读音 12-01 起一直开着）给首键补的单字（6 = m/o）只占一个键、分最低，
+    # 主翻译器的两键候选一直赢它，英文就一直轮不到，要等中文全出完。挪到这里，英文直接和中文按分比，和 12-01 以前一样；
+    # 中文和生僻字之间的先后不变（66 的「么」照旧在 mo 的同音字中间）。
+    - t9_english_translator@t9_english
     - script_translator
     # 生僻字（设置「生僻字」，默认关；关着时只看一下开关就返回），见 lua/cyime_rare_chars.lua。
     - lua_translator@*cyime_rare_chars
-    - t9_english_translator@t9_english
   filters:
     - cyime_candidate_policy
     - t9_filter
@@ -213,11 +221,10 @@ speller:
     - fuzz/un$/uen/
     - fuzz/ui$/uei/
     - fuzz/iu$/iou/
-    - fuzz/([aeiou])ng$/$1gn/
+    # 不收韵母字母顺序打反（ang 打成 agn、ian 打成 ain、ao 打成 oa）：九键/14 键一个键几个字母，换序读法几乎都是别的音，
+    # 学过的词又按用户词优先，92462 出了 显存（xian c）、样本（yang b），打对的 在吗 排到第 64（12-07）。
     # T9 keys already encode letter ambiguity; do not treat sho (746) as shou (7468).
     - fuzz/ong$/on/
-    - fuzz/ao$/oa/
-    - fuzz/([iu])a(o|ng?)$/a$1$2/
     # 九宫格数字映射（derive 创建双向映射：数字↔字母）
     - derive/[abc]/2/
     - derive/[def]/3/

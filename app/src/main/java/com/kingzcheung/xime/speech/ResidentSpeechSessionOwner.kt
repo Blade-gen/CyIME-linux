@@ -26,7 +26,16 @@ internal class ResidentSpeechSessionOwner(
     private var last: OwnedSession? = null
     // Model ownership changes only under engineLock, after the last session is truly idle.
     private var engine: LocalSpeechEngine? = null
-    private var loadedKey: String? = null
+    @Volatile private var loadedKey: String? = null
+
+    /**
+     * 模型装进内存或卸掉时调一次（在加载/释放的线程上，调用方自己别阻塞）：键盘上的语音图标据此显示
+     * 「按下就能说」（用户 12-07）。只说「变了」，现在常驻的是哪一个看 [residentKey]。
+     */
+    @Volatile var onResidencyChanged: () -> Unit = {}
+
+    /** 现在常驻内存的模型（[start] 的 key）；没有时为 null。正在加载的不算。 */
+    val residentKey: String? get() = loadedKey
 
     val isIdle: Boolean get() = synchronized(stateLock) { current == null && starting == null }
 
@@ -68,6 +77,7 @@ internal class ResidentSpeechSessionOwner(
                     closeEngine()
                     engine = createEngine()
                     loadedKey = key
+                    notifyResidency()
                 }
                 if (!isLatest(ticket) || !isActive()) return@synchronized false
                 val next = OwnedSession(createSession(checkNotNull(engine)), owner)
@@ -163,7 +173,15 @@ internal class ResidentSpeechSessionOwner(
     private fun isLatest(ticket: Long): Boolean = synchronized(stateLock) { request == ticket }
 
     private fun closeEngine() {
+        val had = engine != null || loadedKey != null
         try { engine?.close() }
-        finally { engine = null; loadedKey = null }
+        finally {
+            engine = null; loadedKey = null
+            if (had) notifyResidency()
+        }
+    }
+
+    private fun notifyResidency() {
+        try { onResidencyChanged() } catch (_: Exception) { }
     }
 }

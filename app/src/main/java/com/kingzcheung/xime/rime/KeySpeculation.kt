@@ -24,6 +24,8 @@ internal class KeySpeculation<R>(private val ops: Ops<R>) {
         fun revision(): Long
         /** 撤不干净、或撤的时候发现编码已经不是先算后的样子：只记日志，不影响输入。 */
         fun report(event: String)
+        /** 不用撤了（取用了、没收这个键、会话没了）：丢掉为撤回存的按下前状态。 */
+        fun forget() {}
     }
 
     private class Pending<R>(val keycode: Int, val before: String, val after: String, val result: R,
@@ -32,6 +34,9 @@ internal class KeySpeculation<R>(private val ops: Ops<R>) {
     private var pending: Pending<R>? = null
 
     val hasPending: Boolean get() = pending != null
+
+    /** 挂着的先算键按下前的编码；空串 = 这一键开始新的组合（首键，抬手时还要核对上文）。 */
+    val pendingBefore: String? get() = pending?.before
 
     /** 统计：取用、撤掉、没先算成。只给延迟日志看。 */
     var hits = 0L; private set
@@ -53,7 +58,8 @@ internal class KeySpeculation<R>(private val ops: Ops<R>) {
             declined++
             // 没收这个键（编码没动、没上屏）就不用恢复，省一次重算。
             val untouched = after == before && ops.committed(result).isEmpty()
-            if (!untouched && !ops.restore(before)) ops.report("speculation_decline_restore_failed")
+            if (untouched) ops.forget()
+            else if (!ops.restore(before)) ops.report("speculation_decline_restore_failed")
             return false
         }
         pending = Pending(keycode, before, after, result, revision, tag)
@@ -70,6 +76,7 @@ internal class KeySpeculation<R>(private val ops: Ops<R>) {
             ops.input() == spec.after) {
             pending = null
             hits++
+            ops.forget()
             return spec.result
         }
         revert("mismatch")
@@ -86,7 +93,11 @@ internal class KeySpeculation<R>(private val ops: Ops<R>) {
     }
 
     /** 会话没了、部署前：不碰引擎，直接丢掉。 */
-    fun drop() { pending = null }
+    fun drop() {
+        if (pending == null) return
+        pending = null
+        ops.forget()
+    }
 }
 
 /** 抬手这一键取没取到先算的结果，延迟探针（CyIMELatency 的 spec=）在同一线程读走：hit / miss / none（没先算）。 */

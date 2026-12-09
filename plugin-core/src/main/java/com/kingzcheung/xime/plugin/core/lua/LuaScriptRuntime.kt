@@ -383,6 +383,8 @@ class LuaScriptRuntime(
         reqTable.set("input_text", LuaValue.valueOf(request.inputText))
         reqTable.set("preedit", LuaValue.valueOf(request.preedit))
         reqTable.set("ascii_mode", LuaValue.valueOf(request.asciiMode))
+        reqTable.set("target", LuaValue.valueOf(request.target))
+        request.panelPluginId?.let { reqTable.set("panel_plugin_id", LuaValue.valueOf(it)) }
         val cands = LuaValue.tableOf()
         request.candidates.forEachIndexed { i, c ->
             val t = LuaValue.tableOf()
@@ -526,6 +528,11 @@ class LuaScriptRuntime(
             synchronized(luaLock) {
                 synchronized(loadedModules) {
                     loadedModules[name]?.let { return@luaFunction it }
+                    if (name == "chaizi_data") {
+                        val module = BuiltinChaiziModule.createLuaTable()
+                        loadedModules[name] = module
+                        return@luaFunction module
+                    }
                     val moduleFile = File(libsDir, "$name.lua")
                     if (!moduleFile.exists()) {
                         throw LuaError("module '$name' not found in libs/")

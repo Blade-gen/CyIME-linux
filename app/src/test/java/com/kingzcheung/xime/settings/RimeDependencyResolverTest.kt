@@ -259,4 +259,14 @@ class RimeDependencyResolverTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test fun missingGrammarModelIsToldApartFromMissingFiles() {
+        // #843：万象 Base 装好后只缺 .gram 时，不再和「已安装」写成像是装坏了。
+        assertEquals("", RimeDependencyResolver.missingFilesNote(emptyList()))
+        val grammarOnly = RimeDependencyResolver.missingFilesNote(listOf("wanxiang-lts-zh-hans.gram"))
+        assertFalse(grammarOnly, grammarOnly.contains("请补齐"))
+        assertTrue(grammarOnly, grammarOnly.startsWith("\n还缺语法模型 wanxiang-lts-zh-hans.gram：方案已经能用"))
+        val both = RimeDependencyResolver.missingFilesNote(listOf("wanxiang_en.dict.yaml", "wanxiang-lts-zh-hans.gram"))
+        assertTrue(both, both.startsWith("\n请补齐方案引用的文件：wanxiang_en.dict.yaml\n还缺语法模型"))
+    }
 }

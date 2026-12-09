@@ -16,11 +16,11 @@ import com.kingzcheung.xime.settings.SettingsPreferences
  * 关掉只是不再记新的，已经记下的不马上删（用户 11-09：普通网页文字被误当成密码，一关就全删了），照旧 1 小时后删。
  */
 @Composable
-internal fun ClipboardSensitiveSetting() {
+internal fun ClipboardSensitiveSetting(inSection: Boolean = true) {
     val context = LocalContext.current
     var enabled by remember { mutableStateOf(SettingsPreferences.isClipboardSensitiveCaptureEnabled(context)) }
     var confirming by remember { mutableStateOf(false) }
-    ClipboardSensitiveSettingCard(enabled) { checked ->
+    ClipboardSensitiveSettingCard(enabled, inSection) { checked ->
         if (checked) confirming = true
         else {
             enabled = false
@@ -41,10 +41,11 @@ internal fun ClipboardSensitiveSetting() {
 }
 
 @Composable
-internal fun ClipboardSensitiveSettingCard(enabled: Boolean, onToggle: (Boolean) -> Unit) {
-    SettingsSection(title = "敏感内容", content = {
+internal fun ClipboardSensitiveSettingCard(enabled: Boolean, inSection: Boolean = true, onToggle: (Boolean) -> Unit) {
+    val row = @Composable {
         SettingsToggleItem(Icons.TwoTone.Lock, "记录密码等敏感内容",
             "复制的密码也记下来，显示成圆点，1 小时后自动删除",
             enabled, onToggle)
-    })
+    }
+    if (inSection) SettingsSection(title = "敏感内容", content = { row() }) else row()
 }

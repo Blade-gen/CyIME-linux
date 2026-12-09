@@ -62,13 +62,12 @@ class CornerVisibilitySettingsTest {
                 }
             }
         }
-        rule.onNodeWithTag("settings-search-anchor:上方角标提示").performScrollTo().assertIsOff()
-        rule.onNodeWithTag("settings-search-anchor:下方角标提示").assertIsOn()
-        // 页底浮着「显示键盘」按钮，performScrollTo 只把行滚到刚露出、正在按钮底下，按坐标点会点到按钮：开关一律走语义点击。
-        rule.onNodeWithTag("settings-search-anchor:上方角标提示").performSemanticsAction(SemanticsActions.OnClick)
-        rule.onNodeWithTag("settings-search-anchor:下方角标提示").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
-        rule.onNodeWithTag("settings-search-anchor:上方角标提示").assertIsOn()
-        rule.onNodeWithTag("settings-search-anchor:下方角标提示").assertIsOff()
+        // 12-07：上方、下方两个开关合成「键上显示的角标」四选一。
+        rule.onNodeWithTag("corner-hints:down").performScrollTo().assertIsSelected()
+        // 页底浮着「显示键盘」按钮，performScrollTo 只把行滚到刚露出、正在按钮底下，按坐标点会点到按钮：一律走语义点击。
+        rule.onNodeWithTag("corner-hints:up").performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithTag("corner-hints:up").assertIsSelected()
+        rule.onNodeWithTag("corner-hints:down").assertIsNotSelected()
         rule.runOnIdle {
             val saved = KeyboardInputPreferences.read(rule.activity)
             assertEquals(SymbolInputMode.LONG_PRESS, saved.symbolInputMode)
@@ -77,14 +76,12 @@ class CornerVisibilitySettingsTest {
             assertFalse(SettingsPreferences.isSwipeDownHintsEnabled(rule.activity))
         }
         rule.onNodeWithTag("corner-input:SWIPE").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
-        rule.onNodeWithTag("settings-search-anchor:上方角标提示").performScrollTo().assertIsOn()
-        rule.onNodeWithTag("settings-search-anchor:下方角标提示").assertIsOff()
-        rule.onNodeWithTag("settings-search-anchor:下方角标提示").performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithTag("corner-hints:up").performScrollTo().assertIsSelected()
+        rule.onNodeWithTag("corner-hints:both").performSemanticsAction(SemanticsActions.OnClick)
         for (w in listOf(320, 400)) for (isDark in listOf(true, false)) {
             rule.runOnIdle { width = w; dark = isDark }
             rule.waitForIdle()
-            rule.onNodeWithTag("settings-search-anchor:上方角标提示").assertIsDisplayed()
-            rule.onNodeWithTag("settings-search-anchor:下方角标提示").assertIsDisplayed()
+            rule.onNodeWithTag("corner-hints").performScrollTo().assertIsDisplayed()
             val layouts = mutableListOf<TextLayoutResult>()
             rule.onNodeWithText("A á", useUnmergedTree = true)
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
@@ -101,12 +98,11 @@ class CornerVisibilitySettingsTest {
             shot("corner-settings-$w-" + if (isDark) "dark" else "light")
         }
         rule.runOnIdle { appearance = true }
-        rule.onAllNodesWithTag("settings-search-anchor:上方角标提示").assertCountEquals(0)
+        rule.onAllNodesWithTag("settings-search-anchor:键上显示的角标").assertCountEquals(0)
         rule.onNodeWithTag("theme-key-editor-jump").assertExists()
         rule.runOnIdle { appearance = false }
-        rule.onNodeWithTag("settings-search-anchor:上方角标提示").performScrollTo().assertIsOn()
-        rule.onNodeWithTag("settings-search-anchor:下方角标提示").assertIsOn()
-        for (title in listOf("上方角标提示", "下方角标提示", "角标不透明度", "按键角标的符号和数字", "反转上下滑方向")) {
+        rule.onNodeWithTag("corner-hints:both").performScrollTo().assertIsSelected()
+        for (title in listOf("键上显示的角标", "角标不透明度", "按键角标的符号和数字", "反转上下滑方向")) {
             assertEquals(title, SEARCH_TARGET_KEY_EDITOR, SettingsSearchIndex.single { it.title == title }.target)
         }
     }

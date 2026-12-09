@@ -183,15 +183,16 @@ class AbbreviatedPinyinRailTest {
             save(if (single) "ym-yao-single" else "ym-ye")
         }
         assertEquals(listOf("yin", "yin", "ye", "yao"), picks)
-        // 已经换码时，不可点上一次的读音。确实没有读音才回到符号，迟到的查询也不能覆盖它。
+        // 已经换码时，不可点上一次的读音。组字时确实查不出读音，左栏也空着、不放会直接上屏的标点（#847），
+        // 迟到的查询也不能把上一次的读音放回来。
         rule.runOnIdle { hold = true; deliver = null; show(null) }
         item("mei").assertDoesNotExist()
         noSymbols()
         rule.runOnIdle { hold = false; hasReadings = false; show(null) }
-        item("？").assertIsDisplayed()
+        noSymbols()
         rule.runOnIdle { requireNotNull(deliver).invoke() }
         item("ye").assertDoesNotExist()
-        item("？").assertIsDisplayed()
+        noSymbols()
     }
 
     @Test fun backspaceWaitsForEachReadingEditAndDiscardsStaleDeletes() {

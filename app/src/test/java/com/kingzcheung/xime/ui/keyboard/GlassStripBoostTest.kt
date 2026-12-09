@@ -37,4 +37,18 @@ class GlassStripBoostTest {
         assertNull(resolveFrostedTextSurface(surface, text, text, text,
             light.copy(backgroundOpacity = light.keyOpacity), surface).halo)
     }
+
+    @Test fun preeditTabMatchesCandidateStripEffectiveOpacityAcrossLightDarkAndCustom() {
+        val light = FrostedGlassConfig.defaults(isDark = false, enabled = true)
+        assertEquals(light.keyOpacity, frostedCandidateStripOpacity(light), 1e-4f)
+
+        val customLight = light.copy(backgroundOpacity = 0.32f, lightPanelCustom = true)
+        assertEquals(0.32f, frostedCandidateStripOpacity(customLight), 1e-4f)
+
+        val dark = FrostedGlassConfig.defaults(isDark = true, enabled = true)
+        assertEquals(dark.backgroundOpacity, frostedCandidateStripOpacity(dark), 1e-4f)
+
+        // Custom backdrop image (sharedBackdropOpacity = 1f) stays opaque on both CandidateBar and PreeditTab.
+        assertEquals(1f, frostedCandidateStripOpacity(dark, sharedBackdropOpacity = 1f), 1e-4f)
+    }
 }

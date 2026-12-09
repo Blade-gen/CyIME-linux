@@ -48,7 +48,7 @@ class SettingsSearchJumpRenderTest {
     /** 页面 → 要定位的搜索结果标题。 */
     private val pages: List<Pair<String, String>> = listOf(
         "theme" to "按键字号",
-        "gestures" to "长按语言键弹出列表",
+        "gestures" to "长按语言键",
         "candidates" to "每页候选词数",
     )
 

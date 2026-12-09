@@ -230,3 +230,21 @@ TEST(T9EditSuffixTest, LiveCaretEditPreservesAmbiguousDigitsAndUndoPrefix) {
     ASSERT_EQ(1u, model.commit_captures().size());
     EXPECT_EQ("你", model.commit_captures()[0].text);
 }
+
+// 编辑条改完九键编码（全是按键，没选拼音）后关掉，第一下退格就删最后一个键（12-07 平板 f6：
+// 插入再删掉分词号后点 ×，第一下退格没反应，第二下才删）。
+TEST(T9EditSuffixTest, BackspaceAfterPlainKeyEditDeletesLastKey) {
+    auto model = Selected("94338462", {});
+    ASSERT_TRUE(model.ReplaceEditableSuffix("94338462"));
+    ASSERT_TRUE(model.Backspace());
+    EXPECT_EQ("9433846", model.ToBuffer().digit_sequence);
+}
+
+TEST(T9EditSuffixTest, BackspaceAfterPlainKeyEditWithSeparatorDeletesLastKey) {
+    auto model = Selected("94338462", {});
+    ASSERT_TRUE(model.ReplaceEditableSuffix("943'38462"));
+    EXPECT_EQ("943'38462", model.ToBuffer().ToRimeInputString());
+    ASSERT_TRUE(model.Backspace());
+    EXPECT_EQ("9433846", model.ToBuffer().digit_sequence);
+    EXPECT_EQ("943'3846", model.ToBuffer().ToRimeInputString());
+}

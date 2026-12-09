@@ -36,6 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
@@ -137,11 +138,14 @@ fun DictionarySettingsContent(
 /** The search box every tab starts with. */
 @Composable
 internal fun DictionarySearchField(value: String, onValueChange: (String) -> Unit, placeholder: String,
-                                   modifier: Modifier = Modifier) {
+                                   modifier: Modifier = Modifier,
+                                   shape: androidx.compose.ui.graphics.Shape = OutlinedTextFieldDefaults.shape,
+                                   leadingIcon: (@Composable () -> Unit)? = null,
+                                   trailingIcon: (@Composable () -> Unit)? = null) {
     // 进页面不抢焦点、不弹键盘：手指按到搜索框才允许它拿焦点（11-03：从键盘菜单进词库时搜索框自己弹出键盘）。
     var touched by remember { mutableStateOf(false) }
     OutlinedTextField(value = value, onValueChange = onValueChange, placeholder = { Text(placeholder) },
-        singleLine = true, modifier = modifier
+        singleLine = true, shape = shape, leadingIcon = leadingIcon, trailingIcon = trailingIcon, modifier = modifier
             .pointerInput(Unit) {
                 awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); touched = true }
             }

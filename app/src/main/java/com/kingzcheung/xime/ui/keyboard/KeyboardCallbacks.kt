@@ -91,7 +91,11 @@ data class KeyboardCallbacks(
     val clipboard: ClipboardCallbacks = ClipboardCallbacks(),
     val toolPanel: ToolPanelCallbacks = ToolPanelCallbacks(),
     val floating: FloatingCallbacks = FloatingCallbacks(),
+    val undo: UndoCallbacks = UndoCallbacks(),
 ) {
+    // UndoCallbacks
+    val startDeleteHold: (() -> DeleteHoldSession)? get() = undo.startDeleteHold
+    val onUndoForget: (() -> Unit)? get() = undo.onUndoForget
     // GlideCallbacks
     val onGlideWord: ((List<com.kingzcheung.xime.glide.GlideCandidate>, (String) -> String) -> Unit)? get() = glide.onGlideWord
     val onGlideCode: ((String, List<String>, Long?) -> Unit)? get() = glide.onGlideCode
@@ -99,6 +103,7 @@ data class KeyboardCallbacks(
     val glidePreviewer: (() -> ((List<com.kingzcheung.xime.glide.GlideCandidate>, (String) -> String) -> GlideEnglishPreview)?)? get() = glide.glidePreviewer
     val onGlideEnglishPreview: ((GlideEnglishPreview, Long) -> Unit)? get() = glide.onGlideEnglishPreview
     val onGlidePreviewCode: ((String, Long, Int) -> Unit)? get() = glide.onGlidePreviewCode
+    val onGlidePreviewText: ((String, Long) -> Unit)? get() = glide.onGlidePreviewText
     val onGlidePreviewEnd: (() -> Unit)? get() = glide.onGlidePreviewEnd
     val onGlidePreviewHold: (() -> Long?)? get() = glide.onGlidePreviewHold
     val onEnglishGlidePreviewHold: (() -> Long?)? get() = glide.onEnglishGlidePreviewHold
@@ -145,6 +150,9 @@ data class KeyboardCallbacks(
     var onDismissPreeditEditor: (() -> Unit)?
         get() = preeditEdit.onDismissPreeditEditor
         set(value) { preeditEdit.onDismissPreeditEditor = value }
+    var onExitPreeditEditor: (() -> Unit)?
+        get() = preeditEdit.onExitPreeditEditor
+        set(value) { preeditEdit.onExitPreeditEditor = value }
     var onPreeditKeyInput: ((String) -> Boolean)?
         get() = preeditEdit.onPreeditKeyInput
         set(value) { preeditEdit.onPreeditKeyInput = value }
@@ -162,6 +170,7 @@ data class KeyboardCallbacks(
     val onCandidateDelete: ((Int) -> Unit)? get() = candidateMenu.onCandidateDelete
     val onGlobalCandidateSelect: ((Int) -> Unit)? get() = candidateMenu.onGlobalCandidateSelect
     val onGlobalCandidateDelete: ((Int) -> Unit)? get() = candidateMenu.onGlobalCandidateDelete
+    val onEmojiCandidateTone: ((Int, Boolean, String, String) -> Unit)? get() = candidateMenu.onEmojiCandidateTone
     val candidatePinState: (String) -> Boolean? get() = candidateMenu.candidatePinState
     val onCandidatePin: ((String, Boolean) -> Unit)? get() = candidateMenu.onCandidatePin
     val candidatePinPlaces: (String) -> IntArray? get() = candidateMenu.candidatePinPlaces
@@ -215,6 +224,9 @@ data class KeyboardCallbacks(
     val onFloatingKeyboardDragEnd: (() -> Unit)? get() = floating.onFloatingKeyboardDragEnd
     val onFloatingKeyboardRotate: ((degrees: Float) -> Unit)? get() = floating.onFloatingKeyboardRotate
     val onFloatingKeyboardResize: ((widthDp: Int, heightDp: Int, offsetXDp: Int, bottomOffsetDp: Int) -> Unit)? get() = floating.onFloatingKeyboardResize
+    val onOneHandedToggle: (() -> Unit)? get() = floating.onOneHandedToggle
+    val onOneHandedSwitchSide: (() -> Unit)? get() = floating.onOneHandedSwitchSide
+    val onOneHandedExpand: (() -> Unit)? get() = floating.onOneHandedExpand
 }
 
 /** 滑行（英文、中文、九键）：识别结果、实时预览和排序用的上文。见 [KeyboardCallbacks]。 */
@@ -232,6 +244,7 @@ data class GlideCallbacks(
     val glidePreviewer: (() -> ((List<com.kingzcheung.xime.glide.GlideCandidate>, (String) -> String) -> GlideEnglishPreview)?)? = null,
     val onGlideEnglishPreview: ((GlideEnglishPreview, Long) -> Unit)? = null,
     val onGlidePreviewCode: ((String, Long, Int) -> Unit)? = null,
+    val onGlidePreviewText: ((String, Long) -> Unit)? = null,
     val onGlidePreviewEnd: (() -> Unit)? = null,
     val onGlidePreviewHold: (() -> Long?)? = null,
     val onEnglishGlidePreviewHold: (() -> Long?)? = null,
@@ -311,6 +324,12 @@ data class PreeditEditCallbacks(
     val onEndSentencePreview: ((com.kingzcheung.xime.service.SentenceEditSession) -> Unit)? = null,
     /** Installed by the visible editor; the IME service consumes Back before hiding. */
     var onDismissPreeditEditor: (() -> Unit)? = null,
+    /**
+     * 用户自己关掉拼音编辑条（点 ×、返回键）：先把引擎光标放回编码末尾再关。只关不放回时，
+     * 光标留在编码中间看不见，之后退格删的是光标前的字母、删到开头就没反应（12-06 平板 ni|hao）。
+     * 选候选、九键左栏、下一项、滑行等照旧用 [onDismissPreeditEditor]，光标位置有意义。
+     */
+    var onExitPreeditEditor: (() -> Unit)? = null,
     var onPreeditKeyInput: ((String) -> Boolean)? = null,
     var onSentenceHorizontalDelete: (() -> Unit)? = null,
     /** Touch cursor gestures can enter preedit editing; physical arrows never call this. */
@@ -322,6 +341,14 @@ data class PreeditEditCallbacks(
     /** Takes back the last chosen syllable; the second lambda runs when nothing was taken back. */
     val onUndoPinyinSyllable: ((com.kingzcheung.xime.rime.PinyinSyllableChoices, () -> Unit,
         (com.kingzcheung.xime.rime.PinyinSyllableChoices?) -> Unit) -> Unit)? = null,
+)
+
+/** 撤回、撤销（12-07 长按优化）。见 [KeyboardCallbacks]。 */
+data class UndoCallbacks(
+    /** 删除键按住连删开始：返回的会话在松手时结束，这次删掉的字能下滑撤回。 */
+    val startDeleteHold: (() -> DeleteHoldSession)? = null,
+    /** 长按删除候选后键盘顶上的「撤销」：把刚删的放回。 */
+    val onUndoForget: (() -> Unit)? = null,
 )
 
 /** 候选长按卡片（删除、固定、拆词重选）和候选展开页。见 [KeyboardCallbacks]。 */
@@ -337,6 +364,11 @@ data class CandidateMenuCallbacks(
     val updatedTapIndex: (com.kingzcheung.xime.service.CandidateState, Int, Boolean) -> Int? = { _, _, _ -> null },
     /** 候选展开页长按删除自造词：globalIndex 为跨页全量候选列表中的索引。 */
     val onGlobalCandidateDelete: ((Int) -> Unit)? = null,
+    /**
+     * 长按候选里的表情选了一个肤色：照常选这个候选（index；global 为真时是展开列表的全局索引），上屏时表情换成 toned
+     * （原表情 base）。null＝不出肤色。
+     */
+    val onEmojiCandidateTone: ((index: Int, global: Boolean, base: String, toned: String) -> Unit)? = null,
     /** 长按卡片的「固定」：这个词在当前编码下是否已固定；null＝不能固定（不显示按钮）。 */
     val candidatePinState: (String) -> Boolean? = { null },
     /** 固定（true）或取消固定（false）当前编码下的这个词。 */
@@ -444,4 +476,7 @@ data class FloatingCallbacks(
     val onFloatingKeyboardRotate: ((degrees: Float) -> Unit)? = null,
     /** 普通悬浮态拖四角角标松手：保存新的悬浮宽高与位置（不经过调节界面）。 */
     val onFloatingKeyboardResize: ((widthDp: Int, heightDp: Int, offsetXDp: Int, bottomOffsetDp: Int) -> Unit)? = null,
+    val onOneHandedToggle: (() -> Unit)? = null,
+    val onOneHandedSwitchSide: (() -> Unit)? = null,
+    val onOneHandedExpand: (() -> Unit)? = null,
 )

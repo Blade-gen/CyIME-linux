@@ -167,31 +167,31 @@ private fun ThemeSettingsPage(
                     // 开着玻璃却看不出模糊的两种情况直接写在这里（11-26 OPPO 用户：「玻璃效果不生效」）：
                     // 背景是「我的图片」时图本来就不模糊；系统不给窗口模糊时只剩半透明。
                     val blurAvailable = rememberCrossWindowBlurAvailable()
-                    SettingsToggleItem(icon = Icons.TwoTone.BlurOn, title = "玻璃效果",
-                        subtitle = when {
-                            !glass.dark.enabled -> "键盘变成半透明玻璃，换主题时保留"
-                            uiState.colorTheme == com.kingzcheung.xime.ui.theme.CustomImageTheme.ID ->
-                                "背景是我的图片：图保持清楚，只有按键半透明"
-                            !blurAvailable -> "系统没开窗口模糊：只半透明，不模糊"
-                            else -> "键盘变成半透明玻璃，换主题时保留"
-                        }, checked = glass.dark.enabled,
-                        onCheckedChange = { enabled ->
-                            changeAppearance(context, onThemeChanged) {
-                                FrostedGlassPreferences.saveProfiles(context, glass.withEnabled(enabled))
-                                // 液态玻璃建在玻璃上：关玻璃时一起关。
-                                if (!enabled) SettingsPreferences.setGlassLiquid(context, false)
+                    // 12-07：「玻璃效果」「液态玻璃」原来是两个开关，液态玻璃建在玻璃上（开它要先开玻璃、关玻璃它也关），
+                    // 其实是同一件事的三档。合成一行三选一：不透明 / 玻璃 / 液态玻璃；存的值不变。
+                    val liquidOn = glass.dark.enabled && com.kingzcheung.xime.ui.theme.LiquidGlass.enabled(context)
+                    val material = when { !glass.dark.enabled -> 0; liquidOn -> 2; else -> 1 }
+                    SettingsChoiceRow("玻璃效果", when {
+                        material == 0 -> "键盘不透明"
+                        uiState.colorTheme == com.kingzcheung.xime.ui.theme.CustomImageTheme.ID ->
+                            "背景是我的图片：图保持清楚，只有按键半透明"
+                        !blurAvailable -> "系统没开窗口模糊：只半透明，不模糊"
+                        material == 2 -> "半透明玻璃，按键加亮边，按住时变亮"
+                        else -> "键盘变成半透明玻璃，换主题时保留"
+                    }) {
+                        Column {
+                            SettingsSegmented(listOf(0, 1, 2), material,
+                                { when (it) { 0 -> "不透明"; 1 -> "玻璃"; else -> "液态玻璃" } }, "glass-material",
+                                key = { when (it) { 0 -> "off"; 1 -> "glass"; else -> "liquid" } }) { next ->
+                                changeAppearance(context, onThemeChanged) {
+                                    if ((next > 0) != glass.dark.enabled) FrostedGlassPreferences.saveProfiles(context, glass.withEnabled(next > 0))
+                                    SettingsPreferences.setGlassLiquid(context, next == 2)
+                                }
                             }
-                        }, costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.GLASS)
-                    // 液态玻璃不用先开玻璃：打开它就把玻璃一起打开。
-                    SettingsToggleItem(icon = Icons.TwoTone.AutoAwesome, title = "液态玻璃",
-                        subtitle = "按键加亮边，按住时变亮",
-                        checked = glass.dark.enabled && com.kingzcheung.xime.ui.theme.LiquidGlass.enabled(context),
-                        onCheckedChange = { enabled ->
-                            changeAppearance(context, onThemeChanged) {
-                                if (enabled && !glass.dark.enabled) FrostedGlassPreferences.saveProfiles(context, glass.withEnabled(true))
-                                SettingsPreferences.setGlassLiquid(context, enabled)
-                            }
-                        }, costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.LIQUID_GLASS)
+                            if (material > 0) PerformanceCostNote(if (material == 2) com.kingzcheung.xime.settings.PerformanceCosts.Item.LIQUID_GLASS
+                                else com.kingzcheung.xime.settings.PerformanceCosts.Item.GLASS, Modifier.padding(top = 6.dp))
+                        }
+                    }
                     // 11-15「有用户想加强液态玻璃的效果」：三档，标准就是原来的样子、是默认。液态玻璃开着才显示。
                     if (glass.dark.enabled && com.kingzcheung.xime.ui.theme.LiquidGlass.enabled(context)) {
                         LiquidGlassStrengthChoice(com.kingzcheung.xime.ui.theme.LiquidGlass.strength(context)) { level ->

@@ -120,6 +120,25 @@ object HardwareKeyboardPreferences {
         val devices = prefs.getStringSet(PREFIX + TYPED_DEVICES, null)?.toMutableSet() ?: mutableSetOf()
         if (devices.add(descriptor)) prefs.edit().putStringSet(PREFIX + TYPED_DEVICES, devices).apply()
     }
+    /**
+     * 自由拖动时浮窗停在哪（横、竖都是 0～1 的比例，转屏、换窗口大小照样对得上）。不带 [PREFIX]：
+     * 拖一下不该让服务当成「实体键盘设置改了」重读一遍。以前只记在服务里，切到别的输入法（密码框换系统键盘）
+     * 或进程重启再回来就回到底部正中（#849）。没存过返回 null。
+     */
+    private const val TOOLBAR_POSITION = "hardware_toolbar_position"
+    fun toolbarPosition(context: Context): Pair<Float, Float>? {
+        val raw = SettingsPreferences.getPrefsPublic(context).getString(TOOLBAR_POSITION, null) ?: return null
+        val x = raw.substringBefore(',').toFloatOrNull() ?: return null
+        val y = raw.substringAfter(',', "").toFloatOrNull() ?: return null
+        if (!x.isFinite() || !y.isFinite()) return null
+        return x.coerceIn(0f, 1f) to y.coerceIn(0f, 1f)
+    }
+    fun setToolbarPosition(context: Context, x: Float, y: Float) {
+        if (!x.isFinite() || !y.isFinite()) return
+        val value = "${x.coerceIn(0f, 1f)},${y.coerceIn(0f, 1f)}"
+        val prefs = SettingsPreferences.getPrefsPublic(context)
+        if (prefs.getString(TOOLBAR_POSITION, null) != value) prefs.edit().putString(TOOLBAR_POSITION, value).apply()
+    }
     private const val FIXED_EDGE = "fixed_edge"
     /** null = 自由拖动：删掉这个键，回到原来的默认。 */
     fun setFixedEdge(context: Context, edge: HardwareToolbarEdge?) {

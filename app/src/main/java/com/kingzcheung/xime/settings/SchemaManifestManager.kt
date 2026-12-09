@@ -825,15 +825,6 @@ object SchemaManifestManager {
         Log.i(TAG, "refreshBuiltinManifest: added ${untracked.size} untracked files")
     }
 
-    /** 从注册表查询指定 schemaId 所属的包 ID。 */
-    suspend fun getPackageIdForSchema(context: Context, schemaId: String): String? = withContext(Dispatchers.IO) {
-        val registry = loadRegistry(context)
-        val files = registry.optJSONObject("files") ?: return@withContext null
-        val entry = files.optJSONObject("$schemaId.schema.yaml") ?: return@withContext null
-        val claimants = entry.optJSONArray("claimedBy") ?: return@withContext null
-        return@withContext if (claimants.length() > 0) claimants.getString(0) else null
-    }
-
     data class MarketPackageInfo(
         val packageId: String,
         val displayName: String,

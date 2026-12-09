@@ -1,7 +1,6 @@
 package com.kingzcheung.xime.ui.settings
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,7 +39,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import com.kingzcheung.xime.ui.i18n.Text
@@ -56,7 +54,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -141,29 +138,16 @@ fun SmartPredictionSettingsContent(
                             thickness = 0.5.dp,
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
-                        AssociationModeRow(
-                            title = "连续联想",
-                            subtitle = "选了联想词后接着出下一批，接不上时自动停",
-                            isSelected = !singleMode,
-                            onClick = {
-                                singleMode = false
-                                SettingsPreferences.setAssociationSingleMode(context, false)
+                        // 12-07：「连续联想」「单次联想」原来是两行单选，合成一行分段按钮，说明跟着选中的那个走。
+                        SettingsChoiceRow("联想方式",
+                            if (singleMode) "选一个联想词就停，下次打字再出" else "选了联想词后接着出下一批，接不上时自动停",
+                            searchKey = "连续联想") {
+                            SettingsSegmented(listOf(false, true), singleMode, { if (it) "单次联想" else "连续联想" },
+                                "association-mode", key = { if (it) "single" else "chain" }) {
+                                singleMode = it
+                                SettingsPreferences.setAssociationSingleMode(context, it)
                             }
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 16.dp),
-                            thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        )
-                        AssociationModeRow(
-                            title = "单次联想",
-                            subtitle = "选一个联想词就停，下次打字再出",
-                            isSelected = singleMode,
-                            onClick = {
-                                singleMode = true
-                                SettingsPreferences.setAssociationSingleMode(context, true)
-                            }
-                        )
+                        }
                     })
                     // 「退格直接删字」「删字后给同音字」11-01 搬到 按键与手势 › 删除键，这里只指个路，不放第二个开关。
                     SettingsNote("退格直接删字、删字后给同音字在「按键与手势 › 删除键」。", jumps = listOf("按键与手势 › 删除键"))
@@ -263,38 +247,6 @@ internal fun PredictionSwitches(chineseEnabled: Boolean, loading: Boolean, onChi
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         HorizontalDivider()
         EnglishSuggestionToggles()
-    }
-}
-
-@Composable
-private fun AssociationModeRow(
-    title: String,
-    subtitle: String,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier.settingsSearchAnchor(title)
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = if (isSelected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        RadioButton(selected = isSelected, onClick = onClick)
     }
 }
 

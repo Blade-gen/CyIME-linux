@@ -16,6 +16,10 @@ import com.kingzcheung.xime.service.CustomMergedSwipe
 import com.kingzcheung.xime.service.InputUIState
 import com.kingzcheung.xime.settings.*
 import com.kingzcheung.xime.ui.keyboard.AppFonts
+import com.kingzcheung.xime.ui.keyboard.CandidateBar
+import com.kingzcheung.xime.ui.keyboard.CandidateBarCallbacks
+import com.kingzcheung.xime.ui.keyboard.CandidateBarState
+import com.kingzcheung.xime.ui.keyboard.CandidateBarVisuals
 import com.kingzcheung.xime.ui.settings.AuxCodeSettingsContent
 import com.kingzcheung.xime.ui.settings.InputProfileSelectors
 import com.kingzcheung.xime.ui.theme.KeyboardThemes
@@ -51,15 +55,60 @@ class ImportedLayoutAndAuxTest {
         AppFonts.initialize(app)
         rule.setContent { XimeTheme(darkTheme = false) { AuxCodeSettingsContent {} } }
         fun choose() = rule.onNodeWithText("双拼直接辅助").performScrollTo().performClick()
-        rule.onNodeWithText("直接辅助 · 拼音后接形码").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("直接辅助 · 拼音后直接接形码（仅开此项时隐藏「辅」键）").performScrollTo().assertIsDisplayed()
         shot("direct")
         choose()
-        rule.onNodeWithText("间接辅助 · 按「辅」再补码").assertIsDisplayed()
+        rule.onNodeWithText("间接辅助 · 点候选栏右侧「辅」再补码").assertIsDisplayed()
         assertFalse(prefs.getBoolean(AuxCodeController.AUTO_KEY, true))
         shot("indirect")
         choose()
         assertTrue(prefs.getBoolean(AuxCodeController.AUTO_KEY, false))
         assertEquals("flypy", prefs.getString(SpellingPatches.AUX_CODE_KEY, null))
+    }
+
+    @Test fun candidateBarAuxButtonMatchesEdgeStyleAndActiveState() {
+        val app = rule.activity.application
+        KeysConfigHelper.loadConfig(app)
+        KeyboardThemes.initFromConfig(app)
+        AppFonts.initialize(app)
+        var open by mutableStateOf(false)
+        val state = CandidateBarState.ChineseCandidates(
+            inputText = "dv",
+            candidates = listOf("对", "队", "堆", "兑", "怼"),
+            comments = listOf("", "", "", "", ""),
+            hasMore = true,
+        )
+        rule.setContent {
+            XimeTheme(darkTheme = true) {
+                Surface(Modifier.fillMaxSize()) {
+                    Column {
+                        CandidateBar(
+                            state = state,
+                            auxCodeShown = true,
+                            auxCodeOpen = open,
+                            onAuxCode = { open = !open },
+                            visuals = CandidateBarVisuals(
+                                backgroundColor = androidx.compose.ui.graphics.Color(0xFF1E1E1E),
+                                textColor = androidx.compose.ui.graphics.Color(0xFFEAEAEA),
+                                dividerColor = androidx.compose.ui.graphics.Color(0xFF3A3A3A),
+                                isDarkTheme = true,
+                            ),
+                            callbacks = CandidateBarCallbacks(
+                                onCandidateSelect = {},
+                                onCancelInput = {},
+                                onShowMoreCandidates = {},
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        rule.onNodeWithTag("candidate-aux-code").assertIsDisplayed()
+        shot("aux-bar-closed")
+        rule.onNodeWithTag("candidate-aux-code").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("candidate-aux-code-open").assertIsDisplayed()
+        shot("aux-bar-open")
     }
 
     @Test fun sameNameCannotStealAnImportedSchemesLayout() {

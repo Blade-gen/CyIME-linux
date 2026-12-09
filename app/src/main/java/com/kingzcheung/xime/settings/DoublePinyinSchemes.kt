@@ -81,12 +81,24 @@ object DoublePinyinSchemes {
         else if (isOnLayout(id)) find(baseId(id))
         else DoublePinyinScheme.ALL_BUILTINS.firstOrNull { it.id == id } ?: cached.firstOrNull { it.id == id }
 
+    internal fun parseJson(text: String): List<DoublePinyinScheme> {
+        val array = JSONArray(text)
+        return (0 until array.length()).map { decode(array.getJSONObject(it)) }
+            .filter { it.valid() && isCustom(it.id) }.distinctBy { it.id }
+    }
+
+    internal fun validateArchiveJson(text: String) {
+        val array = JSONArray(text)
+        val decoded = (0 until array.length()).map { decode(array.getJSONObject(it)) }
+        require(decoded.all { it.valid() && isCustom(it.id) } && decoded.map { it.id }.distinct().size == decoded.size) {
+            "自定义双拼方案文件无效"
+        }
+    }
+
     @Synchronized fun load(context: Context): List<DoublePinyinScheme> {
         val file = File(context.filesDir, FILE)
         if (!file.isFile) return emptyList<DoublePinyinScheme>().also { cached = it }
-        val array = JSONArray(file.readText())
-        return (0 until array.length()).map { decode(array.getJSONObject(it)) }
-            .filter { it.valid() && isCustom(it.id) }.distinctBy { it.id }.also { cached = it }
+        return parseJson(file.readText()).also { cached = it }
     }
 
     /** 内置方案（小鹤、首道、自然码等，乱序十七排在内置最后）在前，可以复制成自己的方案（自带键盘的乱序十七除外）。 */
@@ -251,10 +263,33 @@ object DoublePinyinSchemes {
     private fun writeImportedLayoutVariants(context: Context, rimeDir: File, layouts: List<CustomKeyboardLayout>) {
         // 没有合并键布局时不用读各方案文件，只清旧版本。
         val sources = if (layouts.any { it.mergedGroups.isNotEmpty() }) importedLayoutSources(context, rimeDir) else emptyList()
-        syncImportedLayoutFiles(rimeDir, layouts, sources)
+        syncImportedLayoutFiles(rimeDir, layouts, sources, importedExactSwipe(context))
     }
 
-    internal fun syncImportedLayoutFiles(rimeDir: File, layouts: List<CustomKeyboardLayout>, sources: List<ImportedLayoutSource>) {
+    /**
+     * 导入方案在合并键布局上要不要「滑动精确选字母」（布局管理里的开关，默认关）。开着时拼写规则按位数翻倍，
+     * 万象 Pro 这类带辅助码的方案每次部署要多等几分钟（见 DoublePinyinScheme.importedLayoutSchema）。
+     */
+    const val IMPORTED_EXACT_SWIPE = "imported_layout_exact_swipe"
+    fun importedExactSwipe(context: Context): Boolean =
+        SettingsPreferences.getPrefsPublic(context).getBoolean(IMPORTED_EXACT_SWIPE, false)
+
+    /**
+     * 开关关着、当前方案是导入方案的布局版本时，右滑送来的后一个字母换成键上第一个字母：
+     * 这时索引里只有合并后的拼写，原字母查不到任何东西。其余情况原样返回。
+     */
+    fun tapOnlyKey(context: Context, schemaId: String, key: String): String {
+        if (key.length != 1 || key[0] !in 'a'..'z' || schemaId !in importedOnLayout || importedExactSwipe(context)) return key
+        val groups = CustomKeyboardLayouts.forSchema(schemaId)?.mergedGroups ?: return key
+        return tapOnlyLetter(groups, key)
+    }
+
+    /** 纯函数，可单测。 */
+    internal fun tapOnlyLetter(groups: List<String>, key: String): String =
+        groups.firstOrNull { it.length > 1 && key in it.drop(1).map(Char::toString) }?.take(1) ?: key
+
+    internal fun syncImportedLayoutFiles(rimeDir: File, layouts: List<CustomKeyboardLayout>, sources: List<ImportedLayoutSource>,
+        exactSwipe: Boolean = true) {
         val wanted = layouts.filter { it.mergedGroups.isNotEmpty() }
         val keep = mutableMapOf<String, InputScheme>()
         for (schema in sources) for (layout in wanted) {
@@ -264,7 +299,7 @@ object DoublePinyinSchemes {
                 if (file.exists() && !ownsLayoutFile(file, id)) continue
                 keep[id] = schema.scheme
                 writeIfChanged(file, DoublePinyinScheme.importedLayoutSchema(schema.id, schema.name, id, layout.name,
-                    layout.mergedGroups, schema.semicolon, schema.reservedKeys, schema.scheme))
+                    layout.mergedGroups, schema.semicolon, schema.reservedKeys, schema.scheme, exactSwipe))
             } catch (e: Exception) { Log.w(TAG, "Cannot generate $id", e) }
         }
         for (file in rimeDir.listFiles().orEmpty()) {

@@ -400,6 +400,24 @@ class SpellingPatchesTest {
         assertEquals(TypoStrength.DIGIT_DEFAULT, TypoStrength.Digit.of(null))
     }
 
+    /**
+     * 14 键按权重让容错读音领先（12-08 DO 出 都）：开着模糊音时写成 0，照打的词照旧第一（n/l 开着 ne 不出 了）。
+     * 模糊音关着不读方案文件；方案里没有这个键（雾凇等）不写。出厂 14 键方案里有这个键。
+     */
+    @Test fun fuzzyPinyinTurnsTheFourteenKeyWeightLeadOff() {
+        val k14 = java.io.File("src/main/assets/rime_chinese/pinyin_14jian.schema.yaml").readText()
+        assertTrue(Regex("(?m)^  cyime_fuzzy_lead_margin: [1-9]").containsMatchIn(k14))
+        var read = 0
+        assertTrue(SpellingPatches.fuzzyLeadLines({ read++; k14 }, emptySet()).isEmpty())
+        assertEquals(0, read)
+        val nl = setOf(SpellingPatches.Fuzzy.NL)
+        assertEquals(listOf("\"translator/cyime_fuzzy_lead_margin\": 0"), SpellingPatches.fuzzyLeadLines({ k14 }, nl))
+        assertTrue(SpellingPatches.fuzzyLeadLines({ schema }, nl).isEmpty())
+        val custom = SpellingPatches.patch("", SpellingPatches.fuzzyLeadLines({ k14 }, nl))!!
+        val patch = (SchemaManager.yaml.parseToYamlNode(custom) as YamlMap).entries.entries.single { it.key.content == "patch" }.value as YamlMap
+        assertEquals("0", (patch.entries.entries.single { it.key.content == "translator/cyime_fuzzy_lead_margin" }.value as YamlScalar).content)
+    }
+
     /** 默认档就是出厂方案里写的数：改了一边忘了另一边，默认档的人会拿到别的强度。 */
     @Test fun defaultStrengthMatchesTheShippedSchemes() {
         val gradle = java.io.File("build-logic/tasks-chinese.gradle.kts").readText()

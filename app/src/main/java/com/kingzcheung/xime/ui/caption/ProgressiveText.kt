@@ -151,7 +151,9 @@ internal fun RevealTicker(controller: CaptionController) {
 /** A run of sentences drawn with their reveal progress; [suffix] follows once all of it is out. */
 @Composable
 internal fun ProgressiveText(segments: List<SegmentUi>, fontSize: TextUnit, lineHeight: TextUnit, color: Color, modifier: Modifier = Modifier,
-    maxLines: Int = Int.MAX_VALUE, softWrap: Boolean = true, suffix: String = "") {
+    maxLines: Int = Int.MAX_VALUE, softWrap: Boolean = true, suffix: String = "",
+    /** Words of a sentence still being said; they settle to [color] once it is final. */
+    liveColor: Color = color) {
     val accent = MaterialTheme.colorScheme.primary
     var frame by remember { mutableLongStateOf(0L) }
     val shown = segments.sumOf { it.reveal.shown }
@@ -167,10 +169,11 @@ internal fun ProgressiveText(segments: List<SegmentUi>, fontSize: TextUnit, line
         for (line in segments) {
             val reveal = line.reveal
             val count = minOf(reveal.shown, line.text.length)
+            val base = if (line.confirmed) color else liveColor
             for (i in 0 until count) {
                 val glow = reveal.glow(i, now)
                 // Corrected characters morph in: half strength rising to full, with only a faint accent tint.
-                val c = lerp(color, accent, glow * .3f).copy(alpha = color.alpha * reveal.alpha(i, now) * (1f - glow * .5f))
+                val c = lerp(base, accent, glow * .3f).copy(alpha = base.alpha * reveal.alpha(i, now) * (1f - glow * .5f))
                 withStyle(SpanStyle(color = c)) { append(line.text[i]) }
             }
             // Keep reading order: nothing from a later sentence before this one is out.

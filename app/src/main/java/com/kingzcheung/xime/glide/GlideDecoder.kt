@@ -1,9 +1,54 @@
 package com.kingzcheung.xime.glide
 
+import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.sqrt
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
+
+/**
+ * 按按键物理尺寸与网格密度分层的滑行评分配置（2026-12-09 顶层原则）：
+ * - 九键（3×3 大键）已用大按键换取高物理容错，位置容错与异线词频/上下文权重必须低，忠实于真实轨迹与拐点；
+ * - 14 键 / 合并键（4~5 列中键）居中；
+ * - 26 键（10 列小键）按键小而密，需要较高几何对齐容错与先验辅助。
+ */
+data class GlideScoringProfile(
+    val priorWeight: Float,
+    val band: Int,
+    val maxEndpoint: Float,
+    val turnPenalty: Float = 0f,
+    val diffShapeMaxGap: Double = GlideRanking.MAX_GAP,
+) {
+    companion object {
+        /** 26 键（小键高容错）：沿用既有基线参数。 */
+        val QWERTY = GlideScoringProfile(
+            priorWeight = 0.20f,
+            band = GlideDecoder.SAMPLES / 4,
+            maxEndpoint = 1.0f,
+            turnPenalty = 0f,
+            diffShapeMaxGap = GlideRanking.MAX_GAP,
+        )
+
+        /** 14 键 / 合并键（中键中容错）：供后续合并键滑行复用。 */
+        val MERGED = GlideScoringProfile(
+            priorWeight = 0.10f,
+            band = 6,
+            maxEndpoint = 0.85f,
+            turnPenalty = 0.02f,
+            diffShapeMaxGap = 4.0,
+        )
+
+        /** 九键（大键低位置容错 + 拐点核验 + 异线上下文上限收窄）。 */
+        val T9 = GlideScoringProfile(
+            priorWeight = 0.05f,
+            band = 5,
+            maxEndpoint = 0.75f,
+            turnPenalty = 0.05f,
+            diffShapeMaxGap = 2.0,
+        )
+    }
+}
 
 /**
  * 英文滑行识别：把手指轨迹与词表中每个词“经过各字母键中心”的折线比较。
@@ -14,7 +59,12 @@ import kotlin.math.min
  * 相邻重复字母合并（hello 与 helo 轨迹相同），同一轨迹的词按词频区分。
  * 源自 tools/glide_lab 的离线基线，只返回候选，不提交文字。
  */
-class GlideKeyboard(val keyUnit: Float, val centers: Map<Char, Pair<Float, Float>>) {
+class GlideKeyboard(
+    val keyUnit: Float,
+    val centers: Map<Char, Pair<Float, Float>>,
+    /** 可选的键矩形（原始坐标：[left, top, right, bottom]），大键布局用于显著拐点核验。 */
+    val rects: Map<Char, FloatArray> = emptyMap(),
+) {
     init {
         require(keyUnit.isFinite() && keyUnit > 0f)
     }
@@ -52,13 +102,15 @@ class GlideDecoder(
     private val minPath: Float = MIN_PATH_KEYS,
     /** 仅 26 键全拼提供，短词和主词表命中无需打开扩展表。 */
     private val phrases: (() -> GlidePhrases?)? = null,
+    /** 按布局物理尺寸分层的评分参数，默认 26 键配置。 */
+    private val profile: GlideScoringProfile = GlideScoringProfile.QWERTY,
 ) {
     private val syllableGlide = syllables?.let { SyllableGlide(keyboard, it, words) }
     /** [shape] 是合并相邻重复字母后的写法，形状相同的词只比一次。 */
     private class Template(val word: String, val shape: String, val prior: Float, val xs: FloatArray, val ys: FloatArray)
 
-    /** 起止点够近的词：[endpoints] 是起止点偏差的代价，[least] 是加上词频和形状下界后，这个词代价至少多少。 */
-    private class Reachable(val template: Template, val endpoints: Float, val least: Float)
+    /** 起止点够近的词：[endpoints] 是起止点偏差的代价，[turnCost] 是缺失显著拐点的惩罚，[least] 是代价下界。 */
+    private class Reachable(val template: Template, val endpoints: Float, val turnCost: Float, val least: Float)
 
     private val templates: List<Template>
     /** 各词首末键中心另存成连续数组：每一笔都要扫一遍全部词，绝大多数词在这一步就筛掉，不必去碰各词的模板。 */
@@ -142,7 +194,53 @@ class GlideDecoder(
      */
     fun sameShape(candidate: GlideCandidate): List<GlideCandidate> =
         byShape[collapseRepeats(candidate.word)].orEmpty().filter { it.word != candidate.word }
-            .map { GlideCandidate(it.word, candidate.shape + it.prior * PRIOR_WEIGHT, candidate.shape) }
+            .map { GlideCandidate(it.word, candidate.shape + it.prior * profile.priorWeight, candidate.shape) }
+
+    /** 提取轨迹里明确拐弯（夹角 >= 50°）且落在某键核心区（四边各缩进 15%）的键，供大键布局防折返被吞。 */
+    private fun extractTurnKeys(qx: FloatArray, qy: FloatArray): CharArray {
+        if (profile.turnPenalty <= 0f || keyboard.rects.isEmpty() || qx.size < 3) return CharArray(0)
+        val unit = keyboard.keyUnit
+        val outX = ArrayList<Float>(qx.size)
+        val outY = ArrayList<Float>(qy.size)
+        outX += qx[0]; outY += qy[0]
+        var carry = 0f
+        val step = 0.25f
+        for (i in 1 until qx.size) {
+            var x0 = qx[i - 1]; var y0 = qy[i - 1]
+            var length = hypot(qx[i] - x0, qy[i] - y0)
+            while (carry + length >= step && length > 0f) {
+                val f = (step - carry) / length
+                x0 += (qx[i] - x0) * f; y0 += (qy[i] - y0) * f
+                outX += x0; outY += y0
+                length = hypot(qx[i] - x0, qy[i] - y0)
+                carry = 0f
+            }
+            carry += length
+        }
+        if (outX.last() != qx.last() || outY.last() != qy.last()) { outX += qx.last(); outY += qy.last() }
+        val span = 2
+        if (outX.size <= span * 2) return CharArray(0)
+        val turns = StringBuilder()
+        for (i in span until outX.size - span) {
+            val a = atan2((outY[i] - outY[i - span]).toDouble(), (outX[i] - outX[i - span]).toDouble())
+            val b = atan2((outY[i + span] - outY[i]).toDouble(), (outX[i + span] - outX[i]).toDouble())
+            var deg = Math.toDegrees(abs(b - a))
+            if (deg > 180.0) deg = 360.0 - deg
+            if (deg >= TURN_DEGREES) {
+                val px = outX[i] * unit
+                val py = outY[i] * unit
+                for ((key, rect) in keyboard.rects) {
+                    val dx = (rect[2] - rect[0]) * TURN_CORE_INSET
+                    val dy = (rect[3] - rect[1]) * TURN_CORE_INSET
+                    if (px >= rect[0] + dx && px <= rect[2] - dx && py >= rect[1] + dy && py <= rect[3] - dy) {
+                        if (turns.indexOf(key) < 0) turns.append(key)
+                        break
+                    }
+                }
+            }
+        }
+        return turns.toString().toCharArray()
+    }
 
     /** [xs]/[ys] 为与键中心同一坐标系的轨迹点；轨迹过短或没有足够接近的词时返回空表。 */
     fun decode(xs: FloatArray, ys: FloatArray, limit: Int = 6, ts: LongArray? = null): List<GlideCandidate> {
@@ -151,8 +249,12 @@ class GlideDecoder(
         val qx = FloatArray(xs.size) { xs[it] / unit }
         val qy = FloatArray(ys.size) { ys[it] / unit }
         if (pathLength(qx, qy) < minPath) return emptyList()
+        val band = profile.band
+        val priorWeight = profile.priorWeight
+        val turnPenalty = profile.turnPenalty
+        val turnKeys = extractTurnKeys(qx, qy)
         val (sx, sy) = resample(qx, qy)
-        val envelope = Envelope(sx, sy)
+        val envelope = Envelope(sx, sy, band)
         val last = SAMPLES - 1
         // 先比平方（略放宽）筛掉远的词，留下的再照原样开方比较，结果与直接开方一样。
         val near = maxEndpoint * maxEndpoint * 1.001f
@@ -177,7 +279,11 @@ class GlideDecoder(
             val lower = envelope.lowerBound(template.xs, template.ys, start, end)
             if (lower > MAX_SHAPE + BOUND_SLACK) continue
             val endpoints = (start + end) / 2f * ENDPOINT_WEIGHT
-            reachable += Reachable(template, endpoints, endpoints + template.prior * PRIOR_WEIGHT + lower)
+            var turnCost = 0f
+            if (turnKeys.isNotEmpty()) {
+                for (tk in turnKeys) if (template.shape.indexOf(tk) < 0) turnCost += turnPenalty
+            }
+            reachable += Reachable(template, endpoints, turnCost, endpoints + turnCost + template.prior * priorWeight + lower)
         }
         // 按“代价至少多少”从小到大算 DTW：前几名很快凑齐，后面的词下界一超过第 limit 名就全部不用算。
         // 形状相同的词起止点一样、只差词频，仍按词频先后算到，与逐个算的结果一样。
@@ -189,12 +295,12 @@ class GlideDecoder(
         for (item in reachable) {
             if (kept.size >= limit && item.least > kept.peek() + BOUND_SLACK) break
             val template = item.template
-            val fixed = item.endpoints + template.prior * PRIOR_WEIGHT
+            val fixed = item.endpoints + item.turnCost + template.prior * priorWeight
             val bound = if (kept.size < limit) MAX_SHAPE else min(MAX_SHAPE, kept.peek() - fixed)
-            val shape = shapes.getOrPut(template.shape) { dtw(sx, sy, template.xs, template.ys, bound) }
+            val shape = shapes.getOrPut(template.shape) { dtw(sx, sy, template.xs, template.ys, bound, band) }
             if (shape > MAX_SHAPE) continue
-            val geometry = shape + item.endpoints
-            val cost = geometry + template.prior * PRIOR_WEIGHT
+            val geometry = shape + item.endpoints + item.turnCost
+            val cost = geometry + template.prior * priorWeight
             results += GlideCandidate(template.word, cost, geometry)
             if (kept.size < limit) kept += cost else if (cost < kept.peek()) { kept.poll(); kept += cost }
         }
@@ -358,14 +464,16 @@ class GlideDecoder(
         /** 两点距离；比 kotlin.math.hypot（走 Math.hypot，防溢出但慢很多）快，坐标都是几个键宽，不会溢出。 */
         private fun hypot(dx: Float, dy: Float): Float = sqrt(dx * dx + dy * dy)
 
-        /** DTW 的带宽：第 i 个样本只与对方第 i±[BAND] 个样本对齐。 */
+        /** DTW 的默认带宽（26 键）：第 i 个样本只与对方第 i±[BAND] 个样本对齐。 */
         private const val BAND = SAMPLES / 4
+        private const val TURN_DEGREES = 50.0
+        private const val TURN_CORE_INSET = 0.15f
 
         /**
-         * 轨迹每个样本附近（±[BAND]）的外接矩形。DTW 路径上模板的每个样本至少对齐一个带宽内的轨迹样本，
+         * 轨迹每个样本附近（±[band]）的外接矩形。DTW 路径上模板的每个样本至少对齐一个带宽内的轨迹样本，
          * 所以“模板各样本到对应矩形的距离”之和不超过 DTW 代价，可作下界（LB_Keogh），每个词只算 [SAMPLES] 次距离。
          */
-        private class Envelope(xs: FloatArray, ys: FloatArray) {
+        private class Envelope(xs: FloatArray, ys: FloatArray, band: Int = BAND) {
             private val minX = FloatArray(SAMPLES); private val maxX = FloatArray(SAMPLES)
             private val minY = FloatArray(SAMPLES); private val maxY = FloatArray(SAMPLES)
 
@@ -373,7 +481,7 @@ class GlideDecoder(
                 for (j in 0 until SAMPLES) {
                     var x0 = Float.POSITIVE_INFINITY; var x1 = Float.NEGATIVE_INFINITY
                     var y0 = Float.POSITIVE_INFINITY; var y1 = Float.NEGATIVE_INFINITY
-                    for (i in max(0, j - BAND)..min(SAMPLES - 1, j + BAND)) {
+                    for (i in max(0, j - band)..min(SAMPLES - 1, j + band)) {
                         x0 = min(x0, xs[i]); x1 = max(x1, xs[i]); y0 = min(y0, ys[i]); y1 = max(y1, ys[i])
                     }
                     minX[j] = x0; maxX[j] = x1; minY[j] = y0; maxY[j] = y1
@@ -400,9 +508,9 @@ class GlideDecoder(
          * 一整行都超过 [bound]（不超过 [MAX_SHAPE]）时提前结束、当作筛掉：累计代价逐行只增不减，
          * 最后的结果只会更大，这个词反正进不了前几名，排出的候选与算完一样。
          */
-        private fun dtw(ax: FloatArray, ay: FloatArray, bx: FloatArray, by: FloatArray, bound: Float = MAX_SHAPE): Float {
+        private fun dtw(ax: FloatArray, ay: FloatArray, bx: FloatArray, by: FloatArray, bound: Float = MAX_SHAPE, bandWidth: Int = BAND): Float {
             val n = ax.size
-            val band = max(1, BAND)
+            val band = max(1, bandWidth)
             var previous = FloatArray(n + 1) { Float.POSITIVE_INFINITY }
             var current = FloatArray(n + 1) { Float.POSITIVE_INFINITY }
             previous[0] = 0f

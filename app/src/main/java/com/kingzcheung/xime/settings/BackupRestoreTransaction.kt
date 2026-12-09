@@ -7,7 +7,7 @@ import java.util.zip.ZipInputStream
 internal interface BackupPreferenceStore {
     fun validate(json: ByteArray)
     fun snapshot(name: String): ByteArray
-    fun restore(name: String, json: ByteArray, replace: Boolean = false)
+    fun restore(name: String, json: ByteArray, replace: Boolean = false, replaceKeyPrefs: Boolean = false)
 }
 
 /** Validate the complete archive, then commit files and preferences with rollback. */
@@ -33,6 +33,7 @@ internal object BackupRestoreTransaction {
         try {
             check(staging.mkdirs()) { "无法创建恢复暂存目录" }
             var count = 0
+            var keySettingsSnapshot = 0
             val seen = hashSetOf<String>()
             ZipInputStream(bytes.inputStream()).use { input ->
                 while (true) {
@@ -44,7 +45,7 @@ internal object BackupRestoreTransaction {
                     val rel = name.removePrefix(BackupManager.META_PREFIX)
                     val metadata = name.startsWith(BackupManager.META_PREFIX)
                     val prefsName = when {
-                        metadata && rel == "settings.json" -> "kime_settings"
+                        metadata && rel == "settings.json" -> BackupManager.PREFS_NAME_SETTINGS
                         metadata && rel.startsWith("plugin_configs/") && rel.endsWith(".json") -> {
                             val id = rel.removePrefix("plugin_configs/").removeSuffix(".json")
                             require(id.isNotBlank() && !id.contains('/') && !id.contains('\\') && id != "..") {
@@ -62,14 +63,22 @@ internal object BackupRestoreTransaction {
                         preferences.validate(data)
                         // 主设置的值里以后的版本换了名字的，换回这一版的
                         settings[prefsName] = if (metadata && rel == "settings.json") NewerBackupNames.incomingSettings(data) else data
+                    } else if (metadata && rel == "manifest.json") {
+                        val manifestObj = org.json.JSONObject(input.readBytes().toString(Charsets.UTF_8))
+                        if (manifestObj.has("keySettingsSnapshot")) {
+                            val rawSnap = manifestObj.get("keySettingsSnapshot")
+                            require(rawSnap is Int && rawSnap >= 0) { "备份清单中的按键快照版本无效" }
+                            keySettingsSnapshot = rawSnap
+                        }
                     } else {
                         // 以后的版本写的键盘配置文件（新文件名）落到这一版的名字上
                         val newerCustom = !metadata && name == NewerBackupNames.KEYBOARD_CUSTOM_FILE
+                        val filesRelPath = if (metadata && rel.startsWith("files/")) rel.removePrefix("files/") else null
                         val destination = when {
                             !metadata -> target(File(filesDir, "rime"), if (newerCustom) KeysConfigHelper.XIME_CUSTOM_CONFIG_FILE else name)
                             rel == "plugins.xml" -> File(filesDir, "plugins.xml")
                             rel.startsWith("plugins/") -> target(File(filesDir, "plugins"), rel.removePrefix("plugins/"))
-                            rel.startsWith("files/") -> rel.removePrefix("files/").let { path ->
+                            filesRelPath != null -> filesRelPath.let { path ->
                                 require(BackupManager.isFilesEntry(path, personal = true)) { "备份包包含未知文件: $path" }
                                 target(filesDir, path)
                             }
@@ -88,6 +97,10 @@ internal object BackupRestoreTransaction {
                                 if (newerCustom) newerCustomTargets += destination
                                 val staged = File(staging, "new-$count")
                                 staged.outputStream().use { input.copyTo(it) }
+                                when (filesRelPath) {
+                                    "custom-keyboard-layouts.json" -> CustomKeyboardLayouts.parseJson(staged.readText())
+                                    DoublePinyinSchemes.FILE -> DoublePinyinSchemes.validateArchiveJson(staged.readText())
+                                }
                                 changes += destination to staged
                             }
                         }
@@ -97,6 +110,12 @@ internal object BackupRestoreTransaction {
                 }
             }
             require(count > 0) { "备份包为空" }
+            val replaceKeySettings = keySettingsSnapshot == KeySettingsBackup.SNAPSHOT_VERSION
+            if (replaceKeySettings) {
+                val mainSettings = settings[BackupManager.PREFS_NAME_SETTINGS]
+                    ?: error("备份包标记了按键快照，但缺少主设置")
+                KeySettingsBackup.validateOwnedInPrefsJson(mainSettings, requireCanonical = true)
+            }
             settings.keys.forEach { oldSettings[it] = preferences.snapshot(it) }
             changes.forEachIndexed { index, (destination, _) ->
                 require(!destination.exists() || destination.isFile) { "恢复目标不是文件: ${destination.name}" }
@@ -119,7 +138,13 @@ internal object BackupRestoreTransaction {
                     staged.copyTo(destination, overwrite = true)
                 }
                 strays.forEach { check(!it.exists() || it.delete()) { "无法清理旧词库文件: ${it.name}" } }
-                settings.forEach { (name, data) -> preferences.restore(name, data) }
+                settings.forEach { (name, data) ->
+                    preferences.restore(
+                        name,
+                        data,
+                        replaceKeyPrefs = replaceKeySettings && name == BackupManager.PREFS_NAME_SETTINGS,
+                    )
+                }
             } catch (failure: Exception) {
                 oldFiles.entries.toList().asReversed().forEach { (destination, old) ->
                     try {

@@ -10,7 +10,12 @@ import com.kingzcheung.xime.settings.SettingsPreferences
  * 不可用时由调用方回退到在线插件。
  */
 object AsrBackendFactory {
-    fun create(context: Context): AsrBackend? = AsrSupport.create(context)
+    internal var testFactoryOverride: ((Context) -> AsrBackend?)? = null
+
+    fun create(context: Context): AsrBackend? {
+        val override = testFactoryOverride
+        return if (override != null) override(context) else AsrSupport.create(context)
+    }
 
     /** 本地引擎显示名。 */
     fun getLocalName(): String? = AsrSupport.getLocalName()

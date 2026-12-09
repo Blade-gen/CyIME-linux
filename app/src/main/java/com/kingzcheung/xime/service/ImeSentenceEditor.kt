@@ -18,6 +18,26 @@ data class SentenceEditSession(
         fun sentence(word: String) = snapshot.sentence.take(start) + word + snapshot.sentence.drop(end)
     }
 
+/**
+ * 改局部时编码泡里显示的编码。14 键（和自建合并键布局）的原编码是合并键的内部码（明天 = mUBGTUAB），
+ * 照原样显示看不懂（12-06 平板）：还是原句那段编码时换成那几个字的读音。自己新打的编码照旧。
+ * 自建合并键布局的内部码是小写代表字母（as 键送 a，是 = ahi），看不出是不是合并键，由 [mergedKeys] 说；
+ * 双拼一个字两个键，[keysOf] 把读音换成这个方案的双拼键再对键数；[fullPinyin] 时显示全拼（「双拼编码显示全拼」）。
+ */
+internal fun SentenceEditSession.shownCode(code: String, confirmedCode: String,
+    mergedKeys: Boolean = code.any { it.isUpperCase() }, keysOf: (String) -> String = { it },
+    fullPinyin: Boolean = false): String {
+    val readings = snapshot.readings
+    if (!mergedKeys || readings.size != snapshot.sentence.length) return code
+    val from = originalRemainingStart(code, confirmedCode) ?: return code
+    fun keys(value: String) = value.count { it != '\'' && !it.isWhitespace() }
+    val keyed = readings.map(keysOf)
+    // 每个字的读音字母数要和它的键数一样（14 键一个字母一个键），简拼之类对不上就不换。
+    if ((from until end).any { keys(snapshot.input.substring(snapshot.boundaries[it], snapshot.boundaries[it + 1])) != keyed[it].length })
+        return code
+    return (if (fullPinyin) readings else keyed).subList(from, end).joinToString("'")
+}
+
 /** Original character where the remaining unchanged code begins, or null after unrelated edits. */
 internal fun SentenceEditSession.originalRemainingStart(code: String, confirmedCode: String): Int? {
     fun keys(value: String) = value.filterNot { it == '\'' || it.isWhitespace() }
@@ -28,6 +48,23 @@ internal fun SentenceEditSession.originalRemainingStart(code: String, confirmedC
         keys(input.substring(first, bounds[index])) == keys(confirmedCode) &&
             keys(input.substring(bounds[index], bounds[end])) == keys(code)
     }
+}
+
+/**
+ * 改局部时首选显示的是「原句前半 + 正在改的这段 + 原句后半」。在它上面又拖出 [displayStart, displayEnd)（#860 直接重选），
+ * 换回原句里的位置：落在正在改的这段里的端点算整段（这段原来的字）。拿不到合法范围时 null。
+ */
+internal fun SentenceEditSession.reselectRange(displayStart: Int, displayEnd: Int, replacementLength: Int): Pair<Int, Int>? {
+    val replacedEnd = start + replacementLength
+    fun original(index: Int, isEnd: Boolean): Int = when {
+        if (isEnd) index <= start else index < start -> index
+        index >= replacedEnd -> index - replacementLength + (end - start)
+        else -> if (isEnd) end else start
+    }
+    val from = original(displayStart, false)
+    val to = original(displayEnd, true)
+    if (from < 0 || from >= to || to > snapshot.sentence.length || to >= snapshot.boundaries.size) return null
+    return from to to
 }
 
 /** Retyping the original keys restores both the visible word and what Space will accept. */

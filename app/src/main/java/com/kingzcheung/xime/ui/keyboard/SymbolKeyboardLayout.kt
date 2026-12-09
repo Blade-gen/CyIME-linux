@@ -209,7 +209,8 @@ fun SymbolKeyboardLayout(
                     PanelEmptyHint("暂无最近使用", textColor, Modifier.fillMaxSize())
                 } else {
                     // 大分类有数百个符号：只组合可见行，打开或切换分类时不一次创建全部按键。
-                    val rows = remember(category.symbols, pageColumns) { category.symbols.chunked(pageColumns) }
+                    // 成对键和它的单个开头、结尾排在同一排，按实际列数分（他 12-07：7 列时 “” 和 “ ” 分开了）。
+                    val rows = remember(category.symbols, pageColumns) { packSymbolRows(category.symbols, pageColumns) }
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxSize()
@@ -337,12 +338,19 @@ fun SymbolKeyboardLayout(
                 // background this equals the former lerp(background, text, 0.05).
                 val categoryColor = frostedKeyColor(lerp(backgroundColor, textColor, 0.05f), textColor, glass,
                     legacyStateColor = textColor.copy(alpha = 0.05f))
-                Row(
+                // 分类多于一屏时，还有没露出来的那一头渐隐，提示还能左右滑（他 12-07：「中 英」后面还有东西看不出来）。
+                // 底色画在外面一层，渐隐只淡分类字，不把底色也淡掉。
+                val tabScroll = rememberScrollState()
+                Box(
                     Modifier.fillMaxSize().padding(scaledKeyVisualPadding())
                         .clip(RoundedCornerShape(LocalKeyCornerRadius.current))
                         .background(categoryColor)
+                ) {
+                Row(
+                    Modifier.fillMaxSize()
+                        .horizontalEdgeFade(tabScroll)
                         .wheelPages(pagerState)
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalScroll(tabScroll),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     displayCategories.forEachIndexed { index, category ->
@@ -361,6 +369,7 @@ fun SymbolKeyboardLayout(
                                 .testTag("symbol-category:${category.id}"),
                         )
                     }
+                }
                 }
             }
 

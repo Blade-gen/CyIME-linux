@@ -6,6 +6,12 @@ import android.text.SpannedString
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 
+/** 下滑撤回能放回的一次删除：左右滑删字（[ImeDistanceBackspace]）或按住删除连删（[ImeHeldBackspace]）。 */
+internal interface DeleteUndo {
+    /** 放回删掉的字；输入框之后改过、换了框、没有可放回的就返回 false，什么都不动。主线程、输入队列里调用。 */
+    fun undo(): Boolean
+}
+
 /**
  * Only this touch owns the removed text. Never use the clipboard or the global undo stack.
  * [forward] = right swipe: removes after the caret like the Delete key; the caret stays put.
@@ -44,6 +50,22 @@ internal class DistanceBackspace private constructor(
     val removedUnits get() = if (forward) 0 else original.before.length - cut
     /** 这次触摸现在还删着字（没滑回原处）：松手后可以用撤回手势放回。 */
     val hasRemoved get() = cut != (if (forward) 0 else original.before.length)
+
+    /**
+     * 按住删除连删用（12-07）：连删前 [open] 记下光标前的字，连删完调这个，按输入框里光标前实际少了多少，
+     * 认作这次删掉的部分，之后 move(0) 放回。只认「光标前少了一段、光标后没动、剩下的和记下的对得上」；
+     * 删得比记下的（[BEFORE] 个字）还多、改了别处、或是往后删（[forward]）都返回 false，不留撤回。
+     */
+    fun adoptRemoved(): Boolean {
+        if (forward) return false
+        val now = read(ic, false) ?: return false
+        val removed = original.caret - now.caret
+        if (removed <= 0 || removed > original.before.length || now.after != original.after) return false
+        val kept = original.before.subSequence(0, original.before.length - removed).toString()
+        if (!now.before.toString().endsWith(kept)) return false
+        cut = original.before.length - removed
+        return true
+    }
 
     /** False permanently retires this gesture if the editor moved, changed or refused an edit. */
     fun move(count: Int): Boolean {

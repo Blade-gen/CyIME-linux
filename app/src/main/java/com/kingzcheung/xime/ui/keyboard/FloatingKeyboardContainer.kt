@@ -159,6 +159,12 @@ internal fun FloatingKeyboardContainer(
     onCornerTap: (() -> Unit)? = null,
     /** 四角把手和锁钮单独上报窗口热区，透明空白继续透传。 */
     onCornerHandlesPositioned: (List<android.graphics.Rect>) -> Unit = {},
+    onOneHandedSwitchSide: (() -> Unit)? = null,
+    onOneHandedExpand: (() -> Unit)? = null,
+    onOneHandedResize: (() -> Unit)? = null,
+    onOneHandedHaptic: (() -> Unit)? = null,
+    onSideControlsPositioned: (List<android.graphics.Rect>) -> Unit = {},
+    oneHandedAllowed: Boolean = true,
     /** 「填满留空处」：固定卡片两侧铺了键盘背景，卡片和两侧拼成一整条（全屏手写时两侧不铺）。 */
     sidesFilled: Boolean = false,
     fixedCutout: WindowInsets = WindowInsets.displayCutout,
@@ -271,6 +277,33 @@ internal fun FloatingKeyboardContainer(
                     }
                     if (onUndock != null) UndockHandle(Modifier.align(Alignment.TopCenter), undockPull,
                         dragIndicatorColor, highlightColor)
+                }
+                val sideState = if (oneHandedAllowed && onOneHandedSwitchSide != null && onOneHandedExpand != null) {
+                    resolveOneHandedSideState(
+                        hostWidthDp = maxWidth.value,
+                        cardLeftDp = cardLeft,
+                        cardRightDp = cardLeft + width.value,
+                        leftCutoutDp = leftInset,
+                        rightCutoutDp = rightInset,
+                        fold = KeyboardFoldState.fold,
+                    )
+                } else {
+                    OneHandedSideState(OneHandedEmptySideMode.NONE, null, 0f, 0f)
+                }
+                if (sideState.mode == OneHandedEmptySideMode.SIDE_CONTROLS) {
+                    OneHandedSideRail(
+                        sideState = sideState,
+                        sidesFilled = sidesFilled,
+                        onSwitchSide = onOneHandedSwitchSide!!,
+                        onExpand = onOneHandedExpand!!,
+                        onResize = onOneHandedResize ?: {},
+                        onHapticFeedback = onOneHandedHaptic,
+                        onBoundsPositioned = onSideControlsPositioned,
+                    )
+                } else {
+                    LaunchedEffect(sideState.mode) {
+                        onSideControlsPositioned(emptyList())
+                    }
                 }
             }
         } else {

@@ -206,4 +206,23 @@ class ZhuyinKeysTest {
         assertEquals("T恤ㄖ", ZhuyinKeys.displayPreedit("T恤b", "wu,4vu4b"))
         assertEquals("3Dㄖㄣ", ZhuyinKeys.displayPreedit("3Dbp", "zt dbp"))
     }
+
+    /** 对齐排列（#271/#272）：四排都是 10 个注音键，同一列上下是大千同一竖排（ㄅㄆㄇㄈ…ㄢㄣㄤㄥ），ㄦ 挪去底排。 */
+    @Test fun alignedRowsAreTenColumnsOfTheSameDachenColumns() {
+        val rows = Regex("""(?s)\r?\n  zhuyin:.*?rows:\r?\n((?:[ \t]+- \[[^\]]*\]\r?\n){4})""").find(repoFile("src/main/assets/xime.yaml").readText())!!
+            .groupValues[1].lines().filter { it.isNotBlank() }
+            .map { line -> line.substringAfter("[").substringBefore("]").split(",").map { it.trim() } }
+        assertEquals(11, rows[0].size)
+        assertEquals(ZhuyinKeys.ALIGNED_BOTTOM_KEY, rows[0].last())
+        val aligned = ZhuyinKeys.alignedRows(rows)
+        assertEquals(listOf(10, 10, 10, 10), aligned.map { it.size })
+        assertFalse(aligned.flatten().contains(ZhuyinKeys.ALIGNED_BOTTOM_KEY))
+        assertEquals("ㄅㄆㄇㄈ", aligned.joinToString("") { it[0] })
+        assertEquals("ㄢㄣㄤㄥ", aligned.joinToString("") { it[9] })
+        // 每一列都是大千键盘同一竖排的四个键（键码 1qaz、2wsx … 0p;/）。
+        val columns = (0 until 10).map { c -> aligned.joinToString("") { ZhuyinKeys.code(it[c])!!.toString() } }
+        assertEquals(listOf("1qaz", "2wsx", "3edc", "4rfv", "5tgb", "6yhn", "7ujm", "8ik,", "9ol.", "0p;/"), columns)
+        // ㄦ 在底排照样打 -。
+        assertEquals('-', ZhuyinKeys.code(ZhuyinKeys.ALIGNED_BOTTOM_KEY))
+    }
 }

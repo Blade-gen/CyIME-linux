@@ -116,25 +116,6 @@ object SchemaManager {
     fun getRimeDir(context: Context): File =
         File(context.filesDir, "rime")
 
-    /** 清空 rime/ 目录除 default.yaml、xime.yaml 及受保护文件之外的所有文件。 */
-    fun cleanRimeDir(context: Context) {
-        val rimeDir = getRimeDir(context)
-        if (!rimeDir.exists()) return
-        rimeDir.listFiles()?.forEach { file ->
-            val name = file.name
-            if (name == "default.yaml" || name == "xime.yaml") return@forEach
-            if (isProtectedImportName(name)) return@forEach
-            // themes/ 存放用户导入或自定义的背景图片，全量清理时保留
-            if (name == "themes") return@forEach
-            if (file.isDirectory) {
-                file.deleteRecursively()
-            } else {
-                file.delete()
-            }
-        }
-        Log.i(TAG, "rime/ directory cleaned")
-    }
-
     /** market 根目录（与 rime/ 同级，不属于 Rime 数据）。 */
     fun getMarketDir(context: Context): File =
         File(context.filesDir, "market")
@@ -435,13 +416,6 @@ object SchemaManager {
         val baseDir = findSchemaBaseDir(entryNames)
         return entryNames.mapNotNull { archiveTarget(it, baseDir) }
             .filterNot { isProtectedImportName(it) }
-    }
-
-    /** 在 market/{schemeId}/ 中查找已下载的文件。 */
-    fun findMarketFile(context: Context, schemeId: String): File? {
-        val dir = getMarketDir(context, schemeId)
-        if (!dir.exists()) return null
-        return dir.listFiles()?.firstOrNull { it.isFile }
     }
 
     /**
@@ -1315,23 +1289,6 @@ object SchemaManager {
             } ?: return@withContext ImportResult(false)
 
             saveImportedFile(context, displayName, inputStream)
-        }
-    }
-
-    /**
-     * 从 URI 导入 zip，返回解压后的文件列表。
-     */
-    private fun importZipWithFileList(context: Context, uri: Uri, targetDir: File): List<String> {
-        val tempFile = File.createTempFile("import_", ".zip", targetDir)
-        try {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                tempFile.outputStream().use { output -> input.copyTo(output) }
-            } ?: return emptyList()
-            val files = listArchiveTargetFiles(tempFile)
-            importZipFromFile(tempFile, targetDir)
-            return files
-        } finally {
-            tempFile.delete()
         }
     }
 

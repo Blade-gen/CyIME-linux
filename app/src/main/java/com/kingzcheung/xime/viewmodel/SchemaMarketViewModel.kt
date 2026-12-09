@@ -219,8 +219,7 @@ class SchemaMarketViewModel(application: Application) : AndroidViewModel(applica
                     "已下载「${item.scheme.name}」但没装上：${install?.failureReason ?: "未知原因"}。可到「已安装的方案」页重新安装"
                 else -> buildString {
                     append("已安装「${item.scheme.name}」，正在应用，稍等就能在键盘上用")
-                    val deps = install?.unresolvedDeps.orEmpty()
-                    if (deps.isNotEmpty()) append("\n依赖未完整：${deps.joinToString("、")}")
+                    append(com.kingzcheung.xime.settings.RimeDependencyResolver.missingFilesNote(install?.unresolvedDeps.orEmpty()))
                 }
             }
             showToast(toast)
@@ -288,9 +287,7 @@ class SchemaMarketViewModel(application: Application) : AndroidViewModel(applica
                 }
                 val msg = buildString {
                     append("已更新「${item.scheme.name}」")
-                    if (install.unresolvedDeps.isNotEmpty()) {
-                        append("\n依赖未完整：${install.unresolvedDeps.joinToString("、")}")
-                    }
+                    append(com.kingzcheung.xime.settings.RimeDependencyResolver.missingFilesNote(install.unresolvedDeps))
                 }
                 showToast(msg)
             } else {

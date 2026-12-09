@@ -36,8 +36,22 @@ import com.kingzcheung.xime.platform.AndroidPlatform
  * inflate 的 [InlineContentView]，跨重组/进出组合复用，并在建议更新或清除时
  * 释放旧视图对应的 surface。
  */
+internal class InlineSuggestionKey(val suggestion: InlineSuggestion) {
+    override fun equals(other: Any?): Boolean =
+        this === other || (other is InlineSuggestionKey && suggestion === other.suggestion)
+    override fun hashCode(): Int = System.identityHashCode(suggestion)
+}
+
 internal object InlineSuggestionViews {
-    val views = mutableStateMapOf<InlineSuggestion, InlineContentView?>()
+    // Android 14+ 上 InlineSuggestion.inflate() 会修改参与自身 hashCode() 的内部字段（#834/#920）；
+    // 必须按实例引用身份作为键，否则异步 inflate 回调及重组读取会因哈希变化而丢失已生成的视图。
+    val views = mutableStateMapOf<InlineSuggestionKey, InlineContentView?>()
+
+    operator fun get(suggestion: InlineSuggestion): InlineContentView? =
+        views[InlineSuggestionKey(suggestion)]
+
+    fun contains(suggestion: InlineSuggestion): Boolean =
+        views.containsKey(InlineSuggestionKey(suggestion))
 
     /**
      * 候选栏现在的样子，由键盘报上来（[CandidateBar] 每次重组时更新）；下次向系统要建议时按它画胶囊。
@@ -52,19 +66,30 @@ internal object InlineSuggestionViews {
     private val inflateExecutor: Executor =
         Executor { command -> Handler(Looper.getMainLooper()).post(command) }
 
+    /**
+     * 这条建议向系统要好后的宽度（像素）：系统把实际大小写在 View 的 layoutParams 里；
+     * 还没要好是 null，宽度不明（不是正数）时按 [Int.MAX_VALUE]，分页时会单独占一页。
+     */
+    fun inflatedWidth(suggestion: Any?): Int? {
+        val real = suggestion as? InlineSuggestion ?: return null
+        val view = views[InlineSuggestionKey(real)] ?: return null
+        return view.layoutParams?.width?.takeIf { it > 0 } ?: Int.MAX_VALUE
+    }
+
     @RequiresApi(Build.VERSION_CODES.R)
     fun inflate(suggestion: InlineSuggestion, context: Context, size: Size) {
-        if (views.containsKey(suggestion)) return
+        val key = InlineSuggestionKey(suggestion)
+        if (views.containsKey(key)) return
         // null 表示已向系统请求。撤下建议时会移除此项，迟到的回调不能把它加回来。
-        views[suggestion] = null
+        views[key] = null
         suggestion.inflate(context, size, inflateExecutor) { contentView ->
-            if (views.containsKey(suggestion)) views[suggestion] = contentView
+            if (views.containsKey(key)) views[key] = contentView
         }
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
     fun retain(keep: Collection<InlineSuggestion>) {
-        val keepSet = keep.toSet()
+        val keepSet = keep.mapTo(HashSet()) { InlineSuggestionKey(it) }
         views.keys.filter { it !in keepSet }.forEach { release(it) }
     }
 
@@ -74,8 +99,8 @@ internal object InlineSuggestionViews {
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
-    private fun release(suggestion: InlineSuggestion) {
-        views.remove(suggestion)?.surfaceControl?.let { sc ->
+    private fun release(key: InlineSuggestionKey) {
+        views.remove(key)?.surfaceControl?.let { sc ->
             SurfaceControl.Transaction().reparent(sc, null).apply()
         }
     }

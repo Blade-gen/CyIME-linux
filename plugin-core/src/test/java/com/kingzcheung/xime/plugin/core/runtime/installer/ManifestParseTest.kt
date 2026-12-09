@@ -327,4 +327,22 @@ class ManifestParseTest {
         assertTrue("反斜杠非法", !InstallerManager.isValidResourcePath("..\\xime.yaml"))
         assertTrue("空段非法", !InstallerManager.isValidResourcePath("icons//x.png"))
     }
+
+    @Test
+    fun `tool panel_candidates 声明解析`() {
+        val content = """
+            id: com.example.chaizi
+            type: tool
+            capabilities:
+              tool:
+                display: passive
+                panel_candidates: true
+        """.trimIndent()
+        val config = (InstallerManager.parseManifestContent(content) as PluginParseResult.Success).config
+        assertTrue(config.capabilities?.tool?.panelCandidates == true)
+        // 面板候选不等于全局候选变换
+        assertTrue(config.capabilities?.candidateTransform != true)
+        val other = (InstallerManager.parseManifestContent("id: x\ntype: tool\ncapabilities:\n  tool:\n    display: passive") as PluginParseResult.Success).config
+        assertTrue(other.capabilities?.tool?.panelCandidates != true)
+    }
 }

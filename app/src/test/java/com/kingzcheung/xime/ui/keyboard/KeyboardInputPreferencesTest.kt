@@ -508,15 +508,16 @@ class KeyboardInputPreferencesTest {
         assertEquals(false, KeyboardInputPreferences.read(context).numberPadTop789)
     }
 
-    /** 屏幕太窄时分体不分开，但存着的「分体键盘」不改；转到够宽的方向再分开。 */
+    /** 手机竖屏分体不分开，但存着的「分体键盘」不改；转到横屏再分开。 */
     @Test fun `split keyboard shows only on wide screens and keeps the stored choice`() {
         SettingsPreferences.setSplitKeyboardEnabled(context, true)
-        assertEquals(false, SettingsPreferences.isSplitKeyboardShown(context, 393))
+        assertEquals(false, SettingsPreferences.isSplitKeyboardShown(context, 393, 853, 393))
         assertEquals(true, SettingsPreferences.isSplitKeyboardEnabled(context))
         assertEquals(true, KeyboardInputPreferences.read(context).splitKeyboardEnabled)
-        assertEquals(true, SettingsPreferences.isSplitKeyboardShown(context, 853))
+        assertEquals(true, SettingsPreferences.isSplitKeyboardShown(context, 853, 393, 393))
         SettingsPreferences.setSplitKeyboardEnabled(context, false)
-        for (width in listOf(393, 853)) assertEquals(false, SettingsPreferences.isSplitKeyboardShown(context, width))
+        assertEquals(false, SettingsPreferences.isSplitKeyboardShown(context, 393, 853, 393))
+        assertEquals(false, SettingsPreferences.isSplitKeyboardShown(context, 853, 393, 393))
     }
 
     @Test fun `switching key lighting preserves legacy bounce and manual overrides`() {

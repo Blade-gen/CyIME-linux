@@ -175,12 +175,15 @@ object T9Glide {
         }.distinctBy { it.pinyin }.take(MAX_LINE_READINGS).toList()
     }
 
-    /** 九键的键比宽高都不小，坐标单位取宽、高中位数的平均，横竖方向一样敏感。 */
+    /** 九键的键比宽高都不小，坐标单位取宽、高中位数的平均，横竖方向一样敏感；附带键矩形供拐点核验。 */
     fun keyboard(keys: Map<Char, LetterKeyRect>): GlideKeyboard {
         val widths = keys.values.map { it.width }.sorted()
         val heights = keys.values.map { it.height }.sorted()
-        return GlideKeyboard((widths[widths.size / 2] + heights[heights.size / 2]) / 2f,
-            keys.mapValues { (_, rect) -> (rect.x + rect.width / 2f) to (rect.y + rect.height / 2f) })
+        return GlideKeyboard(
+            (widths[widths.size / 2] + heights[heights.size / 2]) / 2f,
+            keys.mapValues { (_, rect) -> (rect.x + rect.width / 2f) to (rect.y + rect.height / 2f) },
+            keys.mapValues { (_, rect) -> floatArrayOf(rect.x, rect.y, rect.x + rect.width, rect.y + rect.height) },
+        )
     }
 
     /**

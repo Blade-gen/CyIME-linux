@@ -9,7 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Owned by one delete-key touch. The shared key FIFO orders it with ordinary typing. */
-internal class ImeDistanceBackspace(private val service: XimeInputMethodService, private val editor: Long) {
+internal class ImeDistanceBackspace(private val service: XimeInputMethodService, private val editor: Long) : DeleteUndo {
     private val initial = service.uiState.value
     private val ticket = service.inputReadiness.ticket()
     // 焦点在键盘自己的输入框（新增固定等）时删那个框，和点按删除同一个框。
@@ -116,7 +116,7 @@ internal class ImeDistanceBackspace(private val service: XimeInputMethodService,
      * 只在同一个输入框、滑完后没再改过时放回（[DistanceBackspace.move] 自己核对光标和两边的字）。
      * 在主线程、输入队列里调用，滑动的删字任务都已做完。
      */
-    fun undo(): Boolean {
+    override fun undo(): Boolean {
         val text = document ?: return false
         if (!text.hasRemoved || ic == null || !current() || service.editorConnection() !== ic || !text.move(0)) return false
         invalid = true

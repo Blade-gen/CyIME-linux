@@ -42,6 +42,7 @@ internal class CaptionRecorder(
     @SuppressLint("MissingPermission")
     @Synchronized fun start(projection: MediaProjection? = null): Boolean {
         if (running.get()) return true
+        testFeed?.takeIf { projection == null && it.isFile }?.let { return startFeed(it) }
         val what = if (projection == null) "麦克风" else "手机声音"
         // Playback capture: 16 kHz mono is asked for first; a device that refuses it records 48 kHz,
         // which is averaged down three samples to one here (fine for speech, which stays under 8 kHz).
@@ -67,30 +68,73 @@ internal class CaptionRecorder(
                     else audio.read(wide, 0, wide.size).let { n -> if (n > 0) downsample(wide, n, factor, chunk) else n }
                 if (read < 0) { if (running.get()) onFailure("${what}被系统收回"); break }
                 if (read == 0) continue
-                var peak = 0
-                var i = 0
-                while (i + 1 < read) {
-                    val sample = ((chunk[i + 1].toInt() shl 8) or (chunk[i].toInt() and 255)).toShort().toInt()
-                    if (abs(sample) > peak) peak = abs(sample)
-                    i += 2
-                }
-                onLevel(peak / 32768f)
-                onChunkRead(peak / 32768f)
-                val samples = read / 2
-                if (samples >= CaptionSpectrum.SIZE) {
-                    val hop = (samples - CaptionSpectrum.SIZE) / 2
-                    onSpectrum(List(3) { room.above(spectrum.bands(chunk, it * hop)) })
-                }
-                try { onChunk(if (read == chunk.size) chunk.copyOf() else chunk.copyOf(read)) }
-                catch (e: Exception) { if (running.get()) onFailure(e.message ?: "字幕会话中断"); break }
+                if (!deliver(chunk, read)) break
             }
         }, "CyIME-CaptionMic").apply { isDaemon = true; start() }
         FileLogger.i(TAG, "recording started")
         return true
     }
 
+    /** One chunk read from the source: level, spectrum, then the session. False when the session broke. */
+    private fun deliver(chunk: ByteArray, read: Int): Boolean {
+        var peak = 0
+        var i = 0
+        while (i + 1 < read) {
+            val sample = ((chunk[i + 1].toInt() shl 8) or (chunk[i].toInt() and 255)).toShort().toInt()
+            if (abs(sample) > peak) peak = abs(sample)
+            i += 2
+        }
+        onLevel(peak / 32768f)
+        onChunkRead(peak / 32768f)
+        val samples = read / 2
+        if (samples >= CaptionSpectrum.SIZE) {
+            val hop = (samples - CaptionSpectrum.SIZE) / 2
+            onSpectrum(List(3) { room.above(spectrum.bands(chunk, it * hop)) })
+        }
+        try { onChunk(if (read == chunk.size) chunk.copyOf() else chunk.copyOf(read)) }
+        catch (e: Exception) { if (running.get()) onFailure(e.message ?: "字幕会话中断"); return false }
+        return true
+    }
+
+    /**
+     * Debug builds only ([testFeed]): plays a 16 kHz mono PCM16 WAV in real time in place of the
+     * microphone, then silence, so a recorded conversation can be replayed on a device or emulator.
+     */
+    private fun startFeed(file: java.io.File): Boolean {
+        val bytes = file.readBytes()
+        var at = 12
+        var data = 44
+        var end = bytes.size
+        while (at + 8 <= bytes.size) {
+            val size = (bytes[at + 4].toInt() and 255) or ((bytes[at + 5].toInt() and 255) shl 8) or
+                ((bytes[at + 6].toInt() and 255) shl 16) or ((bytes[at + 7].toInt() and 255) shl 24)
+            if (String(bytes, at, 4, Charsets.US_ASCII) == "data") { data = at + 8; end = minOf(bytes.size, data + size); break }
+            at += 8 + size + (size and 1)
+        }
+        running.set(true)
+        FileLogger.i(TAG, "source=feed ${file.name} bytes=${end - data}")
+        thread = Thread({
+            val chunk = ByteArray(CHUNK_BYTES)
+            var offset = data
+            val started = android.os.SystemClock.elapsedRealtime()
+            var sent = 0L
+            while (running.get()) {
+                java.util.Arrays.fill(chunk, 0)
+                val n = minOf(CHUNK_BYTES, maxOf(0, end - offset))
+                if (n > 0) System.arraycopy(bytes, offset, chunk, 0, n)
+                offset += CHUNK_BYTES
+                if (!deliver(chunk, CHUNK_BYTES)) break
+                sent++
+                val wait = started + sent * 100 - android.os.SystemClock.elapsedRealtime()
+                if (wait > 0) try { Thread.sleep(wait) } catch (_: InterruptedException) { break }
+            }
+        }, "CyIME-CaptionFeed").apply { isDaemon = true; start() }
+        return true
+    }
+
     @Synchronized fun stop() {
         running.set(false)
+        if (record == null) { thread?.let { if (it !== Thread.currentThread()) it.join(500) }; thread = null }
         val audio = record ?: return
         record = null
         try { audio.stop() } catch (_: Exception) { }
@@ -133,6 +177,8 @@ internal class CaptionRecorder(
         private const val TAG = "CaptionRecorder"
         const val SAMPLE_RATE = 16000
         const val CHUNK_BYTES = SAMPLE_RATE / 10 * 2 // 100 ms
+        /** Debug builds set this to `files/caption-feed.wav` in the app's external folder (pushed with adb). */
+        @Volatile internal var testFeed: java.io.File? = null
 
         /** Mono PCM16 [input] (first [length] bytes) averaged [factor] samples to one into [out]; returns bytes written. */
         internal fun downsample(input: ByteArray, length: Int, factor: Int, out: ByteArray): Int {

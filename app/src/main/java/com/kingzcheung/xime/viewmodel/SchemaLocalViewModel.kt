@@ -129,8 +129,7 @@ class SchemaLocalViewModel(application: Application) : AndroidViewModel(applicat
                 result.success -> showToast(buildString {
                     append("已安装「${item.displayName}」，正在应用，稍等就能在键盘上用")
                     if (result.parseFailures.isNotEmpty()) append("\n" + result.parseFailures.joinToString("\n"))
-                    if (result.unresolvedDeps.isNotEmpty())
-                        append("\n请补齐方案引用的文件：" + result.unresolvedDeps.joinToString("、"))
+                    append(com.kingzcheung.xime.settings.RimeDependencyResolver.missingFilesNote(result.unresolvedDeps))
                     if (result.keptExistingFiles.isNotEmpty())
                         append("\n保留了已有的 " + result.keptExistingFiles.joinToString("、") + "，没有覆盖，要换请单独导入这个文件")
                 })

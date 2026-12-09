@@ -26,12 +26,47 @@ class SplitKeyboardGeometryTest {
         }
     }
 
-    /** 屏幕太窄（手机竖屏）时分体自动用完整键盘；手机横屏、平板竖屏和横屏照旧分体（用户 11-05）。 */
+    /** 手机竖屏分体自动用完整键盘；手机横屏、平板竖屏和横屏照旧分体（用户 11-05，12-07「竖屏禁用」）。 */
     @Test fun narrowScreensFallBackToTheFullKeyboard() {
         for (phonePortrait in listOf(320, 360, 393, 412, 480, 599))
-            assertEquals("width=$phonePortrait", false, SplitKeyboardGeometry.fitsScreen(phonePortrait))
-        for (wide in listOf(600, 640, 732, 853, 915, 1280))
-            assertEquals("width=$wide", true, SplitKeyboardGeometry.fitsScreen(wide))
+            assertEquals("width=$phonePortrait", false,
+                SplitKeyboardGeometry.fitsScreen(phonePortrait, 2 * phonePortrait, phonePortrait, null))
+        // 手机横屏：较短边是高。
+        for (wide in listOf(640, 732, 853, 915))
+            assertEquals("phone landscape width=$wide", true, SplitKeyboardGeometry.fitsScreen(wide, 393, 393, null))
+        // 平板竖屏、横屏。
+        assertEquals(true, SplitKeyboardGeometry.fitsScreen(800, 1280, 800, null))
+        assertEquals(true, SplitKeyboardGeometry.fitsScreen(1280, 800, 800, null))
+        assertEquals(true, SplitKeyboardGeometry.fitsScreen(600, 960, 600, null))
+    }
+
+    /** 他 12-07：手机竖屏禁用分体，哪怕「显示大小」调到最小、竖屏宽也过了 600dp。 */
+    @Test fun phonesHeldUprightNeverSplitEvenWhenTheScreenIsWide() {
+        assertEquals(false, SplitKeyboardGeometry.fitsScreen(610, 1300, 590, null))
+        // 同一台手机横过来照旧分体。
+        assertEquals(true, SplitKeyboardGeometry.fitsScreen(1300, 590, 590, null))
+    }
+
+    /** 折叠屏：只有输入法窗口跨在竖折痕两边才算展开；外屏、翻盖内屏竖着都是手机竖屏。 */
+    @Test fun foldablesSplitOnlyWhenTheWindowSpansAVerticalFold() {
+        // Pixel Fold 内屏竖着（约 701×841dp），折痕在中间：分体。
+        val innerFold = KeyboardFold(350f, 0f, 351f, 841f, 701f, 841f, vertical = true, halfOpened = false)
+        assertEquals(true, SplitKeyboardGeometry.spansVerticalFold(innerFold))
+        assertEquals(true, SplitKeyboardGeometry.fitsScreen(701, 841, 701, innerFold))
+        // 三星内屏把「显示大小」调大、较短边掉到 600 以下：仍然按折痕分体。
+        val zoomed = KeyboardFold(290f, 0f, 290f, 700f, 580f, 700f, vertical = true, halfOpened = true)
+        assertEquals(true, SplitKeyboardGeometry.fitsScreen(580, 700, 580, zoomed))
+        // 合上用外屏（约 360×780dp）：系统不报折痕，按手机竖屏不分体。
+        assertEquals(false, SplitKeyboardGeometry.fitsScreen(360, 780, 360, null))
+        // 翻盖机（Flip）内屏竖着：折痕是横的，不算跨竖折痕，手机竖屏不分体。
+        val flip = KeyboardFold(0f, 370f, 412f, 371f, 412f, 740f, vertical = false, halfOpened = true)
+        assertEquals(false, SplitKeyboardGeometry.spansVerticalFold(flip))
+        assertEquals(false, SplitKeyboardGeometry.fitsScreen(412, 740, 412, flip))
+        // 折痕在窗口边上或偏到一边（三折叠只露一块、副屏）：不算跨折痕。
+        val edge = KeyboardFold(0f, 0f, 0f, 841f, 412f, 841f, vertical = true, halfOpened = false)
+        assertEquals(false, SplitKeyboardGeometry.fitsScreen(412, 841, 412, edge))
+        val offCenter = KeyboardFold(60f, 0f, 61f, 841f, 412f, 841f, vertical = true, halfOpened = false)
+        assertEquals(false, SplitKeyboardGeometry.fitsScreen(412, 841, 412, offCenter))
     }
 
     @Test fun customTenKeyRowsUseTheSameRule() {

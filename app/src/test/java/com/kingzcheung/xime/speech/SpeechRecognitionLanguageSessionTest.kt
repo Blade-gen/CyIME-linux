@@ -24,6 +24,7 @@ class SpeechRecognitionLanguageSessionTest {
 
     private class Backend : AsrBackend {
         override val name = "language session test"
+        override var isLocalBackend: Boolean = false
         lateinit var callbacks: Callbacks
         val initializations = LinkedBlockingQueue<InputLanguage>()
         val sessions = LinkedBlockingQueue<Pair<InputLanguage, Callbacks>>()
@@ -727,5 +728,98 @@ class SpeechRecognitionLanguageSessionTest {
         assertEquals(RecognitionState.ERROR, f.manager.getState())
         assertTrue(f.errors.single().contains("未标注语言"))
         assertTrue(f.results.isEmpty())
+    }
+
+    @Test fun localStopFinalMarksOnlyStopFinalFromLocalBackend() = Fixture().use { f ->
+        f.backend.isLocalBackend = true
+        f.backend.allowClose.countDown()
+        val observed = CopyOnWriteArrayList<Pair<Boolean, List<SpeechSegment>>>()
+        f.manager.segmentedTextCallback = { parts, partial -> observed += partial to parts }
+
+        f.manager.startRecognition(InputLanguage.CHINESE)
+        val zh = f.session()
+        f.await { f.microphones.single().starts.get() == 1 }
+        f.microphones.single().feed(201)
+        f.await { f.backend.audio.isNotEmpty() }
+
+        // Mid-recording partial: localStopFinal must be false
+        zh.second.partial!!.invoke("持续学席")
+        f.drain()
+        assertFalse(observed.last().second.single().localStopFinal)
+
+        // Normal stop on local backend: localStopFinal must be true
+        f.manager.stopRecognition()
+        f.await { observed.any { !it.first && it.second.any { s -> s.text == "closing result" } } }
+        val stopFinal = observed.last { !it.first }.second.single()
+        assertTrue(stopFinal.localStopFinal)
+
+        // Online backend stop: localStopFinal must be false
+        observed.clear()
+        f.pluginId = "online"
+        f.useLocal = false
+        f.onlineBackend.isLocalBackend = false
+        f.onlineBackend.allowClose.countDown()
+        f.manager.startRecognition(InputLanguage.CHINESE)
+        f.await { f.onlineBackend.sessions.isNotEmpty() }
+        f.onlineBackend.sessions.remove()
+        f.await { f.microphones.last().starts.get() == 1 }
+        f.microphones.last().feed(202)
+        f.await { f.onlineBackend.audio.isNotEmpty() }
+        f.manager.stopRecognition()
+        f.await { observed.any { !it.first } }
+        assertFalse(observed.last { !it.first }.second.single().localStopFinal)
+    }
+
+    @Test fun localModeNeverFallsBackToOnlineAudioUploadWhenLocalBackendUnavailable() {
+        val context = mock<Context>()
+        val prefs = mock<SharedPreferences>()
+        val onlinePrefs = mock<SharedPreferences>()
+        whenever(context.applicationContext).thenReturn(context)
+        whenever(context.getSharedPreferences(any(), any())).thenAnswer { inv ->
+            if (inv.getArgument<String>(0) == "online_speech_api") onlinePrefs else prefs
+        }
+        whenever(prefs.getBoolean(any(), any())).thenAnswer { it.getArgument(1) }
+        whenever(prefs.getBoolean(eq(SettingsPreferences.KEY_STT_USE_LOCAL), any())).thenReturn(true)
+        whenever(prefs.getBoolean(eq(SettingsPreferences.KEY_STT_ONLINE_CORRECTION), any())).thenReturn(true)
+        whenever(prefs.getString(eq(SettingsPreferences.KEY_STT_ONLINE_PLUGIN_ID), any())).thenReturn(OnlineSpeechApi.BUILTIN_ID)
+        // Configure OnlineSpeechApi credentials so an accidental fallback WOULD find a configured online ASR backend!
+        whenever(onlinePrefs.getBoolean(eq("plugin_migrated"), any())).thenReturn(true)
+        whenever(onlinePrefs.getString(eq("base_url"), any())).thenReturn("https://api.openai.com/v1")
+        whenever(onlinePrefs.getString(eq("api_key"), any())).thenReturn("sk-should-never-receive-audio")
+        whenever(onlinePrefs.getString(eq("model"), any())).thenReturn("whisper-1")
+
+        val queue = LinkedBlockingQueue<Runnable>()
+        val handler = mock<Handler>()
+        whenever(handler.post(any())).thenAnswer { queue.put(it.getArgument(0)); true }
+        whenever(handler.postDelayed(any(), any())).thenReturn(true)
+
+        val errors = CopyOnWriteArrayList<String>()
+        val micAllocations = AtomicInteger()
+        AsrBackendFactory.testFactoryOverride = { null }
+        try {
+            val manager = SpeechRecognitionManager(
+                context = context,
+                backendFactory = null, // Exercise real SpeechRecognitionManager.createBackend()!
+                mainHandler = handler,
+                audioRecordFactory = { micAllocations.incrementAndGet(); Microphone().record },
+            )
+            manager.setCallbacks(
+                onResult = {},
+                onPartialResult = {},
+                onStateChange = {},
+                onError = { err, _ -> errors += err },
+            )
+            manager.startRecognition(InputLanguage.CHINESE)
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            while (errors.isEmpty() && System.nanoTime() < deadline) {
+                queue.poll(20, TimeUnit.MILLISECONDS)?.run()
+            }
+            while (true) (queue.poll() ?: break).run()
+            assertEquals("Microphone must not stream audio to online ASR when local ASR fails", 0, micAllocations.get())
+            assertEquals(RecognitionState.ERROR, manager.getState())
+            assertTrue(errors.isNotEmpty())
+        } finally {
+            AsrBackendFactory.testFactoryOverride = null
+        }
     }
 }

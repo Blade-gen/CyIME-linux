@@ -136,7 +136,15 @@ fun T9KeyboardLayout(
     val configuration = LocalConfiguration.current
     val isLandscape = !isFloatingMode && configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-    fun handleDelete() = t9Delete(controller, callbacks, onKeyPress)
+    fun handleDelete() {
+        val cs = candidateState.value
+        if (cs.auxCodeLabel.isNotEmpty()) {
+            onKeyPress("delete")
+            return
+        }
+        if (cs.auxCodeOpen) onKeyPress(com.kingzcheung.xime.service.AuxCodeController.DONE)
+        t9Delete(controller, callbacks, onKeyPress)
+    }
 
     T9KeyboardSwipeOverlay(
         modifier = bodyModifier,
@@ -227,7 +235,7 @@ private fun T9KeyboardSwipeOverlay(
     val dragSpace = LocalKeyDragSpace.current
     var dragArea by remember { mutableStateOf(Rect.Zero) }
     val input = LocalKeyboardInputPreferences.current
-    val glide = input.t9GlideTyping && input.cursorGesture != CursorGestureMode.KEYBOARD
+    val glide = input.t9GlideActive
     val glideKeys = remember(glide, controller, uiState.inputProfile) { if (glide) mutableMapOf<Char, Rect>() else null }
     val trail = remember(glideKeys, controller) { GlideTrail() }
     val glideScope = rememberCoroutineScope()
@@ -266,7 +274,9 @@ private fun T9KeyboardSwipeOverlay(
 
     val isDarkTheme = keyTextColor == Color(0xFFE8EAED)
     // 按住 !@# 当 Ctrl：数字键和回车登记成目标，和 26 键同一套（用户 11-03）。九键没有 Shift，只有 Ctrl 用它。
-    val ctrlTargets = remember(controller, uiState.inputProfile) { ShiftSlideTargets() }
+    // 键区节点跨布局切换保留：换新的 ctrlTargets 不等布局回调就认得出拖到哪个键（见 KeyboardArea）。
+    val ctrlArea = remember { KeyboardArea() }
+    val ctrlTargets = remember(controller, uiState.inputProfile) { ShiftSlideTargets(area = ctrlArea) }
 
 
     // 键缝动效的光层（默认关，关着时是 null）。
@@ -276,53 +286,96 @@ private fun T9KeyboardSwipeOverlay(
     KeyGapLightMode(gapLight, uiState.isAsciiMode to uiState.inputProfile)
     KeyGapLightUncover(gapLight)
 
+    val glidePreviewOn = glide && input.glidePreview && glideDictionary
+    val glidePreview = remember { GlidePreviewJob() }
+    val onT9GlideProgress: ((() -> GlideTrace) -> Unit)? = if (!glidePreviewOn) null else progress@{ points ->
+        val gesture = trail.gesture
+        if (glidePreview.gesture != gesture) {
+            glidePreview.start(gesture)
+            glidePreview.left = runCatching { callbacks.glideLeftContext() }.getOrNull()
+        }
+        glidePreview.points = points
+        if (glidePreview.job?.isActive == true) { glidePreview.moved = true; return@progress }
+        val dictionary = glideDictionary
+        val doublePinyin = glideDoublePinyin
+        val left = glidePreview.left
+        val before = runCatching { callbacks.t9GlideComposition() }.getOrNull().orEmpty()
+        glidePreview.job = glideScope.launch {
+            do {
+                glidePreview.moved = false
+                val keys = glideKeys?.mapValues { (_, rect) ->
+                    com.kingzcheung.xime.keyboard.LetterKeyRect(rect.left, rect.top, rect.width, rect.height)
+                } ?: break
+                if (keys.isEmpty()) break
+                val (xs, ys, _) = glidePreview.points?.invoke() ?: break
+                val word = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    runCatching {
+                        com.kingzcheung.xime.glide.GlideLexicon.t9PreviewWord(
+                            glideContext, keys, xs, ys, dictionary, doublePinyin, before = before, left = left
+                        )
+                    }.getOrNull()
+                }
+                if (trail.gesture != gesture || trail.points.isEmpty()) break
+                callbacks.onGlidePreviewText?.invoke(word.orEmpty(), uiState.inputSessionId)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { kotlinx.coroutines.delay(GLIDE_PREVIEW_INTERVAL_MS) }
+            } while (glidePreview.moved)
+        }
+    }
+
     CompositionLocalProvider(LocalKeyCornerRadius provides keyCornerRadius, LocalLongPressMenuKeyboard provides longPressMenuKeyboard,
         LocalT9GlideKeys provides glideKeys,
         LocalKeyGapLight provides gapLight) {
     Box(
         modifier = modifier
             // 键位与轨迹原点同用键盘卡片坐标：旋转的悬浮键盘滑行落在手指下的键（未旋转时与 boundsInRoot 相同）。
-            .t9GlideTyping(glideKeys, trail, { dragArea.topLeft }, callbacks.inputAdmissionTicket) { xs, ys ->
-                val keys = glideKeys?.mapValues { (_, rect) ->
-                    com.kingzcheung.xime.keyboard.LetterKeyRect(rect.left, rect.top, rect.width, rect.height)
-                } ?: return@t9GlideTyping
-                if (keys.isEmpty()) return@t9GlideTyping
-                // 输入框归属在抬手时确定；识别完成前换了输入框则作废（与 26 键滑行相同）。
-                val inputContext = runCatching { callbacks.captureInputContext() }.getOrNull() ?: return@t9GlideTyping
-                val dictionary = glideDictionary
-                val doublePinyin = glideDoublePinyin
-                // 这一笔之前组合里已有的数字，同一条线按它挑（他 11-23：先打 hua 再划 xing 永远出 zhong）。在主线程读。
-                val before = runCatching { callbacks.t9GlideComposition() }.getOrNull().orEmpty()
-                // 前文在主线程读（[KeyboardCallbacks.glideLeftContext]），识别和按前文排序在后台。
-                val left = if (dictionary) runCatching { callbacks.glideLeftContext() }.getOrNull() else null
-                glideScope.launch {
-                    // 很短又认不出：快打时手指一抖被当成了滑行，按点了起点那个键算，不吞这一下（用户 11-11）。
-                    val glide = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                        runCatching {
-                            com.kingzcheung.xime.glide.GlideLexicon.t9Glide(glideContext, keys, xs, ys, dictionary, doublePinyin,
-                                before = before, left = left)
-                        }.getOrNull()
-                    }
-                    val digits = glide?.digits.orEmpty()
-                        .ifEmpty { com.kingzcheung.xime.glide.shortGlideTapKey(keys, xs, ys)?.toString().orEmpty() }
-                    if (digits.isEmpty()) return@launch
-                    kotlinx.coroutines.withContext(inputContext) {
-                        // 同一笔的其他词（#214）：先登记，打入后整个组合（前面已有的 + 这一笔）出现时候选栏在首选之后给出。
-                        callbacks.onT9GlideAlternatives?.invoke(before + digits,
-                            glide?.alternatives.orEmpty().takeIf { glide?.digits == digits }.orEmpty())
-                        var typedIntoEngine = true
-                        for (digit in digits) {
-                            val key = digit.toString()
-                            if (callbacks.onPreeditKeyInput?.invoke(key) == true) typedIntoEngine = false
-                            else controller.onDigitPressed(key)
+            .t9GlideTyping(
+                glideKeys, trail, { dragArea.topLeft }, callbacks.inputAdmissionTicket,
+                onStroke = { xs, ys ->
+                    glidePreview.stop()
+                    callbacks.onGlidePreviewEnd?.invoke()
+                    val keys = glideKeys?.mapValues { (_, rect) ->
+                        com.kingzcheung.xime.keyboard.LetterKeyRect(rect.left, rect.top, rect.width, rect.height)
+                    } ?: return@t9GlideTyping
+                    if (keys.isEmpty()) return@t9GlideTyping
+                    // 输入框归属在抬手时确定；识别完成前换了输入框则作废（与 26 键滑行相同）。
+                    val inputContext = runCatching { callbacks.captureInputContext() }.getOrNull() ?: return@t9GlideTyping
+                    val dictionary = glideDictionary
+                    val doublePinyin = glideDoublePinyin
+                    // 这一笔之前组合里已有的数字，同一条线按它挑（他 11-23：先打 hua 再划 xing 永远出 zhong）。在主线程读。
+                    val before = runCatching { callbacks.t9GlideComposition() }.getOrNull().orEmpty()
+                    // 前文在主线程读（[KeyboardCallbacks.glideLeftContext]），识别和按前文排序在后台。
+                    val left = if (dictionary) runCatching { callbacks.glideLeftContext() }.getOrNull() else null
+                    glideScope.launch {
+                        // 很短又认不出：快打时手指一抖被当成了滑行，按点了起点那个键算，不吞这一下（用户 11-11）。
+                        val glide = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                            runCatching {
+                                com.kingzcheung.xime.glide.GlideLexicon.t9Glide(glideContext, keys, xs, ys, dictionary, doublePinyin,
+                                    before = before, left = left)
+                            }.getOrNull()
                         }
-                        // 同一笔的其他读音进左栏（#582）；改的是编码中间时不给。
-                        if (typedIntoEngine && glide != null && glide.digits == digits) {
-                            controller.offerGlideLine(digits, glide.codes, doublePinyin)
+                        val digits = glide?.digits.orEmpty()
+                            .ifEmpty { com.kingzcheung.xime.glide.shortGlideTapKey(keys, xs, ys)?.toString().orEmpty() }
+                        if (digits.isEmpty()) return@launch
+                        kotlinx.coroutines.withContext(inputContext) {
+                            // 同一笔的其他词（#214）：先登记，打入后整个组合（前面已有的 + 这一笔）出现时候选栏在首选之后给出。
+                            callbacks.onT9GlideAlternatives?.invoke(before + digits,
+                                glide?.alternatives.orEmpty().takeIf { glide?.digits == digits }.orEmpty())
+                            var typedIntoEngine = true
+                            for (digit in digits) {
+                                val key = digit.toString()
+                                if (callbacks.onPreeditKeyInput?.invoke(key) == true) typedIntoEngine = false
+                                else controller.onDigitPressed(key)
+                            }
+                            // 同一笔的其他读音进左栏（#582）；改的是编码中间时不给。
+                            if (typedIntoEngine && glide != null && glide.digits == digits) {
+                                controller.offerGlideLine(digits, glide.codes, doublePinyin)
+                            }
                         }
                     }
-                }
-            }
+                },
+                onProgress = onT9GlideProgress,
+                onEnd = if (!glidePreviewOn) null else { { glidePreview.stop(); callbacks.onGlidePreviewEnd?.invoke() } },
+            )
             .onGloballyPositioned { coordinates ->
                 keyboardBounds = coordinates.boundsInRoot()
                 liveKeyboardBounds.coordinates = coordinates
@@ -420,56 +473,6 @@ private fun T9KeyboardSwipeOverlay(
 // ─── 九键键盘三列主体（竖屏整宽 / 横屏右栏复用） ──────────────────────
 
 @SuppressLint("SuspiciousIndentation")
-/**
- * 九键左下第一格：平常按「123 和 !@# 对调」显示模式键；统一辅助码（语言与方案 › 辅助码，默认关）开着、正在打拼音时换成「辅」，
- * 点了键区换成笔画 + 声调小键盘（AuxCodePad），补码时显示「辅✓」并高亮。
- */
-@Composable
-private fun T9ModeOrAuxKey(
-    onKeyPress: (String) -> Unit,
-    onKeyPressDown: ((String) -> Unit)?,
-    uiState: KeyboardUiState,
-    candidateState: State<CandidateState>,
-    backgroundColor: Color,
-    textColor: Color,
-    modifier: Modifier,
-    shadowEnabled: Boolean,
-    shadowElevation: Dp,
-    shadowShapeRadius: Dp,
-    ctrlTargets: ShiftSlideTargets,
-    onCtrlShortcut: ((Char) -> Unit)?,
-) {
-    val auxT9 = LocalKeyboardInputPreferences.current.auxCodeEnabled && !uiState.isAsciiMode &&
-        com.kingzcheung.xime.service.AuxCodeController.layoutSupports(uiState.inputProfile.scheme, uiState.inputProfile.layout.kind)
-    val auxShown by remember(candidateState) {
-        androidx.compose.runtime.derivedStateOf {
-            candidateState.value.let { it.auxCodeOpen || it.isComposing && it.inputText.isNotEmpty() }
-        }
-    }
-    if (auxT9 && auxShown) {
-        val opened = candidateState.value.auxCodeOpen
-        KeyButton(
-            text = if (opened) "辅✓" else "辅",
-            fontSize = 16.sp,
-            onClick = { onKeyPress(com.kingzcheung.xime.service.AuxCodeController.KEY) },
-            onPress = { onKeyPressDown?.invoke(com.kingzcheung.xime.service.AuxCodeController.KEY) },
-            backgroundColor = backgroundColor, textColor = textColor,
-            isHighlighted = opened,
-            modifier = modifier.testTag("t9-aux-key"),
-            shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
-        )
-    } else KeyboardModeKey(
-        // 分体九键只留「符」：「123」没用（数字就在旁边那半），底排那格去掉（[LocalT9SplitHalf]）。
-        slot = if (LocalT9SplitHalf.current) 1
-            else com.kingzcheung.xime.keyboard.modeSlotOrder(LocalKeyboardInputPreferences.current.swapModeKeys)[0],
-        onKeyPress = onKeyPress,
-        backgroundColor = backgroundColor, textColor = textColor,
-        modifier = modifier, onKeyPressDown = onKeyPressDown,
-        shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
-        ctrlTargets = ctrlTargets, onCtrlShortcut = onCtrlShortcut,
-    )
-}
-
 @Composable
 private fun T9KeyboardContent(
     onKeyPress: (String) -> Unit,
@@ -543,8 +546,9 @@ private fun T9KeyboardContent(
         )
     }
 
-    // 设置 › 九键手势 里给数字键设的动作（#297），盖过 xime.yaml 里下方角标那一滑。
-    val t9SwipeBindings = LocalKeyboardInputPreferences.current.t9Swipes
+    // 设置 › 九键手势 里给数字键设的动作（#297），盖过 xime.yaml 里下方角标那一滑；键盘滑动选了别的功能时让位。
+    val t9Prefs = LocalKeyboardInputPreferences.current
+    val t9SwipeBindings = if (t9Prefs.nonCornerKeySlideActive) emptyMap() else t9Prefs.t9Swipes
     val t9SwipeAction = LocalKeyboardInputActions.current.onLetterSwipeAction
     fun swipesFor(id: String): T9KeySwipes = configSwipesFor(id)
         .withLowerAction(t9SwipeBindings["$id.lower"], swipeHints.down && hintsActive, t9SwipeAction)
@@ -574,7 +578,7 @@ private fun T9KeyboardContent(
         modifier = Modifier
             .fillMaxSize()
             // 按住 !@# 拖出这块键区松手不发快捷键。
-            .onGloballyPositioned { ctrlTargets.keyboardBounds = dragSpace.bounds(it) },
+            .onGloballyPositioned { ctrlTargets.track(it, dragSpace) },
         horizontalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         // ── 第1列：左侧候选区（拼音候选项） ──
@@ -676,11 +680,14 @@ private fun T9KeyboardContent(
                 }
             }
 
-            // 左下这格：模式键，辅助码开着、正在打拼音时换成「辅」。放在单独的函数里：T9KeyboardContent 的寄存器已到 R8 上限附近。
-            T9ModeOrAuxKey(
-                onKeyPress = onKeyPress, onKeyPressDown = onKeyPressDown, uiState = uiState, candidateState = candidateState,
+            // 左下这格恢复固定模式键（「符」/「123」），「辅」统一移到候选栏右侧（12-08）。
+            KeyboardModeKey(
+                slot = if (LocalT9SplitHalf.current) 1
+                    else com.kingzcheung.xime.keyboard.modeSlotOrder(LocalKeyboardInputPreferences.current.swapModeKeys)[0],
+                onKeyPress = onKeyPress,
                 backgroundColor = specialKeyBackgroundColor, textColor = specialKeyTextColor,
                 modifier = Modifier.fillMaxWidth().weight(1f),
+                onKeyPressDown = onKeyPressDown,
                 shadowEnabled = shadowEnabled, shadowElevation = shadowElevation, shadowShapeRadius = shadowShapeRadius,
                 ctrlTargets = ctrlTargets, onCtrlShortcut = onCtrlShortcut,
             )
@@ -1170,7 +1177,7 @@ internal fun T9DigitKey(
     val currentSwipes by rememberUpdatedState(swipes)
     val inputPreferences = LocalKeyboardInputPreferences.current
     // 九键拂动：左上右下依次为各字母，点按仍是九键输入，数字（原上滑动作）改为长按。
-    val flick = inputPreferences.t9FlickLetters && currentOnLongPressSelect != null
+    val flick = inputPreferences.t9FlickLettersActive && currentOnLongPressSelect != null
     val glideKeys = LocalT9GlideKeys.current
     val dragSpace = LocalKeyDragSpace.current
 
@@ -1389,14 +1396,14 @@ internal fun NineKeyButton(
     isTypingKey: Boolean = false,
 ) {
     val digitLongPress = swipes.onSwipeUp.takeIf {
-        flickDigitLongPress && digit.isNotEmpty() && LocalKeyboardInputPreferences.current.t9FlickLetters
+        flickDigitLongPress && digit.isNotEmpty() && LocalKeyboardInputPreferences.current.t9FlickLettersActive
     }
     SwipeableKeyButton(
         text = letters,
         isTypingKey = isTypingKey,
         longPressItems = digitLongPress?.let { listOf(digit) },
         onLongPressSelect = digitLongPress?.let { handler -> { _: String -> handler() } },
-        longPressTimeoutMillis = digitLongPress?.let { 300L },
+        longPressTimeoutMillis = digitLongPress?.let { LocalKeyboardInputPreferences.current.scaledLongPressMs(T9_DIGIT_LONG_PRESS_MS) },
         icon = icon,
         iconSizeDp = iconSizeDp,
         onSwipeLeft = onSwipeLeft,

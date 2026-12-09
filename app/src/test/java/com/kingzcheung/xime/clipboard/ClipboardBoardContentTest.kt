@@ -127,10 +127,6 @@ class ClipboardBoardContentTest {
         assertEquals(listOf(pinnedImage, text(10), image(9), image(8), image(7), image(6), text(3)), shown)
         // 不限 keeps them all.
         assertEquals(cards, withRecentImageCount(cards, pins, 0))
-        // Default 4; a stored value that is not offered falls back to it.
-        assertEquals(4, clipboardRecentImageCount(4))
-        assertEquals(4, clipboardRecentImageCount(7))
-        assertEquals(0, clipboardRecentImageCount(0))
     }
 
     /** 用户 11-19：连拍几张照片，截图不能被全挤掉；4 张时 3 张照片 + 1 张截图。 */

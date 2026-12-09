@@ -44,7 +44,8 @@ class OfflineAsrBackend(
     @Volatile override var finishTimeoutMs: Long = 8000L
         private set
 
-    private val client = AsrInferenceClient(context)
+    // 模型装入/卸掉时让键盘语音图标重查（VoiceModelResidency，用户 12-07）。
+    private val client = AsrInferenceClient(context, onResidencyChanged = VoiceModelResidency::changed)
     @Volatile private var initialized = false
     @Volatile private var retired = false
     @Volatile private var activeMode: String? = null
@@ -149,6 +150,20 @@ class OfflineAsrBackend(
     }
 
     override fun start(): Boolean = start(InputLanguage.CHINESE)
+
+    /**
+     * 现在按麦克风说 [language]，要用的模型是否已在内存里（按下不用再加载）。按当前设置算（同 [start]）；
+     * :asr 没连着时直接 false，不为此绑定。读模型文件信息并做一次 binder 调用：在后台线程调。
+     */
+    fun dictationResident(language: InputLanguage): Boolean {
+        // 没连着 :asr 就一定不在内存：不读模型文件，键盘每次弹出查这一下几乎不花时间。
+        if (retired || language == InputLanguage.UNSPECIFIED || !client.isConnected) return false
+        return try {
+            val selection = AsrModelManager(context).selectionForLanguage(language)
+            client.isDictationResident(selection.mode, language, SettingsPreferences.isSttWholeSentence(context),
+                SettingsPreferences.getSttWholeFinalizer(context))
+        } catch (_: Exception) { false }
+    }
 
     @Synchronized
     override fun start(language: InputLanguage): Boolean {
@@ -270,6 +285,7 @@ class OfflineAsrBackend(
     }
 
     override fun isAvailable(): Boolean = true
+    override val isLocalBackend: Boolean get() = true
 
     /** 键盘收起：:asr 在系统缺内存时卸掉空闲模型（见 AsrMemoryPressure）。 */
     fun keyboardHidden() = client.keyboardHidden()

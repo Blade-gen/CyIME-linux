@@ -33,7 +33,8 @@ import com.kingzcheung.xime.glide.ExternalGlideEncodings
 import com.kingzcheung.xime.settings.DoublePinyinSchemes
 import com.kingzcheung.xime.settings.InputProfiles
 import com.kingzcheung.xime.settings.InputScheme
-import com.kingzcheung.xime.settings.LayoutKind
+import com.kingzcheung.xime.settings.LayoutFeature
+import com.kingzcheung.xime.settings.LayoutFeatures
 import com.kingzcheung.xime.settings.SchemaManager
 import com.kingzcheung.xime.ui.keyboard.KeyboardInputPreferences
 import kotlinx.coroutines.Dispatchers
@@ -50,7 +51,9 @@ internal fun ExternalGlideSchemeItems(settings: KeyboardInputPreferences, onChan
         value = withContext(Dispatchers.IO) {
             runCatching {
                 val schemes = SchemaManager.getEnabledSchemas(context).filter { id ->
-                    InputProfiles.describe(id).let { it.scheme == InputScheme.EXTERNAL && it.layout.kind == LayoutKind.ALPHABETIC }
+                    InputProfiles.describe(id).let {
+                        it.scheme == InputScheme.EXTERNAL && LayoutFeatures.supports(LayoutFeature.CHINESE_GLIDE, it)
+                    }
                 }.map { id -> id to (SchemaManager.getSchemaDisplayName(context, id) ?: id) }
                 val encodings = listOf(ExternalGlideEncodings.PINYIN to "全拼") +
                     DoublePinyinSchemes.all(context).filterNot { it.usesSemicolon }.map { it.id to it.name }

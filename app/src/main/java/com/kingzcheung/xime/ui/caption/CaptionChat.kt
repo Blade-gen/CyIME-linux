@@ -67,15 +67,19 @@ import java.util.Locale
 private const val MESSAGE_GAP_MS = 1_500L
 private const val MESSAGE_MAX_CHARS = 120
 /**
- * A reader who scrolled back stays there this long after letting go, then the page returns to the
- * newest words. It was 2 s, which pulled an elderly reader away from the window number they had just
- * found (GPT review 2026-11-30); 「回到最新」 returns at once, and new words keep arriving meanwhile.
+ * 连续字幕 starts a new paragraph only after a real break (12-07 rework: at 1.5 s every breath made a
+ * new block and a conversation read as a pile of fragments).
  */
-private const val IDLE_RETURN_MS = 20_000L
+private const val PARAGRAPH_GAP_MS = 4_000L
+private const val PARAGRAPH_MAX_CHARS = 240
+/** With one voice on the page, the clock is shown again at a paragraph after a silence this long. */
+private const val CLOCK_GAP_MS = 60_000L
 /** 连续字幕: lines no longer than about this many characters, so the eye finds the next line on a wide tablet. */
 private const val READING_MEASURE_EM = 36
 
-private fun messages(controller: CaptionController): List<Turn> {
+private fun messages(controller: CaptionController, continuous: Boolean): List<Turn> {
+    val gap = if (continuous) PARAGRAPH_GAP_MS else MESSAGE_GAP_MS
+    val longest = if (continuous) PARAGRAPH_MAX_CHARS else MESSAGE_MAX_CHARS
     val turns = ArrayList<Turn>()
     var current = ArrayList<SegmentUi>()
     var speaker: SpeakerUi? = null
@@ -88,10 +92,13 @@ private fun messages(controller: CaptionController): List<Turn> {
         if (line.text.isEmpty()) continue
         val who = line.speakerId?.let { id -> controller.speakers.firstOrNull { it.id == id } }
         if (who?.ignored == true || !controller.shows(line)) continue
+        // A sentence still being said whose voice is not known yet stays with the words before it instead of
+        // appearing as a separate 「正在说」 block that jumps away once the voice is known (12-07 rework).
+        val pending = continuous && who == null && !line.confirmed && current.isNotEmpty() && speaker?.id != CaptionController.REPLY_SPEAKER
         // 自己写的回复每句一条：连点两句不能拼成“好的是”。拆开的后半句也自成一条。
-        val same = current.isNotEmpty() && speaker?.id == who?.id && who?.id != CaptionController.REPLY_SPEAKER && !line.startsMessage &&
-            line.wallMs - lastEnd < MESSAGE_GAP_MS &&
-            current.sumOf { it.text.length } + line.text.length <= MESSAGE_MAX_CHARS
+        val same = pending || current.isNotEmpty() && speaker?.id == who?.id && who?.id != CaptionController.REPLY_SPEAKER && !line.startsMessage &&
+            line.wallMs - lastEnd < gap &&
+            current.sumOf { it.text.length } + line.text.length <= longest
         if (!same) { flush(); speaker = who }
         current.add(line)
         lastEnd = line.wallMs + line.durationMs
@@ -111,7 +118,9 @@ private fun messages(controller: CaptionController): List<Turn> {
 @Composable
 internal fun CaptionChat(controller: CaptionController, fontSp: Int, continuous: Boolean, selection: CaptionSelection, onSpeakerTap: (SpeakerUi) -> Unit,
     onMessageTap: (Turn) -> Unit, onMessageLongPress: (Turn) -> Unit) {
-    val turns = messages(controller)
+    val turns = messages(controller, continuous)
+    // Names only once two voices are on the page: one person talking needs no label (12-07 rework).
+    val labelled = turns.mapNotNullTo(HashSet()) { it.speaker?.id }.size >= 2
     val hidden = controller.segments.count { line -> line.text.isNotEmpty() && controller.speakers.any { it.id == line.speakerId && it.ignored } }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -123,8 +132,8 @@ internal fun CaptionChat(controller: CaptionController, fontSp: Int, continuous:
     val atBottom by remember { derivedStateOf { !list.canScrollForward } }
     val count = turns.size + if (hidden > 0) 1 else 0
 
-    // While a message is picked the page stays where the reader is: it must not glide away from it.
-    fun idle() = !selection.active && !touching && System.currentTimeMillis() - lastTouch >= IDLE_RETURN_MS
+    // A reader who scrolled back stays exactly there (12-07 rework: the 20 s return still pulled people
+    // away mid-sentence); 「回到最新」 brings them back, and new words keep arriving meanwhile.
     fun catchUp() {
         if (glide?.isActive == true || count == 0) return
         glide = scope.launch {
@@ -134,22 +143,17 @@ internal fun CaptionChat(controller: CaptionController, fontSp: Int, continuous:
     }
     LaunchedEffect(Unit) {
         snapshotFlow { list.layoutInfo.totalItemsCount to (turns.lastOrNull()?.text?.length ?: 0) }
-            .collect { if (following || idle()) catchUp() }
+            .collect { if (following) catchUp() }
     }
-    LaunchedEffect(count, turns.lastOrNull()?.text) { if (following || idle()) catchUp() }
+    LaunchedEffect(count, turns.lastOrNull()?.text) { if (following) catchUp() }
     // The newest bubble grows as its words are written out, after the text itself arrived.
     val newest = turns.lastOrNull()?.segments
     LaunchedEffect(newest?.firstOrNull()?.id, newest?.size) {
         val lines = newest ?: return@LaunchedEffect
-        snapshotFlow { lines.sumOf { it.reveal.shown } }.collect { if (following || idle()) catchUp() }
+        snapshotFlow { lines.sumOf { it.reveal.shown } }.collect { if (following) catchUp() }
     }
     LaunchedEffect(touching) {
         if (touching) { following = false; glide?.cancel() } else if (atBottom) following = true
-    }
-    LaunchedEffect(touching, lastTouch) {
-        if (touching) return@LaunchedEffect
-        delay(IDLE_RETURN_MS)
-        if (!touching && !selection.active) catchUp()
     }
     LaunchedEffect(returnRequest) { if (returnRequest > 0) catchUp() }
     // How many messages arrived since the reader moved away (shown on 「回到最新」).
@@ -191,9 +195,13 @@ internal fun CaptionChat(controller: CaptionController, fontSp: Int, continuous:
                     val placed = Modifier.fillMaxWidth().animateItem(fadeInSpec = androidx.compose.animation.core.tween(320),
                         placementSpec = androidx.compose.animation.core.tween(360, easing = androidx.compose.animation.core.FastOutSlowInEasing))
                     if (continuous) Box(placed, contentAlignment = Alignment.TopCenter) {
-                        val newSpeaker = index == 0 || turns[index - 1].speaker?.id != turn.speaker?.id
-                        Paragraph(turn, newSpeaker, fontSp, selection.has(turn), selection.multi,
-                            Modifier.widthIn(max = measure).fillMaxWidth().padding(top = if (newSpeaker && index > 0) 12.dp else 0.dp),
+                        val previous = turns.getOrNull(index - 1)
+                        val newSpeaker = labelled && (previous == null || previous.speaker?.id != turn.speaker?.id)
+                        val start = turn.segments.first().wallMs
+                        val quietBefore = previous == null || previous.segments.last().let { start - (it.wallMs + it.durationMs) >= CLOCK_GAP_MS }
+                        Paragraph(turn, if (labelled) newSpeaker else false, showClock = newSpeaker || (!labelled && quietBefore), labelled,
+                            fontSp, selection.has(turn), selection.multi,
+                            Modifier.widthIn(max = measure).fillMaxWidth().padding(top = if (index > 0) (if (newSpeaker) 20.dp else 10.dp) else 0.dp),
                             onSpeakerTap, onMessageTap, onMessageLongPress)
                     } else Box(placed, contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
                         Message(turn, mine, fontSp, selection.has(turn), selection.multi, Modifier.widthIn(max = bubbleMax), onSpeakerTap,
@@ -257,35 +265,37 @@ private fun Message(turn: Turn, mine: Boolean, fontSp: Int, picked: Boolean, mul
 }
 
 /**
- * 连续字幕: one stretch of one speaker's words in full-width text. The name (with colour and time)
- * appears only when the speaker changes; a thin colour bar keeps every line attributed.
+ * 连续字幕: one stretch of one speaker's words as plain running text. With two or more voices on the
+ * page the speaker's name (colour and time) heads the paragraph where the speaker changes; with one
+ * voice there is no label at all, only the time after a long silence. Words still being said are a
+ * shade lighter and settle to full strength when the sentence is final (12-07 rework).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Paragraph(turn: Turn, showName: Boolean, fontSp: Int, picked: Boolean, multi: Boolean, modifier: Modifier,
-    onSpeakerTap: (SpeakerUi) -> Unit, onTap: (Turn) -> Unit, onLongPress: (Turn) -> Unit) {
+private fun Paragraph(turn: Turn, showName: Boolean, showClock: Boolean, labelled: Boolean, fontSp: Int, picked: Boolean, multi: Boolean,
+    modifier: Modifier, onSpeakerTap: (SpeakerUi) -> Unit, onTap: (Turn) -> Unit, onLongPress: (Turn) -> Unit) {
     val speaker = turn.speaker
     val accent = speaker?.let { speakerAccent(it.colorIndex) } ?: MaterialTheme.colorScheme.outline
     val time = remember(turn.key) { clockFormat.format(Date(turn.segments.first().wallMs)) }
     val shape = RoundedCornerShape(12.dp)
     Column(modifier) {
-        if (showName) Row(Modifier.clip(RoundedCornerShape(8.dp)).combinedClickable(onClick = { speaker?.let(onSpeakerTap) })
+        if (showName && speaker != null) Row(Modifier.clip(RoundedCornerShape(8.dp)).combinedClickable(onClick = { onSpeakerTap(speaker) })
             .padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(12.dp).clip(CircleShape).background(accent))
             Spacer(Modifier.width(6.dp))
-            Text(speaker?.name ?: "正在说", fontSize = 17.sp, fontWeight = FontWeight.Medium,
-                color = if (speaker == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+            Text(speaker.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = accent)
             Spacer(Modifier.width(8.dp))
-            Text(time, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+            Text(time, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else if (showClock) Text(time, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(shape)
             .background(if (picked) MaterialTheme.colorScheme.primary.copy(alpha = .12f) else androidx.compose.ui.graphics.Color.Transparent)
             .then(if (picked) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
             .combinedClickable(onClick = { onTap(turn) }, onLongClick = { onLongPress(turn) })) {
-            Box(Modifier.width(4.dp).fillMaxHeight().background(accent))
-            Column(Modifier.weight(1f).padding(start = 10.dp, end = 6.dp, top = 2.dp, bottom = 4.dp)) {
-                ProgressiveText(turn.segments, fontSize = fontSp.sp, lineHeight = (fontSp * 1.35f).sp,
-                    color = MaterialTheme.colorScheme.onSurface, suffix = if (turn.live) "…" else "")
+            if (labelled) Box(Modifier.width(3.dp).fillMaxHeight().background(accent.copy(alpha = .7f)))
+            Column(Modifier.weight(1f).padding(start = if (labelled) 10.dp else 4.dp, end = 6.dp, top = 2.dp, bottom = 4.dp)) {
+                ProgressiveText(turn.segments, fontSize = fontSp.sp, lineHeight = (fontSp * 1.4f).sp,
+                    color = MaterialTheme.colorScheme.onSurface, liveColor = MaterialTheme.colorScheme.onSurfaceVariant)
                 val translated = translationOf(turn.segments)
                 if (translated.isNotEmpty()) androidx.compose.material3.Text(translated, fontSize = (fontSp * .75f).sp,
                     lineHeight = (fontSp * 1f).sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))

@@ -43,13 +43,16 @@ object BackupManager {
     const val FORMAT_VERSION = 2
 
     /** 设置项 SharedPreferences 文件名（SettingsPreferences.PREFS_NAME，此处避免依赖私有常量）。 */
-    private const val PREFS_NAME_SETTINGS = "kime_settings"
+    internal const val PREFS_NAME_SETTINGS = "kime_settings"
 
     /** 除 kime_settings 外随备份保存的设置文件（字幕显示、手写公式模式、模型下载源）。 */
     internal val SETTINGS_PREFS = listOf("caption_mode", "handwriting", "model_download_source")
 
-    /** 只带其中几个键的设置文件：clipboard_board 里还存着固定条目（pins），备份只带卡片行数、图片高度、图片张数、平铺/列表和图片占用上限。 */
-    internal val PARTIAL_PREFS = mapOf("clipboard_board" to setOf("card_max_lines", "image_height", "recent_image_count", "list_layout", "image_cache_mb"))
+    /**
+     * 只带其中几个键的设置文件：clipboard_board 里还存着固定条目（pins），备份只带卡片文字大小、平铺/列表和图片占用上限。
+     * card_max_lines 只为旧备份里的「1 行」恢复成列表（12-07 起行数、图片高度、张数都不再是设置）。
+     */
+    internal val PARTIAL_PREFS = mapOf("clipboard_board" to setOf("card_max_lines", "card_text_percent", "list_layout", "image_cache_mb"))
 
     /** 只留 [keys] 里的键（[prefsToJson] 格式）。 */
     internal fun keepKeys(json: String, keys: Set<String>): String {
@@ -194,21 +197,30 @@ object BackupManager {
 
     /** 写本地备份包到 [output]，返回写入的文件数（不含设置 JSON）。[clipboard]：剪贴板记录 JSON，null 不写。 */
     fun writeLocalBackup(context: Context, output: OutputStream, includePersonal: Boolean, clipboard: String? = null): Int {
+        val settingsPrefs = context.getSharedPreferences(PREFS_NAME_SETTINGS, Context.MODE_PRIVATE)
+        if (!KeySettingsBackup.canonical(prefsToJson(settingsPrefs))) {
+            runCatching {
+                KeysConfigHelper.loadConfig(context)
+                LetterSwipeBindings.load(context, false)
+            }
+        }
+        val settings = stripDeviceState(prefsToJson(settingsPrefs))
+        val keySnapshot = KeySettingsBackup.canSnapshotInArchive(settings)
         val files = localBackupFiles(context.filesDir, includePersonal)
         ZipOutputStream(output).use { zos ->
             fun put(name: String, bytes: ByteArray) {
                 zos.putNextEntry(ZipEntry(name)); zos.write(bytes); zos.closeEntry()
             }
-            put(META_PREFIX + "manifest.json", org.json.JSONObject()
+            val manifest = org.json.JSONObject()
                 .put("app", "CyIME")
                 .put("format", FORMAT_VERSION)
                 .put("versionName", BuildConfig.VERSION_NAME)
                 .put("versionCode", BuildConfig.VERSION_CODE)
                 .put("createdAt", System.currentTimeMillis())
                 .put("personalData", includePersonal)
-                .toString(2).toByteArray(Charsets.UTF_8))
-            val settings = prefsToJson(context.getSharedPreferences(PREFS_NAME_SETTINGS, Context.MODE_PRIVATE))
-            put(META_PREFIX + "settings.json", stripDeviceState(settings).toByteArray(Charsets.UTF_8))
+            if (keySnapshot) manifest.put("keySettingsSnapshot", KeySettingsBackup.SNAPSHOT_VERSION)
+            put(META_PREFIX + "manifest.json", manifest.toString(2).toByteArray(Charsets.UTF_8))
+            put(META_PREFIX + "settings.json", settings.toByteArray(Charsets.UTF_8))
             SETTINGS_PREFS.forEach { name ->
                 val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
                 if (prefs.all.isNotEmpty()) put(META_PREFIX + "prefs/$name.json", prefsToJson(prefs).toByteArray(Charsets.UTF_8))
@@ -284,34 +296,47 @@ object BackupManager {
                     .importItems(com.kingzcheung.xime.clipboard.ClipboardImport.parse(json))
             }
         }.onFailure { Log.w(TAG, "restore clipboard failed", it) }
-        runCatching { CustomKeyboardLayouts.load(context) }
-            .onFailure { Log.w(TAG, "reload custom layouts failed", it) }
-        // 自定义双拼只备份键位表，方案文件按它重新生成。
-        runCatching { DoublePinyinSchemes.install(context, SchemaManager.getRimeDir(context)) }
-            .onFailure { Log.w(TAG, "regenerate double pinyin schemes failed", it) }
+        val reloadFailure = runCatching {
+            CustomKeyboardLayouts.load(context)
+            // 自定义双拼只备份键位表，方案文件按它重新生成。
+            DoublePinyinSchemes.install(context, SchemaManager.getRimeDir(context))
+            KeysConfigHelper.loadConfig(context)
+        }.exceptionOrNull()
+        if (reloadFailure != null) {
+            Log.w(TAG, "reload layouts or key config after restore failed", reloadFailure)
+            return Result.failure(Exception("备份文件已写入，但布局或按键配置加载失败：${reloadFailure.message ?: reloadFailure.javaClass.simpleName}"))
+        }
         val deployed = runCatching { com.kingzcheung.xime.rime.RimeConfigHelper.redeploy(context) }.getOrDefault(false)
         return if (deployed) Result.success(Unit)
         else Result.failure(Exception("设置已恢复，但输入方案重新部署失败，请在方案设置中重新部署"))
     }
 
+    internal fun preferenceStore(context: Context): BackupPreferenceStore = object : BackupPreferenceStore {
+        override fun validate(json: ByteArray) { parsePrefs(json) }
+        override fun snapshot(name: String) = prefsToJson(context.getSharedPreferences(name, Context.MODE_PRIVATE)).toByteArray()
+        override fun restore(name: String, json: ByteArray, replace: Boolean, replaceKeyPrefs: Boolean) {
+            val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+            // 回滚快照（replace）原样写回；备份内容不覆盖本机部署状态
+            val data = when {
+                replace -> json
+                name == PREFS_NAME_SETTINGS -> stripDeviceState(json.toString(Charsets.UTF_8)).toByteArray(Charsets.UTF_8)
+                // 只认允许的键，备份包写不进固定条目
+                name in PARTIAL_PREFS -> keepKeys(json.toString(Charsets.UTF_8), PARTIAL_PREFS.getValue(name)).toByteArray(Charsets.UTF_8)
+                else -> json
+            }
+            val removeKeys = if (replaceKeyPrefs && name == PREFS_NAME_SETTINGS && !replace) {
+                prefs.all.keys.filter(KeySettingsBackup::owns).toSet()
+            } else {
+                emptySet()
+            }
+            restorePrefsJson(prefs, data, replace, removeKeys)
+        }
+    }
+
     /** 校验 zip 条目路径并解压覆盖（rime 文件 + META 元数据路由），Android 入口。 */
     fun restoreArchive(context: Context, bytes: ByteArray): Result<Unit> {
         val filesDir = context.filesDir
-        val store = object : BackupPreferenceStore {
-            override fun validate(json: ByteArray) { parsePrefs(json) }
-            override fun snapshot(name: String) = prefsToJson(context.getSharedPreferences(name, Context.MODE_PRIVATE)).toByteArray()
-            override fun restore(name: String, json: ByteArray, replace: Boolean) {
-                // 回滚快照（replace）原样写回；备份内容不覆盖本机部署状态
-                val data = when {
-                    replace -> json
-                    name == PREFS_NAME_SETTINGS -> stripDeviceState(json.toString(Charsets.UTF_8)).toByteArray(Charsets.UTF_8)
-                    // 只认允许的键，备份包写不进固定条目
-                    name in PARTIAL_PREFS -> keepKeys(json.toString(Charsets.UTF_8), PARTIAL_PREFS.getValue(name)).toByteArray(Charsets.UTF_8)
-                    else -> json
-                }
-                restorePrefsJson(context.getSharedPreferences(name, Context.MODE_PRIVATE), data, replace)
-            }
-        }
+        val store = preferenceStore(context)
         return com.kingzcheung.xime.rime.RimeEngine.getInstance().restoreUserData {
             BackupRestoreTransaction.restore(filesDir, store, bytes)
         }.onSuccess {
@@ -361,10 +386,16 @@ object BackupManager {
         }
     }
 
-    fun restorePrefsJson(prefs: SharedPreferences, json: ByteArray, replace: Boolean = false) {
+    fun restorePrefsJson(
+        prefs: SharedPreferences,
+        json: ByteArray,
+        replace: Boolean = false,
+        removeKeys: Set<String> = emptySet(),
+    ) {
         val values = parsePrefs(json)
         val editor = prefs.edit()
         if (replace) editor.clear()
+        removeKeys.forEach { editor.remove(it) }
         values.forEach { (key, value) ->
             when (value) {
                 is Boolean -> editor.putBoolean(key, value)

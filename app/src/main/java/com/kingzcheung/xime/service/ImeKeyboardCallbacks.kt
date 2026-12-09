@@ -18,6 +18,8 @@ import com.kingzcheung.xime.ui.keyboard.PreeditEditCallbacks
 import com.kingzcheung.xime.ui.keyboard.T9Callbacks
 import com.kingzcheung.xime.ui.keyboard.ToolPanelCallbacks
 import com.kingzcheung.xime.ui.keyboard.DeleteDragSession
+import com.kingzcheung.xime.ui.keyboard.DeleteHoldSession
+import com.kingzcheung.xime.ui.keyboard.UndoCallbacks
 import com.kingzcheung.xime.ui.keyboard.isT9Schema
 import com.kingzcheung.xime.util.FileLogger
 import kotlin.math.abs
@@ -81,6 +83,17 @@ internal fun rememberImeKeyboardCallbacks(
                 }
                 DeleteDragSession(move) { service.finishDeleteDrag(generation) }
             },
+            undo = UndoCallbacks(
+                startDeleteHold = start@{
+                    if (!com.kingzcheung.xime.settings.LayoutFeatures.supports(
+                            com.kingzcheung.xime.settings.LayoutFeature.HELD_DELETE_UNDO, service.uiState.value.inputProfile))
+                        return@start DeleteHoldSession {}
+                    val held = ImeHeldBackspace(service, state.inputSessionId)
+                    held.start()
+                    DeleteHoldSession(held::finish)
+                },
+                onUndoForget = { service.keyRouter.undoForgetCandidate() },
+            ),
             isDeleteDragging = { service.deleteDragActive.value },
             onLetterNeighbors = { schema, encoded -> service.keyRouter.letterNeighbors = schema to encoded },
             inputAdmissionTicket = {
@@ -126,7 +139,10 @@ internal fun rememberImeKeyboardCallbacks(
                         val mergedKey = com.kingzcheung.xime.rime.MergedLetterInput.isGroup(key,
                             !service.uiState.value.isAsciiMode &&
                             service.uiState.value.inputProfile.layout == com.kingzcheung.xime.settings.InputLayout.MERGED14)
-                        service.keyRouter.handleKeyPress(if (mergedKey) key.take(1) else key, isShifted,
+                        // 导入方案的布局版本没开「滑动精确选字母」时索引里只有合并后的拼写：右滑送来的后一个字母换成键上第一个。
+                        val typed = if (mergedKey) key.take(1) else if (isShifted || service.uiState.value.isAsciiMode) key else
+                            com.kingzcheung.xime.settings.DoublePinyinSchemes.tapOnlyKey(service, service.uiState.value.currentSchemaId, key)
+                        service.keyRouter.handleKeyPress(typed, isShifted,
                             mergedKey = mergedKey, customSwipe = swipe?.takeIf { it.matches(key, isShifted, service.uiState.value) })
                     }
                 }
@@ -381,6 +397,7 @@ internal fun rememberImeKeyboardCallbacks(
                 glidePreviewer = service.keyRouter::glidePreviewer,
                 onGlideEnglishPreview = service::showGlideEnglishPreview,
                 onGlidePreviewCode = service::showGlidePreviewCode,
+            onGlidePreviewText = service::showGlidePreviewText,
                 onGlidePreviewEnd = service::endGlidePreview,
                 onGlidePreviewHold = service::holdGlidePreview,
                 onEnglishGlidePreviewHold = service::holdEnglishGlidePreview,
@@ -504,6 +521,9 @@ internal fun rememberImeKeyboardCallbacks(
                 },
                 onGlobalCandidateDelete = { globalIndex ->
                     service.keyRouter.deleteCandidateGlobal(globalIndex)
+                },
+                onEmojiCandidateTone = { index, global, base, toned ->
+                    service.keyRouter.selectEmojiCandidateTone(index, global, base, toned)
                 },
                 candidatePinState = { text -> service.rimeEngine.candidatePinState(text) },
                 onCandidatePin = { text, pinned -> service.keyRouter.pinCandidate(text, pinned) },
@@ -646,6 +666,9 @@ internal fun rememberImeKeyboardCallbacks(
             ),
             floating = FloatingCallbacks(
                 onFloatingModeChange = { enabled -> service.schemaController.toggleFloatingMode(enabled, floatingMinY, persist = !service.uiState.value.showKeyboardResize) },
+                onOneHandedToggle = { service.toggleOneHandedMode() },
+                onOneHandedSwitchSide = { service.switchOneHandedSide() },
+                onOneHandedExpand = { service.expandOneHandedToFullWidth() },
                 onFloatingKeyboardDrag = { dx, dy ->
                     val s = service.uiState.value
                     val density = service.resources.displayMetrics.density

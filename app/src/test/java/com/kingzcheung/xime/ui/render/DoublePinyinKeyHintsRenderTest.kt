@@ -36,6 +36,8 @@ import com.kingzcheung.xime.viewmodel.KeyboardViewModel
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,6 +55,10 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DoublePinyinKeyHintsRenderTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
+
+    // 剪贴板单例会带着上一个测试的旧库连接进来（Illegal connection pointer）：前后各清一次。
+    @Before fun dropStaleClipboard() = com.kingzcheung.xime.clipboard.ClipboardTestReset.reset()
+    @After fun dropClipboard() = com.kingzcheung.xime.clipboard.ClipboardTestReset.reset()
 
     private fun shot(out: String, name: String, tag: String) {
         val body = rule.onNodeWithTag(tag, true).fetchSemanticsNode().boundsInRoot

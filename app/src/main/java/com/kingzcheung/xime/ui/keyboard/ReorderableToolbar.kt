@@ -128,7 +128,7 @@ internal fun ReorderableToolbar(
                     if (dragged != null) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 }
                 val timer = if (direct) null else scope.launch {
-                    delay(if (arranging) viewConfiguration.longPressTimeoutMillis else 2000L)
+                    delay(if (arranging) viewConfiguration.longPressTimeoutMillis else TOOLBAR_REORDER_HOLD_MS)
                     startDrag()
                 }
                 try {
@@ -185,3 +185,9 @@ internal fun ReorderableToolbar(
         }
     }
 }
+
+/** 工具栏上不在「排列」时，按住这么久（不动）开始拖动排序。按钮的长按列表在这之前收起交还（[toolbarPressMenu]）。 */
+internal const val TOOLBAR_REORDER_HOLD_MS = 2000L
+
+/** 长按列表提前这么久收起，让排序的计时到点时列表已经关了。 */
+internal const val TOOLBAR_MENU_HAND_OFF_MARGIN_MS = 150L

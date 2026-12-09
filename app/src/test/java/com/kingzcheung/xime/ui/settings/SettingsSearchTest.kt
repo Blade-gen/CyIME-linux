@@ -112,7 +112,7 @@ class SettingsSearchTest {
     /** 「时长与距离」默认收起：里面每一项搜到都要能让它自动展开（用户 10-31）。 */
     @Test fun foldedTimingItemsExpandOnSearch() {
         val folded = SettingsSearchIndex.filter { it.section == "时长与距离" }.map { it.title }
-        assertEquals(7, folded.size)
+        assertEquals(6, folded.size)
         assertTrue("没登记自动展开：${folded - TIMING_SEARCH_KEYS}", TIMING_SEARCH_KEYS.containsAll(folded))
     }
 
@@ -145,7 +145,8 @@ class SettingsSearchTest {
     @Test fun descriptionsSynonymsAndVoiceTypos() {
         assertEquals("触觉反馈模式", titles("触觉反馈").first())
         assertTrue("触觉反馈模式" in titles("震动"))
-        assertTrue("按键振动振幅" in titles("震动强度"))
+        assertTrue("点按振动" in titles("震动强度"))
+        assertTrue("点按振动" in titles("按键振动振幅"))
         assertTrue("空格两侧的标点" in titles("拳角"))
         assertTrue("空格两侧的标点" in titles("板角"))
         assertTrue("靠边停靠" in titles("扶窗"))
@@ -158,7 +159,11 @@ class SettingsSearchTest {
         assertTrue("手柄操作" in titles("遥控器"))
         assertTrue("显示模式" in titles("夜间模式"))
         assertTrue("玻璃效果" in titles("毛玻璃"))
-        assertTrue("卡片显示行数" in titles("剪切板"))
+        assertTrue("剪贴板排列" in titles("剪切板"))
+        // 12-07 去掉的旧选项名照样搜得到，指到「外观」那组。
+        assertTrue("剪贴板排列" in titles("卡片显示行数"))
+        assertTrue("剪贴板排列" in titles("图片高度"))
+        assertTrue("最近图片" in titles("最近截图"))
         assertTrue("性能与省电" in titles("卡顿"))
         assertTrue("我的短语" in titles("快捷短语"))
         assertTrue("Ctrl + 空格" in titles("ctrl"))
@@ -172,7 +177,7 @@ class SettingsSearchTest {
         assertTrue("繁体输出" in titles("注音轉簡體"))
         assertEquals(titles("14键"), titles("十四鍵"))
         assertTrue(titles("十四鍵").isNotEmpty())
-        assertTrue("卡片显示行数" in titles("剪貼板"))
+        assertTrue("剪贴板排列" in titles("剪貼板"))
     }
 
     /** 「时间日期候选」按说法能搜到（用户 10-31 要的功能）。 */
@@ -206,7 +211,7 @@ class SettingsSearchTest {
     @Test fun nearMatchesFindSettingsWithoutExactWords() {
         assertEquals("候选字大小", titles("候选字号").first())
         assertTrue("音量大小" in titles("按键声音大小"))
-        assertTrue("长按语言键弹出列表" in titles("语言键长按时间"))
+        assertTrue("长按语言键" in titles("语言键长按时间"))
         // 只沾一个字的不算：太宽的近似会把整张列表都翻出来。
         assertTrue(titles("键盘高度调节").size < 5)
     }

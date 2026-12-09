@@ -15,7 +15,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * 离线语音识别服务客户端，绑定 [AsrInferenceService]（:asr 独立进程）。
  */
-class AsrInferenceClient(context: Context) {
+class AsrInferenceClient(
+    context: Context,
+    /**
+     * 语音模型可能装进内存或卸掉了（:asr 通知、连上、断开时都调）；在 binder 或主线程上调，别在里面阻塞。
+     * 键盘语音图标据此重新查一次（用户 12-07）。
+     */
+    private val onResidencyChanged: (() -> Unit)? = null,
+) {
     private val context = context.applicationContext
 
     companion object {
@@ -42,6 +49,12 @@ class AsrInferenceClient(context: Context) {
     /** 正在 [stopAsr] 里等结果的那一次会话；[abandonStop] 只取消它。 */
     @Volatile private var stopping: Session? = null
 
+    private val residencyStub = object : IAsrResidencyCallback.Stub() {
+        override fun onResidencyChanged() = residencyChanged()
+    }
+
+    private fun residencyChanged() { try { onResidencyChanged?.invoke() } catch (_: Exception) { } }
+
     private fun callbackStub(callback: AsrCallback, token: Long) = object : IInferenceAsrCallback.Stub() {
         override fun onPartialResult(text: String) { if (token == callbackGeneration.get()) callback.onPartialResult(text) }
         override fun onFinalResult(text: String) { if (token == callbackGeneration.get()) callback.onFinalResult(text) }
@@ -65,6 +78,9 @@ class AsrInferenceClient(context: Context) {
                 lost = false
                 ready.complete(true)
             }
+            // oneway：登记不等 :asr 回话。服务刚被重新拉起时模型肯定不在内存，也让键盘重查一次。
+            if (onResidencyChanged != null) try { service?.setResidencyCallback(residencyStub) } catch (_: Exception) { }
+            residencyChanged()
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
@@ -76,6 +92,7 @@ class AsrInferenceClient(context: Context) {
                 if (ready.isCompleted) ready = CompletableDeferred()
             }
             FileLogger.w(TAG, "AsrInferenceService disconnected")
+            residencyChanged()
         }
 
         override fun onBindingDied(name: ComponentName) {
@@ -89,12 +106,16 @@ class AsrInferenceClient(context: Context) {
         }
     }
 
-    @Synchronized private fun discard(old: Binding) {
-        if (binding !== old) return
-        binding = null
-        service = null
-        old.ready.complete(false)
-        try { context.unbindService(old) } catch (_: IllegalArgumentException) {}
+    private fun discard(old: Binding) {
+        synchronized(this) {
+            if (binding !== old) return
+            binding = null
+            service = null
+            old.ready.complete(false)
+            try { context.unbindService(old) } catch (_: IllegalArgumentException) {}
+        }
+        // 解绑后 :asr 随之结束，模型不在了。
+        residencyChanged()
     }
 
     suspend fun ensureBound(): Boolean {
@@ -266,6 +287,18 @@ class AsrInferenceClient(context: Context) {
     suspend fun memoryKb(): Long? = withContext(Dispatchers.IO) {
         if (!ensureBound()) return@withContext null
         try { requireService().memoryKb().takeIf { it > 0 } } catch (_: Exception) { null }
+    }
+
+    /** 已连上 :asr（不等于模型在内存）。 */
+    val isConnected: Boolean get() = service != null
+
+    /**
+     * 按这些设置按麦克风时，要用的模型是否已在 :asr 内存里。只问已连上的服务：没连上说明没用过语音或已解绑，
+     * 模型一定不在，绝不为了这一问拉起语音进程。在后台线程调（同步 binder 调用）。
+     */
+    fun isDictationResident(modelId: String, language: InputLanguage, wholeSentence: Boolean, finalizerId: String): Boolean {
+        val connected = service ?: return false
+        return try { connected.isDictationResident(modelId, language.id, wholeSentence, finalizerId) } catch (_: Exception) { false }
     }
 
     /** 同步“保存语音调优录音”设置；服务端只在开启时写入应用自己的目录。 */

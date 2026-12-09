@@ -86,7 +86,42 @@ object PreparationProgress {
     private fun buildDetail(buildDir: File, startedAt: Long): String {
         val newest = buildDir.listFiles().orEmpty().filter { it.isFile && it.lastModified() >= startedAt - CLOCK_SLACK_MS }
             .maxByOrNull { it.lastModified() } ?: return "正在检查哪些词库要重新编译"
-        return "正在写 ${newest.name}（${sizeText(newest.length())}）"
+        return buildDetailFor(newest.name, newest.length())
+    }
+
+    /**
+     * 纯函数，可单测：build 目录里最新的文件说明正在做什么。librime 先写出 `方案.schema.yaml`，再在内存里按拼写规则
+     * 算这个方案的拼写索引，算完才写 `.prism.bin`：规则多的方案（12-08 万象 Pro 配合并键布局）这段要几分钟，
+     * 期间一个文件都不写，以前一直显示「正在写 xxx.schema.yaml（130 KB）」，看不出在等什么。
+     */
+    internal fun buildDetailFor(name: String, bytes: Long): String =
+        if (name.endsWith(".schema.yaml")) "正在按 $name 的拼写规则算拼写索引（规则多时最久，这段不写文件）"
+        else "正在写 $name（${sizeText(bytes)}）"
+
+    /** 纯函数，可单测：进度里正在处理的方案或词典名（`wanxiang_pro.prism.bin` → wanxiang_pro）；看不出时为 null。 */
+    internal fun targetOf(detail: String): String? = TARGET.find(detail)?.groupValues?.get(1)
+
+    internal fun durationText(seconds: Long): String =
+        if (seconds >= 60) "${seconds / 60} 分 ${seconds % 60} 秒" else "$seconds 秒"
+
+    /**
+     * 纯函数，可单测：键盘加载页等久了自动显示的一行，用户截图发来就能看出版本、停在哪一步、哪个文件、等了多久。
+     * [since] 是加载页盖上的时间；进度记录比它还早说明这次引擎还没报过进度（多半卡在启动引擎或拿部署锁）。
+     */
+    internal fun slowReport(state: State, version: String, since: Long, now: Long): String {
+        val fresh = state.lastChangeAt >= since
+        val step = state.step?.takeIf { fresh && it != Step.DONE }?.let { "第 ${it.ordinal + 1}/${Step.entries.size - 1} 步 ${it.label}" }
+        val count = if (fresh && state.step == Step.COMPILE && state.total > 0) "词典 ${state.done}/${state.total}" else null
+        val detail = if (fresh) state.detail.ifEmpty { "这一步没有报细节" } else "这次还没有进度记录"
+        val quiet = if (fresh) "这一项已 ${durationText((now - state.lastChangeAt) / 1000)}没变" else null
+        return listOfNotNull("CyIME $version", step, count, detail, "共等了 ${durationText((now - since) / 1000)}", quiet)
+            .joinToString(" · ")
+    }
+
+    /** 加载页等久了时写进日志一次：和页面上那一行相同，外加干活线程正在执行的代码。 */
+    fun logSlow(report: String) {
+        val stack = worker?.stackTrace?.take(STACK_FRAMES)?.joinToString("\n    at ").orEmpty()
+        FileLogger.w(TAG, "Slow: $report" + if (stack.isEmpty()) " (no worker thread)" else "\n    at $stack")
     }
 
     private fun buildCount(buildDir: File, dictionaries: Set<String>, startedAt: Long): Pair<Int, Int> {
@@ -143,6 +178,7 @@ object PreparationProgress {
     }
 
     private val DICTIONARY = Regex("""(?m)^[ \t]+dictionary:[ \t]*["']?([A-Za-z0-9_.\-]+)""")
+    private val TARGET = Regex("""([A-Za-z0-9_\-]+(?:\.[A-Za-z0-9_\-]+)*?)\.(?:schema\.yaml|prism\.bin|table\.bin|reverse\.bin)""")
     private const val TAG = "PreparationProgress"
     private const val STACK_FRAMES = 20
     /** 有的文件系统修改时间只到秒，开始时间往前放一点。 */

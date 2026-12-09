@@ -82,7 +82,8 @@ internal fun LanguageKeySwitchSettings(
                 contentDescription = if (expanded) "收起语言键切换方式" else "展开语言键切换方式")
         }
         if (expanded) Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("点语言键切换，长按打开语言列表",
+            Text(if (pairMode && pairFirst == null) "点语言键切换，长按打开语言列表。从列表换到德语、俄语这类字母语言后，点语言键回到排第一的语言"
+                else "点语言键切换，长按打开语言列表",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Column(Modifier.selectableGroup()) {
                 SwitchModeRow("pair", "两种语言互切(默认)", pairMode) {

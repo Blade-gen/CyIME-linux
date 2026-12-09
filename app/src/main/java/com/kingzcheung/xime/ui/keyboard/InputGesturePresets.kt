@@ -23,12 +23,106 @@ enum class CornerInputChoice(val label: String) {
     companion object {
         /** 角标“长按”时长按总是出角标，气泡出不来；加锁以前两个都开着的，照实际效果认作「长按输入」。 */
         fun of(settings: KeyboardInputPreferences): CornerInputChoice = when {
-            // 开着 26 键滑行时字母键的滑动都给了滑行，角标只能长按出（键盘也按长按处理，见 KeyButton）。
+            // 键盘滑动选了别的（拂动、滑行、笔画辅助、键盘手写）时，键上滑动都让给那一项，角标一律改为长按输入。
+            settings.nonCornerKeySlideActive -> LONG_PRESS
             InputGestureLocks.glideCornerLock(settings) != null -> LONG_PRESS
             settings.symbolInputMode == SymbolInputMode.LONG_PRESS -> LONG_PRESS
             settings.letterLongPressMenu -> SWIPE_BUBBLE
             else -> SWIPE
         }
+    }
+}
+
+/**
+ * 键盘滑动五选一（用户 12-08：「角标符号、拂动输入、滑行输入、笔画辅助、键盘手写……说白了，我的键盘滑动只能有一种功能」）：
+ * 同一时间键盘上的滑动只归一个功能，选了哪个就只有哪个生效，其余全部让开，不再靠滑动距离或方向并存；
+ * 选非「角标符号」项时角标自动改为长按输入。专用删除键（连删、清空/撤回）和按住空格移光标不受影响。
+ */
+enum class KeySlideMode(val title: String, val summary: String) {
+    NONE("关闭", "关闭所有键上滑动功能"),
+    CORNER_SYMBOL("角标符号", "上下滑动按键输入角标里的符号和数字"),
+    FLICK("拂动输入", "九键上下左右滑选字母、合并键左右滑选字母，角标改为长按"),
+    GLIDE("滑行输入", "一笔划过多个按键输入整词（26 键与九键），角标改为长按"),
+    STROKE_ASSIST("笔画辅助", "打拼音时在键盘上划横竖撇点折筛候选字，角标改为长按"),
+    HANDWRITING("键盘手写", "中文 26 键上直接手写认字，点按照常打字母，角标改为长按");
+
+    companion object {
+        val selectableEntries: List<KeySlideMode> = listOf(CORNER_SYMBOL, FLICK, GLIDE, STROKE_ASSIST, HANDWRITING)
+
+        fun fromName(name: String?): KeySlideMode? = entries.firstOrNull { it.name == name }
+
+        /** 当前实际接管键上滑动的那一项；「键盘面板滑动光标」开启时键上拖动归光标，五项都不生效。 */
+        fun resolved(settings: KeyboardInputPreferences): KeySlideMode {
+            if (settings.cursorGesture == CursorGestureMode.KEYBOARD) return NONE
+            settings.keySlideMode?.let { explicit ->
+                return when (explicit) {
+                    CORNER_SYMBOL -> if (settings.cornerSymbolInput) CORNER_SYMBOL else NONE
+                    FLICK -> FLICK
+                    GLIDE -> if (settings.glideTyping || settings.chineseGlideTyping || settings.t9GlideTyping) GLIDE else NONE
+                    STROKE_ASSIST -> if (settings.strokeAssistSlide) STROKE_ASSIST else NONE
+                    HANDWRITING -> if (settings.keyboardHandwriting) HANDWRITING else NONE
+                    NONE -> NONE
+                }
+            }
+            return when {
+                settings.strokeAssistSlide -> STROKE_ASSIST
+                settings.glideTyping || settings.chineseGlideTyping || settings.t9GlideTyping -> GLIDE
+                settings.keyboardHandwriting -> HANDWRITING
+                settings.t9FlickLetters && settings.symbolInputMode != SymbolInputMode.LONG_PRESS -> FLICK
+                settings.cornerSymbolInput -> CORNER_SYMBOL
+                else -> NONE
+            }
+        }
+
+        /** 在设置页开关某一项：打开时其余四项全部让开；把当前开着的那一项关掉则五项全关（[NONE]）。 */
+        fun toggle(settings: KeyboardInputPreferences, mode: KeySlideMode, enabled: Boolean): KeyboardInputPreferences {
+            if (!enabled) {
+                return if (resolved(settings) != mode) settings else settings.copy(
+                    keySlideMode = NONE,
+                    cornerSymbolInput = false,
+                    t9FlickLetters = false,
+                    glideTyping = false,
+                    chineseGlideTyping = false,
+                    t9GlideTyping = false,
+                    strokeAssistSlide = false,
+                    keyboardHandwriting = false,
+                )
+            }
+            val cleared = settings.copy(
+                keySlideMode = mode,
+                t9FlickLetters = false,
+                glideTyping = false,
+                chineseGlideTyping = false,
+                t9GlideTyping = false,
+                strokeAssistSlide = false,
+                keyboardHandwriting = false,
+            )
+            return when (mode) {
+                NONE -> cleared.copy(cornerSymbolInput = false)
+                CORNER_SYMBOL -> cleared.copy(
+                    cornerSymbolInput = true,
+                    symbolInputMode = SymbolInputMode.SWIPE_UP,
+                )
+                FLICK -> cleared.copy(
+                    t9FlickLetters = true,
+                    fourteenLetterSwipe = true,
+                )
+                GLIDE -> {
+                    val anyGlide = settings.glideTyping || settings.chineseGlideTyping || settings.t9GlideTyping
+                    cleared.copy(
+                        glideTyping = if (anyGlide) settings.glideTyping else true,
+                        chineseGlideTyping = if (anyGlide) settings.chineseGlideTyping else true,
+                        t9GlideTyping = if (anyGlide) settings.t9GlideTyping else true,
+                    )
+                }
+                STROKE_ASSIST -> cleared.copy(strokeAssistSlide = true)
+                HANDWRITING -> cleared.copy(keyboardHandwriting = true)
+            }
+        }
+
+        fun lockFor(settings: KeyboardInputPreferences, mode: KeySlideMode): InputGestureLock? =
+            if (mode == NONE || settings.cursorGesture != CursorGestureMode.KEYBOARD) null
+            else InputGestureLock(InputGestureLock.Option.GLIDE_TYPING, true, "键盘面板滑动光标")
     }
 }
 
@@ -47,19 +141,34 @@ enum class LetterDragChoice(val label: String) {
     HANDWRITING("键盘上手写");
 
     fun applyTo(settings: KeyboardInputPreferences): KeyboardInputPreferences = when (this) {
-        SYMBOLS -> settings.copy(glideTyping = false, chineseGlideTyping = false, keyboardHandwriting = false)
-        GLIDE -> settings.copy(keyboardHandwriting = false).let {
+        SYMBOLS -> settings.copy(
+            keySlideMode = settings.keySlideMode?.let { KeySlideMode.CORNER_SYMBOL },
+            glideTyping = false, chineseGlideTyping = false, t9GlideTyping = false,
+            strokeAssistSlide = false, keyboardHandwriting = false,
+        )
+        GLIDE -> settings.copy(
+            keySlideMode = settings.keySlideMode?.let { KeySlideMode.GLIDE },
+            strokeAssistSlide = false, keyboardHandwriting = false,
+        ).let {
             if (it.glideTyping || it.chineseGlideTyping) it else it.copy(glideTyping = true, chineseGlideTyping = true)
         }
-        HANDWRITING -> settings.copy(glideTyping = false, chineseGlideTyping = false, keyboardHandwriting = true)
+        HANDWRITING -> settings.copy(
+            keySlideMode = settings.keySlideMode?.let { KeySlideMode.HANDWRITING },
+            glideTyping = false, chineseGlideTyping = false, t9GlideTyping = false,
+            strokeAssistSlide = false, keyboardHandwriting = true,
+        )
     }
 
     companion object {
         /** 加这个选择以前（或备份恢复）滑行和键盘上手写都开着时，键盘上起作用的是滑行（[keyboardHandwritingActive]）。 */
-        fun of(settings: KeyboardInputPreferences): LetterDragChoice = when {
-            settings.glideTyping || settings.chineseGlideTyping -> GLIDE
-            settings.keyboardHandwriting -> HANDWRITING
-            else -> SYMBOLS
+        fun of(settings: KeyboardInputPreferences): LetterDragChoice = when (KeySlideMode.resolved(settings)) {
+            KeySlideMode.GLIDE -> GLIDE
+            KeySlideMode.HANDWRITING -> HANDWRITING
+            else -> when {
+                settings.glideTyping || settings.chineseGlideTyping -> GLIDE
+                settings.keyboardHandwriting -> HANDWRITING
+                else -> SYMBOLS
+            }
         }
 
         /** 这一项现在选不了的原因（整个键盘滑动移光标占着拖动）；角标符号总能选。 */
@@ -76,7 +185,7 @@ enum class LetterDragChoice(val label: String) {
  * 只在中文 26 键（全拼、双拼）上手写，见 KeyboardLayout。
  */
 val KeyboardInputPreferences.keyboardHandwritingActive: Boolean
-    get() = keyboardHandwriting && !glideTyping && !chineseGlideTyping && cursorGesture != CursorGestureMode.KEYBOARD
+    get() = activeKeySlideMode == KeySlideMode.HANDWRITING && keyboardHandwriting && cursorGesture != CursorGestureMode.KEYBOARD
 
 /** 键帽上的字母：原「字母键显示大写」「中文键盘字母显示大写」两个互锁开关。 */
 enum class KeyLabelCaseChoice(val label: String) {
@@ -160,8 +269,10 @@ data class InputGestureLock(val option: Option, val lockedValue: Any, val by: St
 object InputGestureLocks {
     /** 九键滑行锁角标时写的名字；设置页据此只说九键的事（26 键字母键不受它影响，照自己的滑行开关）。 */
     const val T9_GLIDE_LOCK = "九键滑行"
-    /** 键盘上手写锁角标、键盘滑动光标时写的名字（12-04）。 */
-    const val KEYBOARD_HANDWRITING_LOCK = "键盘上手写"
+    /** 键盘手写锁角标、键盘滑动光标时写的名字（12-08 统一为五选一标题）。 */
+    const val KEYBOARD_HANDWRITING_LOCK = "键盘手写"
+    const val FLICK_SLIDE_LOCK = "拂动输入"
+    const val STROKE_ASSIST_LOCK = "笔画辅助"
     /** 锁定提示里写的两项设置名：「」里的名字点一下跳过去（见 SettingsJumps），改名时同步改设置页和搜索索引。 */
     const val T9_SPACE_UP_ZERO_LOCK = "九键与 14 键 › 空格上滑输入 0"
     const val VOICE_SWIPE_CANCEL_LOCK = "长按空格 › 上滑取消"
@@ -179,22 +290,31 @@ object InputGestureLocks {
         // 26 键滑行开着时字母键往任何方向滑都是滑行，角标的滑动输入用不了：锁在「长按输入」，写明是哪个滑行锁的（11-08）。
         // 九键滑行同样占了 2～9 键的滑动（上滑出数字也滑不出来）：一样锁成长按（用户 11-11「只有九键不会跳转」）。
         when {
-            settings.glideTyping -> add(InputGestureLock(InputGestureLock.Option.SYMBOL_INPUT_MODE, SymbolInputMode.SWIPE_UP, "英文滑行"))
-            settings.chineseGlideTyping -> add(InputGestureLock(InputGestureLock.Option.SYMBOL_INPUT_MODE, SymbolInputMode.SWIPE_UP, "中文滑行"))
-            // 键盘上手写同样把字母键的拖动都拿走（12-04 三选一）：角标改长按，和滑行一样。
+            settings.englishGlideActive || (settings.keySlideMode == null && settings.glideTyping) ->
+                add(InputGestureLock(InputGestureLock.Option.SYMBOL_INPUT_MODE, SymbolInputMode.SWIPE_UP, "英文滑行"))
+            settings.chineseGlideActive || (settings.keySlideMode == null && settings.chineseGlideTyping) ->
+                add(InputGestureLock(InputGestureLock.Option.SYMBOL_INPUT_MODE, SymbolInputMode.SWIPE_UP, "中文滑行"))
             settings.keyboardHandwritingActive ->
                 add(InputGestureLock(InputGestureLock.Option.SYMBOL_INPUT_MODE, SymbolInputMode.SWIPE_UP, KEYBOARD_HANDWRITING_LOCK))
-            settings.t9GlideTyping && settings.cursorGesture != CursorGestureMode.KEYBOARD ->
+            settings.strokeAssistSlideActive ->
+                add(InputGestureLock(InputGestureLock.Option.SYMBOL_INPUT_MODE, SymbolInputMode.SWIPE_UP, STROKE_ASSIST_LOCK))
+            settings.keySlideMode == KeySlideMode.FLICK ->
+                add(InputGestureLock(InputGestureLock.Option.SYMBOL_INPUT_MODE, SymbolInputMode.SWIPE_UP, FLICK_SLIDE_LOCK))
+            settings.t9GlideActive ->
                 add(InputGestureLock(InputGestureLock.Option.SYMBOL_INPUT_MODE, SymbolInputMode.SWIPE_UP, T9_GLIDE_LOCK))
         }
-        if (settings.glideTyping) {
+        if (settings.glideTyping && (settings.keySlideMode == null || settings.keySlideMode == KeySlideMode.GLIDE)) {
             add(InputGestureLock(InputGestureLock.Option.CURSOR_GESTURE, CursorGestureMode.KEYBOARD, "英文滑行"))
-        } else if (settings.chineseGlideTyping) {
+        } else if (settings.chineseGlideTyping && (settings.keySlideMode == null || settings.keySlideMode == KeySlideMode.GLIDE)) {
             add(InputGestureLock(InputGestureLock.Option.CURSOR_GESTURE, CursorGestureMode.KEYBOARD, "中文滑行"))
-        } else if (settings.t9GlideTyping) {
+        } else if (settings.t9GlideTyping && (settings.keySlideMode == null || settings.keySlideMode == KeySlideMode.GLIDE)) {
             add(InputGestureLock(InputGestureLock.Option.CURSOR_GESTURE, CursorGestureMode.KEYBOARD, "九键滑行"))
         } else if (settings.keyboardHandwritingActive) {
             add(InputGestureLock(InputGestureLock.Option.CURSOR_GESTURE, CursorGestureMode.KEYBOARD, KEYBOARD_HANDWRITING_LOCK))
+        } else if (settings.strokeAssistSlideActive) {
+            add(InputGestureLock(InputGestureLock.Option.CURSOR_GESTURE, CursorGestureMode.KEYBOARD, STROKE_ASSIST_LOCK))
+        } else if (settings.keySlideMode == KeySlideMode.FLICK) {
+            add(InputGestureLock(InputGestureLock.Option.CURSOR_GESTURE, CursorGestureMode.KEYBOARD, FLICK_SLIDE_LOCK))
         }
         if (settings.cursorGesture == CursorGestureMode.KEYBOARD) {
             add(InputGestureLock(InputGestureLock.Option.GLIDE_TYPING, true, "键盘面板滑动光标"))
@@ -213,12 +333,7 @@ object InputGestureLocks {
         } else if (voiceCancel && !settings.t9SpaceSwipeUpZero) {
             add(InputGestureLock(InputGestureLock.Option.T9_SPACE_UP_ZERO, true, VOICE_SWIPE_CANCEL_LOCK))
         }
-        // 辅助码开着时打字中的 Shift 是「辅」（全拼、双拼 26 键和 14 键），和「Shift 键分词」只能开一个。
-        if (settings.auxCodeEnabled) {
-            add(InputGestureLock(InputGestureLock.Option.SHIFT_SYLLABLE_SPLIT, true, "辅助码"))
-        } else if (settings.shiftSyllableSplit) {
-            add(InputGestureLock(InputGestureLock.Option.DOUBLE_PINYIN_AUX_CODE, true, "Shift 键分词"))
-        }
+        // 「辅」已统一移到候选栏，不再占 26/14 键 Shift 或九键「符」，因此不再与「Shift 键分词」互锁（12-08）。
     }
 
     /** 选“长按”角标时顺带打开九键拂动（否则九键没法选字母）；设置页改角标方式时用它代替直接 copy。 */

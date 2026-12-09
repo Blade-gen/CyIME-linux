@@ -9,4 +9,6 @@ internal data class PendingCandidateCommit(
     val caret: CommitCaret = CommitCaret.NONE,
     /** 通讯录的人名：上屏不学习（见 [CandidateAction.isPrivate]）。 */
     val isPrivate: Boolean = false,
+    /** 插件面板候选：上屏到应用并关面板（见 [CandidateAction.panelCommit]）。 */
+    val panelCommit: Boolean = false,
 )

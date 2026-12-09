@@ -317,4 +317,127 @@ class HardwareCandidatePositionTest {
         assertTrue(rule.onNodeWithTag("hardware-preedit-card", true).fetchSemanticsNode().boundsInRoot.width < 150f)
     }
 
+    @Test fun inlinePreeditDoesNotJitterNearPlacementBoundary() {
+        val sessionId = mutableStateOf(1L)
+        val input = mutableStateOf("n")
+        val candidates = mutableStateOf(listOf("你", "泥"))
+        val anchor = mutableStateOf<HardwareCursorAnchor?>(null)
+        val viewLocation = IntArray(2)
+        val reportedHistory = mutableListOf<Rect>()
+
+        rule.setContent {
+            val view = LocalView.current
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                MaterialTheme {
+                    Box(
+                        Modifier.size(540.dp, 420.dp)
+                            .padding(start = 20.dp, top = 20.dp)
+                            .onGloballyPositioned { view.getLocationOnScreen(viewLocation) }
+                    ) {
+                        HardwareKeyboardCandidateBar(
+                            inputText = input.value,
+                            preeditText = input.value,
+                            showPreedit = false,
+                            candidates = candidates.value,
+                            hasNextPage = false,
+                            hasPrevPage = false,
+                            cursorAnchor = anchor.value,
+                            avoidCaret = anchor.value,
+                            highlightIndex = 0,
+                            cardBackgroundColor = Color.Black,
+                            candidateTextColor = Color.White,
+                            activeColor = Color.Blue,
+                            inputSessionId = sessionId.value,
+                            onBoundsChanged = { bounds ->
+                                if (bounds != null) reportedHistory += Rect(bounds)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("hardware-preedit-card", true).assertDoesNotExist()
+        val host = rule.onNodeWithTag("hardware-candidate-host", true).fetchSemanticsNode().boundsInRoot
+        fun card() = rule.onNodeWithTag("hardware-candidate-card", true).fetchSemanticsNode().boundsInRoot
+        val measuredHeight = card().height
+
+        // Reset input once so startAnchor + placementMemory lock right at the critical lower placement boundary.
+        rule.runOnIdle { input.value = "" }
+        rule.waitForIdle()
+
+        val criticalBottom = host.height - 8f - measuredHeight - 8f
+        val criticalTop = criticalBottom - 30f
+        fun setCaret(x: Float, top: Float, bottom: Float, code: String, words: List<String>) {
+            rule.runOnIdle {
+                input.value = code
+                candidates.value = words
+                anchor.value = HardwareCursorAnchor(
+                    viewLocation[0] + host.left + x,
+                    viewLocation[1] + host.top + top,
+                    viewLocation[0] + host.left + x + 2f,
+                    viewLocation[1] + host.top + bottom,
+                )
+            }
+            rule.waitForIdle()
+        }
+
+        setCaret(60f, criticalTop, criticalBottom, "n", listOf("你", "泥"))
+        val lockedLeft = card().left
+        val lockedTop = card().top
+        assertEquals(host.left + 60f, lockedLeft, 1f)
+        assertEquals(host.top + criticalBottom + 8f, lockedTop, 1f)
+        val lockedWindowTop = reportedHistory.last().top
+        val lockedWindowLeft = reportedHistory.last().left
+        reportedHistory.clear()
+
+        // 同一行逐键输入（光标 X 推进、Y 在临界点上下交替波动 2px、候选词增长）：位置与所有中间帧边界均不得跳变。
+        val steps = listOf(
+            Triple("ni", 2f, listOf("你", "拟", "泥")),
+            Triple("nih", 0f, listOf("你好", "拟好")),
+            Triple("niha", 2f, listOf("你好", "拟好", "霓虹")),
+            Triple("nihao", 0f, listOf("你好世界", "拟好世界")),
+            Triple("nihaos", 2f, listOf("你好世界", "拟好世界", "你好是")),
+        )
+        steps.forEachIndexed { idx, (code, dy, words) ->
+            setCaret(72f + idx * 14f, criticalTop + dy, criticalBottom + dy, code, words)
+            assertEquals("card.left must stay steady at step $code", lockedLeft, card().left, 1f)
+            assertEquals("card.top must not flip across boundary at step $code", lockedTop, card().top, 1f)
+        }
+        assertTrue(reportedHistory.isNotEmpty())
+        reportedHistory.forEach { intermediate ->
+            assertEquals("Transient horizontal jump detected in onBoundsChanged", lockedWindowLeft, intermediate.left)
+            assertEquals("Transient vertical bounce detected in onBoundsChanged", lockedWindowTop, intermediate.top)
+        }
+        val widenedWidth = card().width
+
+        // 光标真实换行（纵向移动超过整行高度）：释放旧位置，移到新行上方。
+        setCaret(40f, criticalTop + 34f, criticalBottom + 34f, "nihaosh", listOf("你好世界", "拟好世界"))
+        assertTrue("Real line break must reposition above new line", card().bottom <= host.top + criticalTop + 34f - 8f + 1f)
+
+        // 切换 inputSessionId：旧位置记忆、横向 startAnchor 与宽度只增不减状态全部重置。
+        rule.runOnIdle {
+            sessionId.value = 2L
+            input.value = "h"
+            candidates.value = listOf("好")
+            anchor.value = HardwareCursorAnchor(
+                viewLocation[0] + host.left + 180f,
+                viewLocation[1] + host.top + 50f,
+                viewLocation[0] + host.left + 182f,
+                viewLocation[1] + host.top + 80f,
+            )
+        }
+        rule.waitForIdle()
+        assertEquals(host.left + 180f, card().left, 1f)
+        assertEquals(host.top + 88f, card().top, 1f)
+        assertTrue("Switching editor session must release previous grown width", card().width < widenedWidth)
+
+        // 清空输入并重新输入：重新捕获新起点坐标。
+        rule.runOnIdle { input.value = ""; candidates.value = emptyList() }
+        rule.waitForIdle()
+        setCaret(95f, 70f, 100f, "z", listOf("在", "再"))
+        assertEquals(host.left + 95f, card().left, 1f)
+        assertEquals(host.top + 108f, card().top, 1f)
+    }
+
 }

@@ -44,4 +44,17 @@ internal fun parsePinyinSyllableOptions(records: Array<String>, input: String,
         start < 0 || start < protectedLength || end <= start || end > input.length ||
         input.substring(start, end).any { it.code > 127 } || parts[4] !in setOf("0", "1")) return@mapNotNull null
     PinyinSyllableOption(id, parts[1], start, end, parts[4] == "1")
-}.distinctBy { Triple(it.syllableId, it.start, it.end) }
+}.distinctBy { Triple(it.syllableId, it.start, it.end) }.oneLabelEach()
+
+/**
+ * 左栏一个读音只出一格（12-06 群友 wengu 开着邻键纠错：weng 打满四个键一条、wen 纠成 weng 又一条，左栏两个 weng）。
+ * 留排在前面的那条（原生已按候选用到的读音、占的键多少排好），选中的那条优先，位置不变。
+ */
+private fun List<PinyinSyllableOption>.oneLabelEach(): List<PinyinSyllableOption> {
+    val kept = LinkedHashMap<String, PinyinSyllableOption>()
+    for (option in this) {
+        val first = kept[option.pinyin]
+        if (first == null || option.selected && !first.selected) kept[option.pinyin] = option
+    }
+    return kept.values.toList()
+}

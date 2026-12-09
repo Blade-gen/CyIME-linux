@@ -405,11 +405,15 @@ end
 -- 组词时（chanchan、chan'chan、九键 242626）整段不是一个读音：开头那个读音的生僻字照样补，只占开头那几个键，
 -- 和主词库的单字候选一样选了再接着选后面的（#194、#477：第一个 chan 没有生僻字，第二个才有）。
 -- 有分词符时按分词符前那一节；没有时取最长的、能对上读音的开头（最多 6 个键）。
-local function leading_yield(input, offset, start, try)
+-- 全拼字母（[pinyin_letters]）：开头后面剩下的要能接着拼，i u v 起头的不算（12-06 群友 wengu：取了 weng，剩下 u，
+-- 40 个 weng 的生僻字因为多占一个键排到了 问 文 前面；主词库按 wen'gu 拆，这里也取 wen）。
+local function leading_yield(input, offset, start, try, pinyin_letters)
   local first = input:match("^([^' ]+)[' ]")
   if first then return try(first, start + offset, start + offset + #first) end
   for len = math.min(#input - 1, 6), 1, -1 do
-    if try(input:sub(1, len), start + offset, start + offset + len) then return true end
+    local rest = input:sub(len + 1, len + 1)
+    if not (pinyin_letters and rest:find("^[iuv]")) and
+        try(input:sub(1, len), start + offset, start + offset + len) then return true end
   end
   return false
 end
@@ -442,7 +446,7 @@ local function translator(input, seg, env)
   end
   if try(input, seg.start, seg._end) then return end
   local offset = #typed - #typed:gsub("^[' ]+", "")
-  leading_yield(input, offset, seg.start, try)
+  leading_yield(input, offset, seg.start, try, not env.rare_merged_keys and input:find("^%l+$") ~= nil)
 end
 
 local function init(env)

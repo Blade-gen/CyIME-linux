@@ -366,8 +366,13 @@ private fun YamlEditor(file: File, onDeleted: () -> Unit, onBack: () -> Unit) {
         }
     }
 
-    fun save() {
+    // 保存前检查 YAML（#844）：读不了（同一层两个 patch: 之类）时先说哪一行，用户点「仍然保存」才存。
+    var yamlProblem by remember { mutableStateOf<String?>(null) }
+    fun save(force: Boolean = false) {
         val content = editor?.text?.toString() ?: return
+        if (!force && file.name.endsWith(".yaml", ignoreCase = true)) {
+            com.kingzcheung.xime.settings.RimeYamlCheck.problem(content)?.let { yamlProblem = it; return }
+        }
         try {
             file.writeText(content, Charsets.UTF_8)
             isModified = false
@@ -376,6 +381,22 @@ private fun YamlEditor(file: File, onDeleted: () -> Unit, onBack: () -> Unit) {
         } catch (e: Exception) {
             com.kingzcheung.xime.ui.i18n.UiToast.makeText(context, "保存失败: ${e.message}", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    yamlProblem?.let { problem ->
+        AlertDialog(
+            onDismissRequest = { yamlProblem = null },
+            title = { Text("这份配置读不了") },
+            text = { Text("$problem\n\n照这样保存，下次部署可能失败。") },
+            confirmButton = {
+                TextButton(onClick = { yamlProblem = null }) { Text("回去改") }
+            },
+            dismissButton = {
+                TextButton(onClick = { yamlProblem = null; save(force = true) }) {
+                    Text("仍然保存", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        )
     }
 
     if (showDeleteConfirm) {

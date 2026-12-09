@@ -83,6 +83,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -371,8 +372,10 @@ internal fun HardwareKeyboardToolbar(
                 if (showClipboard) HardwareToolbarAction(Icons.Default.ContentPaste, "剪贴板", "hardware-toolbar-clipboard", protectedContentColor, auxSize,
                     onClick = { moreExpanded = false; onClipboard() })
                 onVoice?.let { voice ->
+                    // 离线模型已在内存：同屏幕键盘工具栏，图标稍微变绿 / 绿色主题加小圆点（用户 12-07）。
+                    val readyMark = if (!voiceActive && voiceModelReady()) voiceReadyMark(protectedContentColor, accentColor) else null
                     HardwareToolbarAction(Icons.Default.Mic, "语音输入", "hardware-toolbar-voice", protectedContentColor, auxSize,
-                        active = voiceActive, onClick = { moreExpanded = false; voice() })
+                        active = voiceActive, readyMark = readyMark, onClick = { moreExpanded = false; voice() })
                 }
                 onHandwriting?.let { hand ->
                     HardwareToolbarAction(Icons.Outlined.Gesture, "手写", "hardware-toolbar-handwriting", protectedContentColor, auxSize,
@@ -520,19 +523,25 @@ internal fun HardwareToolbarAction(
     contentColor: Color,
     size: Dp = 48.dp,
     active: Boolean = false,
+    /** 只有语音按钮用：离线模型已在内存时的样子（见 [voiceReadyMark]）；null 照常画。 */
+    readyMark: VoiceReadyMark? = null,
     onClick: () -> Unit,
 ) {
     val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     Box(
         Modifier.size(size).clickable(source, indication = null, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = description; selected = active }.testTag(tag),
+            .semantics {
+                contentDescription = description; selected = active
+                if (readyMark != null) stateDescription = VOICE_READY_DESCRIPTION
+            }.testTag(tag),
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.size(minOf(36.dp, size)).clip(CircleShape)
             .background(contentColor.copy(alpha = if (active) .22f else if (pressed) .14f else 0f)),
             contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = contentColor, modifier = Modifier.size(minOf(20.dp, size)))
+            Icon(icon, null, tint = readyMark?.iconTint ?: contentColor,
+                modifier = Modifier.size(minOf(20.dp, size)).voiceReadyDot(readyMark?.dot))
         }
     }
 }

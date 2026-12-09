@@ -121,10 +121,10 @@ private fun ChineseOutputSection() {
         CandidateExtraLegend("datetime-candidates-legend", "shijian", listOf("时间"), now, input.datetimeCandidates)
         HorizontalDivider()
         SettingsToggleItem(Icons.TwoTone.EmojiEmotions, "候选里显示表情",
-            "在词后面给出对应的表情",
+            "给出对应的表情，最多一个、最早排第三，长按换肤色",
             checked = input.candidateEmoji, onCheckedChange = { input.copy(candidateEmoji = it).save(context) },
             costItem = com.kingzcheung.xime.settings.PerformanceCosts.Item.EMOJI)
-        CandidateExtraLegend("candidate-emoji-legend", "kaixin", listOf("开心"), "😄", input.candidateEmoji)
+        CandidateExtraLegend("candidate-emoji-legend", "kaixin", listOf("开心", "凯欣"), "😄", input.candidateEmoji)
         HorizontalDivider()
         SettingsToggleItem(Icons.TwoTone.Functions, "打符号名出符号",
             "打符号名时给出符号，如 加号 +、平方 ²",

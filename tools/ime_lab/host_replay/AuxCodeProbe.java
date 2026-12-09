@@ -149,6 +149,8 @@ public final class AuxCodeProbe {
       // 打的字母, 应出现的候选, 位置：first = 一个尾码或最后两码拼不成音节，辅助码读法优先；
       // second = 平常读法也读得完，第一候选不变，辅助码读法排 2–4。
       {"vegewftiwomfxuyczdar", "这个问题我们需要再", "first"},
+      {"vegewftiwomfxuyczdatclyyixx", "这个问题我们需要再讨论一下", "first"},
+      {"vegewftiwomfxuyczdartclyyixx", "这个问题我们需要再讨论一下", "first"},
       {"zdar", "再", "first"},
       {"zda", "再", "first"},
       {"dvy", "对", "first"},
@@ -170,6 +172,15 @@ public final class AuxCodeProbe {
         check(at >= 2 && at <= 4, c[1] + " listed at 2-4 (got " + at + ")");
       }
     }
+    // 中英混输 + 双拼句中直接辅助码：nifaxmlefuvumadebBughevsukhzyuhviuxmError -> 你发现了辅助码的Bug和中英混输会出现Error
+    e.nativeSetOption("cyime_mixed_input", true);
+    e.nativeSetAuxAuto(bytes);
+    T9MixedLearnProbe.type(e, "nifaxmlefuvumadebBughevsukhzyuhviuxmError");
+    String[][] mixedRows = e.nativeInspectCandidates(6);
+    System.out.println("mixed+auto -> " + T9MixedLearnProbe.head(mixedRows, 6) + " preedit=" + e.nativeGetComposition().getPreedit());
+    check("你发现了辅助码的Bug和中英混输会出现Error".equals(top(e)),
+        "mixed input + mid-sentence direct aux gives 你发现了辅助码的Bug和中英混输会出现Error (got " + top(e) + ")");
+    e.nativeSetOption("cyime_mixed_input", false);
     // 单码直接辅助可回删，继续输入完整双拼仍按原词读，不吞掉第二个音节。
     e.nativeSetAuxAuto(new byte[0]);
     T9MixedLearnProbe.type(e, "dvyi");

@@ -124,7 +124,10 @@ internal data class SpeechCapabilitiesConfig(
 internal data class ToolCapabilitiesConfig(
     val display: String? = null,
     /** "field"：没选字时取整个输入框（见 PluginCapabilities.ToolCapabilities.wholeField）。 */
-    val context: String? = null
+    val context: String? = null,
+    /** 面板里打字时候选变换只交给本插件（见 PluginCapabilities.ToolCapabilities.panelCandidates）。 */
+    @kotlinx.serialization.SerialName("panel_candidates")
+    val panelCandidates: Boolean = false
 )
 
 @Serializable
@@ -168,7 +171,8 @@ private fun CapabilitiesConfig.toModel(): com.kingzcheung.xime.plugin.core.model
                     "select" -> com.kingzcheung.xime.plugin.core.api.ToolResult.PASSIVE
                     else -> null
                 },
-                wholeField = it.context.equals("field", ignoreCase = true)
+                wholeField = it.context.equals("field", ignoreCase = true),
+                panelCandidates = it.panelCandidates
             )
         },
         clipboardSync = clipboardSync?.let {

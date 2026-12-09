@@ -65,7 +65,7 @@ private const val TAG = "TypoReport"
 
 /**
  * 「输入纠错记录」：列出记下的句子，用户看过、改好「想打的」、取消不想给的，再上传或分享。
- * 键盘菜单「反馈错词」直接打开这一页。什么都不会自己发出去；第一次上传或分享前要先同意用途。
+ * 键盘菜单「错词反馈」直接打开这一页。什么都不会自己发出去；第一次上传或分享前要先同意用途。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -88,7 +88,7 @@ fun TypoReportScreen(onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("输入纠错记录") },
+                title = { Text("错词反馈") },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
                 },
@@ -134,7 +134,7 @@ fun TypoReportScreen(onBack: () -> Unit) {
                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     clipData = android.content.ClipData.newRawUri(null, uri)
                                 }
-                                context.startActivity(Intent.createChooser(intent, com.kingzcheung.xime.ui.i18n.UiTexts.text(context, "分享输入纠错记录")))
+                                context.startActivity(Intent.createChooser(intent, com.kingzcheung.xime.ui.i18n.UiTexts.text(context, "分享错词反馈")))
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (e: Exception) {
@@ -155,7 +155,7 @@ fun TypoReportScreen(onBack: () -> Unit) {
                 SettingsSection(title = "记录设置", content = {
                     SettingsToggleItem(
                         icon = Icons.TwoTone.ReportProblem,
-                        title = "自动记录输入错误",
+                        title = "自动记录错词",
                         subtitle = if (TypoReports.uploadAvailable())
                             "删除后重新输入或首选词有误的句子仅保存在本机，勾选后可上传或分享。"
                         else
@@ -164,7 +164,7 @@ fun TypoReportScreen(onBack: () -> Unit) {
                         onCheckedChange = { recording = it; TypoReports.setRecording(app, it) },
                     )
                 })
-                SettingsNote("候选栏中没有所需文字时，可点击键盘菜单中的「反馈错词」记录当前句子。" +
+                SettingsNote("候选栏中没有所需文字时，可点击键盘菜单中的「错词反馈」记录当前句子。" +
                     "密码框和无痕模式下不记录，也不记录疑似包含电话号码、验证码或网址的句子。")
             }
             if (reports.isEmpty()) item { DictionaryEmptyLine("暂无记录") }

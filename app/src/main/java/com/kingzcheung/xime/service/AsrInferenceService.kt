@@ -32,7 +32,21 @@ class AsrInferenceService : Service() {
     }
     private val lock = Any()
     private val idleHandler = Handler(Looper.getMainLooper())
-    private val sessions = ResidentSpeechSessionOwner()
+    private val sessions = ResidentSpeechSessionOwner().also { owner ->
+        owner.onResidencyChanged = { broadcastResidency() }
+    }
+    /** 输入法登记的「模型装入/卸掉」通知（键盘语音图标变色，用户 12-07）。 */
+    private val residencyCallbacks = android.os.RemoteCallbackList<IAsrResidencyCallback>()
+
+    private fun broadcastResidency() {
+        // RemoteCallbackList 的一轮广播不能嵌套：加载和释放可能在两个线程上同时结束。
+        synchronized(residencyCallbacks) {
+            val count = residencyCallbacks.beginBroadcast()
+            try {
+                for (i in 0 until count) try { residencyCallbacks.getBroadcastItem(i).onResidencyChanged() } catch (_: Exception) { }
+            } finally { residencyCallbacks.finishBroadcast() }
+        }
+    }
     private var keepAlive = false
     // 语音内存阶梯（毫秒，0 = 永不）：先卸 SenseVoice 第二遍，再卸全部。默认等于原来的 60 秒全部释放。
     private var refinerIdleMs = 60_000L
@@ -161,12 +175,7 @@ class AsrInferenceService : Service() {
             recorders.remove(callback.asBinder())?.close("replaced", "")
             return try {
                 val manager = AsrModelManager(this@AsrInferenceService)
-                val chosen = startSelection(manager, modelId, language)
-                // 整句定稿只用于中文（规则见 SpeechModelSelection.wholeSentenceApplies，设置页同一条）：
-                // 语音页选了 X-ASR 且已下载时用它定稿（代替 SenseVoice），否则用 SenseVoice。
-                val wholeSentence = wholeSentenceFinal &&
-                    SpeechModelSelection.wholeSentenceApplies(chosen.mode, chosen.recognitionLanguage == "zh")
-                val selection = if (wholeSentence) manager.wholeSentenceFinalizer(chosen, wholeSentenceFinalizer) else chosen
+                val (selection, wholeSentence) = dictationSelection(manager, modelId, language, wholeSentenceFinal, wholeSentenceFinalizer)
                 val recorder = if (saveTuningAudio) SpeechTuningRecorder(
                     java.io.File(getExternalFilesDir(null) ?: filesDir, "speech_tuning"), mapOf(
                         "mode" to selection.mode, "language" to (language?.id ?: ""),
@@ -200,7 +209,11 @@ class AsrInferenceService : Service() {
                         wholeSentence = wholeSentence,
                         // 中文流式 + 二次校正：第二遍改的字要过九键词组模型（没装模型时照旧整句采用第二遍）。
                         gate = if (selection.first != null && selection.secondDir != null && selection.recognitionLanguage == "zh")
-                            com.kingzcheung.xime.speech.SecondPassGate.forFiles(filesDir) else null) },
+                            com.kingzcheung.xime.speech.SecondPassGate.forFiles(filesDir) else null,
+                        // 极速版：说话中的字一个一个出（不改文字，只改节奏）。
+                        pace = true,
+                        // 极速版：接着说话时不回头改上一段，结束时一起改。
+                        holdLateCorrections = true) },
                     owner = callback.asBinder(), isActive = { generation.get() == token })
                 val readyAt = SystemClock.elapsedRealtime()
                 val modelState = if (constructed) "loaded" else if (ready) "resident" else "superseded"
@@ -291,6 +304,17 @@ class AsrInferenceService : Service() {
             keepAlive = keep
             cancelIdleRelease()
             if (sessions.isIdle) scheduleRelease()
+        }
+        override fun isDictationResident(modelId: String, languageId: String, wholeSentence: Boolean, finalizerId: String?): Boolean {
+            val resident = sessions.residentKey ?: return false
+            val language = InputLanguage.fromId(languageId)?.takeUnless { it == InputLanguage.UNSPECIFIED } ?: return false
+            return try {
+                val manager = AsrModelManager(this@AsrInferenceService)
+                dictationSelection(manager, modelId, language, wholeSentence, SpeechModelSelection.wholeFinalizer(finalizerId)).first.key == resident
+            } catch (_: Exception) { false }
+        }
+        override fun setResidencyCallback(callback: IAsrResidencyCallback?) {
+            callback?.let(residencyCallbacks::register)
         }
         override fun setIdleLadder(refinerIdleSeconds: Int, engineIdleSeconds: Int) = synchronized(lock) {
             refinerIdleMs = refinerIdleSeconds.coerceAtLeast(0) * 1000L
@@ -436,6 +460,7 @@ class AsrInferenceService : Service() {
         cancelIdleRelease()
         sessions.release()
         releaseSpeakerModel()
+        residencyCallbacks.kill()
         super.onDestroy()
     }
 }
@@ -451,6 +476,21 @@ internal fun startSelection(manager: AsrModelManager, modelId: String, language:
     }
     if (!chosen.ready) throw SpeechStartProblem(com.kingzcheung.xime.speech.SpeechStartProblems.modelMissing(language?.displayName))
     return chosen
+}
+
+/**
+ * 按麦克风时真正装进内存的模型：[startSelection] 再按整句定稿换定稿模型。录音开始和「图标变色」的查询共用这一条，
+ * 两边算出的 key 才对得上。第二项是这次是否整句定稿。
+ */
+internal fun dictationSelection(
+    manager: AsrModelManager, modelId: String, language: InputLanguage?, wholeSentenceOn: Boolean, finalizer: String,
+): Pair<AsrModelManager.Selection, Boolean> {
+    val chosen = startSelection(manager, modelId, language)
+    // 整句定稿只用于中文（规则见 SpeechModelSelection.wholeSentenceApplies，设置页同一条）：
+    // 语音页选了 X-ASR 且已下载时用它定稿（代替 SenseVoice），否则用 SenseVoice。
+    val wholeSentence = wholeSentenceOn &&
+        SpeechModelSelection.wholeSentenceApplies(chosen.mode, chosen.recognitionLanguage == "zh")
+    return (if (wholeSentence) manager.wholeSentenceFinalizer(chosen, finalizer) else chosen) to wholeSentence
 }
 
 internal fun startFailureMessage(error: Exception): String =

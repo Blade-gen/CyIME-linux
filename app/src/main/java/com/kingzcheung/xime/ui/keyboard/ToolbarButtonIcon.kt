@@ -3,6 +3,8 @@ package com.kingzcheung.xime.ui.keyboard
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.twotone.AutoFixHigh
+import androidx.compose.material.icons.twotone.DarkMode
+import androidx.compose.material.icons.twotone.LightMode
 import androidx.compose.material.icons.twotone.Quickreply
 import androidx.compose.material.icons.twotone.Translate
 import androidx.compose.material3.Icon
@@ -59,8 +61,7 @@ fun ToolbarButtonIcon(
             modifier = modifier,
         )
         item is ToolbarButtonItem.Builtin -> Icon(
-            imageVector = if (item.button == com.kingzcheung.xime.keyboard.ToolbarButton.FULL_SHAPE && active)
-                com.kingzcheung.xime.keyboard.FullWidthIcon else item.button.icon,
+            imageVector = builtinStateIcon(item.button, active),
             contentDescription = contentDescription ?: item.stateLabel(active),
             tint = tint,
             modifier = modifier,
@@ -124,6 +125,13 @@ internal fun ownPluginButtonIcon(buttonId: String): ImageVector? = when (buttonI
     "com.kingzcheung.xime.plugin.ai_rewrite:open" -> Icons.TwoTone.AutoFixHigh
     "com.kingzcheung.xime.plugin.translate:open" -> Icons.TwoTone.Translate
     else -> null
+}
+
+/** 按状态换图标的内置按钮：全角满圆 / 半角月牙；深色模式开着是月亮、关着（浅色）是太阳。其余用原图标。 */
+internal fun builtinStateIcon(button: com.kingzcheung.xime.keyboard.ToolbarButton, active: Boolean): ImageVector = when (button) {
+    com.kingzcheung.xime.keyboard.ToolbarButton.FULL_SHAPE -> if (active) com.kingzcheung.xime.keyboard.FullWidthIcon else button.icon
+    com.kingzcheung.xime.keyboard.ToolbarButton.DAY_NIGHT -> if (active) Icons.TwoTone.DarkMode else Icons.TwoTone.LightMode
+    else -> button.icon
 }
 
 /** 键盘上显示的名称：全角/半角、简繁开关按当前状态显示，其余按钮用原名称。 */

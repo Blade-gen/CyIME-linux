@@ -37,10 +37,15 @@ internal fun CaptionThemed(dark: Boolean, content: @Composable () -> Unit) {
         // 对话框等需要一个不透明底色的地方：玻璃时就是“主题背景 × 透明度”叠在中性底上的结果。
         val surface = if (glass.enabled) palette.background.copy(alpha = glass.backgroundOpacity).compositeOver(captionBackstop(dark))
             else palette.background.copy(alpha = 1f)
+        // The key-cap text colour is made for the keys, not for the keyboard's background, which is what the
+        // words sit on here: below 4.5:1 against the page they turn black or white (12-07 rework).
+        val page = if (glass.enabled) palette.surface.copy(alpha = maxOf(glass.backgroundOpacity, CAPTION_MIN_OPACITY)).compositeOver(captionBackstop(dark))
+            else palette.surface.copy(alpha = 1f)
+        val text = readableText(palette.text.copy(alpha = 1f), page)
         base.copy(
             surface = surface,
-            onSurface = palette.text.copy(alpha = 1f),
-            onSurfaceVariant = palette.text.copy(alpha = .72f),
+            onSurface = text,
+            onSurfaceVariant = text.copy(alpha = .72f),
             primary = palette.accent.copy(alpha = 1f),
             onPrimary = readableOn(palette.accent),
             primaryContainer = primary,
@@ -49,14 +54,28 @@ internal fun CaptionThemed(dark: Boolean, content: @Composable () -> Unit) {
             surfaceContainerLow = panel,
             surfaceContainerHigh = key,
             surfaceContainerHighest = key,
-            outline = palette.text.copy(alpha = .38f),
-            outlineVariant = palette.text.copy(alpha = .16f),
+            outline = text.copy(alpha = .38f),
+            outlineVariant = text.copy(alpha = .16f),
         )
     }
     MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes, content = content)
 }
 
 private const val CAPTION_MIN_OPACITY = .75f
+
+/** WCAG contrast ratio of two opaque colours. */
+internal fun contrast(a: Color, b: Color): Float {
+    val x = a.luminance() + .05f
+    val y = b.luminance() + .05f
+    return maxOf(x, y) / minOf(x, y)
+}
+
+/** [text] if it reads on [page] (4.5:1), otherwise near-black or white, whichever reads better. */
+internal fun readableText(text: Color, page: Color): Color {
+    if (contrast(text, page) >= 4.5f) return text
+    val black = Color(0xFF111111)
+    return if (contrast(black, page) >= contrast(Color.White, page)) black else Color.White
+}
 
 /**
  * Dialog cards: the panel colour laid over the page's opaque surface. Under glass the panel colour

@@ -263,7 +263,9 @@ fun KeyButton(
                 )
             }
 
-            if (badgeText != null && !(flickPreview?.fromTop == true && flickPreview?.text == badgeText)) {
+            // 「上方角标提示」关闭时不绘制九键 1～9 的数字角标，上滑输入数字照常保留（#830）。
+            if (badgeText != null && LocalKeyboardInputPreferences.current.swipeUpHints &&
+                !(flickPreview?.fromTop == true && flickPreview?.text == badgeText)) {
                 Text(
                     text = badgeText,
                     color = keyHintColor(textColor, frostedGlass, 0.5f, LocalKeyboardInputPreferences.current.cornerHintOpacity),
@@ -368,13 +370,14 @@ fun SwipeableKeyButton(
     val resolvedText = resolvedColors.second
     // 九键滑行占了 2～9 键的滑动，上滑出数字、角标都滑不出来：这些键的角标改为长按输入，和 26 键滑行一样
     // （用户 11-11「开着滑行长按失效…只有九键不会跳转」：以前照存的「滑动输入」，长按什么都不出）。
-    val t9GlideOwnsDrag = LocalT9GlideKeys.current != null && badgeText?.singleOrNull()?.let { it in '2'..'9' } == true
-    val symbolInputMode = if (t9GlideOwnsDrag) SymbolInputMode.LONG_PRESS else LocalKeyboardInputPreferences.current.symbolInputMode
     val inputPreferences = LocalKeyboardInputPreferences.current
+    val nonCornerSlide = inputPreferences.nonCornerKeySlideActive
+    val t9GlideOwnsDrag = LocalT9GlideKeys.current != null && badgeText?.singleOrNull()?.let { it in '2'..'9' } == true
+    val symbolInputMode = if (t9GlideOwnsDrag || nonCornerSlide) SymbolInputMode.LONG_PRESS else inputPreferences.symbolInputMode
     val letterSwipeLayout = letterSwipeAvailable(LocalFourteenKeyLayout.current,
         customLayout?.mergedGroups?.isNotEmpty() == true)
     val letters = fourteenKeyLetters(letterGroup, letterSwipeLayout &&
-        inputPreferences.fourteenLetterSwipe && onLetterSelection != null)
+        inputPreferences.fourteenLetterSwipeActive && onLetterSelection != null)
     var isPressed by remember { mutableStateOf(false) }
     val release = keyReleaseOrShared(onRelease, onPress != null)
     var flickPreview by remember { mutableStateOf<KeyFlickPreview?>(null) }
@@ -392,7 +395,7 @@ fun SwipeableKeyButton(
     // show the kana direction disc while held. Labels come from the live gesture mapping.
     // 14 键里落单的字母键（l、m，分体或 Shift 拖动时拆开的单字母）和双字母键用同一个方向盘，
     // 不再一个出方向盘、一个键面渐变（用户 10-21）。
-    val fourteenSingle = LocalFourteenKeyLayout.current && inputPreferences.fourteenLetterSwipe &&
+    val fourteenSingle = LocalFourteenKeyLayout.current && inputPreferences.fourteenLetterSwipeActive &&
         text.length == 1 && text[0].lowercaseChar() in 'a'..'z'
     val discKey = inputPreferences.flickDirectionDisc && (flick != null || letters != null || fourteenSingle)
     fun keyPreview(state: SwipeState): KeyFlickPreview? {
@@ -409,7 +412,8 @@ fun SwipeableKeyButton(
     // what will be entered and commits only on release, like every other long-press choice.
     // 「长按输入」（关闭角标滑动）时和其他布局的角标一样：按满设定时长立刻输入，气泡显示它，松手消失（用户 11-08）。
     val flickLongPressLabel = (badgeText ?: swipeText ?: text).takeIf { onFlickLongPress != null }
-    val flickLongPressNow = flickLongPressLabel != null && symbolInputMode == SymbolInputMode.LONG_PRESS
+    val flickLongPressNow = flickLongPressLabel != null &&
+        (t9GlideOwnsDrag || inputPreferences.symbolInputMode == SymbolInputMode.LONG_PRESS)
     fun flickAt(index: Int): String? = flick?.getOrNull(index)
     fun flickAction(index: Int): (() -> Unit)? = flickAt(index)?.let { letter -> { onFlickLetter?.invoke(letter); Unit } }
     // 按住符号键当 Ctrl 时，另一根手指点字母发 Ctrl+字母，不打字（用户 10-24）。
@@ -449,8 +453,8 @@ fun SwipeableKeyButton(
     val upHint = swipeText?.takeIf { it.isNotEmpty() } ?: upSymbol?.takeIf { keyOnSwipe != null }
     val downHint = swipeDownText?.takeIf { it.isNotEmpty() } ?: downSymbol?.takeIf { keyOnSwipeDown != null }
     // 滑到哪个键按哪个键（用户 11-14，像三星键盘）：滑行和「上下滑输入符号」都关着、整个键盘滑动移光标也关着时才有。
-    val slideTaps = !cornerSymbols && !reserveDragForGlide && !LocalLetterGlide.current && LocalT9GlideKeys.current == null &&
-        inputPreferences.cursorGesture != CursorGestureMode.KEYBOARD && ctrlTargets != null
+    val slideTaps = !cornerSymbols && !nonCornerSlide && !reserveDragForGlide && !LocalLetterGlide.current &&
+        LocalT9GlideKeys.current == null && inputPreferences.cursorGesture != CursorGestureMode.KEYBOARD && ctrlTargets != null
     // 这个键在键盘坐标里的左上角（和 Shift 拖动用的 dragBounds 同一坐标），手指在键里的位置加上它就是键盘坐标。
     val slideOrigin = remember { floatArrayOf(0f, 0f) }
     val menuKeyboard = LocalLongPressMenuKeyboard.current
@@ -486,9 +490,10 @@ fun SwipeableKeyButton(
         leftText = flickAt(0), onLeft = flickAction(0),
         upText = flickAt(1), onUp = flickAction(1)?.let { action -> { _: String -> action() } },
         rightText = flickAt(2), onRight = flickAction(2),
-        downText = flickAt(3) ?: swipeDownText,
-        downPreviewText = flickAt(3) ?: swipeDownKeyLabel?.takeIf { it.isNotEmpty() } ?: swipeDownText,
-        onDown = flickAction(3)?.let { action -> { _: String -> action() } } ?: keyOnSwipeDown,
+        // 拂动模式下三字母键（ABC/DEF…）下滑不再回退触发角标符号，严格保持同一时间只有拂动一种滑动功能（12-08）。
+        downText = flickAt(3),
+        downPreviewText = flickAt(3),
+        onDown = flickAction(3)?.let { action -> { _: String -> action() } },
         horizontalThresholdDp = flickThresholdDp,
         verticalThresholdDp = flickThresholdDp,
         reserveHorizontalSwipe = true,
@@ -498,7 +503,8 @@ fun SwipeableKeyButton(
         onLongPressSelect = if (flickLongPressNow) null else { _ -> onFlickLongPress?.invoke() },
         onLongPress = if (flickLongPressNow) { { onFlickLongPress?.invoke() } } else null,
         longPressBubbleText = flickLongPressLabel?.takeIf { flickLongPressNow },
-        longPressTimeoutMillis = if (flickLongPressNow) inputPreferences.symbolLongPressMs else 300L,
+        longPressTimeoutMillis = if (flickLongPressNow) inputPreferences.symbolLongPressMs
+            else inputPreferences.scaledLongPressMs(T9_DIGIT_LONG_PRESS_MS),
         onLongPressFeedback = { view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) },
     ) else KeyGestureActions(
         text = text,
@@ -546,21 +552,37 @@ fun SwipeableKeyButton(
         longPressTextMenu = longPressTextMenu,
         onLongPressSelect = onLongPressSelect,
         longPressTimeoutMillis = longPressTimeoutMillis,
+        bubbleTimeoutMillis = inputPreferences.scaledLongPressMs(LETTER_BUBBLE_LONG_PRESS_MS),
         onLongPressFeedback = { view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) },
     ).let { actions ->
         // 「上下滑输入符号」关着：长按也不出角标（「长按输入」、滑行时的两格角标、底排标点长按都不加）。
-        if (!cornerSymbols) actions
+        val singleLetterCornerMenu = letterGlideOwnsDrag ||
+            (inputPreferences.strokeAssistSlideActive && letterGroup?.singleOrNull()?.lowercaseChar()?.let { it in 'a'..'z' } == true)
+        val adapted = if (!cornerSymbols) actions
         else if (longPressMenuFirst && !longPressItems.isNullOrEmpty()) actions
-        // 26 键滑行开着时字母键的滑动给了滑行：长按弹出上下两个角标，挪过去松手选（设置页锁在「长按输入」）。
-        else if (letterGlideOwnsDrag) actions.withGlideCornerMenu(symbolInputText, symbolInputDownText, inputPreferences.symbolLongPressMs)
-        // 底排标点固定上滑（空格两侧标点、数字键盘点键）：上滑和长按都输入角标（用户 11-09：键在底边，长按更顺手）。
-        else actions.withSymbolInput(if (keepSymbolSwipeOnLongPress) SymbolInputMode.LONG_PRESS else symbolInputMode,
-            symbolInputText, keepSymbolSwipeOnLongPress, inputPreferences.symbolLongPressMs)
+        // 26 键滑行/笔画辅助开着时单字母键的滑动给了该功能：长按弹出上下两个角标，挪过去松手选（设置页锁在「长按输入」）。
+        else if (singleLetterCornerMenu)
+            actions.withGlideCornerMenu(symbolInputText, symbolInputDownText, inputPreferences.symbolLongPressMs)
+        // 底排标点固定上滑（空格两侧标点、数字键盘点键）：角标滑动开启时上滑和长按都输入角标；其他滑动功能开启时只留长按。
+        else actions.withSymbolInput(if (keepSymbolSwipeOnLongPress && !nonCornerSlide) SymbolInputMode.LONG_PRESS else symbolInputMode,
+            symbolInputText, keepSymbolSwipeOnLongPress && !nonCornerSlide, inputPreferences.symbolLongPressMs)
+        // 非「角标符号」滑动功能开启时，长按已从 onUp/onDown 取走回调，剩下的上下角标滑动一律清零，保持同一时间只有一种滑动功能。
+        if (nonCornerSlide) adapted.copy(
+            onUp = if (upSymbol != null) null else adapted.onUp,
+            onDown = if (downSymbol != null) null else adapted.onDown,
+            upText = if (upSymbol != null) null else adapted.upText,
+            downText = if (downSymbol != null) null else adapted.downText,
+            upPreviewText = if (upSymbol != null) null else adapted.upPreviewText,
+            downPreviewText = if (downSymbol != null) null else adapted.downPreviewText,
+            blockUpSwipe = adapted.blockUpSwipe || upSymbol != null,
+            blockDownSwipe = adapted.blockDownSwipe || downSymbol != null,
+        ) else adapted
     }.let {
         if (followSymbolSwipeDirection) it.withSymbolSwipeDirection(inputPreferences.reverseSymbolSwipe) else it
     }
     val inputActions = LocalKeyboardInputActions.current
-    val bindings = if (inputActions.englishLetters) inputPreferences.englishLetterSwipes else inputPreferences.chineseLetterSwipes
+    val bindings = if (nonCornerSlide) emptyMap()
+        else if (inputActions.englishLetters) inputPreferences.englishLetterSwipes else inputPreferences.chineseLetterSwipes
     val effectiveActions = if (bindings.isEmpty() || letterSwipeLayout ||
         flick != null || letterGroup?.length != 1 || inputActions.onLetterSwipeAction == null) gestureActions
         else gestureActions.withLetterSwipes(letterGroup.lowercase(), bindings, inputActions.onLetterSwipeAction)
@@ -917,7 +939,9 @@ fun SwipeableKeyButton(
                     )
                 }
 
-                if (badgeText != null && !(flickPreview?.fromTop == true && flickPreview?.text == badgeText)) {
+                // 「上方角标提示」关闭时不绘制九键 1～9 的数字角标，上滑输入数字照常保留（#830）。
+                if (badgeText != null && LocalKeyboardInputPreferences.current.swipeUpHints &&
+                    !(flickPreview?.fromTop == true && flickPreview?.text == badgeText)) {
                     Text(
                         text = badgeText,
                         color = keyHintColor(resolvedText, frostedGlass, 0.5f, LocalKeyboardInputPreferences.current.cornerHintOpacity),
@@ -1178,6 +1202,8 @@ fun SwipeableIconKeyButton(
     val currentOnSwipeDown by rememberUpdatedState(onSwipeDown)
     val currentOnSwipeLeft by rememberUpdatedState(onSwipeLeft)
     val startDeleteDrag by rememberUpdatedState(LocalDeleteDrag.current.takeIf { distanceDelete })
+    // 按住连删记撤回：所有布局的删除键（含手写、符号、数字面板）都是这个键，一处接上就全有。
+    val startDeleteHold by rememberUpdatedState(LocalDeleteHold.current.takeIf { deleteKey })
     val repeatIntervalMs by rememberUpdatedState(if (deleteKey) LocalKeyboardInputPreferences.current.deleteRepeatSpeed.intervalMs else 30L)
     // 删除键的清空、撤回按「清空滑动距离」，其他功能键照旧 80dp。
     val actionDistanceDp by rememberUpdatedState(if (deleteKey) LocalKeyboardInputPreferences.current.clearSwipeDistanceDp else 80f)
@@ -1261,6 +1287,7 @@ fun SwipeableIconKeyButton(
                         upLabel = currentSwipeUpLabel ?: currentSwipeText,
                         downLabel = currentSwipeDownLabel,
                         startDeleteDrag = startDeleteDrag,
+                        startDeleteHold = startDeleteHold,
                         repeatIntervalMs = repeatIntervalMs,
                         actionDistanceDp = actionDistanceDp,
                         onPreview = { state ->

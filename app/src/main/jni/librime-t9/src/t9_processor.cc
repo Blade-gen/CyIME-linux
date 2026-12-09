@@ -49,6 +49,13 @@ T9Processor* T9ProcessorRequire() {
     return g_active_t9_processor.load(std::memory_order_acquire);
 }
 
+void T9ProcessorReactivate(T9Processor* processor) {
+    if (!processor) return;
+    T9Processor* expected = nullptr;
+    g_active_t9_processor.compare_exchange_strong(
+        expected, processor, std::memory_order_release, std::memory_order_relaxed);
+}
+
 // ════════════════════════════════════════
 // 构造 / 析构
 // ════════════════════════════════════════
@@ -1624,17 +1631,14 @@ bool T9Processor::ReplaceEditableSuffix(const std::string& pinyin) {
     return true;
 }
 
-void T9Processor::SaveClearUndo() {
-    clear_undo_ = ClearUndoState{input_buffer_, letter_constraints_, letter_commits_, state_machine_,
+T9Processor::ClearUndoState T9Processor::CaptureState() const {
+    return ClearUndoState{input_buffer_, letter_constraints_, letter_commits_, state_machine_,
         undo_model_, left_column_locked_, separator_consumed_digits_, last_choice_consumed_digits_,
         last_rime_input_, undone_right_commit_count_, original_digit_sequence_, last_commit_digit_sequence_,
         digit_recall_key_valid_, pending_fullcommit_capture_};
 }
 
-bool T9Processor::RestoreClearUndo() {
-    if (!clear_undo_) return false;
-    auto state = std::move(*clear_undo_);
-    clear_undo_.reset();
+void T9Processor::RestoreState(ClearUndoState&& state) {
     input_buffer_ = std::move(state.input);
     letter_constraints_ = std::move(state.constraints);
     letter_commits_ = std::move(state.letter_commits);
@@ -1651,6 +1655,40 @@ bool T9Processor::RestoreClearUndo() {
     pending_fullcommit_capture_ = std::move(state.pending_capture);
     pending_action_ = RimePendingAction::kNone;
     pending_input_.clear();
+}
+
+void T9Processor::SaveClearUndo() {
+    clear_undo_ = CaptureState();
+}
+
+bool T9Processor::RestoreClearUndo() {
+    if (!clear_undo_) return false;
+    auto state = std::move(*clear_undo_);
+    clear_undo_.reset();
+    RestoreState(std::move(state));
+    return true;
+}
+
+bool T9Processor::SaveSpeculation() {
+    speculation_undo_.reset();
+    // 选过音节、消费过数字、拂动固定过字母、有待撤销的右选：这些状态牵涉的东西多，不先算，抬手照常处理。
+    if (pending_action_ != RimePendingAction::kNone || state_machine_.is_selection() ||
+        !input_buffer_.selections.empty() || input_buffer_.consumed_count != 0 ||
+        !letter_constraints_.empty() || !letter_commits_.empty() || undo_model_.HasPendingCommit() ||
+        pending_fullcommit_capture_ || rail_choice_active_)
+        return false;
+    // 整句拂动的字母还在 RIME 里（数字串为空）：这一键会先把它们并进数字串（AdoptLetterInput），不先算。
+    if (input_buffer_.is_empty() && !engine_->context()->input().empty()) return false;
+    speculation_undo_ = CaptureState();
+    return true;
+}
+
+bool T9Processor::RestoreSpeculation() {
+    if (!speculation_undo_) return false;
+    auto state = std::move(*speculation_undo_);
+    speculation_undo_.reset();
+    RestoreState(std::move(state));
+    ClearPhraseCodeCache();
     return true;
 }
 

@@ -42,6 +42,8 @@ data class T9CandidateInjection(
     val contactName: Boolean? = null,
     /** 九键滑行的备选（[T9GlideAlternatives]）：这一笔的数字串；插在首选之后，点了直接上屏。 */
     val glideInput: String? = null,
+    /** 插件面板候选：点了上屏到应用并关面板（见 [CandidateAction.panelCommit]）。 */
+    val panelCommit: Boolean = false,
 )
 
 /**
@@ -70,6 +72,7 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
             items: List<CandidateTransformItem>,
             engineCandidates: List<RimeCandidate>,
             maxCandidates: Int = LuaScriptRuntime.TRANSFORM_MAX_CANDIDATES,
+            panelCommit: Boolean = false,
         ): CandidateTransformResult? {
             val display = ArrayList<RimeCandidate>(items.size)
             val actions = ArrayList<CandidateAction>(items.size)
@@ -85,7 +88,7 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
                 } else {
                     val text = item.text?.takeIf { it.isNotEmpty() } ?: continue
                     display.add(RimeCandidate(text, item.comment ?: ""))
-                    actions.add(CandidateAction.plugin(text))
+                    actions.add(CandidateAction.plugin(text, panelCommit))
                 }
             }
             if (display.isEmpty()) return null
@@ -95,6 +98,16 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
     }
 
     private val failureCircuit = RuntimeFailureCircuit(MAX_CONSECUTIVE_FAILURES)
+
+    /** [pluginId] 已加载、启用、声明了 `tool.panel_candidates` 时给出它的运行时。 */
+    private inline fun panelCandidatesRuntime(pluginId: String, enabled: (String) -> Boolean): Pair<String, LuaScriptRuntime>? {
+        if (pluginId.isEmpty()) return null
+        val loaded = PluginManager.loadedPluginsFlow.value[pluginId] ?: return null
+        if (loaded.pluginInfo.capabilities?.tool?.panelCandidates != true) return null
+        if (!enabled(pluginId)) return null
+        val script = loaded.script ?: return null
+        return pluginId to script
+    }
 
     /** 对一次引擎按键结果做变换。返回 null = 不干预，调用方原样渲染。 */
     fun transformFor(result: RimeProcessResult): CandidateTransformResult? {
@@ -179,8 +192,9 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
         engineCandidates: List<RimeCandidate>,
         asciiMode: Boolean,
     ): CandidateTransformResult? {
-        if (service.pluginEvents.isCurrentEditorSensitive) return null
-        val (pluginId, runtime) = findRuntime() ?: return null
+        val panel = panelRuntime()
+        if (if (panel != null) service.isSecretEditor() else service.pluginEvents.isCurrentEditorSensitive) return null
+        val (pluginId, runtime) = panel ?: findRuntime() ?: return null
         if (!failureCircuit.permits(runtime)) return null
         val outcome = runtime.transformCandidates(
             CandidateTransformRequest(
@@ -188,6 +202,8 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
                 preedit = preedit,
                 candidates = engineCandidates.map { CandidateTransformCandidate(it.text, it.comment) },
                 asciiMode = asciiMode,
+                target = if (panel != null) CandidateTransformRequest.TARGET_TOOL_PANEL else CandidateTransformRequest.TARGET_APP,
+                panelPluginId = panel?.first,
             )
         )
         return when (outcome) {
@@ -208,7 +224,7 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
             }
             is CandidateTransformOutcome.Success -> {
                 failureCircuit.record(runtime, false)
-                val transformed = buildDisplay(outcome.items, engineCandidates)
+                val transformed = buildDisplay(outcome.items, engineCandidates, panelCommit = panel != null)
                 logTransform("QWERTY", pluginId, inputText, "inject", transformed?.candidates?.size ?: 0)
                 transformed
             }
@@ -241,8 +257,9 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
     val t9GlideAlternatives = T9GlideAlternatives()
 
     private fun transformForT9ByPlugin(result: RimeProcessResult): List<T9CandidateInjection>? {
-        if (service.pluginEvents.isCurrentEditorSensitive) return null
-        val (pluginId, runtime) = findRuntime() ?: return null
+        val panel = panelRuntime()
+        if (if (panel != null) service.isSecretEditor() else service.pluginEvents.isCurrentEditorSensitive) return null
+        val (pluginId, runtime) = panel ?: findRuntime() ?: return null
         if (!failureCircuit.permits(runtime)) return null
         val outcome = runtime.transformCandidates(
             CandidateTransformRequest(
@@ -250,6 +267,8 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
                 preedit = result.preeditText,
                 candidates = result.candidates.map { CandidateTransformCandidate(it.text, it.comment) },
                 asciiMode = result.isAsciiMode,
+                target = if (panel != null) CandidateTransformRequest.TARGET_TOOL_PANEL else CandidateTransformRequest.TARGET_APP,
+                panelPluginId = panel?.first,
             )
         )
         return when (outcome) {
@@ -279,12 +298,26 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
                     }
                     val text = item.text?.takeIf { it.isNotEmpty() } ?: continue
                     injections.add(
-                        T9CandidateInjection(lastEngineAnchor, PluginCandidateSnapshot(text, item.comment ?: ""))
+                        T9CandidateInjection(lastEngineAnchor, PluginCandidateSnapshot(text, item.comment ?: ""),
+                            panelCommit = panel != null)
                     )
                 }
                 logTransform("T9", pluginId, result.inputText, "inject", injections.size)
                 injections.takeIf { it.isNotEmpty() }
             }
+        }
+    }
+
+    /**
+     * 正在往哪个插件的面板输入框里打字、且它声明了 `tool.panel_candidates`：这时变换只交给它
+     * （拆字这类「面板里打部件读音、候选栏出合成字」）。返回 (插件 id, 运行时)，不在这种面板里返回 null。
+     * 键和编码照旧走当前布局和引擎，所以所有布局都能用；判断只看面板状态，不看布局。
+     */
+    private fun panelRuntime(): Pair<String, LuaScriptRuntime>? {
+        val state = service.uiState.value
+        if (!state.toolPanelVisible || !state.toolPanelInputFocused) return null
+        return panelCandidatesRuntime(state.toolPanelPluginId) { id ->
+            com.kingzcheung.xime.settings.SettingsPreferences.isPluginEnabled(service, id)
         }
     }
 

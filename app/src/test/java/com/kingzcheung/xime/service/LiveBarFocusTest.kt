@@ -35,6 +35,15 @@ class LiveBarFocusTest {
         assertTrue(liveBarCaretMovedByUser(5, 5, 2, 2, -1, -1, false, LiveToolBar.OWN_WRITE_MS))
     }
 
+    @Test fun hostClearingAFinishedTranslationCountsAsSent() {
+        // #851：译完的一句被应用直接发走（输入框清空），栏里的原文清掉。
+        assertTrue(liveBarSentByHost("Good night", "晚安", "晚安", running = false))
+        assertFalse("没写过译文", liveBarSentByHost("", "晚安", "晚安", running = false))
+        assertFalse("还在译", liveBarSentByHost("Good", "晚安", null, running = true))
+        assertFalse("译完又在栏里改了字", liveBarSentByHost("Good night", "晚安啦", "晚安", running = false))
+        assertFalse("栏里空着", liveBarSentByHost("Good night", " ", " ", running = false))
+    }
+
     @Test fun selectActionNamesTheSettingAndTheValue() {
         assertEquals("select:targetLang:日文", toolPanelSelectAction("targetLang", "日文"))
     }

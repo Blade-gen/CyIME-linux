@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -108,6 +109,8 @@ fun HardwareKeyboardCandidateBar(
     onCoversTyping: (Boolean) -> Unit = {},
     /** 鼠标滚轮在候选卡上滚一格：-1 上一页，+1 下一页（和 - = 翻页一样）；null = 不接滚轮。 */
     onWheelPage: ((Int) -> Unit)? = null,
+    /** 输入框会话编号：切换输入框时重置宽度只增不减、初始光标锁定及跨帧位置记忆。 */
+    inputSessionId: Long = 0L,
 ) {
     val reportBounds by rememberUpdatedState(onBoundsChanged)
     val wheelPage by rememberUpdatedState(onWheelPage)
@@ -127,10 +130,10 @@ fun HardwareKeyboardCandidateBar(
     // 一次输入（拼音没清空）里：卡片只往右加宽不缩回，横向位置定在开始打字的地方（用户 11-20，与 Windows 一致）。
     // 以前每个字都按这组候选（注释时有时无）重算宽度、跟着光标横移，卡片一直晃。
     val inputActive = inputText.isNotEmpty() || preeditText.isNotEmpty()
-    val heldWidth = remember(inputActive) { IntArray(1) }
-    var startAnchor by remember { mutableStateOf<HardwareCursorAnchor?>(null) }
+    val heldWidth = remember(inputActive, inputSessionId) { IntArray(1) }
+    var startAnchor by remember(inputSessionId) { mutableStateOf<HardwareCursorAnchor?>(null) }
     // 记下这次输入开始后收到的第一个光标位置（光标位置可能晚一拍才到）。
-    LaunchedEffect(inputActive, cursorAnchor == null) {
+    LaunchedEffect(inputSessionId, inputActive, cursorAnchor == null) {
         if (!inputActive) startAnchor = null else if (startAnchor == null) startAnchor = cursorAnchor
     }
     val steadyAnchor = if (inputActive) hardwareSteadyAnchor(cursorAnchor, startAnchor) else cursorAnchor
@@ -158,7 +161,7 @@ fun HardwareKeyboardCandidateBar(
     val viewLoc = remember { IntArray(2) }
     var hostPositionInRoot by remember { mutableStateOf<IntOffset?>(null) }
     var hostPositionInWindow by remember { mutableStateOf<IntOffset?>(null) }
-    var cardSize by remember { mutableStateOf(IntSize.Zero) }
+    var cardSize by remember(inputSessionId) { mutableStateOf(IntSize.Zero) }
     BoxWithConstraints(
         modifier = Modifier.fillMaxSize().testTag("hardware-candidate-host").onGloballyPositioned { coordinates ->
             val position = coordinates.positionInRoot()
@@ -227,13 +230,67 @@ fun HardwareKeyboardCandidateBar(
             constraints.maxWidth, constraints.maxHeight)
         val fixedToolbar = toolbarExclusion?.takeIf { fixedEdge != null && dockBounds == null && !followsCaret }
         // 贴着工具条放时也躲开正在打字的那一行（开着「自动避开输入区域」、知道光标而关了跟随时）：只上下挪。
-        val (x, y) = avoidHardwareCaretLine(if (fixedEdge != null && fixedToolbar != null) fixedHardwareCandidatePosition(fixedEdge,
+        val preferred = avoidHardwareCaretLine(if (fixedEdge != null && fixedToolbar != null) fixedHardwareCandidatePosition(fixedEdge,
             fixedToolbar, cardSize.width, cardSize.height, constraints.maxWidth, constraints.maxHeight, marginPx)
         else HardwareCandidatePosition(
             dockBounds?.x?.coerceIn(marginPx, maxOf(marginPx, constraints.maxWidth - cardSize.width - marginPx)) ?: placement.x,
             dockBounds?.let { (it.y - cardSize.height - marginPx).coerceAtLeast(marginPx) } ?: placement.y),
             cardSize.width, cardSize.height, constraints.maxHeight, caretLine, toolbarExclusion,
             marginPx, with(density) { 4.dp.roundToPx() })
+        var placementMemory by remember(
+            inputSessionId,
+            inputActive,
+            expanded,
+            bottomDocked,
+            fixedEdge,
+            showPreedit,
+            constraints.maxWidth,
+            constraints.maxHeight,
+            origin,
+            density,
+        ) {
+            mutableStateOf<HardwarePlacementMemory?>(null)
+        }
+        val liveLine = cursorAnchor
+            ?.takeIf {
+                followsCaret && hardwareAnchorInHost(
+                    it,
+                    origin.x,
+                    origin.y,
+                    constraints.maxWidth,
+                    constraints.maxHeight,
+                )
+            }
+            ?.inHost(origin.x.toFloat(), origin.y.toFloat())
+            ?.copy(left = 0, right = constraints.maxWidth)
+            ?.takeIf { it.bottom > it.top }
+        val nextMemory = if (
+            inputActive &&
+            !bottomDocked &&
+            !expanded &&
+            liveLine != null &&
+            cardSize.width > 0 &&
+            cardSize.height > 0
+        ) {
+            steadyHardwarePlacement(
+                preferred = preferred,
+                previous = placementMemory,
+                line = liveLine,
+                toolbar = toolbarExclusion,
+                viewWidth = constraints.maxWidth,
+                viewHeight = constraints.maxHeight,
+                cardWidth = cardSize.width,
+                cardHeight = cardSize.height,
+                marginPx = marginPx,
+                minGapPx = with(density) { 2.dp.roundToPx() },
+            )
+        } else null
+        SideEffect {
+            if (placementMemory != nextMemory) {
+                placementMemory = nextMemory
+            }
+        }
+        val (x, y) = nextMemory?.position ?: preferred
         // 卡片挡住正在打的字：报告给浮条，两者一起淡到 40% 透明（220ms），不挡了再恢复。
         val typingLine = if (hostPositionInRoot == null) null else hardwareTypingLine(
             typingCaret?.inHost(origin.x.toFloat(), origin.y.toFloat()),

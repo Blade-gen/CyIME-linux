@@ -16,6 +16,7 @@ class BackupManagerTest {
 
     /** 恢复期间收到的 prefs 恢复调用（prefsName -> json 文本）。 */
     private val restoredPrefs = mutableMapOf<String, String>()
+    private val restoredReplaceKeys = mutableMapOf<String, Boolean>()
 
     private fun zipOf(entries: Map<String, ByteArray>): ByteArray {
         val bos = java.io.ByteArrayOutputStream()
@@ -36,8 +37,9 @@ class BackupManagerTest {
         BackupRestoreTransaction.restore(filesDir, object : BackupPreferenceStore {
             override fun validate(json: ByteArray) { BackupManager.parsePrefs(json) }
             override fun snapshot(name: String) = (restoredPrefs[name] ?: "{}").toByteArray()
-            override fun restore(name: String, json: ByteArray, replace: Boolean) {
+            override fun restore(name: String, json: ByteArray, replace: Boolean, replaceKeyPrefs: Boolean) {
                 restoredPrefs[name] = json.toString(Charsets.UTF_8)
+                restoredReplaceKeys[name] = replaceKeyPrefs
             }
         }, bytes)
 
@@ -230,7 +232,7 @@ class BackupManagerTest {
         val store = object : BackupPreferenceStore {
             override fun validate(json: ByteArray) { BackupManager.parsePrefs(json) }
             override fun snapshot(name: String) = settings.getValue(name).toByteArray()
-            override fun restore(name: String, json: ByteArray, replace: Boolean) {
+            override fun restore(name: String, json: ByteArray, replace: Boolean, replaceKeyPrefs: Boolean) {
                 settings[name] = json.decodeToString()
                 if (!replace && name == "plugin_cfg_demo") error("disk full")
             }
@@ -333,8 +335,8 @@ class BackupManagerTest {
         val kept = org.json.JSONObject(BackupManager.keepKeys(json, BackupManager.PARTIAL_PREFS.getValue("clipboard_board")))
         assertEquals(setOf("card_max_lines"), kept.keys().asSequence().toSet())
         assertEquals(8, kept.getJSONObject("card_max_lines").getInt("v"))
-        // 「显示几张图片」（11-17）也跟着备份走。
-        assertTrue("recent_image_count" in BackupManager.PARTIAL_PREFS.getValue("clipboard_board"))
+        // 卡片文字大小也跟着备份走；旧「1 行」留着，恢复后照样换成列表（12-07）。
+        assertTrue("card_text_percent" in BackupManager.PARTIAL_PREFS.getValue("clipboard_board"))
 
         val filesDir = tempDir.newFolder("files")
         val bytes = zipOfText(mapOf("${BackupManager.META_PREFIX}prefs/clipboard_board.json" to json))
@@ -537,5 +539,62 @@ class BackupManagerTest {
         // Both written: this version's key wins.
         assertEquals(listOf("https://b/"), mirrors("xime_index:\n  base_urls: [\"https://b/\"]\n$newerKey:\n  base_urls: [\"https://a/\"]\n"))
         assertEquals(null, mirrors("unrelated: 1\n"))
+    }
+
+    @Test
+    fun `manifest keySettingsSnapshot triggers replaceKeyPrefs only for main settings and legacy zip keeps merge`() {
+        val canonicalSettings = """{
+            "qwerty_symbols_zh_up.q":{"t":"s","v":"★"},
+            "qwerty_symbol_versions_legacy_saved":{"t":"b","v":true},
+            "qwerty_symbol_fixed_preset_adopted":{"t":"b","v":true},
+            "qwerty_symbol_variants_adopted":{"t":"b","v":true}
+        }""".trimIndent()
+        val filesNew = tempDir.newFolder("files-new-snap")
+        val newZip = zipOfText(linkedMapOf(
+            BackupManager.META_PREFIX + "manifest.json" to """{"format":2,"keySettingsSnapshot":1}""",
+            BackupManager.META_PREFIX + "settings.json" to canonicalSettings,
+            BackupManager.META_PREFIX + "prefs/caption_mode.json" to """{"font":{"t":"i","v":2}}""",
+        ))
+        assertTrue(restore(filesNew, newZip).isSuccess)
+        assertEquals(true, restoredReplaceKeys["kime_settings"])
+        assertEquals(false, restoredReplaceKeys["caption_mode"])
+
+        restoredPrefs.clear()
+        restoredReplaceKeys.clear()
+        val filesOld = tempDir.newFolder("files-old-merge")
+        val oldZip = zipOfText(linkedMapOf(
+            BackupManager.META_PREFIX + "manifest.json" to """{"format":2}""",
+            BackupManager.META_PREFIX + "settings.json" to """{"qwerty_symbols_zh_up.q":{"t":"s","v":"★"}}""",
+        ))
+        assertTrue(restore(filesOld, oldZip).isSuccess)
+        assertEquals(false, restoredReplaceKeys["kime_settings"])
+    }
+
+    @Test
+    fun `corrupt layout json or snapshot without migration state aborts before overwriting files`() {
+        val filesDir = tempDir.newFolder("files-corrupt-layout")
+        val original = File(filesDir, "rime/default.yaml").apply { parentFile.mkdirs(); writeText("original") }
+        val corruptLayoutZip = zipOfText(linkedMapOf(
+            "default.yaml" to "replacement",
+            BackupManager.META_PREFIX + "files/custom-keyboard-layouts.json" to """[{"id":"bad","name":"","rows":"a"}]""",
+        ))
+        assertTrue(restore(filesDir, corruptLayoutZip).isFailure)
+        assertEquals("original", original.readText())
+
+        val corruptDoublePinyinZip = zipOfText(linkedMapOf(
+            "default.yaml" to "replacement",
+            BackupManager.META_PREFIX + "files/${DoublePinyinSchemes.FILE}" to """[{"id":"bad","name":"坏","initials":{},"finals":{},"zero":{}}]""",
+        ))
+        assertTrue(restore(filesDir, corruptDoublePinyinZip).isFailure)
+        assertEquals("original", original.readText())
+
+        val nonCanonicalSnapshotZip = zipOfText(linkedMapOf(
+            "default.yaml" to "replacement",
+            BackupManager.META_PREFIX + "manifest.json" to """{"format":2,"keySettingsSnapshot":1}""",
+            BackupManager.META_PREFIX + "settings.json" to """{"qwerty_symbols_zh_up.q":{"t":"s","v":"★"}}""",
+        ))
+        assertTrue(restore(filesDir, nonCanonicalSnapshotZip).isFailure)
+        assertEquals("original", original.readText())
+        assertTrue(restoredPrefs.isEmpty())
     }
 }

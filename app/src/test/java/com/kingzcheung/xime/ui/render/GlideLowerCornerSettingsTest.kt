@@ -9,6 +9,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -32,7 +33,7 @@ import org.robolectric.annotation.Config
 /**
  * 用户 11-11：滑行锁成「长按输入」后字母键下滑用来滑词。现在长按弹出上下两个角标（withGlideCornerMenu），
  * 设置页写清怎么选：长按卡不画「下滑出下角标」那一行，说明写「往右挪一格松手出下角标」，
- * 下方角标开关下不再注「不显示下角标」；「下方角标提示」存的值不动，关掉滑行全部恢复。
+ * 角标显示那行不再注「不显示下角标」；存的下角标显示值不动，关掉滑行全部恢复。
  * 12-04 起这些设置在「自定义按键」页（原来在「按键与手势」）。
  */
 @RunWith(AndroidJUnit4::class)
@@ -68,7 +69,7 @@ class GlideLowerCornerSettingsTest {
         count("右移一格出下方的", substring = true).assertCountEquals(1)
         count("不显示下角标", substring = true).assertCountEquals(0)
         count("下角标不再显示", substring = true).assertCountEquals(0)
-        rule.onNodeWithTag("settings-search-anchor:下方角标提示").assertIsOn()
+        rule.onNodeWithTag("corner-hints:both").assertIsSelected()
 
         rule.runOnIdle { KeyboardInputPreferences.read(rule.activity).copy(glideTyping = false).save(rule.activity) }
         rule.waitForIdle()
@@ -76,7 +77,7 @@ class GlideLowerCornerSettingsTest {
         count("1", inLongPressCard = true).assertCountEquals(2)
         count("右移一格", substring = true).assertCountEquals(0)
         count("锁定：角标改为长按输入", substring = true).assertCountEquals(0)
-        rule.onNodeWithTag("settings-search-anchor:下方角标提示").assertIsOn()
+        rule.onNodeWithTag("corner-hints:both").assertIsSelected()
         assertTrue("存的开关没被改", SettingsPreferences.isSwipeDownHintsEnabled(rule.activity))
     }
 }

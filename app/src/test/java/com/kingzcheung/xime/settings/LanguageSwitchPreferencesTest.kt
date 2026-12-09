@@ -17,6 +17,33 @@ class LanguageSwitchPreferencesTest {
         assertEquals(ja, LanguageSwitchPreferences.target(en, ja, options, listOf(zh, en, ja), all))
     }
 
+    /** 12-07：开了全部语言、从列表进了德语或越南语后，语言键只在它和英文之间来回，回不到中文。 */
+    @Test fun defaultReturnsFromALetterLanguageToTheFirstLanguageNotEnglish() {
+        val options = LanguageSwitchOptions()
+        val de = InputLanguage.GERMAN
+        val vi = InputLanguage.VIETNAMESE
+        val ru = InputLanguage.RUSSIAN
+        val order = listOf(zh, en, ja, de, vi, ru)
+        val available = setOf(zh, en, ja, de, vi, ru)
+        assertEquals(zh, LanguageSwitchPreferences.target(de, de, options, order, available))
+        assertEquals(zh, LanguageSwitchPreferences.target(vi, vi, options, order, available))
+        assertEquals(zh, LanguageSwitchPreferences.target(ru, ru, options, order, available))
+        // 从中文出发照旧是中文 ↔ 英文；从英文回进英文之前的语言。
+        assertEquals(en, LanguageSwitchPreferences.target(zh, zh, options, order, available))
+        assertEquals(zh, LanguageSwitchPreferences.target(en, zh, options, order, available))
+        assertEquals(de, LanguageSwitchPreferences.target(en, de, options, order, available))
+        // 日语保持和英文互切（原有约定）。
+        assertEquals(en, LanguageSwitchPreferences.target(ja, ja, options, order, available))
+    }
+
+    @Test fun letterLanguageThatIsFirstOrAloneStillSwitchesWithEnglish() {
+        val options = LanguageSwitchOptions()
+        val de = InputLanguage.GERMAN
+        assertEquals(en, LanguageSwitchPreferences.target(de, de, options, listOf(de, en, zh), setOf(de, en, zh)))
+        assertEquals(en, LanguageSwitchPreferences.target(de, de, options, listOf(zh, en, de), setOf(de, en)))
+        assertNull(LanguageSwitchPreferences.homeFrom(InputLanguage.UNSPECIFIED, listOf(zh, en), setOf(zh, en, InputLanguage.UNSPECIFIED)))
+    }
+
     @Test fun defaultDoesNotEnableADisabledNativeLanguage() {
         assertNull(LanguageSwitchPreferences.target(en, zh, LanguageSwitchOptions(), listOf(en), setOf(en)))
     }

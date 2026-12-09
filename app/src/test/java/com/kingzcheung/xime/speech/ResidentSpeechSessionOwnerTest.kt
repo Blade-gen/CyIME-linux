@@ -364,4 +364,40 @@ class ResidentSpeechSessionOwnerTest {
             assertTrue(owner.start("same", { error("Unexpected reload") }, ::session))
         } finally { owner.release() }
     }
+
+    @Test fun `residency is reported when a model is loaded, replaced and released, not when it is reused`() {
+        val owner = ResidentSpeechSessionOwner { it() }
+        val changes = AtomicInteger()
+        owner.onResidencyChanged = { changes.incrementAndGet() }
+        val engine = Engine().also { it.allowDecode.countDown() }
+        try {
+            assertNull(owner.residentKey)
+            assertTrue(owner.start("zh", { engine }, ::session))
+            assertEquals("zh", owner.residentKey)
+            assertEquals(1, changes.get())
+            assertNotNull(owner.finish())
+            // Same model again: nothing loads, the icon state does not change.
+            assertTrue(owner.start("zh", { error("Unexpected reload") }, ::session))
+            assertEquals(1, changes.get())
+            owner.cancel()
+            // Another language: the old one is closed, the new one loaded.
+            assertTrue(owner.start("en", { Engine().also { it.allowDecode.countDown() } }, ::session))
+            assertEquals("en", owner.residentKey)
+            assertEquals(3, changes.get())
+            owner.cancel()
+        } finally { owner.release() }
+        assertNull(owner.residentKey)
+        assertEquals(4, changes.get())
+    }
+
+    @Test fun `a failing residency listener never breaks loading`() {
+        val owner = ResidentSpeechSessionOwner { it() }
+        owner.onResidencyChanged = { error("listener crashed") }
+        val engine = Engine().also { it.allowDecode.countDown() }
+        try {
+            assertTrue(owner.start("zh", { engine }, ::session))
+            assertEquals("zh", owner.residentKey)
+        } finally { owner.release() }
+        assertNull(owner.residentKey)
+    }
 }

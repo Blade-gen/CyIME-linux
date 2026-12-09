@@ -124,17 +124,6 @@ object ModelRuntime {
     }
 
     /**
-     * 尝试引用已加载的模型（引用计数 +1）。
-     * 如果模型尚未加载则返回 false，不触发加载。
-     */
-    fun tryLoad(id: String): Boolean {
-        val state = states[id] ?: return false
-        if (!state.loaded) return false
-        state.refCount++
-        return true
-    }
-
-    /**
      * 卸载模型（引用计数 -1）。
      * 引用计数归零且非 HOT 时调用 [register] 注册的 [releaser]，释放引擎资源。
      */
@@ -166,10 +155,6 @@ object ModelRuntime {
 
     /** 查询模型是否已加载。 */
     fun isLoaded(id: String): Boolean = states[id]?.loaded ?: false
-
-    /** 返回所有已加载模型及其常驻状态。 */
-    fun getLoadedModels(): Map<String, Boolean> =
-        states.filter { it.value.loaded }.mapValues { it.value.hot }
 
     /**
      * 响应系统内存压力。

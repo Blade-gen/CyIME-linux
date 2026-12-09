@@ -50,25 +50,20 @@ internal fun DoublePinyinAuxCodeSetting(keyboardPrefs: KeyboardInputPreferences)
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    // 「Shift 键分词」开着时打开辅助码会让 Shift 键分词失效：先锁住，写明是谁锁的；已经开着的照常能改、能关。
-    val lock = InputGestureLocks.lockFor(keyboardPrefs, InputGestureLock.Option.DOUBLE_PINYIN_AUX_CODE, true)
-        ?.takeIf { selected == null }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag("double-pinyin-aux-code")) {
         Text("形码表", style = MaterialTheme.typography.bodyLarge)
-        Text("选择形码表后即可用形码筛字。",
+        Text("选择形码表后即可用形码筛字，全拼和双拼均可用。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (lock != null) SettingsLockNote(lock.message)
         Column(Modifier.selectableGroup()) {
             (listOf(null) + SpellingPatches.AuxCode.entries).forEach { code ->
-                val enabled = lock == null || code == null
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("double-pinyin-aux-code:${code?.id ?: "off"}")
-                    .selectable(selected == code, enabled = enabled, role = Role.RadioButton) {
+                    .selectable(selected == code, enabled = true, role = Role.RadioButton) {
                         if (selected == code) return@selectable
                         selected = code
                         SpellingPatches.setAuxCode(context, code)
                         scope.launch(Dispatchers.IO) { runCatching { SpellingPatches.apply(context) } }
                     }, verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = selected == code, onClick = null, enabled = enabled)
+                    RadioButton(selected = selected == code, onClick = null, enabled = true)
                     Column(Modifier.weight(1f)) {
                         Text(code?.title ?: "关", style = MaterialTheme.typography.bodyMedium)
                         if (code != null) Text(code.example, style = MaterialTheme.typography.bodySmall,

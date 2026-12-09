@@ -108,6 +108,85 @@ internal object FoldKeyboardGeometry {
 }
 
 /**
+ * 分体两半在键盘区里怎么摆（dp）：[sides] 是两半外侧比平常的 8dp 留边多留的白，[gapFraction] 是中缝占去掉 [sides] 后那块的比例。
+ * 26 键、14 键（KeyboardLayout）、九键（T9SplitKeyboard）和调节框（splitInnerEdgesEstimate）都按这一份排，不各算各的。
+ *
+ * 外侧边（12-07 群友：更新后宽屏横屏两边的留白怎么调都去不掉）：
+ * - 用户在调节界面拖过外侧边（[outerDp] 不为 null，含 0）：两边按它对称留白，0 就是贴边，任何屏都一样；中缝宽度不变。
+ * - 没拖过：平常贴边（和 1.15 一样）；折叠屏内屏两半居中在折痕两边（[FoldKeyboardGeometry]，12-04 的适配不变）。
+ */
+internal data class SplitPlacement(val sides: Pair<Float, Float>, val gapFraction: Float, val foldCentered: Boolean) {
+    val hasSides: Boolean get() = sides.first >= 0.5f || sides.second >= 0.5f
+    /** 去掉外侧留白后键盘区还有多宽。 */
+    fun areaWidth(widthDp: Float): Float = (widthDp - sides.first - sides.second).coerceAtLeast(1f)
+
+    /** 两半内侧边（从键盘左边量起，dp）。 */
+    fun innerEdges(widthDp: Float, gutterDp: Float): Pair<Float, Float> {
+        val area = areaWidth(widthDp)
+        val half = ((area - 2f * gutterDp - gapFraction * area) / 2f).coerceAtLeast(0f)
+        return (sides.first + gutterDp + half) to (widthDp - sides.second - gutterDp - half)
+    }
+
+    /** 两半外侧边（键区最外，不含 8dp 留边；从键盘左边量起，dp）。 */
+    fun outerEdges(widthDp: Float): Pair<Float, Float> = sides.first to (widthDp - sides.second)
+
+    companion object {
+        /** 每半至少留这么多个最小键宽（[SplitKeyboardGeometry.MIN_UNIT_DP]），外侧边拖到这里停。 */
+        private const val MIN_HALF_UNITS = 5f
+
+        /** 外侧边最多往里拖多少（dp）：中缝不变，每半还剩 [MIN_HALF_UNITS] 个最小键宽。 */
+        fun maxOuterDp(widthDp: Float, gapFraction: Float, gutterDp: Float): Float =
+            (FoldKeyboardGeometry.halfWidth(widthDp, gapFraction, gutterDp) - MIN_HALF_UNITS * SplitKeyboardGeometry.MIN_UNIT_DP)
+                .coerceAtLeast(0f)
+
+        /**
+         * [widthDp] 宽的键盘、整宽算的缝宽 [gapFraction]（[SplitKeyboardGeometry.resolvedGap]）、折痕两边那两块屏 [panels]
+         * （不是折叠屏内屏为 null）、用户拖过的外侧边 [outerDp]（没拖过 null）。
+         */
+        fun resolve(widthDp: Float, gapFraction: Float, gutterDp: Float, panels: Pair<Float, Float>?, outerDp: Float?): SplitPlacement {
+            if (outerDp != null && outerDp.isFinite()) {
+                val outer = outerDp.coerceIn(0f, maxOuterDp(widthDp, gapFraction, gutterDp))
+                if (outer < 0.5f) return SplitPlacement(0f to 0f, gapFraction, false)
+                val area = widthDp - 2f * outer
+                // 中缝的 dp 宽和没留白时一样，外侧往里拖只让两半变窄，内侧边不动。
+                return SplitPlacement(outer to outer, (gapFraction * widthDp / area).coerceIn(0f, 1f), false)
+            }
+            val sides = panels?.let { FoldKeyboardGeometry.centeredSides(it,
+                FoldKeyboardGeometry.halfWidth(widthDp, gapFraction, gutterDp), gutterDp) }
+                ?: return SplitPlacement(0f to 0f, gapFraction, false)
+            return SplitPlacement(sides, FoldKeyboardGeometry.gapAfterSides(widthDp, gapFraction, gutterDp, sides), true)
+        }
+    }
+}
+
+/**
+ * 一次拖外侧边：[startDp] 起点留白，[maxDp] 最多拖到哪，吸附在贴边（0）和折叠屏自动居中的位置 [foldDp]。
+ * 折叠屏自动居中改成手动时 [gapFraction] 是让中缝 dp 宽保持不变要写的缝宽（整宽比例），不用改时为 null。
+ */
+internal class SplitOuterDrag(val startDp: Float, val maxDp: Float, val foldDp: Float?, val gapFraction: Float?) {
+    /** 往里拖了 [inwardDp]（向外为负）之后的留白，和吸到的点（给震动用，没吸到为 null）。 */
+    fun after(inwardDp: Float, snapBandDp: Float): Pair<Float, String?> {
+        val raw = (startDp + inwardDp).coerceIn(0f, maxDp)
+        if (raw <= snapBandDp) return 0f to "split-outer-edge"
+        if (foldDp != null && kotlin.math.abs(raw - foldDp) <= snapBandDp) return foldDp to "split-outer-fold"
+        return raw to null
+    }
+}
+
+/** 开始拖外侧边：从现在实际的留白起（没拖过时就是自动那份：平常 0，折叠屏居中的两边平均）。 */
+internal fun splitOuterDragStart(widthDp: Float, gapFraction: Float, gutterDp: Float, outerDp: Float?,
+    panels: Pair<Float, Float>? = SplitKeyboardGeometry.foldPanels(widthDp)): SplitOuterDrag {
+    val auto = SplitPlacement.resolve(widthDp, gapFraction, gutterDp, panels, null)
+    val foldDp = if (auto.foldCentered) (auto.sides.first + auto.sides.second) / 2f else null
+    val current = if (outerDp != null) SplitPlacement.resolve(widthDp, gapFraction, gutterDp, panels, outerDp) else auto
+    val start = (current.sides.first + current.sides.second) / 2f
+    // 折叠屏自动居中时缝宽设置算的是「两半之外的全部空余」；改成手动外侧边后缝宽只管中缝，换算一次，中缝不跳。
+    val gap = if (outerDp == null && auto.foldCentered) auto.gapFraction * auto.areaWidth(widthDp) / widthDp else null
+    val maxDp = SplitPlacement.maxOuterDp(widthDp, gap ?: gapFraction, gutterDp)
+    return SplitOuterDrag(start.coerceIn(0f, maxDp), maxDp, foldDp, gap)
+}
+
+/**
  * 分体九键（他 12-04：「九宫格的时候这个就作为分体键盘的样式」）两半的位置，dp，原点是键盘区左边：
  * 每半宽 [half]，左半从 [leftX]、右半从 [rightX] 开始，[middle] 是中缝（折叠屏上是折痕）正中，对调按钮放这里。
  */
@@ -121,10 +200,35 @@ internal data class T9SplitPlacement(val half: Float, val leftX: Float, val righ
                 left + (width - left - right) / 2f)
         }
 
-        /** 其他够宽的屏（平板、手机横屏）：和 26 键分体一样两半贴着左右留边，中缝宽 [gapFraction] × 宽（同一个缝宽设置）。 */
-        fun edges(width: Float, gutter: Float, gapFraction: Float): T9SplitPlacement {
-            val half = FoldKeyboardGeometry.halfWidth(width, gapFraction, gutter)
-            return T9SplitPlacement(half, gutter, width - gutter - half, width / 2f)
+        /**
+         * 其他够宽的屏（平板、手机横屏）：和 26 键分体一样两半贴着左右留边，中缝宽 [gapFraction] × 宽（同一个缝宽设置）；
+         * 用户拖过外侧边时两边各多留 [outer]（dp，见 [SplitPlacement]），中缝不变。
+         */
+        fun edges(width: Float, gutter: Float, gapFraction: Float, outer: Float = 0f): T9SplitPlacement {
+            val side = outer.coerceIn(0f, SplitPlacement.maxOuterDp(width, gapFraction, gutter))
+            val half = (FoldKeyboardGeometry.halfWidth(width, gapFraction, gutter) - side).coerceAtLeast(0f)
+            return T9SplitPlacement(half, side + gutter, width - side - gutter - half, width / 2f)
         }
     }
+
+    /**
+     * 两半最外侧的边（dp，原点是键盘区左边），给候选栏／工具栏让开外侧留白用；两边都贴着键盘边时为 null。
+     * [margin] 是两半离外侧边的留边（贴边排法是 gutter，折叠屏居中排法是 0）。
+     */
+    fun outerEdges(width: Float, margin: Float): Pair<Float, Float>? {
+        val left = (leftX - margin).coerceAtLeast(0f)
+        val right = (rightX + half + margin).coerceAtMost(width)
+        return if (left >= 0.5f || width - right >= 0.5f) left to right else null
+    }
+}
+
+/**
+ * 分体两半外侧留白时，候选栏／工具栏那一行左右各让多少（px）：让到两半外侧边，栏边到第一个图标的距离和不留白时一样。
+ * [outer] 是两半外侧边（窗口横坐标，[SplitKeyboardGap.outerX]），[barLeft]、[barWidth] 是整条栏在窗口里的位置和宽。
+ * 12-08 平板验收截图：外侧边调过以后工具栏没缩，最左的菜单键落在留白上。
+ */
+internal fun splitBarOuterInsets(outer: Pair<Float, Float>?, barLeft: Float, barWidth: Float): Pair<Float, Float> {
+    if (outer == null || barLeft.isNaN() || barWidth <= 0f) return 0f to 0f
+    val half = barWidth / 2f
+    return (outer.first - barLeft).coerceIn(0f, half) to (barLeft + barWidth - outer.second).coerceIn(0f, half)
 }

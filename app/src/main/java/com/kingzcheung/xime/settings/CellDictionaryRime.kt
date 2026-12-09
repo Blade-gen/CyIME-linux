@@ -85,7 +85,7 @@ object CellDictionaryRime {
         val map = patchNode as? YamlMap
         // Reject flow maps/aliases instead of rewriting third-party YAML and losing its semantics.
         val line = Regex("(?m)^patch:[ \\t]*(?:#[^\\r\\n]*)?(?:\\r?\\n|$)").find(source)
-        require(line != null || patchNode == null) { "暂不支持此方案的 patch 写法；原配置已保留" }
+        require(line != null || patchNode == null) { "无法自动修改这个方案的配置文件，原配置已保留" }
         val newline = if (source.contains("\r\n")) "\r\n" else "\n"
         val indentation = if (map != null && map.entries.isNotEmpty()) {
             val following = source.substring(requireNotNull(line).range.last + 1)

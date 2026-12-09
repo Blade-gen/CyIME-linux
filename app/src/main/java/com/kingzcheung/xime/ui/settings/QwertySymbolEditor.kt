@@ -208,9 +208,9 @@ internal fun QwertySymbolEditor(onBack: () -> Unit, initialTarget: String? = nul
                     }
                 }
                 if (versionsAvailable) {
-                    DropdownMenuItem(text = { Text("存为版本") }, enabled = loaded,
+                    DropdownMenuItem(text = { Text("保存符号预设") }, enabled = loaded,
                         onClick = { menu = false; savingVersion = true })
-                    DropdownMenuItem(text = { Text("载入版本") }, enabled = loaded && versions.isNotEmpty(),
+                    DropdownMenuItem(text = { Text("载入符号预设") }, enabled = loaded && versions.isNotEmpty(),
                         onClick = { menu = false; choosingVersion = true })
                 }
             }
@@ -254,48 +254,24 @@ internal fun QwertySymbolEditor(onBack: () -> Unit, initialTarget: String? = nul
         val boardRows = if (fourteen) FourteenKeySymbols.rows
             else customLayout?.let(CustomLayoutSymbols::rows)
             ?: QwertySwipeSymbols.rows.map { row -> row.map(Char::toString) }
-        // 自建布局和键盘上一样按字母数分键宽（合并键两格宽），每排居中；26 键、14 键每键一格。
-        // 打开「合并键均匀排布」时同键盘一样，合并键只比单字母键宽三分之一。
-        fun width(key: String): Double = com.kingzcheung.xime.ui.keyboard.letterKeySpan(key, customLayout != null,
-            inputSettings.evenMergedKeys).toDouble()
-        val rowSlots = boardRows.maxOf { row -> row.sumOf(::width) }
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            // 开着数字行时把数字行也画出来（只看不改，键和顺序在「数字行」页改），对照着排第一排。
-            if (merged == null && variant.numberRow) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                inputSettings.numberRowKeys().forEach { key ->
-                    Surface(Modifier.weight(1f).height(32.dp), shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(key, style = MaterialTheme.typography.labelMedium, maxLines = 1,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-            boardRows.forEach { row ->
-                val units = row.sumOf(::width)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    if (units < rowSlots - 1e-3) Spacer(Modifier.weight(((rowSlots - units) / 2).toFloat()))
-                    row.forEach { key ->
-                        // 设了上下滑动作的方向，预览和键盘一样写动作名（强调色）。
-                        val (boundUp, boundDown) = if (merged == null) LetterSwipeBindings.cornerLabels(swipes, key, reverseSwipe)
-                            else null to null
-                        // 和键盘、选择卡片、点键面板同一种画法（12-04）：上方角标右上、下方角标左下，动作名强调色。
-                        SettingsKeyFace(if (inputSettings.uppercaseKeyLabels) key.uppercase() else key,
-                            boundUp ?: values["up.$key"].orEmpty(), boundDown ?: values["down.$key"].orEmpty(),
-                            Modifier.weight(width(key).toFloat()).height(56.dp).testTag("symbol-editor-key:$key")
-                                .clickable(enabled = loaded && !busy) { editing = key; message = "" },
-                            mainSize = 18.sp, cornerSize = 10.sp,
-                            upperShown = variant.showsUp, lowerShown = variant.showsDown,
-                            upperAction = boundUp != null, lowerAction = boundDown != null,
-                            upperUnderline = boundUp == null && "up.$key" in follows,
-                            lowerUnderline = boundDown == null && "down.$key" in follows,
-                            cornerOpacity = inputSettings.cornerHintOpacity, selected = editing == key)
-                    }
-                    if (units < rowSlots - 1e-3) Spacer(Modifier.weight(((rowSlots - units) / 2).toFloat()))
-                }
-            }
-        }
+        LetterSymbolBoardPreview(
+            boardRows = boardRows,
+            custom = customLayout != null,
+            evenMergedKeys = inputSettings.evenMergedKeys,
+            uppercaseKeyLabels = inputSettings.uppercaseKeyLabels,
+            showNumberRow = merged == null && variant.numberRow,
+            numberRowKeys = inputSettings.numberRowKeys(),
+            merged = merged,
+            reverseSwipe = reverseSwipe,
+            values = values,
+            swipes = swipes,
+            follows = follows,
+            variant = variant,
+            cornerHintOpacity = inputSettings.cornerHintOpacity,
+            editing = editing,
+            clickable = loaded && !busy,
+            onSelectKey = { key -> editing = key; message = "" },
+        )
         if (merged == null) {
             // 这一套跟着下面「键上显示」里的数字行、上下角标开关走，和键盘上实际用的是同一套。
             Text("正在编辑「${variant.label}」这一套。", modifier = Modifier.testTag("symbol-variant"),
@@ -387,7 +363,7 @@ internal fun QwertySymbolEditor(onBack: () -> Unit, initialTarget: String? = nul
         dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("取消") } })
     if (savingVersion) {
         var name by rememberSaveable { mutableStateOf("") }
-        AlertDialog(onDismissRequest = { savingVersion = false }, title = { Text("存为版本") },
+        AlertDialog(onDismissRequest = { savingVersion = false }, title = { Text("保存符号预设") },
             text = { OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("名称") },
                 singleLine = true, modifier = Modifier.testTag("symbol-version-name")) },
             confirmButton = { TextButton(enabled = QwertySwipeSymbols.versionName(name).isNotEmpty(), onClick = {
@@ -399,7 +375,7 @@ internal fun QwertySymbolEditor(onBack: () -> Unit, initialTarget: String? = nul
             }) { Text("保存") } },
             dismissButton = { TextButton(onClick = { savingVersion = false }) { Text("取消") } })
     }
-    if (choosingVersion) AlertDialog(onDismissRequest = { choosingVersion = false }, title = { Text("载入版本") },
+    if (choosingVersion) AlertDialog(onDismissRequest = { choosingVersion = false }, title = { Text("载入符号预设") },
         text = {
             Column {
                 versions.keys.forEach { name ->
@@ -423,6 +399,93 @@ internal fun QwertySymbolEditor(onBack: () -> Unit, initialTarget: String? = nul
 
 /** [merged] 里表示内置中文 14 键；其他值是自建布局 id。 */
 private val FOURTEEN = InputLayout.MERGED14.id
+
+/**
+ * 预览键宽权重（#873/#876/#921）：全程用 Float，且强制返回有限正数（>= 1e-3f），杜绝 0/NaN 传入 RowScope.weight。
+ */
+internal fun symbolBoardKeyWeight(key: String, custom: Boolean, evenMerged: Boolean): Float {
+    val span = com.kingzcheung.xime.ui.keyboard.letterKeySpan(key, custom, evenMerged)
+    return if (span.isFinite() && span > 1e-3f) span else 1f
+}
+
+/** 预览行两侧居中留白权重；不需要留白（或浮点误差 <= 1e-3f）时返回 0f，调用方仅在 > 0f 时放 Spacer。 */
+internal fun symbolBoardRowPadWeight(rowUnits: Float, rowSlots: Float): Float {
+    if (!rowUnits.isFinite() || !rowSlots.isFinite()) return 0f
+    val pad = (rowSlots - rowUnits) / 2f
+    return if (pad.isFinite() && pad > 1e-3f) pad else 0f
+}
+
+@Composable
+internal fun LetterSymbolBoardPreview(
+    boardRows: List<List<String>>,
+    custom: Boolean,
+    evenMergedKeys: Boolean,
+    uppercaseKeyLabels: Boolean,
+    showNumberRow: Boolean,
+    numberRowKeys: List<String>,
+    merged: String?,
+    reverseSwipe: Boolean,
+    values: Map<String, String>,
+    swipes: Map<String, String>,
+    follows: Set<String>,
+    variant: CornerVariant,
+    cornerHintOpacity: Float,
+    editing: String?,
+    clickable: Boolean,
+    onSelectKey: (String) -> Unit,
+) {
+    // 自建布局和键盘上一样按字母数分键宽（合并键两格宽），每排居中；26 键、14 键每键一格。
+    // 打开「合并键均匀排布」时同键盘一样，合并键只比单字母键宽三分之一。
+    var rowSlots = 0f
+    for (row in boardRows) {
+        var sum = 0f
+        for (key in row) sum += symbolBoardKeyWeight(key, custom, evenMergedKeys)
+        if (sum > rowSlots) rowSlots = sum
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // 开着数字行时把数字行也画出来（只看不改，键和顺序在「数字行」页改），对照着排第一排。
+        if (showNumberRow && numberRowKeys.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                numberRowKeys.forEach { key ->
+                    Surface(Modifier.weight(1f).height(32.dp), shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(key, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+        boardRows.forEach { row ->
+            if (row.isEmpty()) return@forEach
+            var units = 0f
+            for (key in row) units += symbolBoardKeyWeight(key, custom, evenMergedKeys)
+            val padWeight = symbolBoardRowPadWeight(units, rowSlots)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                if (padWeight > 0f) Spacer(Modifier.weight(padWeight))
+                row.forEach { key ->
+                    // 设了上下滑动作的方向，预览和键盘一样写动作名（强调色）。
+                    val (boundUp, boundDown) = if (merged == null) LetterSwipeBindings.cornerLabels(swipes, key, reverseSwipe)
+                        else null to null
+                    val keyWeight = symbolBoardKeyWeight(key, custom, evenMergedKeys)
+                    // 和键盘、选择卡片、点键面板同一种画法（12-04）：上方角标右上、下方角标左下，动作名强调色。
+                    SettingsKeyFace(if (uppercaseKeyLabels) key.uppercase() else key,
+                        boundUp ?: values["up.$key"].orEmpty(), boundDown ?: values["down.$key"].orEmpty(),
+                        Modifier.weight(keyWeight).height(56.dp).testTag("symbol-editor-key:$key")
+                            .clickable(enabled = clickable) { onSelectKey(key) },
+                        mainSize = 18.sp, cornerSize = 10.sp,
+                        upperShown = variant.showsUp, lowerShown = variant.showsDown,
+                        upperAction = boundUp != null, lowerAction = boundDown != null,
+                        upperUnderline = boundUp == null && "up.$key" in follows,
+                        lowerUnderline = boundDown == null && "down.$key" in follows,
+                        cornerOpacity = cornerHintOpacity, selected = editing == key)
+                }
+                if (padWeight > 0f) Spacer(Modifier.weight(padWeight))
+            }
+        }
+    }
+}
 
 /**
  * 点一个键从底部升起的面板（12-01 用户：原来压在页面中间的小框太丑；接着又问「真要人想改一个东西，能看得明白吗、能改得顺利吗」）。

@@ -77,6 +77,8 @@ internal class AuxCodeController(private val service: XimeInputMethodService) {
         const val BACK = "aux_back"
         /** 辅助码总开关（声调、笔画；形码另看双拼方案 › 辅助码选没选表），默认关。 */
         const val ENABLED_KEY = "aux_code_enabled"
+        /** 未选独立形码表但开启了「笔画与声调辅助」时，双拼直接辅助复用五笔画（hspnz，如 dep → 的）。 */
+        const val STROKE_DIRECT_SCHEMA = "stroke"
         /** 实体键盘「数字键直接打声调」，默认关：开了以后打字中 1–5 是声调，不再选第几个候选。 */
         const val TONE_DIGITS_KEY = "aux_code_tone_digits"
         /** 直接辅助沿用原双拼自动识别的设置。默认间接，开启后仍可按「辅」明确指定。 */
@@ -86,21 +88,23 @@ internal class AuxCodeController(private val service: XimeInputMethodService) {
             prefs.getBoolean(ENABLED_KEY, false) ||
                 SpellingPatches.AuxCode.of(prefs.getString(SpellingPatches.AUX_CODE_KEY, null)) != null
 
-        /** 这个键盘、这个方案能用辅助码：中文拼音 / 双拼的 26 键、九键、14 键。 */
-        fun layoutSupports(scheme: InputScheme, kind: LayoutKind): Boolean =
-            scheme in setOf(InputScheme.PINYIN, InputScheme.DOUBLE_PINYIN) &&
-                kind in setOf(LayoutKind.ALPHABETIC, LayoutKind.T9, LayoutKind.MERGED)
+        /** 这个键盘、这个方案能用辅助码：中文全拼 / 双拼，键上是字母或九键数字的布局（内置、自建、合并键都算），见 [LayoutFeatures]。 */
+        fun layoutSupports(profile: InputProfile): Boolean =
+            com.kingzcheung.xime.settings.LayoutFeatures.supports(com.kingzcheung.xime.settings.LayoutFeature.AUX_CODE, profile)
     }
 
     private fun prefs() = SettingsPreferences.getPrefsPublic(service)
 
     private fun available(): Boolean {
         val state = service.uiState.value
-        return !state.isAsciiMode && layoutSupports(state.inputProfile.scheme, state.inputProfile.layout.kind) &&
+        return !state.isAsciiMode && layoutSupports(state.inputProfile) &&
             enabled(prefs())
     }
 
     private fun shapeSchema(): String? = SpellingPatches.auxCode(service)?.schemaId
+
+    private fun directShapeSchema(): String? = shapeSchema()
+        ?: STROKE_DIRECT_SCHEMA.takeIf { prefs().getBoolean(ENABLED_KEY, false) }
 
     @Synchronized private fun tables(): AuxCodeTables {
         val shape = shapeSchema()
@@ -148,7 +152,7 @@ internal class AuxCodeController(private val service: XimeInputMethodService) {
      * 没开辅助码、也没在补码时只比几个字符串就返回 false。
      */
     fun handle(key: String, hardwareEvent: KeyEvent?, exactSwipe: Boolean = false,
-               publish: (RimeProcessResult?) -> Unit): Boolean {
+               isShifted: Boolean = false, publish: (RimeProcessResult?) -> Unit): Boolean {
         prepareDirect()
         val hardware = hardwareEvent != null
         val digit = key.singleOrNull()?.takeIf { it in '1'..'5' }
@@ -163,9 +167,9 @@ internal class AuxCodeController(private val service: XimeInputMethodService) {
         var consumed = false
         var closeAfter = false
         val result = service.rimeEngine.editAuxCode { input ->
-            consumed = operate(key, digit, hardware, input, exactSwipe)
+            consumed = operate(key, digit, hardware, hardwareEvent, isShifted, input, exactSwipe)
             if (!consumed) {
-                // 补码时按了别的键（空格、回车、标点、候选）：先收起，键照常处理。
+                // 补码时按了别的键（空格、回车、标点、候选、Shift+大写字母）：先收起，键照常处理。
                 if (session.isOpen) { session.close(); closeAfter = true }
                 return@editAuxCode null
             }
@@ -176,7 +180,8 @@ internal class AuxCodeController(private val service: XimeInputMethodService) {
         return consumed
     }
 
-    private fun operate(key: String, digit: Char?, hardware: Boolean, input: String, exactSwipe: Boolean): Boolean {
+    private fun operate(key: String, digit: Char?, hardware: Boolean, hardwareEvent: KeyEvent?,
+                        isShifted: Boolean, input: String, exactSwipe: Boolean): Boolean {
         session.prune(input)
         when {
             key == KEY || key == SpellingPatches.AUX_CODE_TRIGGER -> {
@@ -211,6 +216,11 @@ internal class AuxCodeController(private val service: XimeInputMethodService) {
             key == "delete" || key == "backspace" -> return session.backspace(input)
             session.isOpen -> {
                 val c = key.singleOrNull() ?: return false
+                // 按住或单次 Shift 打大写英文字母（如打完 1 码辅码紧接着打 Bug）：收起补码，大写字母交给中英混输。
+                if (isShifted || hardwareEvent?.isShiftPressed == true ||
+                    (c in 'A'..'Z' && service.uiState.value.inputProfile.layout != InputLayout.MERGED14)) {
+                    return false
+                }
                 val letter = c.lowercaseChar()
                 when {
                     c in '1'..'5' -> {
@@ -263,7 +273,7 @@ internal class AuxCodeController(private val service: XimeInputMethodService) {
         val schema = if (state.isAsciiMode) "" else state.currentSchemaId
         if (!refresh && schema == directSchema) return
         val want = if (schema.isNotEmpty() && prefs().getBoolean(AUTO_KEY, false))
-            DirectAuxLayout.resolve(state.inputProfile, shapeSchema()) else null
+            DirectAuxLayout.resolve(state.inputProfile, directShapeSchema()) else null
         val previous = directSchema
         directSchema = schema
         if (previous != null && directLayout == want) return

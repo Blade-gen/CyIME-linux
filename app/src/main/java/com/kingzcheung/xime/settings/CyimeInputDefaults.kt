@@ -101,8 +101,8 @@ object CyimeInputDefaults {
     fun hasIndependentToggle(id: String, available: Set<String>) = !isCompanion(id) && visibleSchema(id, available)
 
     fun description(id: String): String? = when (id) {
-        "t9_pinyin", "rime_ice", "pinyin_14jian", "double_pinyin_flypy" -> "默认雾凇词库 · 支持市场同名更新"
-        "japanese", "japanese_kana" -> "共享日语词库 · 支持市场同名方案更新"
+        "t9_pinyin", "rime_ice", "pinyin_14jian", "double_pinyin_flypy" -> "雾凇词库 · 可从方案市场更新"
+        "japanese", "japanese_kana" -> "共享日语词库 · 可从方案市场更新"
         else -> null
     }
 }
