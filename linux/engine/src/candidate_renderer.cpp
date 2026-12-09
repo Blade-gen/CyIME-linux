@@ -71,7 +71,10 @@ PangoLayout *make_layout(cairo_t *cr, const CandidateStyle &style,
     // pango_layout_set_font_description() copies, so the local description is
     // ours to free; the layout keeps its own reference.
     PangoFontDescription *desc = pango_font_description_from_string("Sans");
-    pango_font_description_set_size(desc, style.font_size * PANGO_SCALE);
+    // set_size() is in POINTS (1/72"), which made an "18px" setting render at
+    // 24px on a 96 DPI desktop. absolute_size is in device units and follows the
+    // cairo CTM, so it is the pixel value the user actually configured.
+    pango_font_description_set_absolute_size(desc, style.font_size * PANGO_SCALE);
     pango_layout_set_font_description(layout, desc);
     pango_font_description_free(desc);
     pango_layout_set_alignment(layout, align);
@@ -225,7 +228,7 @@ RenderedCandidate render(const CandidateContent &content,
 
         PangoLayout *layout = make_layout(cr, style, PANGO_ALIGN_LEFT);
         PangoFontDescription *small = pango_font_description_from_string("Sans");
-        pango_font_description_set_size(
+        pango_font_description_set_absolute_size(
             small, std::max(12, style.font_size - 2) * PANGO_SCALE);
         pango_layout_set_font_description(layout, small);
         pango_font_description_free(small);
