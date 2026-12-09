@@ -48,7 +48,7 @@ fi
 
 install -Dm755 "$BUILT_BINARY" "$BINARY"
 mkdir -p "$COMPONENT_DIR" "$(dirname "$ENV_FILE")"
-sed "s|@EXEC@|$BINARY|g" \
+sed -e "s|@CYIME_ENGINE_EXEC@|$BINARY|g" -e "s|@EXEC@|$BINARY|g" \
     "$ROOT/engine/data/ibus/cyime-linux.xml.in" >"$COMPONENT.tmp"
 mv "$COMPONENT.tmp" "$COMPONENT"
 

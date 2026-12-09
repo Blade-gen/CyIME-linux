@@ -29,7 +29,8 @@ nlohmann::json defaults_json()
     return {
         {"version", 1},
         {"engine",
-         {{"schema", "luna_pinyin"},
+         {{"enabled_schemas", nlohmann::json::array()},
+          {"schema", "luna_pinyin"},
           {"ascii_mode", false},
           {"chinese_punctuation", true}}},
         {"candidate",
@@ -101,6 +102,15 @@ AppConfig load_config()
 
     if (root.contains("engine") && root["engine"].is_object()) {
         const auto &engine = root["engine"];
+        if (engine.contains("enabled_schemas") &&
+            engine["enabled_schemas"].is_array()) {
+            config.enabled_schemas.clear();
+            for (const auto &item : engine["enabled_schemas"]) {
+                if (item.is_string() && !item.get<std::string>().empty()) {
+                    config.enabled_schemas.push_back(item.get<std::string>());
+                }
+            }
+        }
         if (engine.contains("schema") && engine["schema"].is_string()) {
             config.schema = engine["schema"].get<std::string>();
         }

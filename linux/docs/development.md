@@ -131,6 +131,49 @@ Windows 版的完整设置面板是 1080×800，侧栏 236px、选中胶囊 202�
 
 按 Windows 结构做成一张卡片：行标题 + 说明、与输入框同宽的分隔线、90px 高的多行输入框。输入框用 `Gtk.TextView`（`Gtk.Entry` 无法做出多行），背景 Inset、1px Line 边框、8px 圆角、内边距 12/8。Windows 该输入框不显示占位符，所以这里也不再画「在这里试打」。
 
+## 输入方案（M5）
+
+Rime 只接受一个 `shared_data_dir`（系统 `/usr/share/rime-data`），但解析文件时
+**用户目录优先**。方案管理就建立在这条规则上：把方案文件放进
+`~/.local/share/cyime-linux/rime/`，再用一份用户级 `default.yaml` 控制
+`schema_list`，完全不改动系统目录。
+
+### 引擎接口
+
+| 命令 | 作用 |
+|---|---|
+| `--schemes` | 列出磁盘上所有方案，含 id、名称、来源（user/system）与是否启用 |
+| `--list-schemas` | 列出 Rime 当前实际加载的方案（即 `schema_list`） |
+| `--enable-schemes <id...>` | 重写用户 `default.yaml` 的 `schema_list`；不带参数则删除覆盖、回到系统默认 |
+
+`--enable-schemes` 以**当前生效的** `default.yaml` 为模板，只替换
+`schema_list` 块，因此方案自带的 `menu`、`key_bindings` 等设置会被保留。
+`schema_list` 的第一项就是默认方案，所以顺序必须保持——设置面板用
+`--list-schemas` 的顺序初始化，而不是按名称排序。
+
+### 安装上游方案
+
+```bash
+linux/scripts/fetch-schemes.sh          # 交互确认后安装雾凇拼音
+linux/scripts/fetch-schemes.sh --yes    # 跳过确认
+linux/scripts/fetch-schemes.sh --uninstall
+```
+
+脚本固定 tag 与 sha256（当前 `2026.06.30`），校验通过才解包；只复制运行
+所需的目录（`cn_dicts`、`en_dicts`、`lua`、`opencc`、方案与词库文件），
+跳过 `others/` 等示例与文档。安装约 17 MB 下载、50 MB 占盘。
+
+`radical_pinyin` 必须保留：双拼方案用它做反查，去掉后每次构建都会告警。
+
+首装后 Rime 会编译词典（约 1 分钟，`build/` 约 79 MB），期间切换引擎可能
+超时，建完即恢复。
+
+### 设置面板
+
+「语言与输入方案」页：上方是当前方案下拉（只列已启用的），下方是全部已
+安装方案的开关，启用的排在前面。切换开关会立即调用 `--enable-schemes`，
+若关掉的正是当前方案，会自动切到列表首项。
+
 ## 打包
 
 ### 目录布局

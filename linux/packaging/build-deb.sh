@@ -48,8 +48,12 @@ Architecture: $ARCH
 Installed-Size: $SIZE
 Maintainer: CyIME-linux contributors <noreply@github.com>
 Homepage: https://github.com/Blade-gen/CyIME-linux
-Depends: ibus (>= 1.5), gjs, librime1 | librime1t64, libgtkmm-3.0-1v5 | libgtkmm-3.0-1t64, libgtk-3-0 | libgtk-3-0t64, libglibmm-2.4-1v5 | libglibmm-2.4-1t64
-Recommends: librime-data
+Depends: ibus (>= 1.5), gjs,
+ librime1 | librime1t64,
+ libgtkmm-3.0-1v5 | libgtkmm-3.0-1t64,
+ libgtk-3-0 | libgtk-3-0t64,
+ libglibmm-2.4-1v5 | libglibmm-2.4-1t64,
+ rime-prelude, rime-essay, rime-data-luna-pinyin
 Description: Unofficial CyIME port for Linux (IBus engine)
  CyIME-linux brings the CyIME input experience to the Linux desktop:
  an IBus engine backed by librime, a GTK3 candidate window and a GJS

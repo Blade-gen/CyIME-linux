@@ -2,8 +2,13 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 struct AppConfig {
+    // Schemas the user turned on in the settings panel. Empty means "use
+    // whatever the distro's default.yaml lists", which keeps a fresh install
+    // behaving exactly like before scheme management existed.
+    std::vector<std::string> enabled_schemas;
     std::string schema = "luna_pinyin";
     bool ascii_mode = false;
     bool chinese_punctuation = true;

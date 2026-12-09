@@ -216,22 +216,65 @@ function saveConfig(config) {
     }
 }
 
-function loadSchemas() {
-    const fallback = [{ id: 'luna_pinyin', name: '朙月拼音' }];
+// Runs the engine with the given CLI arguments and returns stdout, or null.
+// The engine owns all Rime knowledge, so the panel never parses Rime configs
+// itself.
+function runEngine(args, timeout = 30000) {
+    const engine = GLib.getenv('CYIME_ENGINE') || 'cyime-linux-engine';
     try {
-        const engine = GLib.getenv('CYIME_ENGINE') || 'cyime-linux-engine';
-        const [ok, stdout] = GLib.spawn_sync(
+        const [, stdout] = GLib.spawn_sync(
             null,
-            [engine, '--list-schemas'],
+            [engine, ...args],
             null,
             GLib.SpawnFlags.SEARCH_PATH,
             null);
-        if (!ok || !stdout)
-            return fallback;
-        const schemas = JSON.parse(new TextDecoder().decode(stdout));
-        return Array.isArray(schemas) && schemas.length > 0 ? schemas : fallback;
+        return stdout || null;
     } catch (error) {
-        return fallback;
+        logError(error);
+        return null;
+    }
+}
+
+function parseEngineJson(stdout) {
+    if (!stdout)
+        return null;
+    try {
+        return JSON.parse(new TextDecoder().decode(stdout));
+    } catch (error) {
+        logError(error);
+        return null;
+    }
+}
+
+// Only the schemes currently listed in default.yaml.
+function loadSchemas() {
+    const fallback = [{ id: 'luna_pinyin', name: '朙月拼音' }];
+    const schemas = parseEngineJson(runEngine(['--list-schemas']));
+    return Array.isArray(schemas) && schemas.length > 0 ? schemas : fallback;
+}
+
+// Every scheme found on disk, with an `enabled` flag. Includes schemes the user
+// dropped into the user directory (rime-ice and friends).
+function loadInstalledSchemes() {
+    const list = parseEngineJson(runEngine(['--schemes']));
+    return Array.isArray(list) ? list : [];
+}
+
+// Rewrites the user-level default.yaml so exactly `ids` are visible to Rime.
+// Returns true on success.
+function applyEnabledSchemes(ids) {
+    const engine = GLib.getenv('CYIME_ENGINE') || 'cyime-linux-engine';
+    try {
+        const [ok] = GLib.spawn_sync(
+            null,
+            [engine, '--enable-schemes', ...ids],
+            null,
+            GLib.SpawnFlags.SEARCH_PATH,
+            null);
+        return ok;
+    } catch (error) {
+        logError(error);
+        return false;
     }
 }
 
@@ -1101,17 +1144,103 @@ function buildWindow(application, config, scheduleSave) {
         '此功能尚未移植。\n\n菜单名称和分类已与 Windows 对齐；词库导入、短语管理和 Rime 用户词典将在后续版本接入。'));
 
     // Language/schema
-    const language = makePage('语言与输入方案', '全拼、双拼、五笔 86 与仓颉');
-    const schemas = loadSchemas();
-    const schemaCombo = makeCombo(schemas.map(schema => [schema.id, schema.name || schema.id]),
-        config.engine.schema, id => {
+    const language = makePage('语言与输入方案', '全拼、双拼、五笔与仓颉');
+
+    const installed = loadInstalledSchemes();
+
+    // Seed from the order Rime itself reports (--list-schemas), not from the
+    // name-sorted `installed` list: the first entry of schema_list is the
+    // default scheme, so reordering it would silently change what new users get.
+    const rimeOrder = loadSchemas().map(item => item.id);
+    let enabledIds = rimeOrder.length > 0
+        ? rimeOrder
+        : installed.filter(item => item.enabled).map(item => item.id);
+
+    const schemaCombo = new Gtk.ComboBoxText();
+    schemaCombo.set_size_request(176, 24);
+    schemaCombo.set_valign(Gtk.Align.CENTER);
+    schemaCombo.get_style_context().add_class('combo');
+
+    // Guard so repopulating the combo is not mistaken for a user selection.
+    let fillingCombo = false;
+    const fillSchemaCombo = () => {
+        fillingCombo = true;
+        schemaCombo.remove_all();
+        for (const item of installed) {
+            if (enabledIds.includes(item.id))
+                schemaCombo.append(item.id, item.name || item.id);
+        }
+        if (enabledIds.includes(config.engine.schema))
+            schemaCombo.set_active_id(config.engine.schema);
+        else if (enabledIds.length > 0)
+            schemaCombo.set_active(0);
+        fillingCombo = false;
+    };
+    schemaCombo.connect('changed', () => {
+        if (fillingCombo)
+            return;
+        const id = schemaCombo.get_active_id();
+        if (id && id !== config.engine.schema) {
             config.engine.schema = id;
             scheduleSave();
-        });
+        }
+    });
+
+    // enabledIds is the single source of truth: recomputing it from `installed`
+    // would discard the previous toggle, since those flags never change.
+    const toggleScheme = (id, on) => {
+        enabledIds = on
+            ? [...new Set([...enabledIds, id])]
+            : enabledIds.filter(x => x !== id);
+        lastSaveError = applyEnabledSchemes(enabledIds)
+            ? null
+            : '无法更新输入方案列表（引擎调用失败）';
+        if (saveStateHook)
+            saveStateHook();
+        // Keep the active scheme valid even if it was just switched off.
+        if (!enabledIds.includes(config.engine.schema) && enabledIds.length > 0) {
+            config.engine.schema = enabledIds[0];
+            scheduleSave();
+        }
+        fillSchemaCombo();
+    };
+
+    // Enabled schemes first: that is the group a user actually picks from.
+    const ordered = [...installed].sort((a, b) => {
+        if (a.enabled !== b.enabled)
+            return a.enabled ? -1 : 1;
+        return (a.name || a.id).localeCompare(b.name || b.id, 'zh');
+    });
+
+    const schemeRows = ordered.map(item => formRow(
+        item.name || item.id,
+        item.source === 'user' ? `${item.id} · 用户目录` : `${item.id} · 系统`,
+        makeSwitch(item.enabled, value => toggleScheme(item.id, value))));
+
+    // The picker goes first: with two dozen schemes installed, the enable list
+    // is long enough to push everything below the fold.
+    language.pack_start(label('当前方案', 'section-title'), false, false, 0);
     language.pack_start(formCard([
-        formRow('输入方案', '来自 Rime 的可用方案列表', schemaCombo),
+        formRow('输入方案', '只列出已启用的方案', schemaCombo),
     ]), false, false, 0);
-    language.pack_start(label('方案数据和词库由 Rime 提供；Windows 版的方案管理入口将在后续补齐。', 'about-note'), false, false, 0);
+
+    language.pack_start(label('已安装的方案', 'section-title'), false, false, 0);
+    if (schemeRows.length === 0) {
+        language.pack_start(formCard([
+            formRow('未找到任何输入方案',
+                'Rime 数据目录为空。安装 rime-data-luna-pinyin 与 rime-prelude（Debian/Ubuntu）后重试。',
+                label('—', 'form-desc')),
+        ]), false, false, 0);
+    } else {
+        language.pack_start(formCard(schemeRows), false, false, 0);
+    }
+
+    language.pack_start(label(
+        '要使用雾凇拼音等上游方案，运行 linux/scripts/fetch-schemes.sh 安装到用户目录；' +
+        '安装后在此启用即可，不会改动系统 /usr/share/rime-data。',
+        'about-note'), false, false, 0);
+
+    fillSchemaCombo();
     pages.set('language', language);
 
     pages.set('smart', placeholderPage('智能联想', '整句联想与个人词频',

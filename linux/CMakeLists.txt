@@ -17,7 +17,8 @@ add_executable(cyime-linux-engine
     engine/src/rime_engine.cpp
     engine/src/candidate_window.cpp
     engine/src/config.cpp
-    engine/src/logging.cpp)
+    engine/src/logging.cpp
+    engine/src/schemes.cpp)
 target_link_libraries(cyime-linux-engine
     PRIVATE PkgConfig::IBUS PkgConfig::RIME PkgConfig::GTKMM)
 target_compile_options(cyime-linux-engine PRIVATE -Wall -Wextra)
@@ -61,6 +62,12 @@ foreach(size 16 24 32 48 64 128 256 512)
             DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps"
             RENAME cyime-linux.png)
 endforeach()
+
+# Scheme installer for upstream packages such as rime-ice. Kept as a script
+# rather than a hard dependency: the distro's own dictionaries are enough to
+# type, and this only adds optional schemes.
+install(PROGRAMS scripts/fetch-schemes.sh
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/cyime-linux/scripts")
 
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../LICENSE"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/doc/cyime-linux"

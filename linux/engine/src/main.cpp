@@ -7,6 +7,7 @@
 #include "candidate_window.h"
 #include "config.h"
 #include "logging.h"
+#include "schemes.h"
 #include "rime_engine.h"
 
 #include <ibus.h>
@@ -229,7 +230,48 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    // Every scheme installed on disk (enabled or not), for the settings panel.
+    const bool list_installed =
+        argc > 1 && std::strcmp(argv[1], "--schemes") == 0;
+    if (list_installed) {
+        std::printf("%s\n", schemes::to_json(schemes::scan_with_enabled()).c_str());
+        return 0;
+    }
+
+    // Enable exactly the ids given on the command line and regenerate the user
+    // default.yaml. `--enable-schemes` with no ids clears our override.
+    const bool enable_schemes =
+        argc > 1 && std::strcmp(argv[1], "--enable-schemes") == 0;
+    if (enable_schemes) {
+        std::vector<std::string> ids;
+        for (int i = 2; i < argc; ++i) {
+            ids.emplace_back(argv[i]);
+        }
+        std::string error;
+        if (!schemes::write_enabled(ids, &error)) {
+            logging::error("cannot update scheme list: %s", error.c_str());
+            return 1;
+        }
+        logging::info("enabled %zu scheme(s)", ids.size());
+        return 0;
+    }
+
     logging::info("starting (pid %d)", static_cast<int>(::getpid()));
+
+    if (!schemes::system_data_available()) {
+        logging::error("no Rime data in %s; install rime-data-luna-pinyin and "
+                       "rime-prelude (Debian/Ubuntu) or the equivalent package",
+                       schemes::system_dir().c_str());
+    }
+
+    // Keep the generated default.yaml in step with the config file.
+    const AppConfig startup_config = load_config();
+    if (!startup_config.enabled_schemas.empty()) {
+        std::string error;
+        if (!schemes::write_enabled(startup_config.enabled_schemas, &error)) {
+            logging::warn("cannot update scheme list: %s", error.c_str());
+        }
+    }
 
     Gtk::Main kit(argc, argv);
     ibus_init();
