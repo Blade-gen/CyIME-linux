@@ -923,19 +923,30 @@ function buildWindow(application, config, scheduleSave) {
     };
     menuButton.connect('clicked', () => setSidebarCollapsed(!sidebarCollapsed));
 
-    const contentScroll = new Gtk.ScrolledWindow();
-    contentScroll.get_style_context().add_class('content-scroll');
-    contentScroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC);
-    contentScroll.set_hexpand(true);
-    contentScroll.set_vexpand(true);
-    contentScroll.set_min_content_height(0);
-    contentScroll.set_min_content_width(0);
+    // One scroller per page rather than one around the whole Gtk.Stack. A stack
+    // requests the maximum height over *all* of its children, and GtkStack only
+    // toggles child_visible, so every page keeps contributing its full height:
+    // short pages then scrolled into blank space below their own content. A
+    // scroller reports a minimal height request instead and keeps its own
+    // adjustment, so each page scrolls exactly as far as its content and
+    // remembers its own position when switching pages.
+    const makePageScroller = page => {
+        const scroller = new Gtk.ScrolledWindow();
+        scroller.get_style_context().add_class('content-scroll');
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC);
+        scroller.set_hexpand(true);
+        scroller.set_vexpand(true);
+        scroller.set_min_content_height(0);
+        scroller.set_min_content_width(0);
+        scroller.add(page);
+        return scroller;
+    };
+
     const stack = new Gtk.Stack();
     stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE);
-    contentScroll.add(stack);
 
     root.pack_start(sidebar, false, false, 0);
-    root.pack_start(contentScroll, true, true, 0);
+    root.pack_start(stack, true, true, 0);
 
     const navRows = new Map();
     const navBoxes = new Map();
@@ -1484,7 +1495,7 @@ function buildWindow(application, config, scheduleSave) {
         navBoxes.set(item.id, box);
         navLabels.set(item.id, navLabel);
         navIndicators.set(item.id, indicator);
-        stack.add_named(pages.get(item.id), item.id);
+        stack.add_named(makePageScroller(pages.get(item.id)), item.id);
     }
 
     // The accent bar lives in an overlay child, so :selected on the row does not
