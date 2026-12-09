@@ -28,6 +28,47 @@ cmake --build build -j"$(nproc)"
 # selftest commit: 你好
 ```
 
+## 图形界面开发（无桌面 / 远程）
+
+有桌面会话的话，直接 `gjs -m linux/settings/main.js` 就够了，不必折腾远程。下面这套是
+给容器、CI 和无显示器的远程开发机准备的——不知道为什么有人偏要在这种环境里做像素级
+视觉对齐，但是尊重：设置面板和候选窗都要真实 X 显示，没有桌面时就用 `dev-session.sh`
+起一个虚拟桌面，再用浏览器或任意 VNC 客户端远程访问：
+
+```bash
+linux/scripts/dev-session.sh --panel   # Xvfb + openbox + x11vnc + noVNC + 设置面板
+linux/scripts/dev-session.sh --status
+linux/scripts/dev-session.sh --stop
+```
+
+- 浏览器：`http://127.0.0.1:6080/vnc.html`，点 Connect；加 `?resize=scale` 让画布自适应窗口；
+- VNC 客户端：`vnc://127.0.0.1:5900`（TigerVNC、Remmina、RealVNC 等）；
+- 截图：`DISPLAY=:99 scrot -o /tmp/settings.png`，比对人眼更快；
+- 日志：`/tmp/cyime-linux-dev/logs/`（xvfb/openbox/x11vnc/websockify/panel）。
+
+可调参数：`DISPLAY_NUM`（默认 `:99`）、`GEOMETRY`（默认 `1440x900`）、`VNC_PORT`
+（`5900`）、`WEB_PORT`（`6080`）、`VNC_BIND`、`VNC_PASSWORD`。默认 VNC 只监听
+127.0.0.1，由 noVNC 转发；跨机器访问用 SSH 隧道更安全：
+
+```bash
+ssh -L 6080:127.0.0.1:6080 user@dev-host   # 然后本地打开 127.0.0.1:6080
+```
+
+面板是 `gjs` 直接执行 `settings/main.js`，`main.js` 和 `style.css` 都只在启动时加载一次，
+改完不会热更新，用 `--reload` 重启面板即可：
+
+```bash
+linux/scripts/dev-session.sh --reload
+```
+
+候选窗需要 IBus 会话：在同一个 `DISPLAY`
+下启动 `ibus-daemon` 并注册 component，再用任意 GTK 输入框验证。
+
+远程方案说明：VNC/noVNC 在容器里零依赖、只看 X 显示，适合本项目的 UI 迭代。CrossDesk
+一类 WebRTC 远控需要自己的一套桌面会话和信令服务，还要在两端各跑一个 GUI，容器里没有
+额外收益；确实要用时，把客户端装进同一容器、以 `DISPLAY=:99` 启动即可，它抓取的仍是
+这个虚拟桌面。
+
 ## 开发安装
 
 ```bash
