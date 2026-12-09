@@ -28,6 +28,9 @@ restart_ibus() {
 if [[ "${1:-}" == "--uninstall" ]]; then
     rm -f "$COMPONENT" "$BINARY" "$ENV_FILE" "$SETTINGS_BIN" "$SETTINGS_DESKTOP"
     rm -rf "$SETTINGS_DIR"
+    for size in 16 24 32 48 64 128 256 512; do
+        rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/${size}x${size}/apps/cyime-linux.png"
+    done
     rmdir "$LIBEXEC_DIR" 2>/dev/null || true
     restart_ibus
     echo "removed CyIME engine and settings files"
@@ -68,13 +71,32 @@ export CYIME_ENGINE="$BINARY"
 exec gjs -m "$SETTINGS_DIR/main.js" "\$@"
 LAUNCHER
 chmod 755 "$SETTINGS_BIN"
+
+# Register the icon in the user's hicolor theme so the .desktop entry, task
+# switcher and app menu all resolve `cyime-linux` to our own artwork. Using an
+# absolute path in Icon= would only work for this one launcher.
+ICON_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor"
+install_icon() {
+    local size="$1" src="$2"
+    local dir="$ICON_ROOT/${size}x${size}/apps"
+    install -d "$dir"
+    install -m644 "$src" "$dir/cyime-linux.png"
+}
+for size in 16 24 32 48 64 128 256 512; do
+    install_icon "$size" "$ROOT/settings/icons/logo-$size.png"
+done
+# hicolor needs an index; refresh it if the tool is available.
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -f -t "$ICON_ROOT" >/dev/null 2>&1 || true
+fi
+
 cat >"$SETTINGS_DESKTOP" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=CyIME Linux 设置（非官方）
 Comment=CyIME 的非官方 Linux 移植设置
 Exec=$SETTINGS_BIN
-Icon=$SETTINGS_DIR/icons/logo.png
+Icon=cyime-linux
 Terminal=false
 Categories=Settings;
 Keywords=CyIME;Linux;InputMethod;
