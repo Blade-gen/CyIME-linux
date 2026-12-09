@@ -225,6 +225,11 @@ entry:focus {
   font-size: 10px;
 }
 
+/* A failed config write is a blocking problem, not a hint: colour it. */
+.status-dot-error {
+  color: #c0392b;
+}
+
 /* ---------- content ---------- */
 
 .content-scroll {

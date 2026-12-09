@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=CyIME Linux Settings
+Name[zh_CN]=CyIME Linux 设置（非官方）
+Name[zh_TW]=CyIME Linux 設定（非官方）
+Comment=Settings for the unofficial CyIME Linux port
+Comment[zh_CN]=CyIME 的非官方 Linux 移植设置
+Comment[zh_TW]=CyIME 的非官方 Linux 移植設定
+Exec=@CMAKE_INSTALL_FULL_BINDIR@/cyime-linux-settings
+Icon=cyime-linux
+Terminal=false
+Categories=Settings;Utility;
+Keywords=CyIME;Linux;InputMethod;IME;Pinyin;
+StartupNotify=true

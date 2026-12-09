@@ -1,0 +1,20 @@
+#!/bin/sh
+# CyIME Linux settings launcher.
+# Installed by the cyime-linux package; runs the GJS settings panel.
+set -eu
+
+ENGINE="@CMAKE_INSTALL_FULL_LIBEXECDIR@/cyime-linux/cyime-linux-engine"
+SETTINGS="@CMAKE_INSTALL_FULL_DATADIR@/cyime-linux/settings/main.js"
+
+if ! command -v gjs >/dev/null 2>&1; then
+    printf 'cyime-linux-settings: gjs is required but was not found.\n' >&2
+    printf 'Install it with your package manager (Debian/Ubuntu: gjs).\n' >&2
+    exit 127
+fi
+
+if [ ! -r "$SETTINGS" ]; then
+    printf 'cyime-linux-settings: settings panel not found at %s\n' "$SETTINGS" >&2
+    exit 1
+fi
+
+CYIME_ENGINE="$ENGINE" exec gjs -m "$SETTINGS" "$@"

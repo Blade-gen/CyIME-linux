@@ -2,7 +2,7 @@
 
 CyIME 的非官方 Linux 移植。架构和里程碑见 [docs/architecture.md](docs/architecture.md)。
 
-当前处于 **M3：Windows 对齐的 GJS 设置面板基础**。IBus 引擎、librime 输入、GTK3 候选窗和 GJS 设置面板都能运行；16 个导航项、Windows 图标几何、11 套配色预设和独立 CSS 已接入，下一步是打包与桌面安装。
+当前处于 **M4：打包与安装**。IBus 引擎、librime 输入、GTK3 候选窗和 GJS 设置面板都能运行；16 个导航项、Windows 图标几何、11 套配色预设和独立 CSS 已接入。M4 补齐了系统级安装布局、`.deb` 打包、日志与错误提示。
 
 ## 构建依赖
 
@@ -130,6 +130,84 @@ Windows 版的完整设置面板是 1080×800，侧栏 236px、选中胶囊 202�
 ### 输入测试区
 
 按 Windows 结构做成一张卡片：行标题 + 说明、与输入框同宽的分隔线、90px 高的多行输入框。输入框用 `Gtk.TextView`（`Gtk.Entry` 无法做出多行），背景 Inset、1px Line 边框、8px 圆角、内边距 12/8。Windows 该输入框不显示占位符，所以这里也不再画「在这里试打」。
+
+## 打包
+
+### 目录布局
+
+CMake 的安装规则覆盖了完整的系统布局（以 `/usr` 前缀为例）：
+
+```text
+/usr/libexec/cyime-linux/cyime-linux-engine   引擎
+/usr/share/ibus/component/cyime-linux.xml     IBus 组件
+/usr/bin/cyime-linux-settings                 设置面板启动器
+/usr/share/cyime-linux/settings/              GJS 面板、CSS、图标
+/usr/share/applications/cyime-linux-settings.desktop
+/usr/share/icons/hicolor/<size>/apps/cyime-linux.png
+/usr/share/doc/cyime-linux/                   LICENSE 与文档
+```
+
+图标安装到 hicolor 主题并按 `cyime-linux` 命名，`.desktop` 里写的是
+`Icon=cyime-linux` 而不是绝对路径——这样任务栏、应用菜单和桌面快捷方式
+都能解析到同一份图标。尺寸包含 16/24/32/48/64/128/256/512。
+
+### 构建 deb
+
+```bash
+linux/packaging/build-deb.sh [输出目录]
+# 默认输出到 build/packages/cyime-linux_<version>_<arch>.deb
+```
+
+脚本会重新配置并编译，然后用 `DESTDIR` 暂存到临时目录，写入
+`DEBIAN/control` 与 `postinst`/`postrm`，最后调用 `dpkg-deb`。
+`postinst` 会刷新图标缓存、desktop 数据库和 IBus 组件缓存。
+
+依赖声明同时覆盖两个发行版代际：
+
+```text
+librime1 | librime1t64
+libgtkmm-3.0-1v5 | libgtkmm-3.0-1t64
+libgtk-3-0 | libgtk-3-0t64
+libglibmm-2.4-1v5 | libglibmm-2.4-1t64
+```
+
+Debian 12 用改名前的包名，Debian 13 / Ubuntu 24.04 起是 `t64` 后缀，
+用 `|` 备选项让同一个 `.deb` 两边都能装。
+
+### 安装后的启用步骤
+
+```bash
+sudo dpkg -i cyime-linux_<version>_<arch>.deb
+sudo apt install -f          # 补齐依赖
+ibus-daemon -drx             # 或重新登录
+ibus list-engine | grep cyime-linux
+```
+
+然后在输入法设置里添加「CyIME Linux」，用 `Super+Space` 切换。
+
+## 日志与排错
+
+引擎把日志写到：
+
+```text
+~/.local/share/cyime-linux/logs/cyime-linux-engine.log
+```
+
+同时保留 stderr 输出，`ibus-daemon -v` 或 `journalctl` 也能看到。
+日志文件超过 512 KiB 时会截断到最近约 2000 行，保留崩溃前的上下文。
+每行格式为 `日期 时间 级别 消息`，级别为 `INFO` / `WARN` / `ERROR`。
+
+常见问题：
+
+| 现象 | 排查 |
+|---|---|
+| `ibus list-engine` 看不到 cyime-linux | 确认组件 XML 已安装、`IBUS_COMPONENT_PATH` 包含用户目录，然后重启 ibus-daemon |
+| 切到引擎但打不出字 | 看日志是否有 `librime failed to initialise`；检查 `~/.local/share/cyime-linux/rime/` 权限 |
+| 打拼音但候选窗不出现 | 确认在 X11 会话（Wayland 暂不支持绝对定位），日志里应有 `starting` |
+| 日志里反复出现 `userdb LOCK` | 同时跑了多个引擎实例或命令行工具，属于锁竞争，通常无害 |
+| 设置面板打不开 | 运行 `cyime-linux-settings` 看 stderr；缺 `gjs` 时启动器会直接报错并给出安装提示 |
+
+日志目录本身也被 Rime 复用（`rime.*.log`），排查输入方案问题时可一并查看。
 
 ## 卸载开发安装
 

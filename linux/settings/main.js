@@ -190,6 +190,8 @@ function loadConfig() {
     return config;
 }
 
+let lastSaveError = null;
+
 function saveConfig(config) {
     try {
         GLib.mkdir_with_parents(CONFIG_DIR, 0o700);
@@ -202,8 +204,15 @@ function saveConfig(config) {
             Gio.FileCreateFlags.REPLACE_DESTINATION,
             null);
         file.set_attribute_uint32('unix::mode', 0o600, Gio.FileQueryInfoFlags.NONE, null);
+        lastSaveError = null;
+        return true;
     } catch (error) {
+        // The engine also watches this file, so a silent failure means "my
+        // change did nothing" with no explanation. Keep the message for the
+        // status bar and still log it.
+        lastSaveError = error.message || String(error);
         logError(error);
+        return false;
     }
 }
 
@@ -532,6 +541,7 @@ let currentConfig = null;
 let currentSelectPage = null;
 let searchEntry = null;
 let navFocusWidget = null;
+let saveStateHook = null;
 
 function refreshPreview() {
     if (!previewWidgets)
@@ -567,6 +577,11 @@ headerbar.cyime-header,
   box-shadow: none;
   min-height: 30px;
   padding: 0 8px;
+  /* The headerbar reaches the window's top edge, so it carries the top
+   * corners. Relying on the decoration node alone is not enough: GTK3 does
+   * not clip window contents to that radius. */
+  border-top-left-radius: 10px;
+  border-top-right-radius: 10px;
 }
 .cyime-header .cyime-header-label {
   color: ${text};
@@ -768,9 +783,28 @@ function buildWindow(application, config, scheduleSave) {
 
     const status = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 4 });
     status.get_style_context().add_class('sidebar-status');
-    status.pack_start(label('●', 'status-dot'), false, false, 0);
-    status.pack_start(label('本地服务已启动', 'sidebar-status-text'), false, false, 0);
+    const statusDot = label('●', 'status-dot');
+    const statusText = label('本地服务已启动', 'sidebar-status-text');
+    statusText.set_ellipsize(3 /* Pango.EllipsizeMode.END */);
+    status.pack_start(statusDot, false, false, 0);
+    status.pack_start(statusText, true, true, 0);
     sidebar.pack_end(status, false, false, 0);
+    statusText.set_tooltip_text(CONFIG_PATH);
+
+    // Surface a failed write instead of silently dropping the change.
+    const showSaveState = () => {
+        if (lastSaveError) {
+            statusText.set_text('设置保存失败');
+            statusText.set_tooltip_text(lastSaveError);
+            statusDot.get_style_context().add_class('status-dot-error');
+        } else {
+            statusText.set_text('本地服务已启动');
+            statusText.set_tooltip_text(CONFIG_PATH);
+            statusDot.get_style_context().remove_class('status-dot-error');
+        }
+    };
+    saveStateHook = showSaveState;
+    showSaveState();
 
     // Collapse/expand the sidebar from the ☰ button, like the Windows panel.
     let sidebarCollapsed = false;
@@ -1213,6 +1247,8 @@ app.connect('activate', () => {
             saveSource = 0;
         }
         saveConfig(config);
+        if (saveStateHook)
+            saveStateHook();
     };
     const scheduleSave = () => {
         if (saveSource)
@@ -1220,6 +1256,8 @@ app.connect('activate', () => {
         saveSource = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 180, () => {
             saveSource = 0;
             saveConfig(config);
+            if (saveStateHook)
+                saveStateHook();
             return GLib.SOURCE_REMOVE;
         });
     };

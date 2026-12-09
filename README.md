@@ -11,13 +11,13 @@
 > [!WARNING]
 > **这不是 CyIME 官方仓库，也不是官方发布的 Linux 版。**
 >
-> 本仓库由社区维护，与 [Cyletix](https://github.com/Cyletix) 及 CyIME 官方没有任何隶属或背书关系。仓库现在公开，但仍是开发中的早期状态：目前**没有可下载的 Linux 版本、安装包或 Release**，也**没有**开始使用任何对外版本号。
+> 本仓库由社区维护，与 [Cyletix](https://github.com/Cyletix) 及 CyIME 官方没有任何隶属或背书关系。仓库已公开并提供首个开发预览版（见 [Releases](https://github.com/Blade-gen/CyIME-linux/releases)），但**仍是开发中的早期状态**：功能不完整、接口可能变化，不建议当作日常输入法使用。版本号是本仓库自己的，与官方 Android 版无关。
 >
 > 官方 CyIME 只有 Android 版，发布在 [Cyletix/CyIME](https://github.com/Cyletix/CyIME)。本仓库的代码、构建产物和问题反馈都与官方无关，请不要把这里的问题算到 CyIME 作者头上，也不要把这里的任何东西当成官方发布。
 
 ## 这个仓库是什么
 
-CyIME-linux 的目标是把 CyIME 的输入体验带到 Linux 桌面。目前仓库基于上游快照初始化，已完成 Linux 端架构设计（IBus + GTK3，设置面板用 GJS），M0–M3 已接通：IBus 引擎、librime 基础输入、GTK3 候选窗和 GJS 设置面板；设置面板已按 Windows 版对齐 16 个菜单项、图标和 11 套配色，样式独立在 `linux/settings/style.css`；下一步打包与桌面安装。
+CyIME-linux 的目标是把 CyIME 的输入体验带到 Linux 桌面。目前仓库基于上游快照初始化，已完成 Linux 端架构设计（IBus + GTK3，设置面板用 GJS），M0–M4 已接通：IBus 引擎、librime 基础输入、GTK3 候选窗、与 Windows 版对齐的 GJS 设置面板，以及 `.deb` 打包与日志。
 
 - **上游**：[Cyletix/CyIME](https://github.com/Cyletix/CyIME)（Android，GPL-3.0）
 - **基线**：上游 `main` 分支提交 [`1da5128`](https://github.com/Cyletix/CyIME/commit/1da5128d7bd0cacd2427d52181df7013f62010cd)（2026-12-05）
@@ -26,7 +26,7 @@ CyIME-linux 的目标是把 CyIME 的输入体验带到 Linux 桌面。目前仓
 
 ## 与上游的区别
 
-目前新增了 Linux 架构/开发文档、M0 空引擎、M1 librime 基础输入、M2 GTK3 候选窗和 M3 GJS 设置面板，上游 Android 代码未改。随着移植推进，会在这里持续列出差异。对外发布时保证：
+目前新增了 Linux 架构/开发文档、M0 空引擎、M1 librime 基础输入、M2 GTK3 候选窗、M3 GJS 设置面板和 M4 打包/日志，上游 Android 代码未改。随着移植推进，会在这里持续列出差异。对外发布时保证：
 
 - 使用独立的项目名和包名，不复用 `com.cyletix.cyime`；
 - 使用自己的版本号，不复用官方版本号；
@@ -41,7 +41,7 @@ CyIME-linux 的目标是把 CyIME 的输入体验带到 Linux 桌面。目前仓
 - [x] M1 librime 接入 / 按键与上屏（基础）
 - [x] M2 GTK3 候选窗（X11 基础：定位、翻页、鼠标点选）
 - [x] M3 GJS 设置面板（Windows 对齐菜单/图标/11 套配色/独立 CSS）
-- [ ] M4 安装包与发布流程
+- [x] M4 打包（.deb）、日志与错误提示、发布流程
 
 移植期间的讨论和进度只在本仓库进行。公开后问题请提到本仓库的 Issues，不要提到上游。
 

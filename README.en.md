@@ -11,13 +11,13 @@
 > [!WARNING]
 > **This is not the official CyIME repository and not an official Linux release.**
 >
-> CyIME-linux is maintained by the community and is not affiliated with, or endorsed by, [Cyletix](https://github.com/Cyletix) or the CyIME project. The repository is public now, but still early in development: there is **no downloadable Linux build, installer, or release yet**, and no public version number has been assigned.
+> CyIME-linux is maintained by the community and is not affiliated with, or endorsed by, [Cyletix](https://github.com/Cyletix) or the CyIME project. The repository is public and ships a first developer preview (see [Releases](https://github.com/Blade-gen/CyIME-linux/releases)), but it is **still early in development**: features are incomplete and interfaces may change. Do not use it as a daily input method yet. The version numbers are this repository's own and unrelated to the official Android app.
 >
 > The official CyIME is an Android input method published at [Cyletix/CyIME](https://github.com/Cyletix/CyIME). Bugs and questions about this repository do not belong upstream.
 
 ## What is this repository?
 
-The goal is to bring CyIME's input experience to the Linux desktop. The repository is initialised from an upstream snapshot and the Linux architecture is documented ([IBus + GTK3, settings in GJS](linux/docs/architecture.md)), and the M0 empty-engine skeleton, basic M1 librime input, the M2 GTK3 candidate window and the M3 GJS settings panel are working; the settings panel now mirrors the Windows 16-item menu, icon geometry and 11 color presets, with standalone CSS in `linux/settings/style.css`; packaging is next.
+The goal is to bring CyIME's input experience to the Linux desktop. The repository is initialised from an upstream snapshot and the Linux architecture is documented ([IBus + GTK3, settings in GJS](linux/docs/architecture.md)), and the M0 empty-engine skeleton, basic M1 librime input, the M2 GTK3 candidate window, the M3 GJS settings panel and M4 packaging are working; the settings panel now mirrors the Windows 16-item menu, icon geometry and 11 color presets, with standalone CSS in `linux/settings/style.css`; packaging is next.
 
 - **Upstream**: [Cyletix/CyIME](https://github.com/Cyletix/CyIME) (Android, GPL-3.0)
 - **Baseline**: upstream `main` at [`1da5128`](https://github.com/Cyletix/CyIME/commit/1da5128d7bd0cacd2427d52181df7013f62010cd) (2026-12-05)
@@ -36,7 +36,7 @@ The Linux architecture/development docs, the M0 empty-engine skeleton, basic M1 
 - [x] M1 librime integration / basic key handling and commit
 - [x] M2 GTK3 candidate window (X11 basics: positioning, paging, mouse selection)
 - [x] M3 GJS settings panel (Windows-aligned menu/icons/11 presets/standalone CSS)
-- [ ] M4 Packaging and release process
+- [x] M4 Packaging (.deb), logging and release process
 
 ## Upstream CyIME (Android)
 

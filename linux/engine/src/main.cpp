@@ -6,12 +6,14 @@
 
 #include "candidate_window.h"
 #include "config.h"
+#include "logging.h"
 #include "rime_engine.h"
 
 #include <ibus.h>
 #include <giomm.h>
 
 #include <cstdio>
+#include <unistd.h>
 #include <cstring>
 #include <memory>
 
@@ -200,10 +202,13 @@ static void cyime_engine_class_init(CyimeEngineClass *klass)
 
 int main(int argc, char **argv)
 {
+    logging::init("cyime-linux-engine");
+
     const bool selftest =
         argc > 1 && std::strcmp(argv[1], "--selftest") == 0;
 
     if (selftest) {
+        logging::info("running selftest");
         ibus_init();
         RimeEngine rime;
         if (!rime.initialize()) {
@@ -215,6 +220,7 @@ int main(int argc, char **argv)
     const bool list_schemas =
         argc > 1 && std::strcmp(argv[1], "--list-schemas") == 0;
     if (list_schemas) {
+        logging::info("listing rime schemas");
         RimeEngine rime;
         if (!rime.initialize()) {
             return 1;
@@ -223,11 +229,15 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    logging::info("starting (pid %d)", static_cast<int>(::getpid()));
+
     Gtk::Main kit(argc, argv);
     ibus_init();
 
     RimeEngine rime;
     if (!rime.initialize()) {
+        logging::error("librime failed to initialise; see %s",
+                       logging::log_path().c_str());
         return 1;
     }
     g_rime = &rime;
@@ -265,7 +275,7 @@ int main(int argc, char **argv)
 
     IBusBus *bus = ibus_bus_new();
     if (bus == nullptr || !ibus_bus_is_connected(bus)) {
-        g_printerr("cyime-linux-engine: cannot connect to IBus\n");
+        logging::error("cannot connect to IBus (is ibus-daemon running?)");
         return 1;
     }
 
@@ -274,12 +284,14 @@ int main(int argc, char **argv)
     ibus_factory_add_engine(factory, "cyime-linux", cyime_engine_get_type());
 
     if (ibus_bus_request_name(bus, "org.freedesktop.IBus.CyimeLinux", 0) == 0) {
-        g_printerr("cyime-linux-engine: cannot request IBus service name\n");
+        logging::error("cannot request IBus service name "
+                       "org.freedesktop.IBus.CyimeLinux");
         return 1;
     }
 
     kit.run();
 
+    logging::info("stopping");
     g_candidate_window.reset();
     g_rime = nullptr;
     return 0;
