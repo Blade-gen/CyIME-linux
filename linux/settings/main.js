@@ -16,6 +16,23 @@ const CONFIG_PATH = GLib.build_filenamev([CONFIG_DIR, 'config.json']);
 const SCRIPT_PATH = GLib.filename_from_uri(import.meta.url)[0];
 const BASE_DIR = GLib.path_get_dirname(SCRIPT_PATH);
 const ICON_DIR = GLib.build_filenamev([BASE_DIR, 'icons']);
+
+// Must run before any Gtk.Application exists. Gtk.Application creates a hidden
+// group-leader window whose WM_CLASS is taken from the program name at that
+// moment; if this is set later (as it used to be, inside buildWindow), that
+// leader keeps advertising "gjs" and Mint's taskbar matches it instead of the
+// real window, showing a blank placeholder instead of our icon.
+GLib.set_prgname('cyime-linux-settings');
+GLib.set_application_name('CyIME 设置');
+// Same reason: the default icon is what the group leader and any un-mapped
+// helper window inherit.
+try {
+    Gtk.Window.set_default_icon_list([16, 24, 32, 48, 64, 128].map((size) =>
+        GdkPixbuf.Pixbuf.new_from_file(
+            GLib.build_filenamev([ICON_DIR, `logo-${size}.png`]))));
+} catch (error) {
+    logError(error);
+}
 // The settings tree is <datadir>/cyime-linux/settings, so the helper scripts
 // installed alongside it resolve as <datadir>/cyime-linux/scripts.
 const SETTINGS_DIR = BASE_DIR;
@@ -805,21 +822,25 @@ function buildWindow(application, config, scheduleSave) {
     // Without an explicit WM class the window advertises itself as "gjs", so the
     // taskbar cannot match it to cyime-linux-settings.desktop and falls back to
     // a generic icon. Setting it also keeps StartupWMClass in the .desktop file
-    // honest.
-    GLib.set_prgname('cyime-linux-settings');
+    // honest. The program name is set at the top of this file (before the
+    // application exists) so the group-leader window gets it too.
     window.set_wmclass('cyime-linux-settings', 'CyimeLinuxSettings');
 
     // _NET_WM_ICON is a per-window X property; anything above 128px is dropped
     // by GTK here (the 512/2048 copies produced an empty or missing property),
     // which is why the panel showed no icon. Publish a small set instead and let
     // the window manager pick.
-    try {
-        const iconList = [];
+    const loadIcons = () => {
+        const list = [];
         for (const size of [16, 24, 32, 48, 64, 128]) {
             const path = GLib.build_filenamev([ICON_DIR, `logo-${size}.png`]);
             if (GLib.file_test(path, GLib.FileTest.EXISTS))
-                iconList.push(GdkPixbuf.Pixbuf.new_from_file(path));
+                list.push(GdkPixbuf.Pixbuf.new_from_file(path));
         }
+        return list;
+    };
+    try {
+        const iconList = loadIcons();
         if (iconList.length > 0)
             window.set_icon_list(iconList);
     } catch (error) {

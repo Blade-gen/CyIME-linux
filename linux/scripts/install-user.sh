@@ -29,9 +29,17 @@ if [[ "${1:-}" == "--uninstall" ]]; then
     rm -f "$COMPONENT" "$BINARY" "$ENV_FILE" "$SETTINGS_BIN" "$SETTINGS_DESKTOP"
     rm -rf "$SETTINGS_DIR"
     rm -f "$(dirname "$SETTINGS_DIR")/schemes"
+    ICON_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor"
     for size in 16 24 32 48 64 128 256 512; do
-        rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/${size}x${size}/apps/cyime-linux.png"
+        rm -f "$ICON_ROOT/${size}x${size}/apps/cyime-linux.png"
     done
+    # Deleting the PNGs without rebuilding this cache leaves GTK pointing at
+    # files that no longer exist: the theme still lists cyime-linux, hands back a
+    # missing path, and the taskbar draws a blank placeholder. The install path
+    # already refreshes the cache; the uninstall path has to as well.
+    if [[ -d "$ICON_ROOT" ]] && command -v gtk-update-icon-cache >/dev/null 2>&1; then
+        gtk-update-icon-cache -f -t "$ICON_ROOT" >/dev/null 2>&1 || true
+    fi
     rmdir "$LIBEXEC_DIR" 2>/dev/null || true
     restart_ibus
     echo "removed CyIME engine and settings files"
