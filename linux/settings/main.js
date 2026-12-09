@@ -1394,6 +1394,9 @@ function buildWindow(application, config, scheduleSave) {
         if (script === null)
             bundleButton.set_tooltip_text('未找到 fetch-schemes.sh');
         bundleButton.get_style_context().add_class('combo');
+        // Fixed width so 安装 / 已安装 / 正在安装… do not change the button size,
+        // and the label keeps some breathing room instead of hugging its glyphs.
+        bundleButton.set_size_request(112, 30);
         bundleButton.set_sensitive(!allInstalled && script !== null && !installingScheme);
 
         bundleButton.connect('clicked', () => {
