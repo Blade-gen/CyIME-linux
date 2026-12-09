@@ -9,11 +9,6 @@ namespace {
 
 constexpr int kGap = 4;
 
-void release_pixbuf(guchar *pixels, gpointer)
-{
-    g_free(pixels);
-}
-
 }  // namespace
 
 GtkShell::GtkShell()
