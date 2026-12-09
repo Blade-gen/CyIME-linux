@@ -1,16 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
-#include <gtkmm.h>
-
 #include <functional>
+#include <memory>
 #include <vector>
 
+#include "candidate_model.h"
+#include "candidate_shell.h"
 #include "rime_engine.h"
 
+// Thin facade over the candidate stack.
+//
+// It owns the current content and style, asks the renderer for pixels, and lets
+// a Shell place them. It deliberately holds no toolkit types: replacing the GTK
+// shell with XCB or a Wayland surface does not change this file.
 class CandidateWindow {
 public:
     CandidateWindow();
+    ~CandidateWindow();
 
     void update(const RimeKeyResult &result, int x, int y, int w, int h);
     void hide();
@@ -23,27 +30,20 @@ public:
     void set_page_handler(std::function<void(bool)> handler);
 
 private:
-    void position(int x, int y, int w, int h);
+    void repaint(bool reposition, int caret_x, int caret_y, int caret_w,
+                 int caret_h);
+    void on_hover(int x, int y);
 
-    Gtk::Window window_{Gtk::WINDOW_POPUP};
-    Gtk::Box root_{Gtk::ORIENTATION_VERTICAL};
-    Gtk::Box bar_{Gtk::ORIENTATION_HORIZONTAL};
-    Gtk::Box pager_{Gtk::ORIENTATION_HORIZONTAL};
-    Gtk::EventBox *prev_ = nullptr;
-    Gtk::EventBox *next_ = nullptr;
-    Gtk::Label *prev_label_ = nullptr;
-    Gtk::Label *next_label_ = nullptr;
-    std::vector<Gtk::EventBox *> items_;
-    std::vector<Gtk::Label *> labels_;
+    candidate::Shell *shell();
+
+    std::unique_ptr<candidate::Shell> shell_;
+    candidate::CandidateContent content_;
+    candidate::CandidateStyle style_;
+    std::vector<candidate::CandidateHit> hits_;
+    int caret_x_ = 0;
+    int caret_y_ = 0;
+    int caret_w_ = 0;
+    int caret_h_ = 0;
     std::function<void(int)> select_handler_;
     std::function<void(bool)> page_handler_;
-    Glib::RefPtr<Gtk::CssProvider> css_;
-    int font_size_ = 17;
-    std::string accent_ = "#454545";
-    bool show_comment_ = false;
-    bool comment_below_ = true;
-    std::string background_ = "#e8e8ea";
-    std::string selected_background_ = "#ffffff";
-    std::string text_color_ = "#202020";
-    sigc::connection position_conn_;
 };

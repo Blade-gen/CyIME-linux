@@ -241,6 +241,21 @@ linux/scripts/fetch-schemes.sh --uninstall
 - `_NET_WM_ICON` 必须真的写进去。用 `set_icon_list()` 传 16–128px 的一组；
   实测 512px 及以上的单张图标会被 GTK 丢弃，属性变成空，表现就是没有图标
 
+## 候选窗代码结构
+
+改候选窗外观只需要动 `candidate_renderer.cpp`（cairo + pango），不要碰外壳：
+
+| 文件 | 改什么 |
+|---|---|
+| `candidate_model.h` | 内容/样式字段、命中矩形定义 |
+| `candidate_renderer.cpp` | 圆角、内边距、字号、选中/悬停底色、翻页箭头 |
+| `candidate_shell_gtk.cpp` | 弹窗定位、工作区翻转、指针转发 |
+| `candidate_window.cpp` | 内容组装与重绘调度 |
+
+HiDPI 注意：渲染层按 `scale_factor` 出设备像素图，外壳必须用
+`cairo_surface_set_device_scale()` 把缩放告诉 GTK。换成 GdkPixbuf 会丢这条
+信息，弹窗按逻辑像素 1:1 显示，视觉上大一倍。
+
 ## 打包
 
 ### 目录布局

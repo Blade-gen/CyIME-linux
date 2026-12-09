@@ -14,6 +14,8 @@
 #include <giomm.h>
 
 #include <cstdio>
+
+#include <gtkmm.h>
 #include <unistd.h>
 #include <cstring>
 #include <memory>

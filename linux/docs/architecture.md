@@ -353,7 +353,8 @@ CYIME_DATA_DIR=$PWD/linux gjs -m linux/settings/main.js
 | M5（已完成，基础） | 上游输入方案支持：雾凇拼音（rime-ice）等 | 设置面板能切换雾凇拼音等上游方案，简拼/词组行为与 Windows 版一致 |
 | M6 | 剪贴板同步与 WebDAV | 剪贴板历史可同步到 WebDAV，多机之间一致 |
 | M7 | Windows 菜单未移植功能逐步对齐 | 逐项对照 Windows 版 16 个菜单，未实现项清零 |
-| M8 | Wayland 候选窗后端 | GNOME/KDE Wayland 下候选窗可用 |
+| M8 | Wayland 候选窗后端（新增 `WaylandShell`，复用现有渲染层） | GNOME/KDE Wayland 下候选窗可用 |
+| M9 | X11 外壳换 XCB、设置面板迁 GTK4 + libadwaita | 候选窗不依赖 GTK；设置面板用 GTK4 原生控件 |
 
 M1 之前不开始做主题细节和大而全的设置页，先把“能注册、能打字、能上屏”跑通。
 
@@ -392,10 +393,53 @@ commit after 输入 -> (none)          # 打不出字
 
 已在真实 `dpkg` 安装路径下复核依赖可解析。
 
+## 12.5 候选窗分层
+
+早期实现把窗口、布局、绘制、事件混在一个 `CandidateWindow` 里，导致换窗口后端
+等于重写。现在拆成三层：
+
+```text
+CandidateWindow        门面：持有内容与样式，调度重绘，不含任何工具包类型
+├── Renderer           cairo + pango 绘制成位图，并回报可点击矩形
+└── Shell              平台窗口：放图、转发指针事件
+    ├── GtkShell       当前实现（GTK3 override-redirect 弹窗 + GtkImage）
+    ├── XcbShell       计划：XCB 覆盖窗口，无工具包依赖
+    └── WaylandShell   计划：M8，input-popup / layer-shell
+```
+
+| 文件 | 职责 |
+|---|---|
+| `candidate_model.h` | 内容、样式、命中矩形，纯数据 |
+| `candidate_renderer.{h,cpp}` | cairo/pango 绘制与测量，无 GTK |
+| `candidate_shell.h` | 窗口接口 + `Shell::create()` 工厂 |
+| `candidate_shell_gtk.{h,cpp}` | GTK3 外壳 |
+| `candidate_window.{h,cpp}` | 门面 |
+
+约束：
+
+- 渲染层不 include gtkmm，外壳不 include rime，门面不 include gdk
+- 缩放因子由外壳提供（`scale_factor()`），渲染层按设备像素出图，
+  外壳用 `cairo_surface_set_device_scale` 交给窗口系统；走 GdkPixbuf
+  会丢掉缩放信息，HiDPI 下弹窗会按 2 倍绘制
+- 命中矩形由渲染层产出，外壳只做「坐标 → 矩形」的查表
+
+### 为什么当初选 GTK3，以及它的边界
+
+GTK3 的价值在于**快速把 Windows 版的视觉做出来**：Pango 文本整形、CSS 圆角、
+现成的输入事件。它不是输入法候选窗的常规选择——fcitx5 自绘、GNOME Shell 用
+Clutter/St，原因都是候选窗属于输入路径，工具包在路径上会带来启动、主题、
+输入法循环依赖等成本。
+
+因此定位是：GTK3 外壳是**能用的第一个后端**，不是终点。分层完成后，
+XCB 外壳可以只做「覆盖窗口 + 贴图 + 事件」三件事，去掉 GTK；
+Wayland 同理。设置面板则是另一个问题：它低频、独立、需要标准控件，
+适合迁 GTK4 + libadwaita。
+
 ## 13. 风险与未决
 
 - **Wayland 定位**：GTK3 只解决 X11；Wayland 需要 input-popup 协议或 IBus panel 回退，工作量要单独估。
-- **GTK3 维护状态**：功能稳定但不再新增；如果未来 GNOME 生态彻底移除 GTK3，设置面板可迁 GTK4，候选窗仍需独立方案。
+- **GTK3 维护状态**：功能稳定但不再新增。候选窗已按「渲染层 / 窗口外壳」分层，
+  换成 XCB 或 Wayland 外壳不需要动引擎；设置面板低频、独立，计划迁 GTK4 + libadwaita。
 - **GJS 运行时**：GNOME 默认带 GJS，KDE/最小安装不一定；打包时显式依赖 `gjs`，启动失败要给出明确提示。
 - **C++ UI 成本**：候选窗用 gtkmm3，开发/迭代速度比 GJS 慢一些；如果 UI 迭代成为瓶颈，可以把候选窗拆成独立的 GJS/GTK3 进程，通过 Unix socket 通信，但这是备选，不是当前目标。
 - **上游 Linux 进度**：官方站点显示 Linux 处于“开发验证”，社区还有 PyQt6 预览分支；本项目是独立非官方实现，需持续注意命名、包名和功能重叠，不冒充官方。

@@ -11,16 +11,19 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(IBUS REQUIRED IMPORTED_TARGET ibus-1.0)
 pkg_check_modules(RIME REQUIRED IMPORTED_TARGET rime)
 pkg_check_modules(GTKMM REQUIRED IMPORTED_TARGET gtkmm-3.0)
+pkg_check_modules(PANGOCAIRO REQUIRED IMPORTED_TARGET pangocairo)
 
 add_executable(cyime-linux-engine
     engine/src/main.cpp
     engine/src/rime_engine.cpp
     engine/src/candidate_window.cpp
+    engine/src/candidate_renderer.cpp
+    engine/src/candidate_shell_gtk.cpp
     engine/src/config.cpp
     engine/src/logging.cpp
     engine/src/schemes.cpp)
 target_link_libraries(cyime-linux-engine
-    PRIVATE PkgConfig::IBUS PkgConfig::RIME PkgConfig::GTKMM)
+    PRIVATE PkgConfig::IBUS PkgConfig::RIME PkgConfig::GTKMM PkgConfig::PANGOCAIRO)
 target_compile_options(cyime-linux-engine PRIVATE -Wall -Wextra)
 
 set(CYIME_ENGINE_EXEC
