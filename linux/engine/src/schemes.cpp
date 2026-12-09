@@ -104,6 +104,21 @@ SchemaMeta read_schema_meta(const std::string &path)
     return meta;
 }
 
+// Schemes that only exist so another schema can look things up (dictionaries,
+// shape-code tables, indexes). Upstream keeps the same list in
+// CyimeInputDefaults.dependencies and hides them from the scheme picker, so we
+// mirror it here: they still ship, they are just not user-selectable.
+bool is_dependency_schema(const std::string &id)
+{
+    static const std::set<std::string> kDependencies = {
+        "cyime_t9_english", "cyime_k14_english", "cyime_cn_en", "cyime_omission",
+        "cyime_letter_swap", "cyime_digit_edit", "cyime_digit_tap", "melt_eng",
+        "radical_pinyin", "numbers", "handwriting", "stroke_phrase",
+        "cyime_aux_zrm", "cyime_aux_flypy", "flypydz", "flypyok",
+    };
+    return kDependencies.count(id) != 0;
+}
+
 bool has_suffix(const std::string &value, const std::string &suffix)
 {
     return value.size() >= suffix.size() &&
@@ -262,6 +277,9 @@ std::vector<SchemeInfo> scan()
             const std::string id = meta.id.empty() ? id_from_file : meta.id;
             if (!seen.insert(id).second) {
                 continue;  // the user directory already provided this one
+            }
+            if (is_dependency_schema(id)) {
+                continue;  // helper schema, not an input method
             }
 
             SchemeInfo info;

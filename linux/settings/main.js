@@ -760,10 +760,29 @@ function buildWindow(application, config, scheduleSave) {
     window.set_size_request(720, 520);
     window.set_position(Gtk.WindowPosition.CENTER);
     const logoPath = GLib.build_filenamev([ICON_DIR, 'logo.png']);
+
+    // Without an explicit WM class the window advertises itself as "gjs", so the
+    // taskbar cannot match it to cyime-linux-settings.desktop and falls back to
+    // a generic icon. Setting it also keeps StartupWMClass in the .desktop file
+    // honest.
+    GLib.set_prgname('cyime-linux-settings');
+    window.set_wmclass('cyime-linux-settings', 'CyimeLinuxSettings');
+
+    // _NET_WM_ICON is a per-window X property; anything above 128px is dropped
+    // by GTK here (the 512/2048 copies produced an empty or missing property),
+    // which is why the panel showed no icon. Publish a small set instead and let
+    // the window manager pick.
     try {
-        window.set_icon_from_file(logoPath);
+        const iconList = [];
+        for (const size of [16, 24, 32, 48, 64, 128]) {
+            const path = GLib.build_filenamev([ICON_DIR, `logo-${size}.png`]);
+            if (GLib.file_test(path, GLib.FileTest.EXISTS))
+                iconList.push(GdkPixbuf.Pixbuf.new_from_file(path));
+        }
+        if (iconList.length > 0)
+            window.set_icon_list(iconList);
     } catch (error) {
-        // Icon is cosmetic; ignore a missing asset.
+        logError(error);
     }
 
     // Client-side decorated title bar so it follows the palette instead of the
@@ -1186,6 +1205,10 @@ function buildWindow(application, config, scheduleSave) {
         GLib.file_test(`${DATA_HOME}/rime/.cyime-scheme-rime-ice`,
                        GLib.FileTest.EXISTS);
 
+    const hasUpstreamSchemes = () =>
+        GLib.file_test(`${DATA_HOME}/rime/.cyime-scheme-upstream`,
+                       GLib.FileTest.EXISTS);
+
     let installingScheme = false;
 
     // Rebuilds the whole page. Needed after installing a scheme: the list of
@@ -1286,12 +1309,53 @@ function buildWindow(application, config, scheduleSave) {
         // leave the panel for a terminal.
         const script = schemeScript();
         const packageInstalled = hasSchemePackage();
-        const installHint = label(
-            packageInstalled
-                ? '雾凇拼音已安装。卸载：运行 scripts/fetch-schemes.sh --uninstall'
-                : '从上游 iDvel/rime-ice 安装雾凇拼音（约 17 MB 下载、50 MB 占盘），只写入用户目录，不改动 /usr/share/rime-data。',
-            'form-desc');
-        installHint.set_line_wrap(true);
+
+        // Shared by both install rows: run the script, then rebuild the page so
+        // the new schemes appear without a restart.
+        const runInstaller = (args, button, onDone) => {
+            const original = button.get_label();
+            button.set_sensitive(false);
+            button.set_label('正在安装…');
+            try {
+                const [, pid] = GLib.spawn_async(
+                    null,
+                    [script, ...args],
+                    null,
+                    GLib.SpawnFlags.DO_NOT_REAP_CHILD | GLib.SpawnFlags.SEARCH_PATH,
+                    null);
+                GLib.child_watch_add(GLib.PRIORITY_DEFAULT, pid, (_pid, status) => {
+                    installingScheme = false;
+                    let ok = false;
+                    try {
+                        GLib.spawn_check_exit_status(status);
+                        ok = true;
+                    } catch (error) {
+                        ok = false;
+                    }
+                    if (ok) {
+                        lastSaveError = null;
+                        onDone();
+                    } else {
+                        lastSaveError = '方案安装失败，可在终端运行 scripts/fetch-schemes.sh 查看输出';
+                        lastErrorTitle = '方案安装失败';
+                        if (saveStateHook)
+                            saveStateHook();
+                        button.set_label(original);
+                        button.set_sensitive(true);
+                    }
+                    GLib.spawn_close_pid(pid);
+                });
+            } catch (error) {
+                installingScheme = false;
+                logError(error);
+                lastSaveError = `无法启动安装脚本: ${error.message || error}`;
+                lastErrorTitle = '方案安装失败';
+                if (saveStateHook)
+                    saveStateHook();
+                button.set_label(original);
+                button.set_sensitive(true);
+            }
+        };
 
         const installButton = new Gtk.Button({
             label: packageInstalled ? '已安装' : '安装雾凇拼音',
@@ -1304,62 +1368,62 @@ function buildWindow(application, config, scheduleSave) {
             installButton.set_tooltip_text('未找到 fetch-schemes.sh');
         }
 
+
+        // Reuse the standard row layout: `form-row` carries the padding that
+        // keeps the button inside the card instead of spilling over its edge.
+        const makeInstallRow = (title, desc, button) => {
+            const titleRow = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 12 });
+            titleRow.pack_start(label(title, 'form-label'), true, true, 0);
+            titleRow.pack_end(button, false, false, 0);
+
+            const text = label(desc, 'form-desc');
+            text.set_line_wrap(true);
+            text.set_max_width_chars(46);
+
+            const row = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
+            row.get_style_context().add_class('form-row');
+            row.pack_start(titleRow, false, false, 0);
+            row.pack_start(text, false, false, 0);
+            return row;
+        };
+
         installButton.connect('clicked', () => {
             if (installingScheme || script === null)
                 return;
             installingScheme = true;
-            installButton.set_sensitive(false);
-            installButton.set_label('正在安装…');
-            installHint.set_text('正在下载并安装，首次启用后 Rime 还需要约一分钟编译词典。');
-
-            const launch = () => {
-                try {
-                    const [, pid] = GLib.spawn_async(
-                        null,
-                        [script, '--yes'],
-                        null,
-                        GLib.SpawnFlags.DO_NOT_REAP_CHILD | GLib.SpawnFlags.SEARCH_PATH,
-                        null);
-                    GLib.child_watch_add(GLib.PRIORITY_DEFAULT, pid, (_pid, status) => {
-                        installingScheme = false;
-                        let succeeded = false;
-                        try {
-                            GLib.spawn_check_exit_status(status);
-                            succeeded = true;
-                        } catch (error) {
-                            succeeded = false;
-                        }
-                        if (succeeded) {
-                            lastSaveError = null;
-                            buildLanguagePage();
-                        } else {
-                            lastSaveError = '雾凇拼音安装失败，可在终端运行 scripts/fetch-schemes.sh 查看输出';
-                            lastErrorTitle = '雾凇拼音安装失败';
-                            if (saveStateHook)
-                                saveStateHook();
-                            installButton.set_label('重试');
-                            installButton.set_sensitive(true);
-                            installHint.set_text('安装失败。可在终端运行 scripts/fetch-schemes.sh 查看详细输出。');
-                        }
-                        GLib.spawn_close_pid(pid);
-                    });
-                } catch (error) {
-                    installingScheme = false;
-                    logError(error);
-                    lastSaveError = `无法启动安装脚本: ${error.message || error}`;
-                    if (saveStateHook)
-                        saveStateHook();
-                    installButton.set_label('重试');
-                    installButton.set_sensitive(true);
-                }
-            };
-            launch();
+            runInstaller(['--yes'], installButton, buildLanguagePage);
         });
 
-        const installRow = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 12 });
-        installRow.pack_start(installHint, true, true, 0);
-        installRow.pack_end(installButton, false, false, 0);
-        languageBody.pack_start(formCard([installRow]), false, false, 0);
+        // CyIME's own bundled set: cangjie, quick, zhuyin, T9, 14-key, stroke,
+        // Japanese and the letter languages. They live in this repository, so
+        // this row never downloads anything.
+        const upstreamInstalled = hasUpstreamSchemes();
+        const upstreamButton = new Gtk.Button({
+            label: upstreamInstalled ? '已同步' : '同步上游方案',
+            valign: Gtk.Align.CENTER,
+        });
+        upstreamButton.get_style_context().add_class('combo');
+        upstreamButton.set_sensitive(!upstreamInstalled && script !== null && !installingScheme);
+        upstreamButton.connect('clicked', () => {
+            if (installingScheme || script === null)
+                return;
+            installingScheme = true;
+            runInstaller(['--yes', '--upstream'], upstreamButton, buildLanguagePage);
+        });
+
+        languageBody.pack_start(formCard([
+            makeInstallRow('雾凇拼音',
+                packageInstalled
+                    ? '已安装。卸载：运行 scripts/fetch-schemes.sh --uninstall'
+                    : '来自上游 iDvel/rime-ice，约 17 MB 下载、50 MB 占盘，只写入用户目录。',
+                installButton),
+            makeInstallRow('上游内置方案',
+                upstreamInstalled
+                    ? '已同步：仓颉、速成、注音、九键、14 键、笔画、日文与多语言。'
+                    : '仓颉、速成、注音、九键、14 键、笔画、日文与多语言，随仓库提供，无需下载。',
+                upstreamButton),
+        ]), false, false, 0);
+
 
         fillSchemaCombo();
         // Widgets created after the window was first shown stay unmapped until

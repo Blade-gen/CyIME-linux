@@ -12,3 +12,4 @@ Terminal=false
 Categories=Settings;Utility;
 Keywords=CyIME;Linux;InputMethod;IME;Pinyin;
 StartupNotify=true
+StartupWMClass=cyime-linux-settings

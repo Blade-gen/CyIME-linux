@@ -6,7 +6,13 @@
 # without touching /usr/share/rime-data or needing root.
 #
 # Usage:
-#   fetch-schemes.sh [--tag TAG] [--list] [--uninstall] [--yes]
+#   fetch-schemes.sh [--tag TAG] [--list] [--uninstall] [--yes] [--upstream]
+#
+#   --upstream  also install CyIME's own bundled schemes (cangjie, zhuyin,
+#               T9, 14-key, stroke, Japanese, letters). These ship inside this
+#               repository under app/src/main/assets, so no download is needed;
+#               they do rely on the rime-ice dictionaries, so run the normal
+#               install first.
 #
 # The pinned tag and its checksum are recorded below. Bumping the scheme means
 # updating both. Nothing is installed without showing the download first.
@@ -43,6 +49,7 @@ TAG="$DEFAULT_TAG"
 SHA256="$DEFAULT_SHA256"
 UNINSTALL=0
 ASSUME_YES=0
+UPSTREAM=0
 
 usage() {
     sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
@@ -61,6 +68,7 @@ while [ $# -gt 0 ]; do
         --sha256)    SHA256="$2"; shift 2 ;;
         --uninstall) UNINSTALL=1; shift ;;
         --yes|-y)    ASSUME_YES=1; shift ;;
+        --upstream)  UPSTREAM=1; shift ;;
         --list)
             printf '%-12s %s\n' "$TAG" "$SCHEME_TITLE"
             exit 0 ;;
@@ -69,19 +77,90 @@ while [ $# -gt 0 ]; do
     esac
 done
 
+# Where CyIME's own scheme assets live. The packaged layout wins over the
+# development checkout so an installed copy never depends on a git tree.
+upstream_assets() {
+    for dir in \
+        "${CYIME_UPSTREAM_ASSETS:-}" \
+        "$DATA_HOME/cyime-linux/schemes" \
+        "/usr/share/cyime-linux/schemes" \
+        "$(dirname "$0")/../../app/src/main/assets" \
+        "$(dirname "$0")/../../../app/src/main/assets"
+    do
+        [ -n "$dir" ] && [ -d "$dir/rime_chinese" ] && { printf '%s\n' "$dir"; return 0; }
+    done
+    return 1
+}
+
+install_upstream() {
+    assets=$(upstream_assets) || {
+        echo "warning: CyIME scheme assets not found; skipping --upstream" >&2
+        echo "         looked for rime_chinese/ under \$CYIME_UPSTREAM_ASSETS," \
+             "$DATA_HOME/cyime-linux/schemes, /usr/share/cyime-linux/schemes" >&2
+        return 0
+    }
+    echo "==> installing CyIME bundled schemes from $assets"
+    install -d "$RIME_DIR"
+    LIST="$RIME_DIR/.cyime-scheme-upstream.files"
+    : > "$LIST"
+    for part in rime_chinese rime_japanese rime_letters; do
+        [ -d "$assets/$part" ] || continue
+        for entry in "$assets/$part"/*; do
+            [ -e "$entry" ] || continue
+            name=$(basename "$entry")
+            cp -a "$entry" "$RIME_DIR/"
+            printf '%s\n' "$name" >> "$LIST"
+        done
+        echo "    $part"
+    done
+    sort -u "$LIST" -o "$LIST"
+    {
+        echo "scheme=cyime-upstream"
+        echo "source=$assets"
+        echo "installed=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    } > "$RIME_DIR/.cyime-scheme-upstream"
+}
+
 if [ "$UNINSTALL" -eq 1 ]; then
-    if [ ! -f "$STAMP" ]; then
-        echo "$SCHEME_TITLE is not installed under $RIME_DIR" >&2
+    removed=0
+
+    # Upstream assets are removed by replaying the recorded file list, so a file
+    # the user added under the same directory is never touched.
+    UPSTREAM_LIST="$RIME_DIR/.cyime-scheme-upstream.files"
+    if [ -f "$UPSTREAM_LIST" ]; then
+        while IFS= read -r entry; do
+            [ -n "$entry" ] && rm -rf "$RIME_DIR/$entry"
+        done < "$UPSTREAM_LIST"
+        rm -f "$UPSTREAM_LIST" "$RIME_DIR/.cyime-scheme-upstream"
+        echo "removed CyIME bundled schemes"
+        removed=1
+    fi
+
+    if [ -f "$STAMP" ]; then
+        for item in $KEEP; do
+            rm -rf "$RIME_DIR/$item"
+        done
+        rm -f "$STAMP"
+        echo "removed $SCHEME_TITLE"
+        removed=1
+    fi
+
+    rm -rf "$RIME_DIR/build"
+
+    if [ "$removed" -eq 0 ]; then
+        echo "nothing installed under $RIME_DIR" >&2
         exit 1
     fi
-    # Remove only what we installed; anything the user added stays.
-    for item in $KEEP; do
-        rm -rf "$RIME_DIR/$item"
-    done
-    rm -rf "$RIME_DIR/build"
-    rm -f "$STAMP"
-    echo "removed $SCHEME_TITLE from $RIME_DIR"
-    echo "note: other schemes may still be listed in $RIME_DIR/default.yaml"
+    echo "note: $RIME_DIR/default.yaml still lists the old scheme ids"
+    echo "      open the settings panel to pick the remaining ones"
+    exit 0
+fi
+
+# `--upstream` on its own only needs the local assets; skip the download when
+# rime-ice is already in place so the panel button stays instant.
+if [ "$UPSTREAM" -eq 1 ] && [ -f "$STAMP" ]; then
+    install_upstream
+    echo "==> CyIME bundled schemes up to date"
     exit 0
 fi
 
@@ -148,6 +227,10 @@ fi
     echo "sha256=${SHA256:-unverified}"
     echo "installed=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 } > "$STAMP"
+
+if [ "$UPSTREAM" -eq 1 ]; then
+    install_upstream
+fi
 
 echo "==> installed $SCHEME_TITLE into $RIME_DIR"
 echo

@@ -18,7 +18,7 @@
       <layout>us</layout>
       <longname>CyIME Linux</longname>
       <description>CyIME Linux 中文输入法（非官方）</description>
-      <icon>ibus-keyboard</icon>
+      <icon>cyime-linux</icon>
       <rank>1</rank>
     </engine>
   </engines>

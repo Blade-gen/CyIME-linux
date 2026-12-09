@@ -106,6 +106,7 @@ Comment=CyIME 的非官方 Linux 移植设置
 Exec=$SETTINGS_BIN
 Icon=cyime-linux
 Terminal=false
+StartupWMClass=cyime-linux-settings
 Categories=Settings;
 Keywords=CyIME;Linux;InputMethod;
 DESKTOP

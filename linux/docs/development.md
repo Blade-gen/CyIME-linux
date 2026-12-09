@@ -159,10 +159,30 @@ Rime 只接受一个 `shared_data_dir`（系统 `/usr/share/rime-data`），但�
 ### 安装上游方案
 
 ```bash
-linux/scripts/fetch-schemes.sh          # 交互确认后安装雾凇拼音
-linux/scripts/fetch-schemes.sh --yes    # 跳过确认
+linux/scripts/fetch-schemes.sh              # 交互确认后安装雾凇拼音
+linux/scripts/fetch-schemes.sh --yes        # 跳过确认
+linux/scripts/fetch-schemes.sh --upstream   # 追加 CyIME 自带方案
 linux/scripts/fetch-schemes.sh --uninstall
 ```
+
+### CyIME 自带方案
+
+上游仓库在 `app/src/main/assets/` 下带了一整套方案，Linux 端直接复用：
+
+| 目录 | 内容 |
+|---|---|
+| `rime_chinese` | 仓颉、速成、注音、九键、14 键、笔画、英文、双拼辅助码 |
+| `rime_japanese` | 日语 26 键、九宫格、ローマ字 |
+| `rime_letters` | 法德意西俄韩马来越南语 |
+
+`--upstream` 从上面这些目录拷到用户 rime 目录，**不联网**；装过的文件会记在
+`.cyime-scheme-upstream.files` 里，卸载时按清单精确删除，不会碰到用户自己加的文件。
+雾凇已装时该模式跳过下载，整步是毫秒级。
+
+上游把若干「只给别的方案查表用」的 schema 排除在方案列表外，规则抄在
+`schemes.cpp` 的 `is_dependency_schema()`：`cyime_t9_english`、`cyime_k14_english`、
+`melt_eng`、`radical_pinyin`、`stroke_phrase`、`cyime_aux_zrm`、`cyime_aux_flypy` 等。
+它们仍会安装，但不出现在面板里。
 
 脚本固定 tag 与 sha256（当前 `2026.06.30`），校验通过才解包；只复制运行
 所需的目录（`cn_dicts`、`en_dicts`、`lua`、`opencc`、方案与词库文件），
@@ -179,9 +199,10 @@ linux/scripts/fetch-schemes.sh --uninstall
 安装方案的开关，启用的排在前面。切换开关会立即调用 `--enable-schemes`，
 若关掉的正是当前方案，会自动切到列表首项。
 
-页面末尾是雾凇拼音的安装行：未安装时显示「安装雾凇拼音」按钮，点击后在
-后台运行 `scripts/fetch-schemes.sh --yes`，用 `GLib.child_watch_add` 等它
-退出；成功则整页重建为「已安装」。
+页面末尾是两行安装项：「雾凇拼音」（`--yes`）和「上游内置方案」
+（`--yes --upstream`）。点击后后台运行脚本，用 `GLib.child_watch_add` 等它
+退出；成功则整页重建为「已安装 / 已同步」。两行共用同一套行样式
+（`form-row` + `form-desc`），否则按钮会溢出卡片边缘。
 
 改这一页时两个 GTK3 坑：
 
@@ -189,6 +210,15 @@ linux/scripts/fetch-schemes.sh --uninstall
   容器，否则标题会被一起删掉，滚动区高度也会失配
 - 初始渲染靠 `window.show_all()`，**重建时必须显式 `show_all()`**，
   否则新建的控件全部不可见，表现为内容区整片空白
+
+### 窗口图标
+
+设置窗口的面板/任务栏图标靠两件事：
+
+- `WM_CLASS` 必须是 `cyime-linux-settings`（GJS 默认是 `gjs`），并在
+  `.desktop` 里写对应的 `StartupWMClass`，否则面板无法把窗口关联到条目
+- `_NET_WM_ICON` 必须真的写进去。用 `set_icon_list()` 传 16–128px 的一组；
+  实测 512px 及以上的单张图标会被 GTK 丢弃，属性变成空，表现就是没有图标
 
 ## 打包
 
