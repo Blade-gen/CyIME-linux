@@ -230,6 +230,27 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    // Ordered ids of the enabled schemes, straight from default.yaml. The panel
+    // uses this instead of --list-schemas because the latter initialises Rime,
+    // which rebuilds dictionaries and can block for a minute after a new
+    // scheme is installed.
+    const bool enabled_order =
+        argc > 1 && std::strcmp(argv[1], "--enabled-schemas") == 0;
+    if (enabled_order) {
+        std::string out = "[";
+        bool first = true;
+        for (const auto &id : schemes::enabled_ids()) {
+            if (!first) {
+                out += ',';
+            }
+            first = false;
+            out += "\"" + id + "\"";
+        }
+        out += "]";
+        std::printf("%s\n", out.c_str());
+        return 0;
+    }
+
     // Every scheme installed on disk (enabled or not), for the settings panel.
     const bool list_installed =
         argc > 1 && std::strcmp(argv[1], "--schemes") == 0;

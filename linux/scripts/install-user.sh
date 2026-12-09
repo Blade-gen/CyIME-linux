@@ -65,6 +65,14 @@ printf 'IBUS_COMPONENT_PATH=%s\n' "$IBUS_PATHS" >"$ENV_FILE"
 # Development settings app. The release package will install into /usr.
 install -d "$SETTINGS_DIR" "$(dirname "$SETTINGS_BIN")" "$(dirname "$SETTINGS_DESKTOP")"
 cp -a "$ROOT/settings/." "$SETTINGS_DIR/"
+
+# Helper scripts live next to the settings tree: the panel looks them up as
+# <settings>/../scripts, which matches both the user and the /usr layout.
+SCRIPTS_DIR="$(dirname "$SETTINGS_DIR")/scripts"
+install -d "$SCRIPTS_DIR"
+if [ -d "$ROOT/scripts" ]; then
+    cp -a "$ROOT/scripts/." "$SCRIPTS_DIR/"
+fi
 cat >"$SETTINGS_BIN" <<LAUNCHER
 #!/bin/sh
 export CYIME_ENGINE="$BINARY"

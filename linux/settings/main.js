@@ -16,6 +16,10 @@ const CONFIG_PATH = GLib.build_filenamev([CONFIG_DIR, 'config.json']);
 const SCRIPT_PATH = GLib.filename_from_uri(import.meta.url)[0];
 const BASE_DIR = GLib.path_get_dirname(SCRIPT_PATH);
 const ICON_DIR = GLib.build_filenamev([BASE_DIR, 'icons']);
+// The settings tree is <datadir>/cyime-linux/settings, so the helper scripts
+// installed alongside it resolve as <datadir>/cyime-linux/scripts.
+const SETTINGS_DIR = BASE_DIR;
+const DATA_HOME = GLib.build_filenamev([GLib.get_user_data_dir(), 'cyime-linux']);
 const STYLE_PATH = GLib.build_filenamev([BASE_DIR, 'style.css']);
 
 const DEFAULT_CONFIG = {
@@ -191,6 +195,9 @@ function loadConfig() {
 }
 
 let lastSaveError = null;
+// Status-bar wording; a failed config write and a failed install are different
+// problems and should not both read "settings failed to save".
+let lastErrorTitle = '设置保存失败';
 
 function saveConfig(config) {
     try {
@@ -211,6 +218,7 @@ function saveConfig(config) {
         // change did nothing" with no explanation. Keep the message for the
         // status bar and still log it.
         lastSaveError = error.message || String(error);
+        lastErrorTitle = '设置保存失败';
         logError(error);
         return false;
     }
@@ -244,6 +252,13 @@ function parseEngineJson(stdout) {
         logError(error);
         return null;
     }
+}
+
+// Enabled scheme ids in default.yaml order. Cheap: the engine reads the file,
+// it does not initialise Rime (which would block on dictionary rebuilds).
+function loadEnabledOrder() {
+    const ids = parseEngineJson(runEngine(['--enabled-schemas']));
+    return Array.isArray(ids) ? ids : [];
 }
 
 // Only the schemes currently listed in default.yaml.
@@ -837,7 +852,7 @@ function buildWindow(application, config, scheduleSave) {
     // Surface a failed write instead of silently dropping the change.
     const showSaveState = () => {
         if (lastSaveError) {
-            statusText.set_text('设置保存失败');
+            statusText.set_text(lastErrorTitle);
             statusText.set_tooltip_text(lastSaveError);
             statusDot.get_style_context().add_class('status-dot-error');
         } else {
@@ -1145,102 +1160,214 @@ function buildWindow(application, config, scheduleSave) {
 
     // Language/schema
     const language = makePage('语言与输入方案', '全拼、双拼、五笔与仓颉');
+    // Keep the page title and subtitle from makePage: the builder only clears
+    // this body box, otherwise a rebuild would remove the headers too and the
+    // scroller's height would no longer match its children.
+    const languageBody = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+    language.pack_start(languageBody, false, false, 0);
 
-    const installed = loadInstalledSchemes();
-
-    // Seed from the order Rime itself reports (--list-schemas), not from the
-    // name-sorted `installed` list: the first entry of schema_list is the
-    // default scheme, so reordering it would silently change what new users get.
-    const rimeOrder = loadSchemas().map(item => item.id);
-    let enabledIds = rimeOrder.length > 0
-        ? rimeOrder
-        : installed.filter(item => item.enabled).map(item => item.id);
-
-    const schemaCombo = new Gtk.ComboBoxText();
-    schemaCombo.set_size_request(176, 24);
-    schemaCombo.set_valign(Gtk.Align.CENTER);
-    schemaCombo.get_style_context().add_class('combo');
-
-    // Guard so repopulating the combo is not mistaken for a user selection.
-    let fillingCombo = false;
-    const fillSchemaCombo = () => {
-        fillingCombo = true;
-        schemaCombo.remove_all();
-        for (const item of installed) {
-            if (enabledIds.includes(item.id))
-                schemaCombo.append(item.id, item.name || item.id);
+    // Locates the scheme installer for both the user layout
+    // (~/.local/share/cyime-linux/scripts) and the packaged one
+    // (/usr/share/cyime-linux/scripts).
+    const schemeScript = () => {
+        const candidates = [
+            GLib.getenv('CYIME_FETCH_SCHEMES'),
+            `${SETTINGS_DIR}/../scripts/fetch-schemes.sh`,
+            '/usr/share/cyime-linux/scripts/fetch-schemes.sh',
+        ].filter(Boolean);
+        for (const path of candidates) {
+            if (GLib.file_test(path, GLib.FileTest.EXISTS))
+                return path;
         }
-        if (enabledIds.includes(config.engine.schema))
-            schemaCombo.set_active_id(config.engine.schema);
-        else if (enabledIds.length > 0)
-            schemaCombo.set_active(0);
-        fillingCombo = false;
-    };
-    schemaCombo.connect('changed', () => {
-        if (fillingCombo)
-            return;
-        const id = schemaCombo.get_active_id();
-        if (id && id !== config.engine.schema) {
-            config.engine.schema = id;
-            scheduleSave();
-        }
-    });
-
-    // enabledIds is the single source of truth: recomputing it from `installed`
-    // would discard the previous toggle, since those flags never change.
-    const toggleScheme = (id, on) => {
-        enabledIds = on
-            ? [...new Set([...enabledIds, id])]
-            : enabledIds.filter(x => x !== id);
-        lastSaveError = applyEnabledSchemes(enabledIds)
-            ? null
-            : '无法更新输入方案列表（引擎调用失败）';
-        if (saveStateHook)
-            saveStateHook();
-        // Keep the active scheme valid even if it was just switched off.
-        if (!enabledIds.includes(config.engine.schema) && enabledIds.length > 0) {
-            config.engine.schema = enabledIds[0];
-            scheduleSave();
-        }
-        fillSchemaCombo();
+        return null;
     };
 
-    // Enabled schemes first: that is the group a user actually picks from.
-    const ordered = [...installed].sort((a, b) => {
-        if (a.enabled !== b.enabled)
-            return a.enabled ? -1 : 1;
-        return (a.name || a.id).localeCompare(b.name || b.id, 'zh');
-    });
+    const hasSchemePackage = () =>
+        GLib.file_test(`${DATA_HOME}/rime/.cyime-scheme-rime-ice`,
+                       GLib.FileTest.EXISTS);
 
-    const schemeRows = ordered.map(item => formRow(
-        item.name || item.id,
-        item.source === 'user' ? `${item.id} · 用户目录` : `${item.id} · 系统`,
-        makeSwitch(item.enabled, value => toggleScheme(item.id, value))));
+    let installingScheme = false;
 
-    // The picker goes first: with two dozen schemes installed, the enable list
-    // is long enough to push everything below the fold.
-    language.pack_start(label('当前方案', 'section-title'), false, false, 0);
-    language.pack_start(formCard([
-        formRow('输入方案', '只列出已启用的方案', schemaCombo),
-    ]), false, false, 0);
+    // Rebuilds the whole page. Needed after installing a scheme: the list of
+    // rows and the enable switches all change at once.
+    const buildLanguagePage = () => {
+        for (const child of languageBody.get_children())
+            languageBody.remove(child);
 
-    language.pack_start(label('已安装的方案', 'section-title'), false, false, 0);
-    if (schemeRows.length === 0) {
-        language.pack_start(formCard([
-            formRow('未找到任何输入方案',
-                'Rime 数据目录为空。安装 rime-data-luna-pinyin 与 rime-prelude（Debian/Ubuntu）后重试。',
-                label('—', 'form-desc')),
+        const installed = loadInstalledSchemes();
+
+        // Seed from the order Rime itself reports (--list-schemas), not from the
+        // name-sorted `installed` list: the first entry of schema_list is the
+        // default scheme, so reordering it would silently change what new users get.
+        const rimeOrder = loadEnabledOrder();
+        let enabledIds = rimeOrder.length > 0
+            ? rimeOrder
+            : installed.filter(item => item.enabled).map(item => item.id);
+
+        const schemaCombo = new Gtk.ComboBoxText();
+        schemaCombo.set_size_request(176, 24);
+        schemaCombo.set_valign(Gtk.Align.CENTER);
+        schemaCombo.get_style_context().add_class('combo');
+
+        // Guard so repopulating the combo is not mistaken for a user selection.
+        let fillingCombo = false;
+        const fillSchemaCombo = () => {
+            fillingCombo = true;
+            schemaCombo.remove_all();
+            for (const item of installed) {
+                if (enabledIds.includes(item.id))
+                    schemaCombo.append(item.id, item.name || item.id);
+            }
+            if (enabledIds.includes(config.engine.schema))
+                schemaCombo.set_active_id(config.engine.schema);
+            else if (enabledIds.length > 0)
+                schemaCombo.set_active(0);
+            fillingCombo = false;
+        };
+        schemaCombo.connect('changed', () => {
+            if (fillingCombo)
+                return;
+            const id = schemaCombo.get_active_id();
+            if (id && id !== config.engine.schema) {
+                config.engine.schema = id;
+                scheduleSave();
+            }
+        });
+
+        // enabledIds is the single source of truth: recomputing it from
+        // `installed` would discard the previous toggle, since those flags
+        // never change.
+        const toggleScheme = (id, on) => {
+            enabledIds = on
+                ? [...new Set([...enabledIds, id])]
+                : enabledIds.filter(x => x !== id);
+            lastSaveError = applyEnabledSchemes(enabledIds)
+                ? null
+                : '无法更新输入方案列表（引擎调用失败）';
+            if (saveStateHook)
+                saveStateHook();
+            // Keep the active scheme valid even if it was just switched off.
+            if (!enabledIds.includes(config.engine.schema) && enabledIds.length > 0) {
+                config.engine.schema = enabledIds[0];
+                scheduleSave();
+            }
+            fillSchemaCombo();
+        };
+
+        // Enabled schemes first: that is the group a user actually picks from.
+        const ordered = [...installed].sort((a, b) => {
+            if (a.enabled !== b.enabled)
+                return a.enabled ? -1 : 1;
+            return (a.name || a.id).localeCompare(b.name || b.id, 'zh');
+        });
+
+        const schemeRows = ordered.map(item => formRow(
+            item.name || item.id,
+            item.source === 'user' ? `${item.id} · 用户目录` : `${item.id} · 系统`,
+            makeSwitch(item.enabled, value => toggleScheme(item.id, value))));
+
+        languageBody.pack_start(label('当前方案', 'section-title'), false, false, 0);
+        languageBody.pack_start(formCard([
+            formRow('输入方案', '只列出已启用的方案', schemaCombo),
         ]), false, false, 0);
-    } else {
-        language.pack_start(formCard(schemeRows), false, false, 0);
-    }
 
-    language.pack_start(label(
-        '要使用雾凇拼音等上游方案，运行 linux/scripts/fetch-schemes.sh 安装到用户目录；' +
-        '安装后在此启用即可，不会改动系统 /usr/share/rime-data。',
-        'about-note'), false, false, 0);
+        languageBody.pack_start(label('已安装的方案', 'section-title'), false, false, 0);
+        if (schemeRows.length === 0) {
+            languageBody.pack_start(formCard([
+                formRow('未找到任何输入方案',
+                    'Rime 数据目录为空。安装 rime-data-luna-pinyin 与 rime-prelude（Debian/Ubuntu）后重试。',
+                    label('—', 'form-desc')),
+            ]), false, false, 0);
+        } else {
+            languageBody.pack_start(formCard(schemeRows), false, false, 0);
+        }
 
-    fillSchemaCombo();
+        // Upstream scheme package: install from here so users never have to
+        // leave the panel for a terminal.
+        const script = schemeScript();
+        const packageInstalled = hasSchemePackage();
+        const installHint = label(
+            packageInstalled
+                ? '雾凇拼音已安装。卸载：运行 scripts/fetch-schemes.sh --uninstall'
+                : '从上游 iDvel/rime-ice 安装雾凇拼音（约 17 MB 下载、50 MB 占盘），只写入用户目录，不改动 /usr/share/rime-data。',
+            'form-desc');
+        installHint.set_line_wrap(true);
+
+        const installButton = new Gtk.Button({
+            label: packageInstalled ? '已安装' : '安装雾凇拼音',
+            valign: Gtk.Align.CENTER,
+        });
+        installButton.get_style_context().add_class('combo');
+        installButton.set_sensitive(!packageInstalled && script !== null && !installingScheme);
+        if (script === null && !packageInstalled) {
+            installButton.set_label('缺少脚本');
+            installButton.set_tooltip_text('未找到 fetch-schemes.sh');
+        }
+
+        installButton.connect('clicked', () => {
+            if (installingScheme || script === null)
+                return;
+            installingScheme = true;
+            installButton.set_sensitive(false);
+            installButton.set_label('正在安装…');
+            installHint.set_text('正在下载并安装，首次启用后 Rime 还需要约一分钟编译词典。');
+
+            const launch = () => {
+                try {
+                    const [, pid] = GLib.spawn_async(
+                        null,
+                        [script, '--yes'],
+                        null,
+                        GLib.SpawnFlags.DO_NOT_REAP_CHILD | GLib.SpawnFlags.SEARCH_PATH,
+                        null);
+                    GLib.child_watch_add(GLib.PRIORITY_DEFAULT, pid, (_pid, status) => {
+                        installingScheme = false;
+                        let succeeded = false;
+                        try {
+                            GLib.spawn_check_exit_status(status);
+                            succeeded = true;
+                        } catch (error) {
+                            succeeded = false;
+                        }
+                        if (succeeded) {
+                            lastSaveError = null;
+                            buildLanguagePage();
+                        } else {
+                            lastSaveError = '雾凇拼音安装失败，可在终端运行 scripts/fetch-schemes.sh 查看输出';
+                            lastErrorTitle = '雾凇拼音安装失败';
+                            if (saveStateHook)
+                                saveStateHook();
+                            installButton.set_label('重试');
+                            installButton.set_sensitive(true);
+                            installHint.set_text('安装失败。可在终端运行 scripts/fetch-schemes.sh 查看详细输出。');
+                        }
+                        GLib.spawn_close_pid(pid);
+                    });
+                } catch (error) {
+                    installingScheme = false;
+                    logError(error);
+                    lastSaveError = `无法启动安装脚本: ${error.message || error}`;
+                    if (saveStateHook)
+                        saveStateHook();
+                    installButton.set_label('重试');
+                    installButton.set_sensitive(true);
+                }
+            };
+            launch();
+        });
+
+        const installRow = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 12 });
+        installRow.pack_start(installHint, true, true, 0);
+        installRow.pack_end(installButton, false, false, 0);
+        languageBody.pack_start(formCard([installRow]), false, false, 0);
+
+        fillSchemaCombo();
+        // Widgets created after the window was first shown stay unmapped until
+        // they are told otherwise; without this a rebuild leaves a blank page.
+        languageBody.show_all();
+    };
+
+    buildLanguagePage();
     pages.set('language', language);
 
     pages.set('smart', placeholderPage('智能联想', '整句联想与个人词频',

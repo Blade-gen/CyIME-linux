@@ -143,13 +143,18 @@ Rime 只接受一个 `shared_data_dir`（系统 `/usr/share/rime-data`），但�
 | 命令 | 作用 |
 |---|---|
 | `--schemes` | 列出磁盘上所有方案，含 id、名称、来源（user/system）与是否启用 |
-| `--list-schemas` | 列出 Rime 当前实际加载的方案（即 `schema_list`） |
+| `--list-schemas` | 列出 Rime 当前实际加载的方案（即 `schema_list`），会初始化 Rime |
+| `--enabled-schemas` | 按 `default.yaml` 顺序输出已启用方案的 id，**不初始化 Rime**，可安全用于 UI |
 | `--enable-schemes <id...>` | 重写用户 `default.yaml` 的 `schema_list`；不带参数则删除覆盖、回到系统默认 |
 
 `--enable-schemes` 以**当前生效的** `default.yaml` 为模板，只替换
 `schema_list` 块，因此方案自带的 `menu`、`key_bindings` 等设置会被保留。
 `schema_list` 的第一项就是默认方案，所以顺序必须保持——设置面板用
-`--list-schemas` 的顺序初始化，而不是按名称排序。
+`--enabled-schemas` 的顺序初始化，而不是按名称排序。
+
+面板不调用 `--list-schemas`：它会初始化 Rime，刚装完新方案时要做词典编译，
+能阻塞一分钟，界面会在这段时间里卡住。`--enabled-schemas` 只读文件，
+毫秒级返回。
 
 ### 安装上游方案
 
@@ -173,6 +178,17 @@ linux/scripts/fetch-schemes.sh --uninstall
 「语言与输入方案」页：上方是当前方案下拉（只列已启用的），下方是全部已
 安装方案的开关，启用的排在前面。切换开关会立即调用 `--enable-schemes`，
 若关掉的正是当前方案，会自动切到列表首项。
+
+页面末尾是雾凇拼音的安装行：未安装时显示「安装雾凇拼音」按钮，点击后在
+后台运行 `scripts/fetch-schemes.sh --yes`，用 `GLib.child_watch_add` 等它
+退出；成功则整页重建为「已安装」。
+
+改这一页时两个 GTK3 坑：
+
+- `makePage()` 已经 pack 了标题和副标题，重建页面只能清空自己那层 body
+  容器，否则标题会被一起删掉，滚动区高度也会失配
+- 初始渲染靠 `window.show_all()`，**重建时必须显式 `show_all()`**，
+  否则新建的控件全部不可见，表现为内容区整片空白
 
 ## 打包
 
