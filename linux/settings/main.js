@@ -449,6 +449,9 @@ function formCard(rows) {
 const SWITCH_WIDTH = 48;
 const SWITCH_HEIGHT = 28;
 const SWITCH_KNOB = 18;
+// Knob travel time. Windows uses a short linear slide; 150 ms with an ease-out
+// curve feels the same and never lets the toggle lag behind a fast double click.
+const SWITCH_ANIM_MS = 150;
 
 class WindowsSwitch {
     // Painted with Cairo so the knob position is exact at every scale factor
@@ -459,6 +462,11 @@ class WindowsSwitch {
         this.width = SWITCH_WIDTH;
         this.height = SWITCH_HEIGHT;
         this.knob = SWITCH_KNOB;
+        // 0 = fully off, 1 = fully on. Interpolated over SWITCH_ANIM_MS so the
+        // knob slides instead of jumping; this is what `active` used to drive
+        // directly.
+        this.progress = this.active ? 1 : 0;
+        this.animSource = 0;
         this.palette = {
             trackOff: '#d4d4d8', trackOn: '#454545',
             borderOff: '#cdcdcd', borderOn: '#454545',
@@ -481,33 +489,80 @@ class WindowsSwitch {
         });
     }
 
+    // Ease-out cubic: fast at the start, settling at the end. Matches the feel of
+    // the Windows toggle without adding a dependency on a animation library.
+    static ease(t) {
+        const inv = 1 - t;
+        return 1 - inv * inv * inv;
+    }
+
+    // Drives `progress` from its current value to the target over
+    // SWITCH_ANIM_MS, redrawing each frame.
+    animateTo(target) {
+        if (this.animSource !== 0) {
+            GLib.source_remove(this.animSource);
+            this.animSource = 0;
+        }
+        const from = this.progress;
+        if (Math.abs(from - target) < 0.001) {
+            this.progress = target;
+            this.widget.queue_draw();
+            return;
+        }
+        const startedAt = GLib.get_monotonic_time();
+        this.animSource = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 16, () => {
+            const elapsedMs = (GLib.get_monotonic_time() - startedAt) / 1000;
+            const t = Math.min(1, elapsedMs / SWITCH_ANIM_MS);
+            this.progress = from + (target - from) * WindowsSwitch.ease(t);
+            this.widget.queue_draw();
+            if (t >= 1) {
+                this.progress = target;
+                this.animSource = 0;
+                return GLib.SOURCE_REMOVE;
+            }
+            return GLib.SOURCE_CONTINUE;
+        });
+    }
+
     draw(cr) {
         const w = this.widget.get_allocated_width();
         const h = this.widget.get_allocated_height();
         const radius = h / 2;
         const pad = Math.max(1, Math.round((h - this.knob) / 2));
         const knob = this.knob;
+        const p = this.progress;
 
         cr.save();
         cr.setLineWidth(1);
-        // track
-        const trackColor = this.active ? this.palette.trackOn : this.palette.trackOff;
-        const borderColor = this.active ? this.palette.borderOn : this.palette.borderOff;
+        // track: blend off -> on colours by progress so the fill darkens as the
+        // knob travels, instead of switching colour in one frame.
         this.roundRect(cr, 0.5, 0.5, w - 1, h - 1, radius);
-        const [tr, tg, tb] = this.rgb(trackColor);
+        const [tr, tg, tb] = this.blend(this.palette.trackOff, this.palette.trackOn, p);
         cr.setSourceRGB(tr, tg, tb);
         cr.fillPreserve();
-        const [br, bg, bb] = this.rgb(borderColor);
+        const [br, bg, bb] = this.blend(this.palette.borderOff, this.palette.borderOn, p);
         cr.setSourceRGB(br, bg, bb);
         cr.stroke();
         // knob
-        const knobColor = this.active ? this.palette.knobOn : this.palette.knobOff;
-        const [kr, kg, kb] = this.rgb(knobColor);
+        const [kr, kg, kb] = this.blend(this.palette.knobOff, this.palette.knobOn, p);
         cr.setSourceRGB(kr, kg, kb);
-        const cx = this.active ? w - pad - knob / 2 : pad + knob / 2;
+        const offX = pad + knob / 2;
+        const onX = w - pad - knob / 2;
+        const cx = offX + (onX - offX) * p;
         cr.arc(cx, h / 2, knob / 2, 0, 2 * Math.PI);
         cr.fill();
         cr.restore();
+    }
+
+    // Linear RGB blend between two #rrggbb colours, t in [0,1].
+    blend(fromHex, toHex, t) {
+        const [fr, fg, fb] = this.rgb(fromHex);
+        const [tr, tg, tb] = this.rgb(toHex);
+        return [
+            fr + (tr - fr) * t,
+            fg + (tg - fg) * t,
+            fb + (tb - fb) * t,
+        ];
     }
 
     roundRect(cr, x, y, w, h, r) {
@@ -535,7 +590,8 @@ class WindowsSwitch {
 
     setActive(active, notify) {
         this.active = Boolean(active);
-        this.widget.queue_draw();
+        // Slide the knob; queue_draw() alone made the switch snap in one frame.
+        this.animateTo(this.active ? 1 : 0);
         if (notify && this.onChange)
             this.onChange(this.active);
     }
@@ -1156,24 +1212,83 @@ function buildWindow(application, config, scheduleSave) {
         return true;
     };
 
-    const setPairedPunctuation = (paired) => {
+    // Paired punctuation lives in the compiled punctuator table, and librime has
+    // no API to reload an already-deployed table at runtime. Two consequences:
+    //
+    //  1. Writing the patch and redeploying takes ~7 s (it rebuilds dictionaries).
+    //     Running that with spawn_sync froze the whole panel, so `--punctuation
+    //     set-paired N` now patches *and* redeploys in one child process, and the
+    //     panel waits for it without blocking the GTK main loop.
+    //  2. The change only reaches the keyboard after the engine process restarts.
+    //     A redeploy in a *separate* process leaves the running IBUS engine holding
+    //     the old table — that is why the toggle looked like it did nothing.
+    //
+    // Completion is detected with a marker file the child writes at the end, not
+    // by polling /proc/<pid>: a GJS-spawned child becomes a zombie that keeps its
+    // /proc entry, so an existence check can never tell "still running" from
+    // "already exited".
+    const setPairedPunctuation = (paired, done) => {
         const engine = GLib.getenv('CYIME_ENGINE') || 'cyime-linux-engine';
+        const finish = (ok, message) => {
+            if (done)
+                done(ok, message);
+        };
+
+        const markerDir = GLib.build_filenamev([GLib.get_user_runtime_dir(),
+                                                'cyime-linux']);
+        GLib.mkdir_with_parents(markerDir, 0o700);
+        const marker = GLib.build_filenamev([markerDir, 'punctuation.done']);
         try {
-            const [ok] = GLib.spawn_sync(
-                null, [engine, '--punctuation', 'set-paired', paired ? '1' : '0'],
-                null, GLib.SpawnFlags.SEARCH_PATH, null);
-            if (!ok)
-                return false;
-            // Redeploy so Rime picks up the new table. This rebuilds dictionaries
-            // on a first run, which is why it happens on toggle rather than on
-            // every config save.
-            GLib.spawn_sync(null, [engine, '--redeploy'], null,
-                            GLib.SpawnFlags.SEARCH_PATH, null);
-            return true;
+            GLib.unlink(marker);
+        } catch (error) {
+            /* no marker yet */
+        }
+
+        const cmd = `'${engine}' --punctuation set-paired ${paired ? 1 : 0}` +
+                    ` && touch '${marker}' || touch '${marker}'`;
+        try {
+            GLib.spawn_command_line_async(`sh -c "${cmd.replace(/"/g, '\\"')}"`);
         } catch (error) {
             logError(error);
-            return false;
+            finish(false, '启动引擎失败');
+            return;
         }
+
+        const startedAt = GLib.get_monotonic_time();
+        const poll = () => {
+            const elapsedMs = (GLib.get_monotonic_time() - startedAt) / 1000;
+            const finished = GLib.file_test(marker, GLib.FileTest.EXISTS);
+            if (!finished && elapsedMs < 180000) {
+                GLib.timeout_add(GLib.PRIORITY_DEFAULT, 200, () => {
+                    poll();
+                    return GLib.SOURCE_REMOVE;
+                });
+                return;
+            }
+            try {
+                GLib.unlink(marker);
+            } catch (error) {
+                /* best effort */
+            }
+            if (!finished) {
+                finish(false, '部署超时，请稍后重试');
+                return;
+            }
+
+            // Restart the engine so the freshly deployed table is loaded. ibus
+            // spawns a new one on the next key press, same as the .deb postinst.
+            try {
+                GLib.spawn_command_line_async(
+                    'pkill -f /usr/libexec/cyime-linux/cyime-linux-engine');
+            } catch (error) {
+                logError(error);
+            }
+            finish(true, paired ? '已开启，重新输入生效' : '已关闭，重新输入生效');
+        };
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 200, () => {
+            poll();
+            return GLib.SOURCE_REMOVE;
+        });
     };
 
     keyboard.pack_start(formCard([
@@ -1193,9 +1308,19 @@ function buildWindow(application, config, scheduleSave) {
             })),
         formRow('输入成对符号',
             '打左引号时右半边一起出来，光标停在中间。关闭后只输入左边那个。' +
-            '改这项会重新部署方案，需要几秒。',
+            '改这项要重新部署方案，约几秒，完成后重新输入才生效。',
             makeSwitch(punctuationStatus(), value => {
-                setPairedPunctuation(value);
+                // Give immediate feedback in the sidebar status line: the redeploy
+                // runs in the background, so without this the click looks ignored
+                // for several seconds.
+                statusText.set_text(value ? '正在开启成对符号…' : '正在关闭成对符号…');
+                statusText.set_tooltip_text('正在重新部署 Rime 方案');
+                setPairedPunctuation(value, (ok, message) => {
+                    statusText.set_text(ok ? message : `成对符号切换失败`);
+                    statusText.set_tooltip_text(ok ? message : String(message));
+                    statusDot.get_style_context().toggle_class(
+                        'status-dot-error', !ok);
+                });
             })),
     ]), false, false, 0);
 

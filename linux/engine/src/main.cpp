@@ -616,6 +616,16 @@ int main(int argc, char **argv)
                 std::fprintf(stderr, "%s\n", error.c_str());
                 return 1;
             }
+            // Deploy in the same process: the panel used to run a second command
+            // for this, which doubled the wall time and left a window where the
+            // patch was on disk but the table was not rebuilt. Rime reads the
+            // punctuator table at deploy time, so this is mandatory — and it is
+            // also why the caller has to stop the running engine afterwards.
+            RimeEngine rime;
+            if (rime.initialize() && !rime.redeploy()) {
+                std::fprintf(stderr, "deploy failed\n");
+                return 2;
+            }
             std::printf("%s\n", enabled ? "paired" : "unpaired");
             return 0;
         }

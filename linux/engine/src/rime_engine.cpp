@@ -12,10 +12,14 @@
 #include <cstdio>
 #include <cstring>
 
-// C entry points exported by librime-t9 (app/src/main/jni/librime-t9/src/t9_c_api.h).
+// C entry point exported by librime-t9 (app/src/main/jni/librime-t9/src/t9_c_api.h).
 // Declared here rather than included so the engine does not need the fork's
 // private librime headers or the T9Processor class definition.
-extern "C" void cyime_t9_flush(void);
+//
+// Weak: a build without the fork (no CYIME_RIME_FORK) links the distro librime and
+// has no t9 plugin, so a strong reference would fail to link. Weak resolves to null
+// in that build, which `flush_t9()` checks.
+extern "C" void cyime_t9_flush(void) __attribute__((weak));
 
 namespace {
 constexpr const char *kSharedDataDir = "/usr/share/rime-data";
