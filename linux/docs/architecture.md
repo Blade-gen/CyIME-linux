@@ -472,6 +472,73 @@ Linux 端当前代码为准：**已实现** 表示功能可用；**部分** 表�
 
 在做出选择之前，M7 的其余项不受影响，可以继续推进。
 
+**librime fork + t9 插件的构建结果（2026-12-10 实测）**
+
+上一轮记录的「九宫格暂缓」已经走通了。结论是：**必须先换成 fork 的 librime**，之后
+插件能正常编译加载。用 `linux/scripts/build-rime-fork.sh` 一条命令完成。
+
+实测通过的四步：
+
+1. **librime fork 编译成功**。submodule `ximeiorg/librime`（commit `1141816890`）编出
+   `librime.so.1.17.0`（4.2 MB）。fork 里确实有 t9 需要的两个 API：`Candidate::genuine()`
+   虚函数（`src/rime/candidate.h:44`）和 `Code(iter, iter)` 构造
+   （`src/rime/dict/vocabulary.h:24`）。系统 librime 1.10.0 两个都没有。
+2. **t9 插件 25/25 编译通过**，链接出 `librime-t9.so`（996 KB）。之前用系统 librime 卡在
+   5 个文件的 API 不匹配，换 fork 后全部消失，只剩 onnxruntime 一个外部依赖
+   （下载官方预编译 1.28.0 解决）。
+3. **librime-lua 也要自己编**。系统自带的 `/usr/lib/x86_64-linux-gnu/rime-plugins/librime-lua.so`
+   是给 1.10.0 编的，与 fork 的 ABI 不兼容，加载后 `lua_filter` 仍创建失败。从
+   `app/src/main/jni/librime-lua`（commit `ec52e48`）重编后正常。
+4. **插件加载机制确认**。fork 的 `plugins` 模块从 `librime.so` 同级的 `rime-plugins/`
+   目录扫 `librime-*.so`，按文件名去掉 `librime-` 前缀作为模块名。日志可验证：
+
+   ```
+   loading plugins from .../rime-plugins
+   loading plugin 't9' from .../librime-t9.so
+   t9_module.cc:17] registering components from module 't9'.
+   registry.cc:14] registering component: t9_processor
+   loaded plugin: t9
+   ```
+
+**三个必须注意的点**：
+
+- `traits.modules` 要显式列出 `default`、`gears`、`plugins`、`t9`。只写 `"t9"` 会把
+  `default`/`gears` 挤掉，连 `script_translator` 都创建不出来（`kDefaultModules`
+  本身不含 `plugins`）。
+- **T9 是异步 flush 模型**：`T9Processor::SendToRime()` 只标记 `pending_action_`，
+  不直接调引擎；真正送进 Rime 要靠 `T9Processor::FlushRimeInput()`，由应用层在每次
+  `processKey` 之后调用（Android 端在 `RimeEngine.kt:1128/1294` 经 JNI 调）。不调它，
+  按键全部被接受但 `preedit` 恒为空——这正是最初误判「九宫格不工作」的原因。
+- `librime-lua` 的 `src/lib/lutf8lib-compat.c` 必须按 C++ 编译（它 `include <memory>`），
+  但 `lua.cc` 以 C 链接名引用 `xluaopen_utf8`，需要补一个 C 包装转发，否则插件加载时报
+  `undefined symbol: xluaopen_utf8`。
+
+**验证到的实际效果**（接上 `FlushRimeInput` 后）：
+
+```
+key 6 -> preedit=[o]      cands=3 first=[哦]
+key 4 -> preedit=[ni]     cands=5 first=[你]
+key 4 -> preedit=[ni g]   cands=5 first=[你个]
+key 8 -> preedit=[mi hu]  cands=5 first=[迷糊]
+key 6 -> preedit=[mi huo] cands=5 first=[迷惑]
+```
+
+逐键解码、音节切分、候选都正常。**但 `64486` 的首选是「迷惑」而不是「你好」**，原因是
+`t9_pinyin` 的排序依赖 `t9_ngram.lm` 词组模型，该文件由 `tools/ime_lab/ngram` 训练产出、
+不随仓库分发（`ngram_model: t9_ngram` 指向它，文件不存在时退回原算法）。这属于模型分发
+问题，不是插件问题。
+
+**还没接进引擎**：上面的验证是独立测试程序。`cyime-linux-engine` 目前仍链接发行版
+librime，要真正启用九宫格，还需要：
+
+1. CMake 改成链接 fork 的 librime（`build-rime-fork.sh` 的产物）；
+2. 引擎初始化时把 `traits.modules` 设成 `default/gears/plugins/t9`；
+3. 每次 `process_key` 之后调用 `T9Processor::FlushRimeInput()`——引擎需要包含
+   `t9_processor.h`，或用 `T9ProcessorRequire()` 拿实例（该函数已从插件导出）；
+4. 打包时把 `librime.so.1.17.0`、`rime-plugins/`、`libonnxruntime.so` 一起装进
+   `/usr/lib/cyime-linux/`，并用 rpath 或 `LD_LIBRARY_PATH` 指过去；安装包会显著变大
+   （librime 4.2 MB + onnxruntime 约 9 MB + 两个插件 3 MB）。
+
 #### 3. 系统与游戏兼容
 
 | 功能点 | Windows 行为 | Linux 现状 |
