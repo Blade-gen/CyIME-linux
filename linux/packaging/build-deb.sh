@@ -50,6 +50,19 @@ cmake --build "$BUILD"
 echo "==> staging into $STAGE"
 DESTDIR="$STAGE" cmake --install "$BUILD" >/dev/null
 
+# `cmake --install` on the librime fork also drops its CMake package config and
+# pkgconfig file into libexec/cyime-linux/. Those are build-time artefacts for
+# compiling against librime, useless at runtime and never on any search path —
+# drop them so the package only carries what the engine loads.
+rm -rf "$STAGE/usr/libexec/cyime-linux/cmake" \
+       "$STAGE/usr/libexec/cyime-linux/pkgconfig"
+
+# Do not ship the ONNX sentence model. It is 35 MB and its licence has not been
+# audited (see docs: 「部分模型是 CC BY-NC-SA 等非商业许可，打包前逐项审计，
+# 不直接随安装包分发未确认的模型」). The T9 ngram model is handled the same way:
+# downloaded on demand from the model manager, never bundled.
+find "$STAGE/usr/share/cyime-linux" -name '*.onnx' -delete 2>/dev/null || true
+
 # 引擎在构建时链接 librime-t9.so，链接器把插件的**绝对路径**写进了 DT_NEEDED；
 # 装到用户机器上那个路径不存在，引擎就起不来。改成纯文件名，靠 RUNPATH 里的
 # $ORIGIN/rime-plugins 解析。只在构建机装了 patchelf 时才做，缺了会给出提示。
@@ -84,15 +97,20 @@ Installed-Size: $SIZE
 Maintainer: CyIME-linux contributors <noreply@github.com>
 Homepage: https://github.com/Blade-gen/CyIME-linux
 Depends: ibus (>= 1.5), gjs,
- librime1 | librime1t64,
  libgtkmm-3.0-1v5 | libgtkmm-3.0-1t64,
  libgtk-3-0 | libgtk-3-0t64,
  libglibmm-2.4-1v5 | libglibmm-2.4-1t64,
  rime-prelude, rime-essay, rime-data-luna-pinyin
+Recommends: librime1 | librime1t64
 Description: Unofficial CyIME port for Linux (IBus engine)
  CyIME-linux brings the CyIME input experience to the Linux desktop:
  an IBus engine backed by librime, a GTK3 candidate window and a GJS
  settings panel modelled on the Windows version.
+ .
+ This build bundles its own librime (the ximeiorg fork, which the T9
+ nine-key engine needs) under /usr/libexec/cyime-linux/, so the distro's
+ librime is not a hard requirement. It is still recommended because the
+ rime-* data packages pull it in anyway.
  .
  This is an unofficial community port and is not affiliated with or
  endorsed by Cyletix or the CyIME project.
@@ -110,6 +128,19 @@ if command -v update-desktop-database >/dev/null 2>&1; then
 fi
 if [ -d /usr/share/ibus/component ] && command -v ibus >/dev/null 2>&1; then
     ibus write-cache >/dev/null 2>&1 || true
+fi
+
+# Stop any running engine so the next key press starts the new binary.
+#
+# A dpkg maintainer script runs as root without the user's session bus, so
+# `ibus restart` is not available here (and DBUS_SESSION_BUS_ADDRESS is unset).
+# Killing the engine process is enough: ibus-daemon spawns it on demand, so the
+# next switch or focus-in picks up the file we just replaced. Without this the
+# old process keeps running against the previous librime — after switching to the
+# bundled fork that mismatch silently breaks Chinese input until the user restarts
+# IBus by hand (observed 2026-12-10).
+if [ -z "${CYIME_DEB_NO_ENGINE_STOP:-}" ]; then
+    pkill -f '/usr/libexec/cyime-linux/cyime-linux-engine' >/dev/null 2>&1 || true
 fi
 exit 0
 POSTINST
