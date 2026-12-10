@@ -10,6 +10,11 @@ M6 的同步协议参照 **Android 端**实现（同步码、加密信封、中�
 所以同一账号下手机与 Linux 端可以直接互通。设置面板的剪贴板页布局则对照**运行中的 Windows 版**
 逐像素量取。后续上游 Windows 版发布相关更新后，按 Windows 的行为逐项对齐。
 
+> [!WARNING]
+> **开发机上的 `cyime-linux` 同时是用户在用的输入法。**
+> `pkill -f` 这类模糊匹配、替换引擎二进制后不重启进程，都会让用户「打不出中文」。
+> 动引擎或面板前先读[调试时不要动用户的输入法](#调试时不要动用户的输入法)。
+
 ## 构建依赖
 
 目前需要 IBus、librime、GTK3/gtkmm 和 C++ 工具链：
@@ -261,6 +266,39 @@ linux/scripts/fetch-schemes.sh --uninstall
 HiDPI 注意：渲染层按 `scale_factor` 出设备像素图，外壳必须用
 `cairo_surface_set_device_scale()` 把缩放告诉 GTK。换成 GdkPixbuf 会丢这条
 信息，弹窗按逻辑像素 1:1 显示，视觉上大一倍。
+
+## 调试时不要动用户的输入法
+
+**这条是踩过两次的坑，改动任何与引擎进程相关的代码前先读一遍。**
+
+这台机器上 `cyime-linux` 既是开发对象，也是用户日常打字在用的输入法。以下是
+危险动作和正确做法：
+
+| 危险做法 | 后果 | 正确做法 |
+|---|---|---|
+| `pkill -f cyime-linux-engine` 或 `pkill -f settings/main.js` | `pkill -f` 按整条命令行模糊匹配，会打中正在执行该命令的 shell 本身，甚至干掉用户的 `ibus-daemon`。已有一次因此把用户输入法弄没了 | 先列 pid 再精确 kill：`ps -eo pid,args \| grep -F <路径> \| grep -v grep \| awk '{print $1}' \| xargs -r kill` |
+| 改完引擎二进制不重启引擎 | 旧进程还链着被替换掉的库（`/proc/<pid>/exe` 显示 `(deleted)`），表现为**切到输入法打不出中文** | 装完新二进制后 `ibus restart`，或 `pkill` 掉引擎让 ibus 按需拉起 |
+| 在真实会话 `:0` 上跑测试、杀进程 | 直接影响用户正在用的桌面 | 测试用 `Xvfb :99` + `openbox`；只有确认要验证真机行为时才碰 `:0`，且只动自己起的进程 |
+| 用 `spawn_sync` 跑部署（6.8 秒） | 面板卡死 | 异步 + marker 文件判完成，见 `setPairedPunctuation` |
+
+**恢复用户输入法**（弄坏后照这个顺序做）：
+
+```bash
+export DISPLAY=:0
+export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+export XDG_RUNTIME_DIR=/run/user/1000
+
+ibus engine cyime-linux          # 拉起引擎并切过去
+ibus engine                      # 确认当前是 cyime-linux
+pgrep -af cyime-linux-engine     # 确认进程在
+```
+
+若 `ibus engine` 报 `No global engine`，说明 ibus-daemon 还活着但没选引擎，
+上面第一条就能修好；若连 daemon 都没了，`ibus-daemon -drx` 再重复一遍。
+
+**关键判据**：跑在 `:0` 上的那个引擎进程是**用户的**，任何改动都要以「它最终
+必须是新二进制且在运行」收尾，而不是以「测试通过」收尾。每次收工前用
+`ls -l /proc/<pid>/exe` 确认没有 `(deleted)` 标记。
 
 ## 打包
 

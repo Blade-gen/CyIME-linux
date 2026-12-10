@@ -601,6 +601,17 @@ key 6 -> preedit=[mi huo] cands=5 first=[迷惑]
 另外 `cyime_t9_english.dict.yaml` 也不在仓库里，编译时会报一条
 `dictionary 'cyime_t9_english' failed to compile`，不影响中文九键。
 
+> [!IMPORTANT]
+> **更换引擎二进制后必须让运行中的进程重启。**
+> librime 没有「运行时重载已部署配置」的接口，正在跑的引擎把标点表、词典等
+> 都持有在内存里。只更新 `/usr/libexec/cyime-linux/cyime-linux-engine` 而不重启，
+> 会出现「进程还在、但按键没反应」——本次就因为换到 fork 的 librime 后没重启，
+> 导致中文整个打不出来。判断某个进程是否已经是新二进制看
+> `ls -l /proc/<pid>/exe`：带 `(deleted)` 就说明它链的是被替换掉的旧文件。
+>
+> 正确收尾：`ibus restart`，或 `pkill` 掉引擎让 ibus 按需拉起新的。`.deb` 的
+> `postinst` 已经这么做了（见 development.md「调试时不要动用户的输入法」）。
+
 ### 整句模型（t9_ngram.lm）缺失，待模型管理功能补上
 
 **现状**：`t9_pinyin` 方案里写了 `ngram_model: t9_ngram`，但仓库不带这个文件，
