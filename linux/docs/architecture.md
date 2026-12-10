@@ -396,7 +396,7 @@ Linux 端当前代码为准：**已实现** 表示功能可用；**部分** 表�
 | **输入方案** | | |
 | 全拼/双拼/五笔 | 选择真实 Rime 方案，保留当前组合 | 已实现（跳转到「语言与输入方案」） |
 | **实体小键盘** | | |
-| 数字小键盘九宫格 | 切到全拼方案，7 分词、0 确认、+/- 翻页 | 部分（开关已做，按小键盘数字自动切 t9；整句 T9 需编译 librime-t9 插件，**实测受阻于 librime fork**，详见下方「九宫格为什么暂缓」） |
+| 数字小键盘九宫格 | 切到全拼方案，7 分词、0 确认、+/- 翻页 | 已实现（按小键盘数字自动切 t9_pinyin；插件与引擎已接通，逐键解码正常。**排序精度受限于缺失的整句模型**，见下文「整句模型（t9_ngram.lm）缺失」） |
 | 字母分组 | PC 上排 7 分词·8 ABC·9 DEF 等映射 | 部分（由 t9 方案的 `derive/[abc]/2/` 一类 algebra 规则承担） |
 | 模式说明 | 只映射实体小键盘，主键盘字母照常输入 | 已实现（只对 X11 小键盘 keycode 生效） |
 | **基础输入** | | |
@@ -435,7 +435,12 @@ Linux 端当前代码为准：**已实现** 表示功能可用；**部分** 表�
 要完整支持，得把 librime-t9 编译成插件随包分发，或改用发行版 librime 能实现的
 替代方案——这是后续要做的事，面板上的开关已按「部分」标注。
 
-**九宫格为什么暂缓（2026-12-10 实测结论）**
+**九宫格当时的阻碍与最终结论（2026-12-10）**
+
+> 这一节记录的是**已经解决**的过程。最初判断「九宫格暂缓」，是因为直接拿发行版
+> librime 编插件失败了；后来按 fork 重做，插件与引擎都已接通。当前状态见上方表格
+> 与下文「librime fork + t9 插件的构建结果」「四步已接进引擎」。留下这段是为了
+> 说明为什么必须换成 fork。
 
 要完整支持 t9，需要把 `app/src/main/jni/librime-t9` 编译成插件随包分发。实际动手后发现
 这不是「加个构建目标」的量，卡在一个更根本的地方：**t9 依赖 CyIME 自己 fork 的 librime，
@@ -596,6 +601,54 @@ key 6 -> preedit=[mi huo] cands=5 first=[迷惑]
 另外 `cyime_t9_english.dict.yaml` 也不在仓库里，编译时会报一条
 `dictionary 'cyime_t9_english' failed to compile`，不影响中文九键。
 
+### 整句模型（t9_ngram.lm）缺失，待模型管理功能补上
+
+**现状**：`t9_pinyin` 方案里写了 `ngram_model: t9_ngram`，但仓库不带这个文件，
+三个平台里**只有 Android 装了**。文件缺失时 Rime 自动退回原算法，不报错、不崩，
+只是排序变差——最直接的表现是打 `64486` 首选「迷惑」而不是「你好」。
+
+**模型是公开可下载的**，`store/models/index.yaml` 里有登记：
+
+```yaml
+id: t9-ngram
+name: 整句模型
+version: v10d          # 2026-11-29
+files:
+  - name: t9_ngram.lm
+    url: https://www.modelscope.cn/models/Cyletix/cyime-model/resolve/master/sentence-model-v10d.lm
+    mirrors:
+      - https://github.com/Cyletix/CyIME/releases/download/models/sentence-model-v10d.lm
+    sha256: 1e213c5513247a14eac69d4c18e1d14838caba7700840ffbf8ada6635e8ce751
+    sizeBytes: 190158296
+```
+
+两个源都实测可下（GitHub 镜像返回的 content-length 与 `sizeBytes` 一致）。
+
+**各平台的做法**：
+
+| 平台 | 是否随包 | 分发方式 |
+|---|---|---|
+| Android | 否 | App 内下载：读远端 `store/models/index.yaml`，装到 `rime/t9_ngram.lm`；首次装轻量版时有「下载整句模型」引导（`SentenceModelPrompt.kt`），完整/精简两档二选一 |
+| Windows | 否 | 实测本机 `core/rime-data/` 下**没有** `t9_ngram.lm`，只有 `t9_sentence.onnx`（33.7 MB）。配置里 `ngram_model: t9_ngram` 同样指向缺失文件，也在走 fallback |
+| Linux | 否 | 还没有模型管理功能，需要用户手工放 `~/.local/share/cyime-linux/rime/t9_ngram.lm` |
+
+所以「Linux 打不出你好」不是移植缺陷，**Windows 端同样是这个状态**，只有 Android 装了。
+
+**做「模型管理」功能时要补**（对应 M7 清单第 10 项「模型管理」）：
+
+1. 面板里列出整句模型的状态（未安装 / 已安装 + 版本 + 大小）；
+2. 从上面两个源下载，校验 `sha256` 与 `sizeBytes` 后落到
+   `~/.local/share/cyime-linux/rime/t9_ngram.lm`；
+3. 装完触发一次 `--redeploy`，让 Rime 重新读模型；
+4. 完整版（181 MB）与精简版（105 MB）两档，与 Android 的界面口径一致；
+5. **许可要先确认**：仓库文档写明「部分模型是 CC BY-NC-SA 等非商业许可，打包前
+   逐项审计，不直接随安装包分发未确认的模型」。所以模型**不应打进 .deb**，
+   只在面板里按需下载——Android 也是这个做法。
+
+另外 `cyime_t9_english.dict.yaml` 也不在仓库里，部署时会报
+`dictionary 'cyime_t9_english' failed to compile`，不影响中文九键；做词库管理时
+一并处理。
+
 #### 3. 系统与游戏兼容
 
 | 功能点 | Windows 行为 | Linux 现状 |
@@ -676,6 +729,7 @@ key 6 -> preedit=[mi huo] cands=5 first=[迷惑]
 | 模型存放位置 | 显示并可改路径 | 占位 |
 | 语音模型状态 | 缺哪些模型、哪些可用 | 占位 |
 | 下载 / 使用已有文件 / 来源与许可 | 每个模型的三个动作 | 占位 |
+| **整句模型（t9_ngram.lm）** | 配置里指向它，但本机实测未装，走 fallback | 未装，走 fallback。模型公开可下，**做这个页面时一并补上**，详见下文「整句模型（t9_ngram.lm）缺失」 |
 
 #### 11. 语音转文本
 
@@ -770,9 +824,10 @@ M6 的同步协议**参照 Android 端实现**，不是自创的格式：
 （`"CYR1\n<组>\n<设备>"`）、路径分段编码都逐字节对齐，所以同一账号下手机、
 Windows 端和 Linux 端能直接互通，网盘上只有密文。
 
-**后续对齐计划**：Windows 版是目前功能最完整的一侧（剪贴板浮窗、历史记录 UI、
-工具栏按钮模式等）。等上游 Windows 版发布相关更新后，Linux 端按 Windows 的
-行为逐项对齐，而不是继续只跟着 Android 端走。当前已知的差距记录在
+**后续对齐计划**：**Android 端是功能最完整的一侧**（语音、手写、OCR、字幕、整句模型
+等只在那边）。Linux 端逐项对齐的是 **Windows 版**，原因是它同为桌面端——键盘、鼠标、
+多窗口、系统级输入法框架都能一一对应，Android 那套触屏与移动端假设搬不过来。
+对齐 Windows 版是形态选择，不是因为它功能最多。当前已知的差距记录在
 [development.md](development.md) 的「当前限制」里。
 
 ### 当前技术路线
