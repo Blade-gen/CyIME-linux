@@ -396,7 +396,7 @@ Linux 端当前代码为准：**已实现** 表示功能可用；**部分** 表�
 | **输入方案** | | |
 | 全拼/双拼/五笔 | 选择真实 Rime 方案，保留当前组合 | 已实现（跳转到「语言与输入方案」） |
 | **实体小键盘** | | |
-| 数字小键盘九宫格 | 切到全拼方案，7 分词、0 确认、+/- 翻页 | 部分（开关已做，按小键盘数字自动切 t9；但整句 T9 需要 CyIME 自带的 librime-t9 组件，见下注） |
+| 数字小键盘九宫格 | 切到全拼方案，7 分词、0 确认、+/- 翻页 | 部分（开关已做，按小键盘数字自动切 t9；整句 T9 需编译 librime-t9 插件，**实测受阻于 librime fork**，详见下方「九宫格为什么暂缓」） |
 | 字母分组 | PC 上排 7 分词·8 ABC·9 DEF 等映射 | 部分（由 t9 方案的 `derive/[abc]/2/` 一类 algebra 规则承担） |
 | 模式说明 | 只映射实体小键盘，主键盘字母照常输入 | 已实现（只对 X11 小键盘 keycode 生效） |
 | **基础输入** | | |
@@ -434,6 +434,43 @@ Linux 端当前代码为准：**已实现** 表示功能可用；**部分** 表�
 **能出单字候选但整句九宫格不完整**（实测打 `64` 出「你」，`64486` 不出「你好」）。
 要完整支持，得把 librime-t9 编译成插件随包分发，或改用发行版 librime 能实现的
 替代方案——这是后续要做的事，面板上的开关已按「部分」标注。
+
+**九宫格为什么暂缓（2026-12-10 实测结论）**
+
+要完整支持 t9，需要把 `app/src/main/jni/librime-t9` 编译成插件随包分发。实际动手后发现
+这不是「加个构建目标」的量，卡在一个更根本的地方：**t9 依赖 CyIME 自己 fork 的 librime，
+不是上游 rime/librime。**
+
+已完成的调研（可复现）：
+
+1. 系统 librime 1.10.0 **带了完整内部头文件**（`/usr/include/rime/` 下有
+   `common.h`、`registry.h`、`gear/table_translator.h` 等），所以插件机制本身没问题；
+2. 补齐构建依赖后（`libboost-all-dev`、`libgoogle-glog-dev`、`libyaml-cpp-dev`、
+   `libleveldb-dev`、`libopencc-dev`、`darts`），**25 个源文件里 20 个能编译通过**；
+3. 剩下 5 个文件的错误全部指向 fork 与上游的 API 差异：
+
+| 文件 | 错误 | 根因 |
+|---|---|---|
+| `t9_filter.cc` / `t9_module.cc` / `t9_processor.cc` | `T9PreeditCandidate::genuine() marked 'override', but does not override` | 上游 `rime::Candidate` 没有 `genuine()` 虚函数；fork 加了它做「取内层候选」协议，长按删词要靠它取到底层 `Phrase` |
+| `t9_processor.cc` | `no matching function for Code::Code(iter, iter)` | 上游 `Code` 只继承 `vector<SyllableId>` 且只有默认构造，fork 加了 iterator 构造 |
+| `t9_sentence_scorer.cc` | `onnxruntime_cxx_api.h: 没有那个文件` | 整句重排用 ONNX 模型打分，需要额外引入 onnxruntime |
+
+`.gitmodules` 里写的是 `url = https://github.com/ximeiorg/librime.git`，submodule 指向
+`1141816890`，确认是 fork。
+
+**结论**：真正要做的不是「编译插件」，而是二选一——
+
+- **A. 连 librime fork 一起构建**：把 `ximeiorg/librime` 编译成静态库，t9 插件和引擎都用它。
+  API 彻底对齐，但 Linux 端就不再使用发行版 librime：安装包体积显著变大、构建时间变长、
+  且要为每个发行版/架构自己出包。这是 Android 端的做法。
+- **B. 打兼容层适配上游 librime**：给上游补 `genuine()` 与 `Code` 的构造。但 `genuine()`
+  是虚函数协议，只在子类加方法不能让 `GetGenuineCandidate` 走通，等于要改上游头文件；
+  onnx 那部分还需要额外的运行时依赖。风险是「编过了但运行时不符」，不好验证。
+
+两条路都需要单独一轮完整评估，因此**九宫格保持「部分」状态**：开关可用、能切 t9 方案、
+单字候选能出，但整句 T9 不完整。面板上的说明已如实写明这一点，没有假装能用。
+
+在做出选择之前，M7 的其余项不受影响，可以继续推进。
 
 #### 3. 系统与游戏兼容
 
