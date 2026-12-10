@@ -29,6 +29,7 @@ add_executable(cyime-linux-engine
     engine/src/config.cpp
     engine/src/logging.cpp
     engine/src/schemes.cpp
+    engine/src/punctuation.cpp
     engine/src/webdav.cpp
     engine/src/relay.cpp
     engine/src/relay_store.cpp

@@ -1124,6 +1124,42 @@ function buildWindow(application, config, scheduleSave) {
 
     // Keyboard
     const keyboard = makePage('键盘与输入', '中英文模式、标点与快捷键。');
+
+    // Paired punctuation has no Rime option: it is decided by `pair:` in the
+    // punctuator table, so toggling it writes default.custom.yaml and redeploys.
+    // The engine owns that file; the panel only asks it to flip the switch.
+    const punctuationStatus = () => {
+        const raw = runEngine(['--punctuation', 'status']);
+        try {
+            const parsed = raw ? JSON.parse(new TextDecoder().decode(raw)) : null;
+            if (parsed && typeof parsed.paired === 'boolean')
+                return parsed.paired;
+        } catch (error) {
+            logError(error);
+        }
+        return true;
+    };
+
+    const setPairedPunctuation = (paired) => {
+        const engine = GLib.getenv('CYIME_ENGINE') || 'cyime-linux-engine';
+        try {
+            const [ok] = GLib.spawn_sync(
+                null, [engine, '--punctuation', 'set-paired', paired ? '1' : '0'],
+                null, GLib.SpawnFlags.SEARCH_PATH, null);
+            if (!ok)
+                return false;
+            // Redeploy so Rime picks up the new table. This rebuilds dictionaries
+            // on a first run, which is why it happens on toggle rather than on
+            // every config save.
+            GLib.spawn_sync(null, [engine, '--redeploy'], null,
+                            GLib.SpawnFlags.SEARCH_PATH, null);
+            return true;
+        } catch (error) {
+            logError(error);
+            return false;
+        }
+    };
+
     keyboard.pack_start(formCard([
         formRow('英文直通', '开启后字母直接进入应用，不经过 Rime', makeSwitch(config.engine.ascii_mode, value => {
             config.engine.ascii_mode = value;
@@ -1133,6 +1169,43 @@ function buildWindow(application, config, scheduleSave) {
             config.engine.chinese_punctuation = value;
             scheduleSave();
         })),
+        formRow('使用全角输入',
+            '标点和空格换成全角，字母、数字保持半角。立即生效。',
+            makeSwitch(Boolean(config.engine.full_shape), value => {
+                config.engine.full_shape = value;
+                scheduleSave();
+            })),
+        formRow('输入成对符号',
+            '打左引号时右半边一起出来，光标停在中间。关闭后只输入左边那个。' +
+            '改这项会重新部署方案，需要几秒。',
+            makeSwitch(punctuationStatus(), value => {
+                setPairedPunctuation(value);
+            })),
+    ]), false, false, 0);
+
+    // Physical numpad as a T9 keypad. Rime implements 九宫格 through the t9
+    // schema's algebra rules (derive/[abc]/2/ …), so this is not a key mapping:
+    // the switch tells the engine to select t9 when a numpad digit arrives.
+    //
+    // Caveat that the label has to state: the t9 schema also needs CyIME's own
+    // librime-t9 components (t9_processor, t9_english_translator,
+    // t9_sentence_rescore), which the distro's librime does not ship. Without
+    // them Rime logs "error creating processor: 't9_processor'" and only the
+    // plain algebra path works, so digits produce candidates but whole-sentence
+    // T9 input does not.
+    const t9Installed = loadEnabledOrder().includes('t9');
+    keyboard.pack_start(label('实体小键盘', 'section-title'), false, false, 0);
+    keyboard.pack_start(formCard([
+        formRow('数字小键盘九宫格',
+            t9Installed
+                ? '开启后按小键盘数字会切到「中文九键」方案，64486 可打出「你好」；' +
+                  '主键盘字母仍用当前方案。注意：发行版 librime 缺 CyIME 自带的 t9 组件，' +
+                  '整句九宫格输入可能不完整。'
+                : '需要先在「语言与输入方案」里启用 t9 方案。',
+            makeSwitch(Boolean(config.engine.numpad_t9) && t9Installed, value => {
+                config.engine.numpad_t9 = value;
+                scheduleSave();
+            })),
     ]), false, false, 0);
     pages.set('keyboard', keyboard);
 

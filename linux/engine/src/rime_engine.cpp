@@ -155,6 +155,37 @@ void RimeEngine::apply_config(const AppConfig &config)
     api_->set_option(session_, "ascii_mode", config.ascii_mode ? True : False);
     api_->set_option(session_, "ascii_punct",
                      config.chinese_punctuation ? False : True);
+    // Built-in option: punctuation and spaces go full-width, letters and digits
+    // stay half-width. No redeploy needed, so the toggle takes effect at once.
+    api_->set_option(session_, "full_shape", config.full_shape ? True : False);
+}
+
+bool RimeEngine::select_schema(const std::string &schema_id)
+{
+    if (!ensure_session() || schema_id.empty()) {
+        return false;
+    }
+    if (schema_id == current_schema_) {
+        return true;
+    }
+    if (!api_->select_schema(session_, schema_id.c_str())) {
+        return false;
+    }
+    current_schema_ = schema_id;
+    return true;
+}
+
+bool RimeEngine::redeploy()
+{
+    if (api_ == nullptr || !initialized_) {
+        return false;
+    }
+    // Rime compiles the YAML tables (including the punctuator) at deploy time, so
+    // a freshly written *.custom.yaml is invisible until this runs. full_check
+    // forces a rebuild even when config_version did not change.
+    api_->start_maintenance(True);
+    api_->join_maintenance_thread();
+    return true;
 }
 
 std::string RimeEngine::schema_list_json()

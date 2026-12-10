@@ -32,7 +32,10 @@ nlohmann::json defaults_json()
          {{"enabled_schemas", nlohmann::json::array()},
           {"schema", "luna_pinyin"},
           {"ascii_mode", false},
-          {"chinese_punctuation", true}}},
+          {"chinese_punctuation", true},
+          {"full_shape", false},
+          {"paired_punctuation", false},
+          {"numpad_t9", false}}},
         {"candidate",
          {{"font_size", 17},
           {"show_preedit", true},
@@ -121,6 +124,17 @@ AppConfig load_config()
             engine["chinese_punctuation"].is_boolean()) {
             config.chinese_punctuation =
                 engine["chinese_punctuation"].get<bool>();
+        }
+        if (engine.contains("full_shape") && engine["full_shape"].is_boolean()) {
+            config.full_shape = engine["full_shape"].get<bool>();
+        }
+        if (engine.contains("paired_punctuation") &&
+            engine["paired_punctuation"].is_boolean()) {
+            config.paired_punctuation =
+                engine["paired_punctuation"].get<bool>();
+        }
+        if (engine.contains("numpad_t9") && engine["numpad_t9"].is_boolean()) {
+            config.numpad_t9 = engine["numpad_t9"].get<bool>();
         }
     }
 

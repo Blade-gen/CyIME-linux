@@ -9,6 +9,7 @@
 #include "clipboard_sync.h"
 #include "config.h"
 #include "logging.h"
+#include "punctuation.h"
 #include "relay.h"
 #include "schemes.h"
 #include "rime_engine.h"
@@ -36,6 +37,9 @@ G_DEFINE_TYPE(CyimeEngine, cyime_engine, IBUS_TYPE_ENGINE)
 
 static RimeEngine *g_rime = nullptr;
 static AppConfig g_config;
+// True when the `t9` schema is actually installed, so the numpad switch cannot
+// point Rime at a schema that does not exist.
+static bool g_numpad_t9_enabled = false;
 static Glib::RefPtr<Gio::FileMonitor> g_config_monitor;
 static IBusEngine *g_engine = nullptr;
 static std::unique_ptr<CandidateWindow> g_candidate_window;
@@ -79,6 +83,23 @@ static void reload_config()
     if (g_rime != nullptr) {
         g_rime->apply_config(g_config);
     }
+    // Only arm the numpad switch when the t9 schema is actually installed;
+    // otherwise pressing a numpad digit would point Rime at a missing schema.
+    if (g_config.numpad_t9) {
+        bool installed = false;
+        for (const auto &id : schemes::enabled_ids()) {
+            if (id == "t9") {
+                installed = true;
+                break;
+            }
+        }
+        g_numpad_t9_enabled = installed;
+        if (!installed) {
+            logging::warn("numpad_t9 is on but the t9 schema is not enabled");
+        }
+    } else {
+        g_numpad_t9_enabled = false;
+    }
     if (g_candidate_window) {
         g_candidate_window->apply_style(g_config.font_size, g_config.accent,
                                         g_config.background,
@@ -94,18 +115,35 @@ static void cyime_engine_init(CyimeEngine *self)
     g_engine = IBUS_ENGINE(self);
 }
 
+// Numpad keycodes on X11: KP_1..KP_9 are 87..89 (row 1), 83..85 (row 2) and
+// 79..81 (row 3), with KP_0 = 90. Checking the keycode rather than the keyval is
+// the only way to tell a numpad digit from the number row, since both arrive as
+// the same keysym once Num Lock is on.
+static bool is_numpad_digit(guint keycode)
+{
+    return (keycode >= 79 && keycode <= 90) ||
+           // Some layouts/XKB setups use the evdev codes directly.
+           (keycode >= 96 && keycode <= 105);
+}
+
 static gboolean cyime_engine_process_key_event(IBusEngine *engine,
                                                guint keyval,
                                                guint keycode,
                                                guint state)
 {
-    (void)keycode;
-
     if (g_rime == nullptr) {
         return FALSE;
     }
     if ((state & IBUS_RELEASE_MASK) != 0) {
         return FALSE;
+    }
+
+    // Physical numpad as a T9 keypad. With 「实体小键盘九宫格」on, a numpad digit
+    // switches to the `t9` schema first, so 64486 spells 你好 the way the Windows
+    // client does. The main keyboard keeps the schema the user picked, which is
+    // why this only fires for numpad keycodes.
+    if (g_config.numpad_t9 && g_numpad_t9_enabled && is_numpad_digit(keycode)) {
+        g_rime->select_schema("t9");
     }
 
     RimeKeyResult result = g_rime->process_key(keyval, state);
@@ -541,6 +579,51 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    // Rebuild the compiled dictionaries after a config-file change. Needed by the
+    // punctuation patch: Rime reads the punctuator table at deploy time, so a new
+    // default.custom.yaml has no effect until this runs.
+    const bool redeploy = argc > 1 && std::strcmp(argv[1], "--redeploy") == 0;
+    if (redeploy) {
+        logging::info("redeploying rime");
+        RimeEngine rime;
+        if (!rime.initialize()) {
+            std::fprintf(stderr, "librime failed to initialise\n");
+            return 1;
+        }
+        if (!rime.redeploy()) {
+            std::fprintf(stderr, "deploy failed\n");
+            return 2;
+        }
+        std::printf("deployed\n");
+        return 0;
+    }
+
+    // Punctuation diagnostics, driven by the settings panel. `full_shape` is a
+    // Rime option applied at runtime; pairing needs a patch file plus a redeploy,
+    // which the panel triggers separately.
+    if (argc > 1 && std::strcmp(argv[1], "--punctuation") == 0) {
+        const std::string what = argc > 2 ? argv[2] : "status";
+        if (what == "status") {
+            nlohmann::json out = {{"paired", !punctuation::pairing_disabled()},
+                                  {"patch", punctuation::patch_path()}};
+            std::printf("%s\n", out.dump().c_str());
+            return 0;
+        }
+        if (what == "set-paired" && argc > 3) {
+            const bool enabled = std::strcmp(argv[3], "1") == 0;
+            std::string error;
+            if (!punctuation::set_paired_punctuation(enabled, &error)) {
+                std::fprintf(stderr, "%s\n", error.c_str());
+                return 1;
+            }
+            std::printf("%s\n", enabled ? "paired" : "unpaired");
+            return 0;
+        }
+        std::fprintf(stderr,
+                     "usage: --punctuation status|set-paired <0|1>\n");
+        return 1;
+    }
+
     logging::info("starting (pid %d)", static_cast<int>(::getpid()));
 
     if (!schemes::system_data_available()) {
@@ -571,6 +654,14 @@ int main(int argc, char **argv)
     ensure_default_config();
     g_config = load_config();
     g_rime->apply_config(g_config);
+    if (g_config.numpad_t9) {
+        for (const auto &id : schemes::enabled_ids()) {
+            if (id == "t9") {
+                g_numpad_t9_enabled = true;
+                break;
+            }
+        }
+    }
 
     g_candidate_window = std::make_unique<CandidateWindow>();
     g_candidate_window->apply_style(g_config.font_size, g_config.accent,

@@ -43,8 +43,14 @@ public:
     RimeKeyResult select_candidate(std::size_t index);
     RimeKeyResult change_page(bool backward);
     void apply_config(const AppConfig &config);
+    // Switch to `schema_id` if it exists. Used by the numpad-as-T9 switch, which
+    // needs to change schema mid-session without a config save.
+    bool select_schema(const std::string &schema_id);
     std::string schema_list_json();
     bool run_selftest();
+    // Rebuild the compiled dictionaries. Rime reads punctuator tables at deploy
+    // time, so a new *.custom.yaml only takes effect after this runs.
+    bool redeploy();
 
 private:
     bool ensure_session();
