@@ -28,14 +28,49 @@ STAGE="$WORK/$PKG"
 # .desktop pointing at /usr/local/bin and an empty <exec> in the component.
 BUILD="$ROOT/build/deb-$ARCH"
 echo "==> configuring (prefix $PREFIX)"
+# 若已用 scripts/build-rime-fork.sh 编过 librime fork，就打进包里：
+# T9 九宫格依赖 fork 的 API，发行版 librime 跑不了。没编过就退回系统 librime
+# （引擎仍可用，只是九宫格不可用）。
+RIME_FORK="$ROOT/build/rime-fork"
+FORK_ARG=""
+if [ -f "$RIME_FORK/lib/librime.so" ]; then
+    echo "==> using librime fork at $RIME_FORK"
+    FORK_ARG="-DCYIME_RIME_FORK=$RIME_FORK"
+else
+    echo "==> librime fork not found; T9 will be unavailable"
+fi
+
 cmake -S "$ROOT/linux" -B "$BUILD" -G Ninja \
       -DCMAKE_BUILD_TYPE=Release \
-      -DCMAKE_INSTALL_PREFIX="$PREFIX" >/dev/null
+      -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+      $FORK_ARG >/dev/null
 echo "==> building"
 cmake --build "$BUILD"
 
 echo "==> staging into $STAGE"
 DESTDIR="$STAGE" cmake --install "$BUILD" >/dev/null
+
+# 引擎在构建时链接 librime-t9.so，链接器把插件的**绝对路径**写进了 DT_NEEDED；
+# 装到用户机器上那个路径不存在，引擎就起不来。改成纯文件名，靠 RUNPATH 里的
+# $ORIGIN/rime-plugins 解析。只在构建机装了 patchelf 时才做，缺了会给出提示。
+if [ -f "$STAGE/usr/libexec/cyime-linux/cyime-linux-engine" ] && \
+   [ -f "$STAGE/usr/libexec/cyime-linux/rime-plugins/librime-t9.so" ]; then
+    if command -v patchelf >/dev/null 2>&1; then
+        ENGINE="$STAGE/usr/libexec/cyime-linux/cyime-linux-engine"
+        # 找出 DT_NEEDED 里那条指向 librime-t9.so 的绝对路径并替换。
+        OLD=$(readelf -d "$ENGINE" | sed -n 's/.*NEEDED.*\[\(.*librime-t9\.so\)\].*/\1/p' | head -1)
+        if [ -n "$OLD" ] && [ "$OLD" != "librime-t9.so" ]; then
+            patchelf --replace-needed "$OLD" librime-t9.so "$ENGINE"
+        fi
+        patchelf --set-rpath '$ORIGIN:$ORIGIN/rime-plugins' "$ENGINE"
+        for plug in "$STAGE/usr/libexec/cyime-linux/rime-plugins"/*.so; do
+            [ -f "$plug" ] && patchelf --set-rpath '$ORIGIN:$ORIGIN/..' "$plug"
+        done
+    else
+        echo "    warning: patchelf 未安装，.deb 里的引擎可能找不到 librime-t9.so" >&2
+        echo "             sudo apt install patchelf" >&2
+    fi
+fi
 
 install -d "$STAGE/DEBIAN"
 SIZE=$(du -sk "$STAGE" | cut -f1)

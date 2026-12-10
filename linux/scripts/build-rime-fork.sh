@@ -80,7 +80,8 @@ g++ -std=c++17 -O2 -fPIC -shared "$T9_SRC"/src/*.cc \
     -I "$T9_SRC/src" -I "$RIME_SRC/src" -I "$RIME_SRC/include" -I "$BUILD/src" \
     -I "$ORT/include" \
     -L "$PREFIX/lib" -lrime -L "$ORT/lib" -lonnxruntime \
-    -Wl,-rpath,"$PREFIX/lib" -Wl,-rpath,"$ORT/lib" \
+    -Wl,-rpath,'$ORIGIN' -Wl,-rpath,'$ORIGIN/..' -Wl,-rpath,"$PREFIX/lib" \
+    -Wl,-rpath,"$ORT/lib" \
     -o "$PLUGIN_DIR/librime-t9.so"
 
 echo "==> 构建 librime-lua"
@@ -101,14 +102,19 @@ WRAP
 gcc -O2 -fPIC -c "$LUA_OBJ/utf8wrap.c" -o "$LUA_OBJ/utf8wrap.o"
 g++ -shared "$LUA_OBJ"/*.o \
     -L "$PREFIX/lib" -lrime -llua5.4 \
-    -Wl,-rpath,"$PREFIX/lib" -Wl,-rpath,/usr/lib/x86_64-linux-gnu \
+    -Wl,-rpath,'$ORIGIN' -Wl,-rpath,'$ORIGIN/..' -Wl,-rpath,"$PREFIX/lib" \
+    -Wl,-rpath,/usr/lib/x86_64-linux-gnu \
     -o "$PLUGIN_DIR/librime-lua.so"
 
 echo
 echo "==> 完成"
-echo "    librime:  $PREFIX/lib/librime.so.$(grep -oE '[0-9]+\.[0-9]+\.[0-9]+' "$RIME_SRC/VERSION" 2>/dev/null || echo '?')"
+echo "    librime:  $PREFIX/lib/librime.so.1.17.0"
 echo "    t9:       $PLUGIN_DIR/librime-t9.so"
 echo "    lua:      $PLUGIN_DIR/librime-lua.so"
 echo
-echo "引擎运行时要能找到这些库，安装脚本会设置 rpath；手动测试可用："
-echo "  LD_LIBRARY_PATH=$PREFIX/lib:$ORT/lib <程序>"
+echo "接着配置引擎（把 fork 路径传进去）："
+echo "  cmake -S linux -B build -DCYIME_RIME_FORK=$PREFIX"
+echo
+echo "安装后引擎与插件都靠 \$ORIGIN 找同目录的库，不需要 LD_LIBRARY_PATH。"
+echo "注意：引擎链接插件时会把插件的绝对路径写进 DT_NEEDED，安装脚本用"
+echo "patchelf 把它改回纯文件名（见 linux/packaging/build-deb.sh）。"

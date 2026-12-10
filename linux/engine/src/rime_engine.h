@@ -55,6 +55,10 @@ public:
 private:
     bool ensure_session();
     RimeKeyResult collect_result(bool accepted);
+    // Resolves the t9 plugin's C entry point. Kept as a runtime lookup so the
+    // engine still builds and runs when the plugin is not installed.
+    void load_t9_hooks();
+    void flush_t9();
 
     RimeApi *api_ = nullptr;
     bool initialized_ = false;
@@ -63,4 +67,6 @@ private:
     std::string user_data_dir_;
     std::string log_dir_;
     std::string current_schema_;
+    // void (*)() from librime-t9; null when the plugin is absent.
+    void (*t9_flush_)() = nullptr;
 };

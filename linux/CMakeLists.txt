@@ -9,7 +9,6 @@ include(GNUInstallDirs)
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(IBUS REQUIRED IMPORTED_TARGET ibus-1.0)
-pkg_check_modules(RIME REQUIRED IMPORTED_TARGET rime)
 pkg_check_modules(GTKMM REQUIRED IMPORTED_TARGET gtkmm-3.0)
 pkg_check_modules(PANGOCAIRO REQUIRED IMPORTED_TARGET pangocairo)
 # GIO supplies the socket and TLS client used by the WebDAV transport, so the
@@ -19,6 +18,64 @@ pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0)
 # AES-256-GCM for the encrypted relay files; libcrypto ships with the base system
 # (libssl3 is pulled in by curl and friends), only the headers are a build dep.
 pkg_check_modules(CRYPTO REQUIRED IMPORTED_TARGET libcrypto)
+
+# --- librime -----------------------------------------------------------------
+#
+# CyIME's T9 nine-key input needs the ximeiorg/librime fork: it uses
+# Candidate::genuine() and Code(iter, iter), neither of which exists upstream, and
+# its t9 plugin is built against that ABI. When the fork has been built (see
+# scripts/build-rime-fork.sh) point the build at it:
+#
+#   cmake -S linux -B build -DCYIME_RIME_FORK=$PWD/build/rime-fork
+#
+# Without that variable the engine links the distro's librime and T9 stays
+# unavailable (the runtime lookup in rime_engine.cpp simply finds no plugin).
+set(CYIME_RIME_FORK "" CACHE PATH "Prefix of a librime fork build (see scripts/build-rime-fork.sh)")
+
+if(CYIME_RIME_FORK)
+    set(RIME_FORK_INCLUDE "${CYIME_RIME_FORK}/include")
+    set(RIME_FORK_LIB "${CYIME_RIME_FORK}/lib")
+    if(NOT EXISTS "${RIME_FORK_LIB}/librime.so")
+        message(FATAL_ERROR
+            "CYIME_RIME_FORK=${CYIME_RIME_FORK} has no lib/librime.so; "
+            "run scripts/build-rime-fork.sh first")
+    endif()
+    message(STATUS "Using librime fork from ${CYIME_RIME_FORK}")
+    add_library(rime_fork SHARED IMPORTED)
+    set_target_properties(rime_fork PROPERTIES
+        IMPORTED_LOCATION "${RIME_FORK_LIB}/librime.so"
+        INTERFACE_INCLUDE_DIRECTORIES "${RIME_FORK_INCLUDE}")
+    set(CYIME_RIME_TARGET rime_fork)
+    set(CYIME_RIME_RPATH "${RIME_FORK_LIB}")
+    set(CYIME_T9_PLUGIN_DIR "${RIME_FORK_LIB}/rime-plugins")
+
+    # Link the t9 plugin directly: the engine calls its C entry points
+    # (cyime_t9_flush) on every key, so it must be a real link-time dependency
+    # rather than a dlopen lookup. librime still loads it as a module at runtime
+    # through the `plugins` module; linking the same file keeps one copy.
+    if(EXISTS "${CYIME_T9_PLUGIN_DIR}/librime-t9.so")
+        add_library(rime_t9 SHARED IMPORTED)
+        set_target_properties(rime_t9 PROPERTIES
+            IMPORTED_LOCATION "${CYIME_T9_PLUGIN_DIR}/librime-t9.so"
+            INTERFACE_INCLUDE_DIRECTORIES "${CYIME_T9_PLUGIN_DIR}")
+        set(CYIME_T9_TARGET rime_t9)
+        # The plugin was linked against the fork's librime at its build path.
+        # After install everything sits side by side, so point the plugin's own
+        # lookup at $ORIGIN as well — otherwise it resolves librime from the
+        # distro (wrong ABI) and fails with an undefined Memory:: symbol.
+        set_property(TARGET rime_t9 APPEND PROPERTY
+            INTERFACE_LINK_OPTIONS "LINKER:-rpath,$ORIGIN")
+    else()
+        message(STATUS "librime-t9.so not found; T9 will be unavailable")
+        set(CYIME_T9_TARGET "")
+    endif()
+else()
+    pkg_check_modules(RIME REQUIRED IMPORTED_TARGET rime)
+    set(CYIME_RIME_TARGET PkgConfig::RIME)
+    set(CYIME_RIME_RPATH "")
+    set(CYIME_T9_PLUGIN_DIR "")
+    set(CYIME_T9_TARGET "")
+endif()
 
 add_executable(cyime-linux-engine
     engine/src/main.cpp
@@ -36,9 +93,19 @@ add_executable(cyime-linux-engine
     engine/src/clipboard_history.cpp
     engine/src/clipboard_sync.cpp)
 target_link_libraries(cyime-linux-engine
-    PRIVATE PkgConfig::IBUS PkgConfig::RIME PkgConfig::GTKMM PkgConfig::PANGOCAIRO
-            PkgConfig::GIO PkgConfig::CRYPTO)
+    PRIVATE PkgConfig::IBUS ${CYIME_RIME_TARGET} ${CYIME_T9_TARGET}
+            PkgConfig::GTKMM PkgConfig::PANGOCAIRO
+            PkgConfig::GIO PkgConfig::CRYPTO ${CMAKE_DL_LIBS})
 target_compile_options(cyime-linux-engine PRIVATE -Wall -Wextra)
+
+if(CYIME_RIME_RPATH)
+    # $ORIGIN keeps this correct regardless of the prefix the package is built
+    # with (/usr for the .deb, /usr/local for a dev install): everything the
+    # engine needs is installed next to the binary.
+    set_target_properties(cyime-linux-engine PROPERTIES
+        BUILD_RPATH "${CYIME_RIME_RPATH}"
+        INSTALL_RPATH "$ORIGIN")
+endif()
 
 set(CYIME_ENGINE_EXEC
     "${CMAKE_INSTALL_FULL_LIBEXECDIR}/cyime-linux/cyime-linux-engine")
@@ -49,6 +116,24 @@ configure_file(
 
 install(TARGETS cyime-linux-engine
         RUNTIME DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}/cyime-linux")
+
+# Bundle the fork's librime and the plugins next to the engine when building
+# against the fork. The engine's INSTALL_RPATH points at this directory, and
+# librime finds rime-plugins/ relative to its own location.
+if(CYIME_RIME_FORK)
+    install(DIRECTORY "${CYIME_RIME_FORK}/lib/"
+            DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}/cyime-linux"
+            FILES_MATCHING
+            PATTERN "librime.so*"
+            PATTERN "librime-*.so")
+    install(DIRECTORY "${CYIME_RIME_FORK}/lib/rime-plugins/"
+            DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}/cyime-linux/rime-plugins"
+            FILES_MATCHING PATTERN "*.so")
+    # onnxruntime is what librime-t9 links against for sentence scoring.
+    install(DIRECTORY "${CYIME_RIME_FORK}/onnxruntime/lib/"
+            DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}/cyime-linux"
+            FILES_MATCHING PATTERN "libonnxruntime.so*")
+endif()
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/cyime-linux.xml"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/ibus/component")
 install(DIRECTORY settings/

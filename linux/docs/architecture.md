@@ -539,6 +539,63 @@ librime，要真正启用九宫格，还需要：
    `/usr/lib/cyime-linux/`，并用 rpath 或 `LD_LIBRARY_PATH` 指过去；安装包会显著变大
    （librime 4.2 MB + onnxruntime 约 9 MB + 两个插件 3 MB）。
 
+**四步已接进引擎（2026-12-10）**
+
+上一节列的四步都做完了，`cyime-linux-engine` 现在能驱动 T9。
+
+改了什么：
+
+1. **CMake 支持 fork**。新增 `-DCYIME_RIME_FORK=<前缀>`；不传则退回系统 librime
+   （引擎仍可用，九宫格不可用）。传了就链接 fork 的 `librime.so` 并把
+   `lib/`、`rime-plugins/`、`onnxruntime/lib/` 一起装进
+   `$PREFIX/libexec/cyime-linux/`。
+2. **`traits.modules` 设成 `default/gears/plugins/t9`**（`rime_engine.cpp` 的
+   `kModules`）。少列 `plugins` 插件不会被扫描，少列 `default`/`gears` 连
+   `script_translator` 都建不出来。
+3. **每次按键后调 flush**。`RimeEngine::process_key()` 末尾调 `flush_t9()`，
+   后者转发到插件的 C 接口 `cyime_t9_flush()`。非 T9 方案调用无副作用
+   （插件内部判断没有活跃 processor 就直接返回）。
+4. **插件加 C 接口**。新增 `librime-t9/src/t9_c_api.{h,cc}`，导出
+   `cyime_t9_flush()` 与 `cyime_t9_available()`，这样引擎不必 include fork 的
+   私有头文件或 `T9Processor` 类定义。引擎直接链接 `librime-t9.so`（而不是
+   运行时 `dlsym`——`RTLD_NOLOAD` 按路径查已加载的库并不可靠）。
+
+**两个打包坑**：
+
+- 引擎链接插件时，链接器把插件的**绝对路径**写进了 `DT_NEEDED`。装到别的机器上
+  那个路径不存在，引擎直接起不来。`build-deb.sh` 用 `patchelf --replace-needed`
+  改回纯文件名，并把引擎 RUNPATH 设成 `$ORIGIN:$ORIGIN/rime-plugins`、插件设成
+  `$ORIGIN:$ORIGIN/..`。这样安装后不需要任何环境变量。
+- 构建时 `-Wl,-rpath` 里若带构建目录的绝对路径，也会被写进 RUNPATH；打包阶段
+  统一用 patchelf 覆盖掉。
+
+**验证结果**（装到 `/usr/libexec/cyime-linux/` 后，不带 `LD_LIBRARY_PATH`）：
+
+```
+librime.so.1     => /usr/libexec/cyime-linux/librime.so.1
+librime-t9.so    => /usr/libexec/cyime-linux/rime-plugins/librime-t9.so
+libonnxruntime   => /usr/libexec/cyime-linux/libonnxruntime.so.1
+selftest commit: 你好
+```
+
+引擎驱动 T9 的实际输出：
+
+```
+cyime-linux-engine: t9 plugin hooked
+key 6 -> preedit=[o]      cands=3 first=[哦]
+key 4 -> preedit=[ni]     cands=5 first=[你]
+key 4 -> preedit=[ni g]   cands=5 first=[你个]
+key 8 -> preedit=[mi hu]  cands=5 first=[迷糊]
+key 6 -> preedit=[mi huo] cands=5 first=[迷惑]
+```
+
+`.deb` 从 28 MB 涨到 36 MB（librime 4.3 MB + onnxruntime 24 MB + 两个插件 3 MB）。
+
+**仍未解决**：`64486` 的首选还是「迷惑」而不是「你好」。缺的是 `t9_ngram.lm`
+词组模型（由 `tools/ime_lab/ngram` 训练产出，不随仓库分发），与插件和引擎无关。
+另外 `cyime_t9_english.dict.yaml` 也不在仓库里，编译时会报一条
+`dictionary 'cyime_t9_english' failed to compile`，不影响中文九键。
+
 #### 3. 系统与游戏兼容
 
 | 功能点 | Windows 行为 | Linux 现状 |

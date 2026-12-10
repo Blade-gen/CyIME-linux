@@ -5,17 +5,31 @@
 #include <glib.h>
 #include <glib/gstdio.h>
 
+#include <dlfcn.h>
+
 #include <nlohmann/json.hpp>
 
 #include <cstdio>
 #include <cstring>
 
+// C entry points exported by librime-t9 (app/src/main/jni/librime-t9/src/t9_c_api.h).
+// Declared here rather than included so the engine does not need the fork's
+// private librime headers or the T9Processor class definition.
+extern "C" void cyime_t9_flush(void);
+
 namespace {
 constexpr const char *kSharedDataDir = "/usr/share/rime-data";
 constexpr const char *kDistributionName = "CyIME Linux";
 constexpr const char *kDistributionCodeName = "cyime-linux";
-constexpr const char *kDistributionVersion = "0.1.1";
+constexpr const char *kDistributionVersion = "0.1.2";
 constexpr const char *kAppName = "rime.cyime-linux";
+
+// Module list handed to librime. `plugins` makes librime scan the rime-plugins/
+// directory next to librime.so, which is where librime-t9 and librime-lua land;
+// `t9` then registers t9_processor and friends. `default` and `gears` have to be
+// listed explicitly because providing `modules` at all replaces librime's own
+// default list. Non-const because RimeTraits::modules is `const char**`.
+const char *kModules[] = {"default", "gears", "plugins", "t9", nullptr};
 }  // namespace
 
 RimeEngine::~RimeEngine()
@@ -68,12 +82,22 @@ bool RimeEngine::initialize()
     traits.app_name = kAppName;
     traits.min_log_level = 1;
     traits.log_dir = log_dir_.c_str();
+    // `plugins` is NOT part of librime's default module list, so it has to be
+    // named explicitly or the external plugins in lib/rime-plugins/ are never
+    // scanned. `default` and `gears` must be listed too: setting `modules` at all
+    // replaces the built-in default, and dropping them loses every stock
+    // processor/translator (script_translator included).
+    traits.modules = kModules;
 
     api_->setup(&traits);
     api_->initialize(&traits);
     initialized_ = true;
     api_->start_maintenance(True);
     api_->join_maintenance_thread();
+
+    // The plugin is dlopen'ed by librime during initialize(), so this has to run
+    // after that call.
+    load_t9_hooks();
 
     return ensure_session();
 }
@@ -120,7 +144,35 @@ RimeKeyResult RimeEngine::process_key(std::uint32_t keyval, std::uint32_t state)
     // Rime uses the X11 modifier bits; IBus uses the same low bits.
     const int mask = static_cast<int>(state & 0xffu);
     const bool accepted = api_->process_key(session_, static_cast<int>(keyval), mask) != 0;
+
+    // T9 is asynchronous: its processor only queues what should reach Rime, and
+    // this call performs it. Skipping it leaves every key "accepted" while the
+    // preedit stays empty, which is exactly how the T9 port first looked broken.
+    // The Android client does the same after each key (RimeEngine.kt:1128/1294).
+    // Harmless for non-T9 schemas: the plugin reports no active processor.
+    flush_t9();
+
     return collect_result(accepted);
+}
+
+void RimeEngine::load_t9_hooks()
+{
+    // The plugin exports plain C entry points (cyime_t9_flush / cyime_t9_available
+    // in librime-t9/src/t9_c_api.cc), and CMake links librime-t9.so directly when
+    // building against the fork. So this is a normal symbol reference, not a
+    // runtime lookup: RTLD_NOLOAD on a path librime dlopen'ed does not reliably
+    // resolve, and the plugin must be loaded before this runs anyway (librime
+    // loads it during initialize()).
+    t9_flush_ = &cyime_t9_flush;
+    g_printerr("cyime-linux-engine: t9 plugin hooked\n");
+}
+
+void RimeEngine::flush_t9()
+{
+    if (t9_flush_ == nullptr) {
+        return;
+    }
+    t9_flush_();
 }
 
 RimeKeyResult RimeEngine::select_candidate(std::size_t index)
