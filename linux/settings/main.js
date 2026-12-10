@@ -814,7 +814,23 @@ function buildWindow(application, config, scheduleSave) {
     });
     // Logical pixels: GTK multiplies by the monitor scale factor itself, so on
     // a 2x screen this becomes 2160x1600 physical pixels.
-    window.set_default_size(1080, 800);
+    //
+    // 1080x800 is the Windows reference size, but it does not fit every workspace:
+    // at 2x scale on a 2880x1800 panel the usable work area is only 1440x852
+    // logical px, and a window taller than that gets pushed up so its title bar
+    // ends up above the screen (observed Y = -78). Clamp the default to the work
+    // area so the panel always opens fully visible.
+    {
+        const screen = Gdk.Screen.get_default();
+        const monitor = screen ? screen.get_primary_monitor() : 0;
+        const area = screen ? screen.get_monitor_workarea(monitor)
+                            : new Gdk.Rectangle({ x: 0, y: 0, width: 1080, height: 800 });
+        const scale = screen ? Math.max(1, screen.get_monitor_scale_factor(monitor)) : 1;
+        // Work area is in physical pixels; set_default_size takes logical ones.
+        const maxWidth = Math.max(720, Math.floor(area.width / scale) - 40);
+        const maxHeight = Math.max(520, Math.floor(area.height / scale) - 40);
+        window.set_default_size(Math.min(1080, maxWidth), Math.min(800, maxHeight));
+    }
     window.set_size_request(720, 520);
     window.set_position(Gtk.WindowPosition.CENTER);
     const logoPath = GLib.build_filenamev([ICON_DIR, 'logo.png']);
@@ -2137,10 +2153,18 @@ function buildWindow(application, config, scheduleSave) {
         // Search sits in the toolbar and filters as you type; the list is small
         // enough that a full rebuild per keystroke is fine. Windows keeps this
         // field 38px tall, so the theme's default height is overridden.
+        //
+        // Width: a fixed 358px here (the Windows measurement) plus four buttons
+        // pushed this row's minimum to 769px, which then forced the whole window
+        // to 1210 logical px — wider than a 1440x900 workspace at 2x scale, so the
+        // window got clipped off-screen. A width *request* is a minimum in GTK, so
+        // the field now only asks for a small floor and expands into the leftover
+        // space instead.
         const historySearch = new Gtk.Entry();
         historySearch.set_placeholder_text('搜索保存的文字');
         historySearch.get_style_context().add_class('history-search');
-        historySearch.set_size_request(358, 38);
+        historySearch.set_size_request(160, 38);
+        historySearch.set_hexpand(true);
         historySearch.connect('changed', () => {
             historyQuery = historySearch.get_text();
             rebuildHistoryList();
@@ -2168,7 +2192,9 @@ function buildWindow(application, config, scheduleSave) {
 
         const historyToolbar = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 8 });
         historyToolbar.get_style_context().add_class('history-toolbar');
-        historyToolbar.pack_start(historySearch, false, false, 0);
+        // expand=true on the entry: the buttons keep their natural size and the
+        // search field absorbs whatever width is left.
+        historyToolbar.pack_start(historySearch, true, true, 0);
         historyToolbar.pack_end(clearButton, false, false, 0);
         historyToolbar.pack_end(addButton, false, false, 0);
         historyToolbar.pack_end(filterPinned, false, false, 0);
