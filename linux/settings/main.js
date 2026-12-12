@@ -53,6 +53,12 @@ const DEFAULT_CONFIG = {
         full_shape: false,
         paired_punctuation: true,
         numpad_t9: false,
+        // 中文输出（语言与输入方案页）。都是 Rime option，改开关即时生效；
+        // 当前方案没有对应 simplifier/filter 时设了也无害。
+        traditional: false,
+        symbol_names: false,
+        emoji: false,
+        greek_letters: false,
     },
     candidate: {
         font_size: 18,
@@ -1607,6 +1613,40 @@ function buildWindow(application, config, scheduleSave) {
         languageBody.pack_start(label('方案包', 'section-title'), false, false, 0);
         languageBody.pack_start(formCard([
             makeInstallRow('CyIME 内置方案', bundleDesc, bundleButton),
+        ]), false, false, 0);
+
+        // 中文输出：四个 Rime option，改开关即时生效（不用部署）。
+        // 只有当前方案声明了对应 simplifier/filter 时才有可见效果：
+        //   traditionalization    rime_ice 自带的 simplifier@traditionalize
+        //   emoji                 rime_ice 自带的 simplifier@emoji
+        //   cyime_symbol_names    CyIME 方案自带；rime_ice 需额外 patch
+        //   cyime_greek_letters   CyIME 方案自带；rime_ice 需额外 patch
+        languageBody.pack_start(label('中文输出', 'section-title'), false, false, 0);
+        languageBody.pack_start(formCard([
+            formRow('繁体输出', '候选与上屏都转台湾正体，五笔与仓颉不受影响。',
+                makeSwitch(Boolean(config.engine.traditional), value => {
+                    config.engine.traditional = value;
+                    scheduleSave();
+                })),
+            formRow('候选里显示表情', '打「开心」「生日」时在候选里多出 😄 🎂。',
+                makeSwitch(Boolean(config.engine.emoji), value => {
+                    config.engine.emoji = value;
+                    scheduleSave();
+                })),
+            formRow('打符号名出符号',
+                '打「加号」「问号」时多出 +、？。需要方案声明 cyime_symbols'
+                + '（CyIME 内置方案已声明，雾凇等上游方案需自行补 patch）。',
+                makeSwitch(Boolean(config.engine.symbol_names), value => {
+                    config.engine.symbol_names = value;
+                    scheduleSave();
+                })),
+            formRow('希腊字母',
+                '打希腊字母名时第 3 个候选出 θ Θ（xita、pi、alpha）。'
+                + '需要方案声明 cyime_greek_letters。',
+                makeSwitch(Boolean(config.engine.greek_letters), value => {
+                    config.engine.greek_letters = value;
+                    scheduleSave();
+                })),
         ]), false, false, 0);
 
         fillSchemaCombo();

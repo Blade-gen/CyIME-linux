@@ -24,6 +24,23 @@ struct AppConfig {
     // switches to the `t9` schema so 64486 can produce 你好. The main keyboard
     // keeps using the schema that was selected.
     bool numpad_t9 = false;
+
+    // ── Chinese output (语言与输入方案 › 中文输出) ──
+    // Each of these is a Rime *option* toggled at runtime; the schema has to
+    // declare the matching simplifier/filter for the option to have any effect.
+    // Names come from the schema config, see the comments on each field.
+    //
+    // 繁体输出: `traditionalization`, opencc s2t. Rime's own option name, which
+    // rime_ice declares on simplifier@traditionalize.
+    bool traditional = false;
+    // 打符号名出符号: `cyime_symbol_names`, declared by CyIME's own schemes
+    // (simplifier@cyime_symbols, opencc cyime_symbols.json). 加号 -> +.
+    bool symbol_names = false;
+    // 候选里显示表情: `emoji`, declared on simplifier@emoji.
+    bool emoji = false;
+    // 希腊字母: `cyime_greek_letters`, read by lua/cyime_greek_letters.lua.
+    bool greek_letters = false;
+
     int font_size = 17;
     bool show_preedit = true;
     bool show_comment = false;

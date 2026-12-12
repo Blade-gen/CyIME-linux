@@ -214,6 +214,19 @@ void RimeEngine::apply_config(const AppConfig &config)
     // Built-in option: punctuation and spaces go full-width, letters and digits
     // stay half-width. No redeploy needed, so the toggle takes effect at once.
     api_->set_option(session_, "full_shape", config.full_shape ? True : False);
+
+    // Chinese output toggles. These are plain Rime options: the schema decides
+    // whether a matching simplifier/filter exists, so setting an option the
+    // current schema does not declare is harmless. Names are documented in
+    // config.h; symbol_names and greek_letters are CyIME's own (declared by its
+    // schemes and lua filters), the other two are Rime's.
+    api_->set_option(session_, "traditionalization",
+                     config.traditional ? True : False);
+    api_->set_option(session_, "emoji", config.emoji ? True : False);
+    api_->set_option(session_, "cyime_symbol_names",
+                     config.symbol_names ? True : False);
+    api_->set_option(session_, "cyime_greek_letters",
+                     config.greek_letters ? True : False);
 }
 
 bool RimeEngine::select_schema(const std::string &schema_id)

@@ -35,7 +35,11 @@ nlohmann::json defaults_json()
           {"chinese_punctuation", true},
           {"full_shape", false},
           {"paired_punctuation", true},
-          {"numpad_t9", false}}},
+          {"numpad_t9", false},
+          {"traditional", false},
+          {"symbol_names", false},
+          {"emoji", false},
+          {"greek_letters", false}}},
         {"candidate",
          {{"font_size", 17},
           {"show_preedit", true},
@@ -135,6 +139,17 @@ AppConfig load_config()
         }
         if (engine.contains("numpad_t9") && engine["numpad_t9"].is_boolean()) {
             config.numpad_t9 = engine["numpad_t9"].get<bool>();
+        }
+        // Chinese output toggles. Absent keys keep their defaults (all off),
+        // which matches what older config files expect.
+        for (const auto &pair : std::initializer_list<std::pair<const char *, bool *>>{
+                 {"traditional", &config.traditional},
+                 {"symbol_names", &config.symbol_names},
+                 {"emoji", &config.emoji},
+                 {"greek_letters", &config.greek_letters}}) {
+            if (engine.contains(pair.first) && engine[pair.first].is_boolean()) {
+                *pair.second = engine[pair.first].get<bool>();
+            }
         }
     }
 

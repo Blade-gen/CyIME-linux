@@ -730,13 +730,79 @@ files:
 | 功能点 | Windows 行为 | Linux 现状 |
 |---|---|---|
 | 中文输入方案 | 全拼 / 双拼 / 五笔 / 仓颉 / 速成 切换 | 已实现（经 Rime 方案） |
-| 新应用默认中文 | 新窗口默认中文模式 | 占位 |
-| 繁体输出 | 候选与上屏都转繁体（五笔不变） | 占位 |
-| 打符号名出符号 | 打「加号」「摄氏度」出 +、℃ | 占位 |
-| 候选里显示表情 | 打「开心」「生日」出 emoji | 占位 |
-| 希腊字母 | xita 出 θ、pi 出 π | 占位 |
-| 时间日期候选 | 打「时间」出当前时间、日期、星期 | 占位 |
-| v 模式 | 全拼里打 v 进入数字/算式/日期模式 | 占位 |
+| 新应用默认中文 | 新窗口默认中文模式 | 占位（IBus 无对应接口，见「系统与游戏兼容」的说明） |
+| 繁体输出 | 候选与上屏都转繁体（五笔不变） | 已实现（Rime option `traditionalization`；顺带修了 `s2t.json` 缺 `segmentation` 的 bug，见下） |
+| 打符号名出符号 | 打「加号」「摄氏度」出 +、℃ | 部分（开关与代码就位，但 rime_ice 上无可见差异，需 CyIME 自带方案，见下） |
+| 候选里显示表情 | 打「开心」「生日」出 emoji | 已实现（Rime option `emoji`） |
+| 希腊字母 | xita 出 θ、pi 出 π | 部分（第 3 个候选达不到，rime_ice 上只影响第 5 个，见下） |
+| 时间日期候选 | 打「时间」出当前时间、日期、星期 | 已可用（rime_ice 常开 `date_translator`，`rq`/`sj`/`xq` 实测正常，无需开关） |
+| v 模式 | 全拼里打 v 进入数字/算式/日期模式 | 已可用（方案自带 `lua_filter@*v_filter`，没有独立开关语义） |
+**中文输出四项开关的实测结果（2026-12-12）**
+
+「语言与输入方案 › 中文输出」新增四个开关。四个都是 Rime option，改开关即时生效
+（不用部署、不用重启）。但**只有当前方案声明了对应的 simplifier/filter 才看得见效果**。
+
+| 开关 | option 名 | rime_ice（默认方案）实测 |
+|---|---|---|
+| 繁体输出 | `traditionalization` | ✅ 有效（`电脑`→`電腦`，`点那`→`點那`） |
+| 候选里显示表情 | `emoji` | ✅ 有效（`kaixin` 候选里多出 `😄`） |
+| 打符号名出符号 | `cyime_symbol_names` | ⚠️ 无可见差异（见下） |
+| 希腊字母 | `cyime_greek_letters` | ⚠️ 差异很弱（见下） |
+
+**这轮最重要的收获是修了一个数据 bug。**
+
+`app/src/main/assets/rime_chinese/opencc/s2t.json` 缺 `segmentation` 段，
+而系统 opencc 1.1.7 要求必须有它。缺了之后 `opencc_open` 直接失败，而 librime 的
+`Simplifier::Apply` 里是这么写的：
+
+```c
+if (!opencc_) {
+    return translation;   // 静默返回原文，不报错、不打印日志
+}
+```
+
+所以繁体开关「设了 option、部署也正常、就是没反应」。修复是补上 `segmentation`：
+
+```json
+"segmentation": {
+  "type": "mmseg",
+  "dict": {
+    "type": "group",
+    "match_policy": "union",
+    "dicts": [
+      { "type": "ocd2", "file": "STPhrases.ocd2" },
+      { "type": "ocd2", "file": "STPhrases_GeneratedFromRegionalPhrases.ocd2" }
+    ]
+  }
+}
+```
+
+排查时用 `opencc_open()` 直接加载各配置对比，一眼就能定位：`s2tw.json` 能转、
+`s2t.json` 不能，两者差别就在这个段。
+
+**剩下两项为什么效果不佳**
+
+`cyime_symbols` 和 `cyime_greek_letters` 是 CyIME 自己方案里的 filter，上游的
+`rime_ice` 没有声明。用 patch 手动挂上去（`rime_ice.custom.yaml` 里
+`engine/filters/@before 0` / `@after last` + 补 `cyime_symbols` 段）能挂成功，
+但实测：
+
+- **符号名**：开关前后候选完全一样。`jiahao` 的第 2 个候选本来就是 `+`，那是
+  Rime 自己的符号表提供的，不是 `cyime_symbols` 的功劳。也就是说在 rime_ice 上
+  这个开关即使接上了也没有额外价值；
+- **希腊字母**：只有第 5 个候选从 `洗` 变成 `θ`，前 4 个不变；而 CyIME 文档说的
+  是「第 3 个候选是 θ Θ」——在 rime_ice 里达不到这个效果。
+
+结论：这两项要真正可用，得让用户切到 CyIME 自带方案（t9_pinyin 等），或者把
+CyIME 的整套 filter 链搬进 rime_ice（会改变上游方案的排序，风险大，暂不做）。
+面板里这两项的说明文字已经写明「需要方案声明对应 filter」。
+
+**时间日期候选不需要开关。** rime_ice 已经常开 `date_translator`，实测 `rq`→
+`2026-12-12`、`sj`→`23:00`、`xq`→`星期六`，功能本来就可用，所以没做开关。
+
+**v 模式也不需要开关。** 它是全拼方案的 speller 行为（`lua_filter@*v_filter`），
+打 `v` 开头自然是数字/符号模式，没有独立的开关语义。
+
 
 #### 8. 词库管理
 
