@@ -77,6 +77,82 @@ static void apply_result(IBusEngine *engine, const RimeKeyResult &result)
     }
 }
 
+// ── Paired punctuation ───────────────────────────────────────────────────────
+//
+// Rime's `pair:` only *alternates* between the two candidates (see
+// gear/punctuator.cc PairPunct): pressing " gives “ then ” then “, with no
+// caret handling. The Windows client does what users actually expect — one
+// keypress inserts both halves and leaves the caret between them — so that has
+// to be built here: commit the pair, then walk the caret back by one character.
+//
+// Rime only defines `pair:` for the two quote keys; brackets are plain string
+// mappings (`'(' : （`), so their pairing has to be spelled out in this table.
+// The pairs below match what Rime itself produces for the half-shape forms, so
+// turning the switch on/off never changes *which* characters appear, only
+// whether the closing half comes along with the opening one.
+struct PairSpec {
+    guint keyval;
+    const char *open;
+    const char *close;
+};
+
+static const PairSpec kPairSpecs[] = {
+    {IBUS_KEY_apostrophe, "\u2018", "\u2019"},      // ' -> ‘’
+    {IBUS_KEY_quotedbl, "\u201C", "\u201D"},        // " -> “”
+    {IBUS_KEY_parenleft, "\uFF08", "\uFF09"},       // ( -> （）
+    {IBUS_KEY_bracketleft, "\u3010", "\u3011"},     // [ -> 【】
+    {IBUS_KEY_less, "\u300A", "\u300B"},            // < -> 《》
+    {IBUS_KEY_braceleft, "\u300C", "\u300D"},       // { -> 「」
+};
+
+// A closing bracket typed on its own has no pair; those keys are listed here so
+// the switch can leave them alone instead of swallowing them.
+static const PairSpec *pair_spec_for(guint keyval)
+{
+    for (const PairSpec &spec : kPairSpecs) {
+        if (spec.keyval == keyval) {
+            return &spec;
+        }
+    }
+    return nullptr;
+}
+
+// Commits `open`+`close` as one string, then sends a Left key event so the caret
+// ends up between the two characters. Returns FALSE to let Rime handle the key
+// normally (composing, ascii mode, modifiers, pairing switched off).
+static gboolean try_paired_punctuation(IBusEngine *engine, guint keyval,
+                                       guint state)
+{
+    if (!g_config.paired_punctuation || g_config.ascii_mode) {
+        return FALSE;
+    }
+    // Modifier chords must reach the application, not be swallowed here.
+    if ((state & (IBUS_CONTROL_MASK | IBUS_MOD1_MASK)) != 0) {
+        return FALSE;
+    }
+    const PairSpec *spec = pair_spec_for(keyval);
+    if (spec == nullptr) {
+        return FALSE;
+    }
+    // Only when idle: if a composition is in progress (pinyin being typed) the
+    // quote can be a syllable separator, so Rime keeps ownership of the key.
+    if (g_rime == nullptr || g_rime->is_composing()) {
+        return FALSE;
+    }
+
+    std::string both = spec->open;
+    both += spec->close;
+    IBusText *text = ibus_text_new_from_string(both.c_str());
+    ibus_engine_commit_text(engine, text);
+
+    // Move the caret between the halves. forward_key_event goes through the same
+    // path a real Left press would, so the application (not this engine) moves
+    // its own caret.
+    ibus_engine_forward_key_event(engine, IBUS_KEY_Left,
+                                  /*keycode=*/0, /*state=*/0);
+    return TRUE;
+}
+
 static void reload_config()
 {
     g_config = load_config();
@@ -144,6 +220,13 @@ static gboolean cyime_engine_process_key_event(IBusEngine *engine,
     // why this only fires for numpad keycodes.
     if (g_config.numpad_t9 && g_numpad_t9_enabled && is_numpad_digit(keycode)) {
         g_rime->select_schema("t9");
+    }
+
+    // Paired punctuation, before Rime sees the key: the Windows behaviour is one
+    // keypress -> both halves + caret in the middle, which Rime's `pair:` does not
+    // do (it alternates). Only fires when idle and on plain quote keys.
+    if (try_paired_punctuation(engine, keyval, state)) {
+        return TRUE;
     }
 
     RimeKeyResult result = g_rime->process_key(keyval, state);
@@ -598,36 +681,28 @@ int main(int argc, char **argv)
         return 0;
     }
 
-    // Punctuation diagnostics, driven by the settings panel. `full_shape` is a
-    // Rime option applied at runtime; pairing needs a patch file plus a redeploy,
-    // which the panel triggers separately.
+    // Punctuation diagnostics, driven by the settings panel.
+    //
+    // Pairing is implemented in the engine now (try_paired_punctuation), not by
+    // patching Rime's punctuator table: Rime's `pair:` only alternates between the
+    // two candidates and never moves the caret, which is not what the Windows
+    // client does. The setting therefore lives in the normal config file, which
+    // the GJS panel writes; this subcommand only reports it and cleans up the
+    // Rime-level patch an earlier build may have left behind.
     if (argc > 1 && std::strcmp(argv[1], "--punctuation") == 0) {
         const std::string what = argc > 2 ? argv[2] : "status";
         if (what == "status") {
-            nlohmann::json out = {{"paired", !punctuation::pairing_disabled()},
-                                  {"patch", punctuation::patch_path()}};
-            std::printf("%s\n", out.dump().c_str());
+            std::printf("%s\n", nlohmann::json({{"paired", g_config.paired_punctuation}})
+                                    .dump().c_str());
             return 0;
         }
-        if (what == "set-paired" && argc > 3) {
-            const bool enabled = std::strcmp(argv[3], "1") == 0;
+        if (what == "cleanup-patch") {
+            // Remove a leftover `pair:` patch so Rime stops alternating on top of
+            // the engine's own insertion. Idempotent.
             std::string error;
-            if (!punctuation::set_paired_punctuation(enabled, &error)) {
-                std::fprintf(stderr, "%s\n", error.c_str());
-                return 1;
-            }
-            // Deploy in the same process: the panel used to run a second command
-            // for this, which doubled the wall time and left a window where the
-            // patch was on disk but the table was not rebuilt. Rime reads the
-            // punctuator table at deploy time, so this is mandatory — and it is
-            // also why the caller has to stop the running engine afterwards.
-            RimeEngine rime;
-            if (rime.initialize() && !rime.redeploy()) {
-                std::fprintf(stderr, "deploy failed\n");
-                return 2;
-            }
-            std::printf("%s\n", enabled ? "paired" : "unpaired");
-            return 0;
+            const bool ok = punctuation::set_paired_punctuation(true, &error);
+            std::printf("%s\n", ok ? "ok" : error.c_str());
+            return ok ? 0 : 1;
         }
         std::fprintf(stderr,
                      "usage: --punctuation status|set-paired <0|1>\n");

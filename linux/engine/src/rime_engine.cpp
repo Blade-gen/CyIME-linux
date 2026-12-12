@@ -264,6 +264,24 @@ std::string RimeEngine::schema_list_json()
     return result.dump();
 }
 
+bool RimeEngine::is_composing() const
+{
+    if (api_ == nullptr || session_ == 0) {
+        return false;
+    }
+    // api_ is const here only in the sense that we do not modify it; librime's
+    // get_context takes a non-const session id, hence the cast on the copy.
+    RimeSessionId session = session_;
+    RIME_STRUCT(RimeContext, context);
+    if (!api_->get_context(session, &context)) {
+        return false;
+    }
+    const bool composing = context.composition.preedit != nullptr &&
+                           context.composition.preedit[0] != '\0';
+    api_->free_context(&context);
+    return composing;
+}
+
 RimeKeyResult RimeEngine::collect_result(bool accepted)
 {
     RimeKeyResult result;

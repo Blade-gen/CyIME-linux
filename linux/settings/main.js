@@ -45,6 +45,14 @@ const DEFAULT_CONFIG = {
         schema: 'luna_pinyin',
         ascii_mode: false,
         chinese_punctuation: true,
+        // These two have to be listed even though older config files lack them:
+        // the panel reads straight from the merged object, so a missing key made
+        // Boolean(undefined) render the switch as off while the engine was running
+        // with its own default (true) — the switch disagreed with reality.
+        // Keep these in sync with AppConfig in linux/engine/src/config.h.
+        full_shape: false,
+        paired_punctuation: true,
+        numpad_t9: false,
     },
     candidate: {
         font_size: 18,
@@ -1197,99 +1205,6 @@ function buildWindow(application, config, scheduleSave) {
     // Keyboard
     const keyboard = makePage('键盘与输入', '中英文模式、标点与快捷键。');
 
-    // Paired punctuation has no Rime option: it is decided by `pair:` in the
-    // punctuator table, so toggling it writes default.custom.yaml and redeploys.
-    // The engine owns that file; the panel only asks it to flip the switch.
-    const punctuationStatus = () => {
-        const raw = runEngine(['--punctuation', 'status']);
-        try {
-            const parsed = raw ? JSON.parse(new TextDecoder().decode(raw)) : null;
-            if (parsed && typeof parsed.paired === 'boolean')
-                return parsed.paired;
-        } catch (error) {
-            logError(error);
-        }
-        return true;
-    };
-
-    // Paired punctuation lives in the compiled punctuator table, and librime has
-    // no API to reload an already-deployed table at runtime. Two consequences:
-    //
-    //  1. Writing the patch and redeploying takes ~7 s (it rebuilds dictionaries).
-    //     Running that with spawn_sync froze the whole panel, so `--punctuation
-    //     set-paired N` now patches *and* redeploys in one child process, and the
-    //     panel waits for it without blocking the GTK main loop.
-    //  2. The change only reaches the keyboard after the engine process restarts.
-    //     A redeploy in a *separate* process leaves the running IBUS engine holding
-    //     the old table — that is why the toggle looked like it did nothing.
-    //
-    // Completion is detected with a marker file the child writes at the end, not
-    // by polling /proc/<pid>: a GJS-spawned child becomes a zombie that keeps its
-    // /proc entry, so an existence check can never tell "still running" from
-    // "already exited".
-    const setPairedPunctuation = (paired, done) => {
-        const engine = GLib.getenv('CYIME_ENGINE') || 'cyime-linux-engine';
-        const finish = (ok, message) => {
-            if (done)
-                done(ok, message);
-        };
-
-        const markerDir = GLib.build_filenamev([GLib.get_user_runtime_dir(),
-                                                'cyime-linux']);
-        GLib.mkdir_with_parents(markerDir, 0o700);
-        const marker = GLib.build_filenamev([markerDir, 'punctuation.done']);
-        try {
-            GLib.unlink(marker);
-        } catch (error) {
-            /* no marker yet */
-        }
-
-        const cmd = `'${engine}' --punctuation set-paired ${paired ? 1 : 0}` +
-                    ` && touch '${marker}' || touch '${marker}'`;
-        try {
-            GLib.spawn_command_line_async(`sh -c "${cmd.replace(/"/g, '\\"')}"`);
-        } catch (error) {
-            logError(error);
-            finish(false, '启动引擎失败');
-            return;
-        }
-
-        const startedAt = GLib.get_monotonic_time();
-        const poll = () => {
-            const elapsedMs = (GLib.get_monotonic_time() - startedAt) / 1000;
-            const finished = GLib.file_test(marker, GLib.FileTest.EXISTS);
-            if (!finished && elapsedMs < 180000) {
-                GLib.timeout_add(GLib.PRIORITY_DEFAULT, 200, () => {
-                    poll();
-                    return GLib.SOURCE_REMOVE;
-                });
-                return;
-            }
-            try {
-                GLib.unlink(marker);
-            } catch (error) {
-                /* best effort */
-            }
-            if (!finished) {
-                finish(false, '部署超时，请稍后重试');
-                return;
-            }
-
-            // Restart the engine so the freshly deployed table is loaded. ibus
-            // spawns a new one on the next key press, same as the .deb postinst.
-            try {
-                GLib.spawn_command_line_async(
-                    'pkill -f /usr/libexec/cyime-linux/cyime-linux-engine');
-            } catch (error) {
-                logError(error);
-            }
-            finish(true, paired ? '已开启，重新输入生效' : '已关闭，重新输入生效');
-        };
-        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 200, () => {
-            poll();
-            return GLib.SOURCE_REMOVE;
-        });
-    };
 
     keyboard.pack_start(formCard([
         formRow('英文直通', '开启后字母直接进入应用，不经过 Rime', makeSwitch(config.engine.ascii_mode, value => {
@@ -1307,20 +1222,10 @@ function buildWindow(application, config, scheduleSave) {
                 scheduleSave();
             })),
         formRow('输入成对符号',
-            '打左引号时右半边一起出来，光标停在中间。关闭后只输入左边那个。' +
-            '改这项要重新部署方案，约几秒，完成后重新输入才生效。',
-            makeSwitch(punctuationStatus(), value => {
-                // Give immediate feedback in the sidebar status line: the redeploy
-                // runs in the background, so without this the click looks ignored
-                // for several seconds.
-                statusText.set_text(value ? '正在开启成对符号…' : '正在关闭成对符号…');
-                statusText.set_tooltip_text('正在重新部署 Rime 方案');
-                setPairedPunctuation(value, (ok, message) => {
-                    statusText.set_text(ok ? message : `成对符号切换失败`);
-                    statusText.set_tooltip_text(ok ? message : String(message));
-                    statusDot.get_style_context().toggle_class(
-                        'status-dot-error', !ok);
-                });
+            '打左引号时右半边一起出来，光标停在中间。关闭后只输入左边那个。',
+            makeSwitch(Boolean(config.engine.paired_punctuation), value => {
+                config.engine.paired_punctuation = value;
+                scheduleSave();
             })),
     ]), false, false, 0);
 

@@ -15,10 +15,11 @@ struct AppConfig {
     // librime's built-in `full_shape` option: punctuation and spaces become
     // full-width while letters and digits stay half-width.
     bool full_shape = false;
-    // Paired punctuation ("(" inserts "()" with the caret in the middle). Rime has
-    // no option for this: it is decided by `pair:` entries in the punctuator
-    // config, so the engine writes a *.custom.yaml patch and redeploys.
-    bool paired_punctuation = false;
+    // Paired punctuation: one quote keypress inserts both halves with the caret
+    // between them (Windows behaviour). Implemented in the engine (main.cpp
+    // try_paired_punctuation), not through Rime's `pair:` — that one only
+    // alternates and never touches the caret. On by default.
+    bool paired_punctuation = true;
     // Physical numpad as a T9 keypad: while this is on, pressing a numpad digit
     // switches to the `t9` schema so 64486 can produce 你好. The main keyboard
     // keeps using the schema that was selected.

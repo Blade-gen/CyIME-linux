@@ -34,7 +34,7 @@ nlohmann::json defaults_json()
           {"ascii_mode", false},
           {"chinese_punctuation", true},
           {"full_shape", false},
-          {"paired_punctuation", false},
+          {"paired_punctuation", true},
           {"numpad_t9", false}}},
         {"candidate",
          {{"font_size", 17},

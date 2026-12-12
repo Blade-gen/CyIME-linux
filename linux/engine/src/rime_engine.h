@@ -43,6 +43,10 @@ public:
     RimeKeyResult select_candidate(std::size_t index);
     RimeKeyResult change_page(bool backward);
     void apply_config(const AppConfig &config);
+    // True while a composition is in progress (pinyin being typed). Paired
+    // punctuation uses this to stay out of the way: inside a composition the
+    // quote key can be a syllable separator, so Rime must keep the key.
+    bool is_composing() const;
     // Switch to `schema_id` if it exists. Used by the numpad-as-T9 switch, which
     // needs to change schema mid-session without a config save.
     bool select_schema(const std::string &schema_id);

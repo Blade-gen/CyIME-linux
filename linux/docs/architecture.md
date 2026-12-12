@@ -390,7 +390,7 @@ Linux 端当前代码为准：**已实现** 表示功能可用；**部分** 表�
 | Ctrl+Shift+F12 打开设置 | 全局快捷键 | 占位（Linux 可用 `.desktop` 或自定义快捷键替代） |
 | 其他快捷键说明 | 指向各自设置页 | 占位 |
 | **全角与标点** | | |
-| 输入成对符号 | 打左括号/左引号时右半边一起出来，光标停中间 | 已实现（引号；Rime 只对引号定义 `pair:`，括号本就是单字符，见下注） |
+| 输入成对符号 | 打左括号/左引号时右半边一起出来，光标停中间 | 已实现（引号与 `()[]<>{}` 共六组，由引擎提交两个字符后回移光标，见下注） |
 | 中文输入使用中文标点 | 打 `。，` 而不是 `.,` | 已实现（「中文标点」开关） |
 | 使用全角输入 | 其余符号和空格换成全角，字母数字保持半角 | 已实现（librime 内置 `full_shape` option，改开关即时生效） |
 | **输入方案** | | |
@@ -415,17 +415,42 @@ Linux 端当前代码为准：**已实现** 表示功能可用；**部分** 表�
 
 两个实现细节，改这块时容易踩：
 
-**成对符号只能管引号。** Rime 的 `default.yaml` 里只有 `'` 和 `"` 定义了 `pair:`，
-括号是普通字符串映射（`'(' : （`），本来就不会成对，所以「输入成对符号」在 Rime 侧
-等价于「引号成不成对」。实现方式是写 `default.custom.yaml` 的 patch 并重新部署：
+**成对符号由引擎实现，不走 Rime 的 `pair:`。**
 
-- patch 必须**整块替换** `punctuator.full_shape` / `half_shape` 节点。用斜杠路径
-  （`punctuator/full_shape/` 加引号键名）打不到 `rime_ice` 通过
-  `__include: default:/punctuator` 引入的那张表——两种写法都部署验证过，
-  只有嵌套写法能让 `build/*.schema.yaml` 里的 `pair:` 消失；
-- 写进 `default.custom.yaml` 而不是 `rime_ice.custom.yaml`，一处覆盖所有方案，
-  且不会被 `--enable-schemes` 重写 `default.yaml` 时冲掉；
-- 改完必须 `--redeploy`，Rime 在部署时才编译标点表。
+Rime 的 `pair:`（`gear/punctuator.cc` 的 `PairPunct`）是**交替**语义——用一个
+`oddness_` 标志在两个候选之间轮换，连按依次出 `“` `”` `“` `”`，而且从不操作光标。
+Windows 要的是「按一次插入两个字符、光标停在中间」，两者不是一回事，所以这个功能
+做在引擎层（`main.cpp` 的 `try_paired_punctuation`）：
+
+```c
+static const PairSpec kPairSpecs[] = {
+    {IBUS_KEY_apostrophe, "‘", "’"},
+    {IBUS_KEY_quotedbl,   "“", "”"},
+    {IBUS_KEY_parenleft,  "（", "）"},
+    {IBUS_KEY_bracketleft,"【", "】"},
+    {IBUS_KEY_less,       "《", "》"},
+    {IBUS_KEY_braceleft,  "「", "」"},
+};
+```
+
+流程是：拦截按键 → `commit_text` 提交两个字符 → `forward_key_event` 发一个 Left
+键把光标移回中间 → 返回 TRUE 不再交给 Rime。
+
+几个必须保留的条件：
+
+- **组词中不拦截**（`g_rime->is_composing()`）。拼音输入时 `'` 是音节分隔符
+  （`speller.delimiter: " '"`），必须让 Rime 处理；
+- 只在无 Ctrl/Alt 时拦截，组合键要透传给应用；
+- 右侧字符与 Rime 半角映射保持一致（`(` → `（）`、`[` → `【】`、`<` → `《》`、
+  `{` → `「」`），所以开关只影响「闭半边是否跟着出来」，不改变输出哪些字符；
+- 右半边键（`)` `]` `}` `>`）不拦截，仍按 Rime 规则输出单个字符。
+
+因为功能在引擎里，配置项就是普通的 `engine.paired_punctuation`，默认 `true`，
+改开关即时生效，**不需要写 patch、不需要重新部署、不需要重启引擎**。
+
+> 历史说明：早期版本用 `default.custom.yaml` 的 patch 改 Rime 标点表来实现，只能得到
+> 交替效果，且要等 7 秒部署。那条路径已废弃；`--punctuation cleanup-patch` 会清掉旧
+> 版本留下的 patch，避免 Rime 的交替逻辑盖在引擎插入之上。
 
 **九宫格受限于 librime 组件。** t9 方案除了 algebra 的数字映射，还依赖
 `t9_processor`、`t9_english_translator`、`t9_sentence_rescore` 三个组件，
