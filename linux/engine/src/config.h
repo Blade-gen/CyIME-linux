@@ -40,6 +40,14 @@ struct AppConfig {
     bool emoji = false;
     // 希腊字母: `cyime_greek_letters`, read by lua/cyime_greek_letters.lua.
     bool greek_letters = false;
+    // 时间日期候选: date_translator is常开 in rime_ice (rq/sj/xq), so the switch
+    // has to *disable* it. CyIME's own schemes use the cyime_datetime filter,
+    // which honours a negated option `_cyime_datetime_off`; the engine sets that
+    // option when this is false. Default on, matching what rime_ice already did.
+    bool date_time_candidates = true;
+    // v 模式: typing v first gives digits/symbols (v2 -> 二 2️⃣ ²). It lives in
+    // lua/v_filter.lua, which we gate with the `cyime_v_mode_off` option.
+    bool v_mode = true;
 
     int font_size = 17;
     bool show_preedit = true;

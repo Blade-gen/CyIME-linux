@@ -267,6 +267,23 @@ entry:focus {
   margin-bottom: 7px;
 }
 
+/* 「已安装的方案」的分节标题：整行可点，展开/折叠。
+   标题本身复用 .section-title，这里只负责点击区域与箭头。 */
+.collapsible-header {
+  padding: 0;
+}
+
+.collapsible-header .section-title {
+  margin-bottom: 7px;
+}
+
+.collapsible-chevron {
+  font-size: 11px;
+  color: #707070;
+  margin-top: 18px;
+  margin-bottom: 7px;
+}
+
 .card {
   background-color: #ffffff;
   border-radius: 12px;

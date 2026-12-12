@@ -59,6 +59,8 @@ const DEFAULT_CONFIG = {
         symbol_names: false,
         emoji: false,
         greek_letters: false,
+        date_time_candidates: true,
+        v_mode: true,
     },
     candidate: {
         font_size: 18,
@@ -1408,6 +1410,9 @@ function buildWindow(application, config, scheduleSave) {
                        GLib.FileTest.EXISTS);
 
     let installingScheme = false;
+    // 「已安装的方案」默认折叠；buildLanguagePage 会重建控件，所以状态放在
+    // 这一层而不是控件上。
+    let schemeExpanded = false;
 
     // Rebuilds the whole page. Needed after installing a scheme: the list of
     // rows and the enable switches all change at once.
@@ -1492,16 +1497,52 @@ function buildWindow(application, config, scheduleSave) {
             formRow('输入方案', '只列出已启用的方案', schemaCombo),
         ]), false, false, 0);
 
-        languageBody.pack_start(label('已安装的方案', 'section-title'), false, false, 0);
+        // 已安装的方案：默认折叠。装上雾凇/内置方案包后这一列表能有十几行，
+        // 展开着会把下面的「方案包」挤到屏幕外。改成点击标题展开，
+        // 标题里带数量，折叠时也看得出有多少个。
+        const schemeSection = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+        const schemeHeader = new Gtk.EventBox();
+        schemeHeader.get_style_context().add_class('collapsible-header');
+        const schemeHeaderBox = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 8 });
+        const schemeChevron = new Gtk.Label({ label: '▸' });
+        schemeChevron.get_style_context().add_class('collapsible-chevron');
+        const schemeTitle = label(
+            schemeRows.length > 0
+                ? `已安装的方案（${schemeRows.length}）`
+                : '已安装的方案',
+            'section-title');
+        schemeHeaderBox.pack_start(schemeChevron, false, false, 0);
+        schemeHeaderBox.pack_start(schemeTitle, false, false, 0);
+        schemeHeader.add(schemeHeaderBox);
+        schemeSection.pack_start(schemeHeader, false, false, 0);
+
+        const schemeContent = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
         if (schemeRows.length === 0) {
-            languageBody.pack_start(formCard([
+            schemeContent.pack_start(formCard([
                 formRow('未找到任何输入方案',
                     'Rime 数据目录为空。安装 rime-data-luna-pinyin 与 rime-prelude（Debian/Ubuntu）后重试。',
                     label('—', 'form-desc')),
             ]), false, false, 0);
         } else {
-            languageBody.pack_start(formCard(schemeRows), false, false, 0);
+            schemeContent.pack_start(formCard(schemeRows), false, false, 0);
         }
+        // Start collapsed; the state survives a rebuild because buildLanguagePage
+        // re-creates these widgets and reads the same flag.
+        schemeContent.set_no_show_all(true);
+        schemeContent.set_visible(schemeExpanded);
+        schemeChevron.set_text(schemeExpanded ? '▾' : '▸');
+        schemeSection.pack_start(schemeContent, false, false, 0);
+
+        schemeHeader.connect('button-press-event', () => {
+            schemeExpanded = !schemeExpanded;
+            schemeContent.set_visible(schemeExpanded);
+            schemeChevron.set_text(schemeExpanded ? '▾' : '▸');
+            // show_all() would override set_visible on the just-revealed rows.
+            if (schemeExpanded)
+                schemeContent.show_all();
+            return true;
+        });
+        languageBody.pack_start(schemeSection, false, false, 0);
 
         // Upstream scheme package: install from here so users never have to
         // leave the panel for a terminal.
@@ -1645,6 +1686,21 @@ function buildWindow(application, config, scheduleSave) {
                 + '需要方案声明 cyime_greek_letters。',
                 makeSwitch(Boolean(config.engine.greek_letters), value => {
                     config.engine.greek_letters = value;
+                    scheduleSave();
+                })),
+            // 这两项在 Rime 里是常开的，开关是「关闭」语义。
+            formRow('时间日期候选',
+                '打 rq / sj / xq 出当前日期、时间、星期。'
+                + '雾凇方案用 lua 翻译器实现，关掉只在 CyIME 自带方案上有效。',
+                makeSwitch(config.engine.date_time_candidates !== false, value => {
+                    config.engine.date_time_candidates = value;
+                    scheduleSave();
+                })),
+            formRow('v 模式',
+                '全拼里打 v 开头进入数字与符号（v2 → 二 2️⃣ ²）。'
+                + '由方案的 v_filter 提供，需要方案支持关闭。',
+                makeSwitch(config.engine.v_mode !== false, value => {
+                    config.engine.v_mode = value;
                     scheduleSave();
                 })),
         ]), false, false, 0);

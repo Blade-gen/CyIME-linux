@@ -774,7 +774,14 @@ int main(int argc, char **argv)
     g_config_monitor = config_file->monitor_file(Gio::FILE_MONITOR_NONE);
     g_config_monitor->signal_changed().connect(
         [](const Glib::RefPtr<Gio::File> &, const Glib::RefPtr<Gio::File> &,
-           Gio::FileMonitorEvent) { reload_config(); });
+           Gio::FileMonitorEvent event) {
+            // Log the event kind: the panel writes with replace_contents(), which
+            // reports CHANGES_DONE_HINT / RENAMED rather than CHANGED on some
+            // backends. Watching only CHANGED would silently miss every save.
+            logging::info("config changed (event %d), reloading",
+                          static_cast<int>(event));
+            reload_config();
+        });
 
     IBusBus *bus = ibus_bus_new();
     if (bus == nullptr || !ibus_bus_is_connected(bus)) {

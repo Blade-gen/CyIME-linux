@@ -39,7 +39,9 @@ nlohmann::json defaults_json()
           {"traditional", false},
           {"symbol_names", false},
           {"emoji", false},
-          {"greek_letters", false}}},
+          {"greek_letters", false},
+          {"date_time_candidates", true},
+          {"v_mode", true}}},
         {"candidate",
          {{"font_size", 17},
           {"show_preedit", true},
@@ -146,7 +148,9 @@ AppConfig load_config()
                  {"traditional", &config.traditional},
                  {"symbol_names", &config.symbol_names},
                  {"emoji", &config.emoji},
-                 {"greek_letters", &config.greek_letters}}) {
+                 {"greek_letters", &config.greek_letters},
+                 {"date_time_candidates", &config.date_time_candidates},
+                 {"v_mode", &config.v_mode}}) {
             if (engine.contains(pair.first) && engine[pair.first].is_boolean()) {
                 *pair.second = engine[pair.first].get<bool>();
             }

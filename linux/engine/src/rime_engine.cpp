@@ -9,6 +9,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "logging.h"
+
 #include <cstdio>
 #include <cstring>
 
@@ -208,6 +210,9 @@ void RimeEngine::apply_config(const AppConfig &config)
             current_schema_ = config.schema;
         }
     }
+    logging::info("apply_config: traditional=%d emoji=%d symbol=%d greek=%d",
+                  config.traditional ? 1 : 0, config.emoji ? 1 : 0,
+                  config.symbol_names ? 1 : 0, config.greek_letters ? 1 : 0);
     api_->set_option(session_, "ascii_mode", config.ascii_mode ? True : False);
     api_->set_option(session_, "ascii_punct",
                      config.chinese_punctuation ? False : True);
@@ -227,6 +232,16 @@ void RimeEngine::apply_config(const AppConfig &config)
                      config.symbol_names ? True : False);
     api_->set_option(session_, "cyime_greek_letters",
                      config.greek_letters ? True : False);
+
+    // These two are on by default in Rime, so the switch works by *turning them
+    // off*: the consumers read a negated option.
+    //   _cyime_datetime_off  CyIME's cyime_datetime filter (rime_ice instead uses
+    //                        date_translator, which has no switch — see docs)
+    //   cyime_v_mode_off     lua/v_filter.lua, patched to honour it
+    api_->set_option(session_, "_cyime_datetime_off",
+                     config.date_time_candidates ? False : True);
+    api_->set_option(session_, "cyime_v_mode_off",
+                     config.v_mode ? False : True);
 }
 
 bool RimeEngine::select_schema(const std::string &schema_id)
