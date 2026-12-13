@@ -65,6 +65,9 @@ const DEFAULT_CONFIG = {
     candidate: {
         font_size: 18,
         show_preedit: true,
+        // 注释三态：auto（按宽度）/ show / hide。show_comment 是旧字段，
+        // 保留给老配置读，新逻辑用 comment_mode。
+        comment_mode: 'hide',
         show_comment: false,
         comment_content: 'pinyin',
         comment_position: 'below',
@@ -72,7 +75,11 @@ const DEFAULT_CONFIG = {
         selected_background: '#ffffff',
         text_color: '#202020',
         show_created_badge: false,
-        candidate_layout: 'horizontal',
+        // 候选排列：horizontal / auto / vertical。与 Windows 的三个取值一致。
+        candidate_layout: 'auto',
+        candidate_max_width: 240,
+        page_size: 5,
+        show_action_hint: true,
     },
     appearance: {
         mode: 'light',
@@ -647,6 +654,48 @@ function makeCombo(items, activeId, onChange) {
             onChange(id);
     });
     return combo;
+}
+
+function makeSpinRange(value, lower, upper, onChange) {
+    const adjustment = new Gtk.Adjustment({
+        lower,
+        upper,
+        step_increment: 1,
+        page_increment: 10,
+        value,
+    });
+    const spin = new Gtk.SpinButton({
+        adjustment,
+        digits: 0,
+        numeric: true,
+        valign: Gtk.Align.CENTER,
+    });
+    spin.set_size_request(96, 24);
+    spin.get_style_context().add_class('combo');
+    spin.connect('value-changed', () => onChange(spin.get_value_as_int()));
+    return spin;
+}
+
+// 「候选注释」在 Windows 是三态（自动/显示/隐藏），但引擎只认布尔。
+// 老配置里只有 show_comment，读不到 comment_mode 时按它推断，避免升级后
+// 开关看起来被重置。
+function commentMode(config) {
+    const mode = config.candidate.comment_mode;
+    if (mode === 'auto' || mode === 'show' || mode === 'hide')
+        return mode;
+    return config.candidate.show_comment ? 'show' : 'hide';
+}
+
+// 旧版本的 candidate_layout 曾是「横排/自动换行」的二选一，取值是
+// horizontal / wrap；新版本对齐 Windows 后改成 horizontal / auto / vertical。
+// 这里做一次映射，免得老配置里的 "wrap" 落到未知值、被显示成默认。
+function candidateLayout(config) {
+    const v = config.candidate.candidate_layout;
+    if (v === 'wrap')
+        return 'auto';
+    if (v === 'vertical' || v === 'horizontal' || v === 'auto')
+        return v;
+    return 'auto';
 }
 
 function makeSpin(value, onChange) {
@@ -1315,41 +1364,12 @@ function buildWindow(application, config, scheduleSave) {
     ]), false, false, 0);
 
     theme.pack_start(label('候选词', 'section-title'), false, false, 0);
-    const commentCombo = makeCombo([
-        ['hide', '隐藏'],
-        ['show', '显示'],
-    ], config.candidate.show_comment ? 'show' : 'hide', id => {
-        config.candidate.show_comment = id === 'show';
-        scheduleSave();
-    });
-    const commentContentCombo = makeCombo([
-        ['pinyin', '拼音'],
-        ['code', '编码'],
-        ['meaning', '释义'],
-    ], config.candidate.comment_content, id => {
-        config.candidate.comment_content = id;
-        scheduleSave();
-    });
-    const commentPositionCombo = makeCombo([
-        ['below', '下面'],
-        ['right', '右边'],
-    ], config.candidate.comment_position, id => {
-        config.candidate.comment_position = id;
-        scheduleSave();
-    });
+    // 注释与排列归「布局与显示」（与 Windows 的分工一致），这里只留
+    // 纯外观项——否则同一配置项在两页各有一个控件，改一边另一页不会刷新，
+    // 看起来就像「设置没生效」。
     theme.pack_start(formCard([
-        formRow('候选注释', '候选后面的注释：隐藏后横排明显变短。自动按候选窗宽度决定。', commentCombo),
-        formRow('候选注释内容', '拼音显示读音或编码；双拼编码在双拼方案里显示要按的键，如小鹤双拼的“双拼”显示 ulpb；释义在中文模式下给中文候选显示英文、英文候选显示中文，查不到的保留拼音。', commentContentCombo),
-        formRow('注释位置', '横排和自动换行时，注释放在候选右边，或放到候选下面让横排短一些（候选条会高一点）。竖排和贴底候选条始终在右边。', commentPositionCombo),
         formRow('显示自造词角标', '自己打过的词（词库里原本没有、两字以上）右上角有一支小铅笔，同安卓；关掉只是不画，学习照常。', makeCheck(config.candidate.show_created_badge, value => {
             config.candidate.show_created_badge = value;
-            scheduleSave();
-        })),
-        formRow('候选排列', '横排始终一行；自动换行按宽度分行。', makeCombo([
-            ['horizontal', '横排'],
-            ['wrap', '自动换行'],
-        ], config.candidate.candidate_layout, id => {
-            config.candidate.candidate_layout = id;
             scheduleSave();
         })),
     ]), false, false, 0);
@@ -1358,17 +1378,98 @@ function buildWindow(application, config, scheduleSave) {
     pages.set('theme', theme);
 
     // Layout
+    // 布局与显示：与 Windows 同名页的 9 项一一对应。
+    //
+    // 顺序、名称、说明文字都照 Windows 的原样，方便两边对读。每页候选数是
+    // 例外——Windows 靠改菜单配置，Linux 靠切到 cyime_<base>_<n> 档位
+    // （方案按 page_size 预生成了 3~9 共七套），所以说明里不提「重新部署」。
     const layout = makePage('布局与显示', '候选排列 · 字号与分页。');
+
+    layout.pack_start(label('候选词', 'section-title'), false, false, 0);
     layout.pack_start(formCard([
-        formRow('候选字号', '候选条文字大小，单位像素', makeSpin(config.candidate.font_size, value => {
-            config.candidate.font_size = value;
-            scheduleSave();
-        })),
-        formRow('显示拼音', '在应用中显示尚未上屏的拼音', makeSwitch(config.candidate.show_preedit, value => {
-            config.candidate.show_preedit = value;
-            scheduleSave();
-        })),
+        formRow('候选排列', '横排始终一行；自动换行按宽度分行。',
+            makeCombo([
+                ['horizontal', '横排'],
+                ['auto', '自动换行'],
+                ['vertical', '竖排'],
+            ], candidateLayout(config), value => {
+                config.candidate.candidate_layout = value;
+                scheduleSave();
+            })),
+
+        formRow('每页候选数', '数字键与鼠标选择保持同一编号。',
+            makeCombo([
+                ['3', '3 个'], ['4', '4 个'], ['5', '5 个'],
+                ['6', '6 个'], ['7', '7 个'], ['8', '8 个'], ['9', '9 个'],
+            ], String(config.candidate.page_size || 5), value => {
+                config.candidate.page_size = Number(value);
+                scheduleSave();
+            })),
+
+        formRow('候选注释', '自动根据候选条宽度显示；选「显示」时不因窗口窄而隐藏。',
+            makeCombo([
+                ['auto', '自动'],
+                ['show', '显示'],
+                ['hide', '隐藏'],
+            ], commentMode(config), value => {
+                config.candidate.comment_mode = value;
+                scheduleSave();
+            })),
+
+        formRow('候选注释内容',
+            '拼音显示读音或编码；双拼编码在双拼方案里显示要按的键；'
+            + '释义在中文模式下给中文候选显示英文。',
+            makeCombo([
+                ['pinyin', '拼音'],
+                ['code', '编码'],
+                ['gloss', '释义'],
+            ], config.candidate.comment_content || 'pinyin', value => {
+                config.candidate.comment_content = value;
+                scheduleSave();
+            })),
+
+        formRow('注释位置',
+            '横排和自动换行时，注释放在候选右边，或放到候选下面让横排短一些'
+            + '（候选条会高一点）。竖排和贴底候选条始终在右边。',
+            makeCombo([
+                ['below', '下面'],
+                ['right', '右边'],
+            ], config.candidate.comment_position || 'below', value => {
+                config.candidate.comment_position = value;
+                scheduleSave();
+            })),
+
+        formRow('候选字号', '按显示器缩放；范围 12-24。',
+            makeSpinRange(config.candidate.font_size || 18, 12, 24, value => {
+                config.candidate.font_size = value;
+                scheduleSave();
+            })),
+
+        formRow('竖排与换行最大宽度', '横排随候选伸展，最长不超过屏幕。',
+            makeSpinRange(config.candidate.candidate_max_width || 240, 100, 1200,
+                value => {
+                    config.candidate.candidate_max_width = value;
+                    scheduleSave();
+                })),
+
+        formRow('显示操作提示', '悬停候选查看选词按键，不占用候选行。',
+            makeSwitch(config.candidate.show_action_hint !== false, value => {
+                config.candidate.show_action_hint = value;
+                scheduleSave();
+            })),
     ]), false, false, 0);
+
+    // 「显示拼音」是 Linux 端独有的（Windows 没有这个开关），单独放一张卡，
+    // 避免和上面 9 项混在一起让人以为是同一组。
+    layout.pack_start(label('其他', 'section-title'), false, false, 0);
+    layout.pack_start(formCard([
+        formRow('显示拼音', '在应用中显示尚未上屏的拼音',
+            makeSwitch(config.candidate.show_preedit, value => {
+                config.candidate.show_preedit = value;
+                scheduleSave();
+            })),
+    ]), false, false, 0);
+
     pages.set('layout', layout);
 
     // Toolbar, dictionary, smart, models, speech, devices, clipboard

@@ -48,6 +48,21 @@ void CandidateWindow::apply_candidate_options(bool show_comment,
     style_.comment_below = position != "right";
 }
 
+void CandidateWindow::apply_layout_options(const std::string &layout,
+                                           int max_width)
+{
+    if (layout == "horizontal") {
+        style_.layout = candidate::Layout::Horizontal;
+    } else if (layout == "vertical") {
+        style_.layout = candidate::Layout::Vertical;
+    } else {
+        // auto 与旧版写的 wrap 同义。
+        style_.layout = candidate::Layout::AutoWrap;
+    }
+    // 0 表示不限制；负值也当作不限制，避免算出荒谬的宽度。
+    style_.max_width = max_width > 0 ? max_width : 0;
+}
+
 void CandidateWindow::apply_style(int font_size, const std::string &accent,
                                   const std::string &background,
                                   const std::string &selected_background,

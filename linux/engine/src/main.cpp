@@ -183,6 +183,8 @@ static void reload_config()
                                         g_config.text_color);
         g_candidate_window->apply_candidate_options(g_config.show_comment,
                                                     g_config.comment_position);
+        g_candidate_window->apply_layout_options(g_config.candidate_layout,
+                                                 g_config.candidate_max_width);
     }
 }
 
@@ -755,6 +757,8 @@ int main(int argc, char **argv)
                                     g_config.text_color);
     g_candidate_window->apply_candidate_options(g_config.show_comment,
                                                 g_config.comment_position);
+    g_candidate_window->apply_layout_options(g_config.candidate_layout,
+                                             g_config.candidate_max_width);
     g_candidate_window->set_select_handler([](int index) {
         if (g_rime == nullptr || g_engine == nullptr || index < 0) {
             return;

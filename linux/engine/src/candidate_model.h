@@ -12,8 +12,19 @@ namespace candidate {
 // description of the content, and the window shells only need the rendered
 // pixels. Keeping the model here is what lets us swap GTK for XCB or a Wayland
 // surface without touching the engine.
+
+// 候选排列方式，对应设置页「布局与显示 › 候选排列」。
+enum class Layout {
+    // 横排：所有候选在同一行，始终不换行（可能超出屏幕，由外壳定位时收敛）。
+    Horizontal,
+    // 竖排：每个候选一行，向下列出。
+    Vertical,
+    // 自动换行：横排但受 max_width 限制，超出时换到下一行（Windows 默认）。
+    AutoWrap,
+};
+
 struct CandidateStyle {
-    int font_size = 17;
+    int font_size = 18;
     std::string accent = "#454545";
     std::string background = "#e8e8ea";
     std::string selected_background = "#ffffff";
@@ -21,6 +32,11 @@ struct CandidateStyle {
     bool show_comment = false;
     // Comment under the word (default) or on the same line, to its right.
     bool comment_below = true;
+    // 候选排列。
+    Layout layout = Layout::AutoWrap;
+    // 竖排与换行最大宽度（逻辑像素）。仅 AutoWrap/Vertical 时生效；
+    // 0 表示不限制。
+    int max_width = 240;
 };
 
 struct CandidateItem {

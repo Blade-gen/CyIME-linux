@@ -49,10 +49,20 @@ struct AppConfig {
     // lua/v_filter.lua, which we gate with the `cyime_v_mode_off` option.
     bool v_mode = true;
 
-    int font_size = 17;
+    int font_size = 18;
     bool show_preedit = true;
     bool show_comment = false;
     std::string comment_position = "below";
+    // 候选排列：「horizontal」横排不换行 / 「vertical」竖排 / 「auto」按最大宽度换行。
+    // 对应设置页「布局与显示 › 候选排列」，与 Windows 的三个取值一致。
+    std::string candidate_layout = "auto";
+    // 竖排与换行最大宽度（逻辑像素）。0 表示不限制。对应「竖排与换行最大宽度」。
+    int candidate_max_width = 240;
+    // 每页候选数（1-9）。对应「每页候选数」，通过切换到
+    // cyime_<base>_<n> 档位实现——方案按 page_size 预生成了 3~9 共七套。
+    int page_size = 5;
+    // 悬停候选时显示「选词按键」提示（不占用候选行）。对应「显示操作提示」。
+    bool show_action_hint = true;
     std::string background = "#e8e8ea";
     std::string selected_background = "#ffffff";
     std::string text_color = "#202020";

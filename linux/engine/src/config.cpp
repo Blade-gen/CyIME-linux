@@ -43,10 +43,14 @@ nlohmann::json defaults_json()
           {"date_time_candidates", true},
           {"v_mode", true}}},
         {"candidate",
-         {{"font_size", 17},
+         {{"font_size", 18},
           {"show_preedit", true},
           {"show_comment", false},
           {"comment_position", "below"},
+          {"candidate_layout", "auto"},
+          {"candidate_max_width", 240},
+          {"page_size", 5},
+          {"show_action_hint", true},
           {"background", "#e8e8ea"},
           {"selected_background", "#ffffff"},
           {"text_color", "#202020"}}},
@@ -171,6 +175,17 @@ AppConfig load_config()
             candidate["show_comment"].is_boolean()) {
             config.show_comment = candidate["show_comment"].get<bool>();
         }
+        // 「候选注释」三态。auto 目前等价于 show（引擎没有「按宽度收缩」的
+        // 实现，那是 Windows 的行为），hide 才是真的关掉。
+        if (candidate.contains("comment_mode") &&
+            candidate["comment_mode"].is_string()) {
+            const std::string mode = candidate["comment_mode"].get<std::string>();
+            if (mode == "hide") {
+                config.show_comment = false;
+            } else if (mode == "show" || mode == "auto") {
+                config.show_comment = true;
+            }
+        }
         if (candidate.contains("comment_position") &&
             candidate["comment_position"].is_string()) {
             const std::string position =
@@ -178,6 +193,32 @@ AppConfig load_config()
             if (position == "below" || position == "right") {
                 config.comment_position = position;
             }
+        }
+        // 候选排列。「auto」是按最大宽度换行，Windows 的默认。
+        // 「wrap」是旧版本写下的值，含义与 auto 相同，一并接受。
+        if (candidate.contains("candidate_layout") &&
+            candidate["candidate_layout"].is_string()) {
+            const std::string layout =
+                candidate["candidate_layout"].get<std::string>();
+            if (layout == "horizontal" || layout == "vertical" ||
+                layout == "auto" || layout == "wrap") {
+                config.candidate_layout = layout;
+            }
+        }
+        if (candidate.contains("candidate_max_width") &&
+            candidate["candidate_max_width"].is_number_integer()) {
+            config.candidate_max_width =
+                std::clamp(candidate["candidate_max_width"].get<int>(), 0, 2000);
+        }
+        // 每页候选数：方案按 page_size 预生成了 _3.._9 七套，这里只记用户选的值，
+        // 由引擎在切换方案时挑对应档位。
+        if (candidate.contains("page_size") &&
+            candidate["page_size"].is_number_integer()) {
+            config.page_size = std::clamp(candidate["page_size"].get<int>(), 1, 9);
+        }
+        if (candidate.contains("show_action_hint") &&
+            candidate["show_action_hint"].is_boolean()) {
+            config.show_action_hint = candidate["show_action_hint"].get<bool>();
         }
         if (candidate.contains("background") &&
             candidate["background"].is_string()) {

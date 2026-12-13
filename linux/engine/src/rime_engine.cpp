@@ -11,8 +11,10 @@
 
 #include "logging.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <regex>
 
 // C entry point exported by librime-t9 (app/src/main/jni/librime-t9/src/t9_c_api.h).
 // Declared here rather than included so the engine does not need the fork's
@@ -205,8 +207,28 @@ void RimeEngine::apply_config(const AppConfig &config)
         return;
     }
 
-    if (!config.schema.empty() && config.schema != current_schema_) {
-        if (api_->select_schema(session_, config.schema.c_str())) {
+    // 方案名 + 每页候选数 -> 实际档位。
+    //
+    // CyIME 的每种输入法预生成了 7 套同名方案（cyime_pinyin_3 … _9），
+    // 彼此只差 schema_id 和 menu/page_size。设置页的「每页候选数」不应该
+    // 去改菜单配置（那要重新部署），而是直接切到对应档位——与 Windows
+    // 的做法一致，切换是即时的。
+    std::string wanted = config.schema;
+    {
+        static const std::regex kCyimeBase(R"(^cyime_([a-z]+)(?:_[0-9])?$)");
+        std::smatch m;
+        if (std::regex_match(wanted, m, kCyimeBase)) {
+            const int page = std::clamp(config.page_size, 3, 9);
+            wanted = "cyime_" + m[1].str() + "_" + std::to_string(page);
+        }
+    }
+
+    if (!wanted.empty() && wanted != current_schema_) {
+        if (api_->select_schema(session_, wanted.c_str())) {
+            current_schema_ = wanted;
+        } else if (wanted != config.schema &&
+                   api_->select_schema(session_, config.schema.c_str())) {
+            // 目标档位不存在时退回原方案名，避免整个输入法都不可用。
             current_schema_ = config.schema;
         }
     }
