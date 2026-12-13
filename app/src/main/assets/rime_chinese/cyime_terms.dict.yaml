@@ -1,0 +1,49 @@
+# Original CyIME Windows vocabulary, 2026-10-01. Not copied from reference projects.
+---
+name: cyime_terms
+version: "2026-10-01"
+sort: by_weight
+...
+浮窗	fu chuang	10000
+悬浮工具栏	xuan fu gong ju lan	5000
+语音上屏	yu yin shang ping	5000
+自动互联	zi dong hu lian	5000
+候选窗	hou xuan chuang	5000
+候选框	hou xuan kuang	5000
+流式识别	liu shi shi bie	5000
+语音转写	yu yin zhuan xie	5000
+九宫格输入	jiu gong ge shu ru	5000
+数字小键盘	shu zi xiao jian pan	5000
+语言键	yu yan jian	5000
+换行键	huan hang jian	5000
+表情键	biao qing jian	5000
+中英键	zhong ying jian	5000
+上档键	shang dang jian	5000
+大小写键	da xiao xie jian	5000
+逗号键	dou hao jian	5000
+句号键	ju hao jian	5000
+剪贴板键	jian tie ban jian	5000
+收起键	shou qi jian	5000
+全选键	quan xuan jian	5000
+撤销键	che xiao jian	5000
+拼音键	pin yin jian	5000
+手写键	shou xie jian	5000
+地球键	di qiu jian	5000
+搜索键	sou suo jian	5000
+十四键	shi si jian	5000
+悬浮键盘	xuan fu jian pan	5000
+单手键盘	dan shou jian pan	5000
+键盘高度	jian pan gao du	5000
+大	da	400000
+通话	tong hua	7000
+慢慢地	man man de	30000
+好好地	hao hao de	20000
+他也会来的	ta ye hui lai de	20000
+帮我拿个快递	bang wo na ge kuai di	20000
+连上了吗	lian shang le ma	30000
+嗯	en	731821
+吔屎	ye shi	10
+只见上不见下	zhi jian shang bu jian xia	300
+那几家	na ji jia	161
+那一种	na yi zhong	5044
+积食	ji shi	6400
