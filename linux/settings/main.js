@@ -1528,35 +1528,39 @@ function buildWindow(application, config, scheduleSave) {
         };
 
         const cyimeVisible = pickVisibleSchemes(installed);
-        // 非 CyIME 方案继续按原样列出（雾凇、用户自装的上游方案）。
-        const nonCyime = installed.filter(item => baseSchemeOf(item.id) === null);
 
-        // Enabled schemes first: that is the group a user actually picks from.
-        const orderFor = list => [...list].sort((a, b) => {
-            if (a.enabled !== b.enabled)
-                return a.enabled ? -1 : 1;
-            return (a.name || a.id).localeCompare(b.name || b.id, 'zh');
-        });
-
+        // 只列 CyIME 的 10 种正式输入法，与 Windows 设置界面一致。
+        //
+        // 之前的版本还把「非 CyIME 方案」也列出来（雾凇、俄语、仓颉五代这些
+        // 上游装进来的），结果一共 52 行，把真正的 10 项淹没了。上游方案仍可
+        // 通过底部的「方案包」区安装和启用，只是不在这个列表里重复出现。
         const cyimeRows = cyimeVisible.map(item => formRow(
             item.shortName,
             `${item.id} · ${item.enabled ? '已启用' : '未启用'}`,
             makeSwitch(item.enabled, value => toggleScheme(item.id, value))));
-        const otherRows = orderFor(nonCyime).map(item => formRow(
-            item.name || item.id,
-            item.source === 'user' ? `${item.id} · 用户目录` : `${item.id} · 系统`,
-            makeSwitch(item.enabled, value => toggleScheme(item.id, value))));
 
-        const schemeRows = [...cyimeRows, ...otherRows];
+        const schemeRows = cyimeRows;
+        if (GLib.getenv('CYIME_DEBUG_COLLAPSE')) {
+            printerr(`schemes: installed=${installed.length} ` +
+                     `shown=${schemeRows.length} ` +
+                     `ids=${cyimeVisible.map(i => i.id).join(',')}`);
+        }
 
         languageBody.pack_start(label('当前方案', 'section-title'), false, false, 0);
         languageBody.pack_start(formCard([
             formRow('输入方案', '只列出已启用的方案', schemaCombo),
         ]), false, false, 0);
 
-        // 已安装的方案：默认折叠。装上雾凇/内置方案包后这一列表能有十几行，
-        // 展开着会把下面的「方案包」挤到屏幕外。改成点击标题展开，
-        // 标题里带数量，折叠时也看得出有多少个。
+        // 已安装的方案：默认折叠。
+        //
+        // 用 Gtk.Revealer 而不是手动 set_visible：手动切 visible 会被
+        // buildLanguagePage 结尾的 show_all() 覆盖（父容器 show_all 会递归把
+        // 子控件重新 show），表现为「箭头是 ▸ 但内容是展开的」。
+        // Revealer 的 reveal_child 是独立属性，show_all 不会动它，且自带过渡动画。
+        const schemeRevealer = new Gtk.Revealer({
+            transition_type: Gtk.RevealerTransitionType.SLIDE_DOWN,
+            transition_duration: 150,
+        });
         const schemeSection = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
         const schemeHeader = new Gtk.EventBox();
         schemeHeader.get_style_context().add_class('collapsible-header');
@@ -1566,7 +1570,7 @@ function buildWindow(application, config, scheduleSave) {
         // 让整条标题都能点，而不是只有文字那几个像素。
         schemeHeader.set_visible_window(false);
         const schemeHeaderBox = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 8 });
-        const schemeChevron = new Gtk.Label({ label: '▸' });
+        const schemeChevron = new Gtk.Label({ label: schemeExpanded ? '▾' : '▸' });
         schemeChevron.get_style_context().add_class('collapsible-chevron');
         const schemeTitle = label(
             schemeRows.length > 0
@@ -1588,23 +1592,33 @@ function buildWindow(application, config, scheduleSave) {
         } else {
             schemeContent.pack_start(formCard(schemeRows), false, false, 0);
         }
-        // Start collapsed; the state survives a rebuild because buildLanguagePage
-        // re-creates these widgets and reads the same flag.
-        schemeContent.set_no_show_all(true);
-        schemeContent.set_visible(schemeExpanded);
-        schemeChevron.set_text(schemeExpanded ? '▾' : '▸');
-        schemeSection.pack_start(schemeContent, false, false, 0);
+        schemeRevealer.add(schemeContent);
+        schemeRevealer.set_reveal_child(schemeExpanded);
+        schemeSection.pack_start(schemeRevealer, false, false, 0);
+
+        // 单一入口，点击和开发用环境变量都走这里。
+        const applySchemeExpanded = expanded => {
+            schemeExpanded = expanded;
+            schemeChevron.set_text(expanded ? '▾' : '▸');
+            schemeRevealer.set_reveal_child(expanded);
+            if (GLib.getenv('CYIME_DEBUG_COLLAPSE')) {
+                const rows = schemeContent.get_children();
+                let mapped = 0;
+                for (const r of rows) {
+                    if (r.get_mapped())
+                        mapped++;
+                }
+                printerr(`collapse: expanded=${expanded} ` +
+                         `chevron=${schemeChevron.get_text()} ` +
+                         `revealed=${schemeRevealer.get_reveal_child()} ` +
+                         `rows=${rows.length} mapped=${mapped}`);
+            }
+        };
+        // 供 CYIME_START_SCHEMES_EXPANDED 使用（自动化点击不可靠时的验证入口）
+        globalThis.__cyimeSetSchemesExpanded = applySchemeExpanded;
 
         schemeHeader.connect('button-press-event', () => {
-            schemeExpanded = !schemeExpanded;
-            schemeChevron.set_text(schemeExpanded ? '▾' : '▸');
-            if (schemeExpanded) {
-                // 首次展开时子控件还没 map 过，show_all() 让它们显示出来；
-                // 之后只切换 visible，避免 show_all() 把 set_no_show_all 的
-                // 作用一起抹掉。
-                schemeContent.show_all();
-            }
-            schemeContent.set_visible(schemeExpanded);
+            applySchemeExpanded(!schemeExpanded);
             return true;
         });
         languageBody.pack_start(schemeSection, false, false, 0);
@@ -1773,6 +1787,8 @@ function buildWindow(application, config, scheduleSave) {
         fillSchemaCombo();
         // Widgets created after the window was first shown stay unmapped until
         // they are told otherwise; without this a rebuild leaves a blank page.
+        // 折叠状态挂在 Revealer 的 reveal_child 上，show_all 不会动它，
+        // 所以这里不需要再重新应用一遍。
         languageBody.show_all();
     };
 
@@ -2516,6 +2532,41 @@ function buildWindow(application, config, scheduleSave) {
             }
         }
     });
+
+    // 开发用：CYIME_START_PAGE=language 直接打开某一页。
+    // 自动化点击在这个 GTK 环境里不稳定，靠它才能在真实面板上验证某一页的行为。
+    //
+    // 只切 stack，不动 navList 的选中态：早期版本还调了 navList.select_row()，
+    // 那会触发 applyIndicator → gtk_box_pack 重新 pack 一个已经有父节点的
+    // 指示条，GTK 报 assertion failed 并且页面切不过去。
+    {
+        const startPage = GLib.getenv('CYIME_START_PAGE');
+        if (startPage && pages.has(startPage)) {
+            // stack 在窗口 map 之前调用 set_visible_child_name 不生效（子页还没
+            // 被 realize），current 会停在 null。等一次主循环再切。
+            GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                stack.set_visible_child_name(startPage);
+                if (GLib.getenv('CYIME_DEBUG_COLLAPSE')) {
+                    printerr(`start_page: requested=${startPage} ` +
+                             `current=${stack.get_visible_child_name()}`);
+                }
+                // 开发用：CYIME_START_SCHEMES_EXPANDED=1 让方案列表默认展开，
+                // 用来在无法可靠点击时验证 Revealer 的行为。
+                if (GLib.getenv('CYIME_START_SCHEMES_EXPANDED')) {
+                    const fn = globalThis.__cyimeSetSchemesExpanded;
+                    if (typeof fn === 'function') {
+                        fn(true);
+                        printerr('start_page: schemes expanded via env');
+                    } else {
+                        printerr('start_page: expand hook missing');
+                    }
+                }
+                return GLib.SOURCE_REMOVE;
+            });
+        } else if (startPage) {
+            printerr(`start_page: '${startPage}' not in pages`);
+        }
+    }
 
     search.connect('changed', () => {
         const query = search.get_text().trim().toLowerCase();
