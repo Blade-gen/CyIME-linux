@@ -107,7 +107,29 @@ bool RimeEngine::initialize()
     // after that call.
     load_t9_hooks();
 
+    // 记下已部署的方案，供 apply_config 判断能否切到某个 page_size 档位。
+    // 必须在这里主动查一次：schema_list_json() 只在 --schemes 时调用。
+    refresh_deployed_schemas();
+
     return ensure_session();
+}
+
+void RimeEngine::refresh_deployed_schemas()
+{
+    deployed_schemas_.clear();
+    if (api_ == nullptr) {
+        return;
+    }
+    RimeSchemaList list = {};
+    if (api_->get_schema_list(&list)) {
+        for (size_t i = 0; i < list.size; ++i) {
+            if (list.list[i].schema_id != nullptr) {
+                deployed_schemas_.insert(list.list[i].schema_id);
+            }
+        }
+        api_->free_schema_list(&list);
+    }
+    logging::info("deployed schemas: %zu", deployed_schemas_.size());
 }
 
 bool RimeEngine::ensure_session()
@@ -213,24 +235,34 @@ void RimeEngine::apply_config(const AppConfig &config)
     // 彼此只差 schema_id 和 menu/page_size。设置页的「每页候选数」不应该
     // 去改菜单配置（那要重新部署），而是直接切到对应档位——与 Windows
     // 的做法一致，切换是即时的。
+    //
+    // **但只能切到「已部署」的档位。** Rime 只部署 schema_list 里列出的方案，
+    // 而 rime_api 的 select_schema() 对不存在的 id 也返回 true（实测
+    // cyime_pinyin_5 与 nonexistent_x 都返回 1 但零候选），所以不能靠返回值
+    // 判断成败——切到未部署的档位会让整个输入法彻底打不出字。
+    // 这里改成先查已部署方案列表，找不到就不切，退回用户原本选的那个。
     std::string wanted = config.schema;
     {
         static const std::regex kCyimeBase(R"(^cyime_([a-z]+)(?:_[0-9])?$)");
         std::smatch m;
         if (std::regex_match(wanted, m, kCyimeBase)) {
             const int page = std::clamp(config.page_size, 3, 9);
-            wanted = "cyime_" + m[1].str() + "_" + std::to_string(page);
+            const std::string candidate =
+                "cyime_" + m[1].str() + "_" + std::to_string(page);
+            // 只有确实部署过的档位才切过去。
+            if (deployed_schemas_.count(candidate) != 0) {
+                wanted = candidate;
+            } else {
+                // 该档位没部署：保持当前方案不变。若当前方案已是同一输入法的
+                // 别的档位，也照样留着——用户至少还能打字。
+                wanted = config.schema;
+            }
         }
     }
 
     if (!wanted.empty() && wanted != current_schema_) {
-        if (api_->select_schema(session_, wanted.c_str())) {
-            current_schema_ = wanted;
-        } else if (wanted != config.schema &&
-                   api_->select_schema(session_, config.schema.c_str())) {
-            // 目标档位不存在时退回原方案名，避免整个输入法都不可用。
-            current_schema_ = config.schema;
-        }
+        api_->select_schema(session_, wanted.c_str());
+        current_schema_ = wanted;
     }
     logging::info("apply_config: traditional=%d emoji=%d symbol=%d greek=%d",
                   config.traditional ? 1 : 0, config.emoji ? 1 : 0,
@@ -304,8 +336,16 @@ std::string RimeEngine::schema_list_json()
     nlohmann::json result = nlohmann::json::array();
     if (api_->get_schema_list(&list)) {
         for (size_t i = 0; i < list.size; ++i) {
+            const std::string id =
+                list.list[i].schema_id != nullptr ? list.list[i].schema_id : "";
+            // 顺便记下哪些方案真的部署过：apply_config 切档位时要靠这个判断，
+            // 否则会切到一个不存在的档位（select_schema 对不存在的 id 也返回
+            // true，但没有任何候选，等于输入法废掉）。
+            if (!id.empty()) {
+                deployed_schemas_.insert(id);
+            }
             result.push_back({
-                {"id", list.list[i].schema_id != nullptr ? list.list[i].schema_id : ""},
+                {"id", id},
                 {"name", list.list[i].name != nullptr ? list.list[i].name : ""},
             });
         }

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -63,6 +64,8 @@ private:
     // engine still builds and runs when the plugin is not installed.
     void load_t9_hooks();
     void flush_t9();
+    // 重新读取「已部署的方案」列表。初始化后与 redeploy 之后各调一次。
+    void refresh_deployed_schemas();
 
     RimeApi *api_ = nullptr;
     bool initialized_ = false;
@@ -71,6 +74,10 @@ private:
     std::string user_data_dir_;
     std::string log_dir_;
     std::string current_schema_;
+    // 已部署的方案 id。Rime 只编译 schema_list 里列出的方案，而
+    // select_schema() 对不存在的 id 也返回 true（实测），所以切档位前必须
+    // 用这份集合判断，否则会切到没有候选的空方案、整个输入法打不出字。
+    std::set<std::string> deployed_schemas_;
     // void (*)() from librime-t9; null when the plugin is absent.
     void (*t9_flush_)() = nullptr;
 };
