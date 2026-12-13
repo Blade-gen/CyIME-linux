@@ -293,6 +293,9 @@ entry:focus {
 .card-list {
   background-color: #ffffff;
   border-radius: 12px;
+  /* formCard() 生成的卡片用这个类。「方案包」那一区现在是两张卡片
+     （内置方案 + 雾凇可选），没有下边距时它们会紧贴成一块，看不出是两行。 */
+  margin-bottom: 8px;
 }
 
 .card-row {

@@ -1414,6 +1414,27 @@ function buildWindow(application, config, scheduleSave) {
     // 这一层而不是控件上。
     let schemeExpanded = false;
 
+    // CyIME 的正式输入法是这 10 种，与 Windows 设置界面「中文输入方案」下拉
+    // 完全一致。default.yaml 里其实注册了 11 项（多一个九键），但九键不进下拉，
+    // 它走「键盘与输入 › 数字小键盘九宫格」开关。
+    //
+    // 这两个常量必须定义在 buildLanguagePage 之前：里面的 fillSchemaCombo 是
+    // 闭包，虽然调用在函数末尾，但若常量声明在其后，闭包执行到那一行时拿到的是
+    // undefined（TDZ），「排除九键」的判断就会永远不成立。
+    const CYIME_BASE_SCHEMES = [
+        ['cyime_pinyin', '全拼'],
+        ['cyime_double', '小鹤双拼'],
+        ['cyime_ziranma', '自然码'],
+        ['cyime_znabc', '智能ABC双拼'],
+        ['cyime_jiajia', '拼音加加'],
+        ['cyime_shoudao', '首道双拼'],
+        ['cyime_microsoft', '微软双拼'],
+        ['cyime_wubi', '五笔86'],
+        ['cyime_cangjie', '仓颉五代'],
+        ['cyime_quick', '仓颉速成'],
+    ];
+    const CYIME_NINE = ['cyime_nine', '九键'];
+
     // Rebuilds the whole page. Needed after installing a scheme: the list of
     // rows and the enable switches all change at once.
     const buildLanguagePage = () => {
@@ -1447,15 +1468,21 @@ function buildWindow(application, config, scheduleSave) {
             // 用 cyimeVisible 而不是 installed：后者包含 rime_ice、t9、俄语等
             // 上游方案和 _3.._9 的档位副本，会让下拉里出现一堆 CyIME 全拼。
             for (const item of cyimeVisible) {
+                // 九键不进下拉：它与 Windows 一致，从「键盘与输入 › 数字小键盘
+                // 九宫格」开关触发，不作为可选的输入方案。
+                if (item.base === CYIME_NINE[0])
+                    continue;
                 if (item.enabled)
                     schemaCombo.append(item.id, item.shortName);
             }
             let current = cyimeVisible.find(
-                item => item.enabled && item.id === config.engine.schema);
+                item => item.enabled && item.base !== CYIME_NINE[0] &&
+                        item.id === config.engine.schema);
             if (!current) {
-                // 当前方案不在 CyIME 的 10 项里（比如用户选了雾凇），就退到
-                // 第一个已启用的 CyIME 方案，避免下拉空白。
-                current = cyimeVisible.find(item => item.enabled);
+                // 当前方案不在下拉里（比如用户选了雾凇，或引擎切到了九键），
+                // 就退到第一个已启用的非九键方案，避免下拉空白。
+                current = cyimeVisible.find(
+                    item => item.enabled && item.base !== CYIME_NINE[0]);
                 if (current) {
                     config.engine.schema = current.id;
                 }
@@ -1463,11 +1490,13 @@ function buildWindow(application, config, scheduleSave) {
             if (current) {
                 schemaCombo.set_active_id(current.id);
             }
-            // 开发诊断：把要显示的项记下来，避免依赖 Gtk.TreeModel 遍历
-            // （GJS 里 iter 的封装会抛 "not a subclass of GObject_Boxed"）。
+            // 开发诊断：把真正追加进下拉的项记下来（与上面 append 的条件一致），
+            // 避免依赖 Gtk.TreeModel 遍历——GJS 里 for…of 会抛
+            // "model is not iterable"，iter_nth_child 又会抛
+            // "not a subclass of GObject_Boxed"。
             if (GLib.getenv('CYIME_DEBUG_COLLAPSE')) {
                 const shown = cyimeVisible
-                    .filter(item => item.enabled)
+                    .filter(item => item.enabled && item.base !== CYIME_NINE[0])
                     .map(item => `${item.shortName}(${item.id})`);
                 printerr(`combo: active=${schemaCombo.get_active_id()} ` +
                          `items=[${shown.join(', ')}]`);
@@ -1504,25 +1533,12 @@ function buildWindow(application, config, scheduleSave) {
             fillSchemaCombo();
         };
 
-        // CyIME 的正式输入法是这 10 种，与 Windows 设置界面「中文输入方案」下拉
-        // 完全一致。default.yaml 里其实注册了 77 个（11 种 × page_size 3~9），
-        // 但界面上只列基础输入法，档位由「每页候选数」决定——把 77 个都列出来
-        // 会让用户看到一堆 cyime_pinyin_4/5/6 这种无意义的重名项。
+        // CyIME 的正式输入法是这 10 种（常量定义在 buildLanguagePage 之外，
+        // 见上方的 CYIME_BASE_SCHEMES / CYIME_NINE）。
         //
         // cyime_nine（九键）不在这个列表里，与 Windows 一致：九键走「键盘与输入」
         // 里的数字小键盘开关，不是从输入方案里选。
-        const CYIME_BASE_SCHEMES = [
-            ['cyime_pinyin', '全拼'],
-            ['cyime_double', '小鹤双拼'],
-            ['cyime_ziranma', '自然码'],
-            ['cyime_znabc', '智能ABC双拼'],
-            ['cyime_jiajia', '拼音加加'],
-            ['cyime_shoudao', '首道双拼'],
-            ['cyime_microsoft', '微软双拼'],
-            ['cyime_wubi', '五笔86'],
-            ['cyime_cangjie', '仓颉五代'],
-            ['cyime_quick', '仓颉速成'],
-        ];
+        //
 
         // 把一个 cyime_<base>_<digit> 形式的 id 归一化成基础名，好让 7 个档位
         // 合并成一行；非 CyIME 方案（雾凇、t9 等）原样返回。
@@ -1538,7 +1554,9 @@ function buildWindow(application, config, scheduleSave) {
                 const base = baseSchemeOf(item.id);
                 if (!base)
                     continue;
-                const known = CYIME_BASE_SCHEMES.find(s => s[0] === base);
+                // 十种正式输入法 + 九键（九键只在列表里出现，不进下拉）。
+                const known = CYIME_BASE_SCHEMES.find(s => s[0] === base) ||
+                              (base === CYIME_NINE[0] ? CYIME_NINE : null);
                 if (!known)
                     continue;
                 const prev = byBase.get(base);
@@ -1546,7 +1564,8 @@ function buildWindow(application, config, scheduleSave) {
                 if (!prev || (item.enabled && !prev.enabled))
                     byBase.set(base, { ...item, base, shortName: known[1] });
             }
-            return CYIME_BASE_SCHEMES
+            const order = [...CYIME_BASE_SCHEMES, CYIME_NINE];
+            return order
                 .filter(([base]) => byBase.has(base))
                 .map(([base]) => byBase.get(base));
         };
