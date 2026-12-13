@@ -82,15 +82,32 @@ PangoLayout *make_layout(cairo_t *cr, const CandidateStyle &style,
     return layout;
 }
 
-std::string item_text(const CandidateItem &item, std::size_t index,
-                      const CandidateStyle &style)
+// 候选注释的字号：比候选小 5px，与设置页预览保持一致。
+int comment_font_size(const CandidateStyle &style)
 {
-    std::string text = std::to_string(index + 1) + " " + item.text;
-    if (style.show_comment && !item.comment.empty()) {
-        text += style.comment_below ? "\n" + item.comment
-                                    : "  " + item.comment;
+    return std::max(9, style.font_size - 5);
+}
+
+// 注释的浅灰色，与设置页预览的 #8a8a8a 一致。
+constexpr const char *kCommentColor = "#8a8a8a";
+
+// 用「候选字号」量一行文字（不含注释）。
+Measured measure_text(cairo_t *cr, const CandidateStyle &style,
+                      PangoAlignment align, const std::string &text, int font_size)
+{
+    PangoLayout *layout = make_layout(cr, style, align);
+    if (font_size != style.font_size) {
+        PangoFontDescription *desc = pango_font_description_from_string("Sans");
+        pango_font_description_set_absolute_size(desc, font_size * PANGO_SCALE);
+        pango_layout_set_font_description(layout, desc);
+        pango_font_description_free(desc);
     }
-    return text;
+    pango_layout_set_text(layout, text.c_str(), -1);
+    int w = 0;
+    int h = 0;
+    pango_layout_get_pixel_size(layout, &w, &h);
+    g_object_unref(layout);
+    return {w, h};
 }
 
 // 一个候选在最终画布上的位置。
@@ -185,21 +202,42 @@ RenderedCandidate render(const CandidateContent &content,
 
     std::vector<Measured> sizes;
     sizes.reserve(content.items.size());
+    // 每个候选的注释单独量：注释字号更小，混在一起量会算错行高。
+    std::vector<Measured> comments;
+    comments.reserve(content.items.size());
+
+    const int csize = comment_font_size(style);
 
     for (std::size_t i = 0; i < content.items.size(); ++i) {
-        PangoLayout *layout = make_layout(pcr, style, align);
-        pango_layout_set_text(layout, item_text(content.items[i], i, style).c_str(), -1);
+        const std::string head =
+            std::to_string(i + 1) + " " + content.items[i].text;
+        Measured head_m = measure_text(pcr, style, align, head, style.font_size);
 
-        int text_width = 0;
-        int text_height = 0;
-        pango_layout_get_pixel_size(layout, &text_width, &text_height);
+        const bool has_comment =
+            style.show_comment && !content.items[i].comment.empty();
+        Measured comment_m{0, 0};
+        if (has_comment) {
+            comment_m = measure_text(pcr, style, align,
+                                     content.items[i].comment, csize);
+        }
+        comments.push_back(comment_m);
 
         Measured m;
-        m.width = text_width + static_cast<int>(kItemPadX * 2);
-        m.height = text_height + static_cast<int>(kItemPadY * 2);
+        if (has_comment && style.comment_below) {
+            // 上字下注：宽度取两者较大，高度相加。
+            m.width = std::max(head_m.width, comment_m.width);
+            m.height = head_m.height + comment_m.height + 1;
+        } else if (has_comment) {
+            // 注释在右边：同一行，中间留 6px。
+            m.width = head_m.width + 6 + comment_m.width;
+            m.height = std::max(head_m.height, comment_m.height);
+        } else {
+            m.width = head_m.width;
+            m.height = head_m.height;
+        }
+        m.width += static_cast<int>(kItemPadX * 2);
+        m.height += static_cast<int>(kItemPadY * 2);
         sizes.push_back(m);
-
-        g_object_unref(layout);
     }
 
     // Pager arrows sit after the candidates.
@@ -258,6 +296,7 @@ RenderedCandidate render(const CandidateContent &content,
     const Rgba text_color = parse_color(style.text_color);
     const Rgba accent = parse_color(style.accent);
     const Rgba selected_bg = parse_color(style.selected_background);
+    const bool vertical_layout = style.layout == Layout::Vertical;
 
     for (std::size_t i = 0; i < content.items.size(); ++i) {
         const double item_x = placed[i].x + kBoxPadding;
@@ -278,14 +317,59 @@ RenderedCandidate render(const CandidateContent &content,
             cairo_fill(cr);
         }
 
+        // 候选与注释分两段画：候选用正常字号和文字色，注释用小一号的字号
+        // 和浅灰色。原来两者拼进同一个 PangoLayout，字号颜色完全一样，
+        // 注释看起来就像正文的一部分。
+        const std::string head =
+            std::to_string(i + 1) + " " + content.items[i].text;
+        const Measured head_m =
+            measure_text(cr, style, align, head, style.font_size);
+        const bool has_comment =
+            style.show_comment && !content.items[i].comment.empty();
+
+        double text_x = item_x + kItemPadX;
+        double text_y = item_y + kItemPadY;
+
+        if (has_comment && style.comment_below) {
+            // 上字下注：两行整体在格子里垂直居中。
+            const double total =
+                head_m.height + comments[i].height + 1;
+            text_y = item_y + (item_h - total) / 2.0;
+        } else {
+            text_y = item_y + (item_h - head_m.height) / 2.0;
+        }
+        // 注释在右边时按候选文字宽度往后排；在下面时与文字左对齐。
+        const double head_x =
+            (style.comment_below && !vertical_layout)
+                ? item_x + (item_w - head_m.width) / 2.0
+                : text_x;
+
         PangoLayout *layout = make_layout(cr, style, align);
-        pango_layout_set_text(
-            layout, item_text(content.items[i], i, style).c_str(), -1);
+        pango_layout_set_text(layout, head.c_str(), -1);
         set_source(cr, selected ? accent : text_color);
-        cairo_move_to(cr, item_x + (item_w - sizes[i].width) / 2.0 + kItemPadX,
-                      item_y + (item_h - sizes[i].height) / 2.0 + kItemPadY);
+        cairo_move_to(cr, head_x, text_y);
         pango_cairo_show_layout(cr, layout);
         g_object_unref(layout);
+
+        if (has_comment) {
+            PangoLayout *cl = make_layout(cr, style, align);
+            PangoFontDescription *cd = pango_font_description_from_string("Sans");
+            pango_font_description_set_absolute_size(
+                cd, csize * PANGO_SCALE);
+            pango_layout_set_font_description(cl, cd);
+            pango_font_description_free(cd);
+            pango_layout_set_text(cl, content.items[i].comment.c_str(), -1);
+            set_source(cr, parse_color(kCommentColor));
+            double cx = head_x;
+            double cy = text_y + head_m.height + 1;
+            if (!style.comment_below) {
+                cx = head_x + head_m.width + 6;
+                cy = text_y + (head_m.height - comments[i].height) / 2.0;
+            }
+            cairo_move_to(cr, cx, cy);
+            pango_cairo_show_layout(cr, cl);
+            g_object_unref(cl);
+        }
 
         CandidateHit hit;
         hit.kind = CandidateHit::Kind::Candidate;
