@@ -1385,31 +1385,6 @@ function buildWindow(application, config, scheduleSave) {
     const languageBody = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
     language.pack_start(languageBody, false, false, 0);
 
-    // Locates the scheme installer for both the user layout
-    // (~/.local/share/cyime-linux/scripts) and the packaged one
-    // (/usr/share/cyime-linux/scripts).
-    const schemeScript = () => {
-        const candidates = [
-            GLib.getenv('CYIME_FETCH_SCHEMES'),
-            `${SETTINGS_DIR}/../scripts/fetch-schemes.sh`,
-            '/usr/share/cyime-linux/scripts/fetch-schemes.sh',
-        ].filter(Boolean);
-        for (const path of candidates) {
-            if (GLib.file_test(path, GLib.FileTest.EXISTS))
-                return path;
-        }
-        return null;
-    };
-
-    const hasSchemePackage = () =>
-        GLib.file_test(`${DATA_HOME}/rime/.cyime-scheme-rime-ice`,
-                       GLib.FileTest.EXISTS);
-
-    const hasUpstreamSchemes = () =>
-        GLib.file_test(`${DATA_HOME}/rime/.cyime-scheme-upstream`,
-                       GLib.FileTest.EXISTS);
-
-    let installingScheme = false;
     // 「已安装的方案」默认折叠；buildLanguagePage 会重建控件，所以状态放在
     // 这一层而不是控件上。
     let schemeExpanded = false;
@@ -1666,126 +1641,12 @@ function buildWindow(application, config, scheduleSave) {
         });
         languageBody.pack_start(schemeSection, false, false, 0);
 
-        // Upstream scheme package: install from here so users never have to
-        // leave the panel for a terminal.
-        const script = schemeScript();
-        const packageInstalled = hasSchemePackage();
 
-        // Shared by both install rows: run the script, then rebuild the page so
-        // the new schemes appear without a restart.
-        const runInstaller = (args, button, onDone) => {
-            const original = button.get_label();
-            button.set_sensitive(false);
-            button.set_label('正在安装…');
-            try {
-                const [, pid] = GLib.spawn_async(
-                    null,
-                    [script, ...args],
-                    null,
-                    GLib.SpawnFlags.DO_NOT_REAP_CHILD | GLib.SpawnFlags.SEARCH_PATH,
-                    null);
-                GLib.child_watch_add(GLib.PRIORITY_DEFAULT, pid, (_pid, status) => {
-                    installingScheme = false;
-                    let ok = false;
-                    try {
-                        GLib.spawn_check_exit_status(status);
-                        ok = true;
-                    } catch (error) {
-                        ok = false;
-                    }
-                    if (ok) {
-                        lastSaveError = null;
-                        onDone();
-                    } else {
-                        lastSaveError = '方案安装失败，可在终端运行 scripts/fetch-schemes.sh 查看输出';
-                        lastErrorTitle = '方案安装失败';
-                        if (saveStateHook)
-                            saveStateHook();
-                        button.set_label(original);
-                        button.set_sensitive(true);
-                    }
-                    GLib.spawn_close_pid(pid);
-                });
-            } catch (error) {
-                installingScheme = false;
-                logError(error);
-                lastSaveError = `无法启动安装脚本: ${error.message || error}`;
-                lastErrorTitle = '方案安装失败';
-                if (saveStateHook)
-                    saveStateHook();
-                button.set_label(original);
-                button.set_sensitive(true);
-            }
-        };
-
-        // Reuse the standard row layout: `form-row` carries the padding that
-        // keeps the button inside the card instead of spilling over its edge.
-        // Text block on the left, button on the right, and the button centred
-        // against the whole row. Putting the button inside the title line made
-        // it ride high once the description wrapped to a second line.
-        const makeInstallRow = (title, desc, button) => {
-            const text = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
-            text.pack_start(label(title, 'form-label'), false, false, 0);
-            const descLabel = label(desc, 'form-desc');
-            descLabel.set_line_wrap(true);
-            descLabel.set_max_width_chars(46);
-            text.pack_start(descLabel, false, false, 0);
-
-            button.set_valign(Gtk.Align.CENTER);
-
-            const row = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 12 });
-            row.get_style_context().add_class('form-row');
-            row.pack_start(text, true, true, 0);
-            row.pack_end(button, false, false, 0);
-            return row;
-        };
-
-        // One entry, not two: upstream ships rime-ice as part of its own scheme
-        // set (default.custom.yaml lists rime_ice first and the CyIME schemes
-        // build on its dictionaries). The only difference is transport — rime-ice
-        // is downloaded, the rest rides along in the repository — and that is an
-        // implementation detail, not a user-facing category.
-        const upstreamInstalled = hasUpstreamSchemes();
-        const allInstalled = packageInstalled && upstreamInstalled;
-
-        // 方案包：CyIME 的 10 种输入法随包内置（app/src/main/assets/rime_chinese），
-        // 装完即用，不需要再点「安装」。这个区现在只承担一件事——可选安装
-        // 雾凇拼音，供少数上游方案（t9_pinyin、笔画、14 键等）使用。
-        //
-        // 之前是一个「CyIME 内置方案」按钮，但要下载 17MB 且大部分内容已在包里，
-        // 对只想用全拼/双拼/五笔的用户是纯负担，所以改成按需：
-        // 只有用户明确想要上游方案时才需要它。
-        languageBody.pack_start(label('方案包', 'section-title'), false, false, 0);
-        languageBody.pack_start(formCard([
-            makeInstallRow('CyIME 内置方案', '随包提供，无需安装。全拼、小鹤双拼、自然码、'
-                + '智能ABC双拼、拼音加加、首道双拼、微软双拼、五笔86、仓颉五代、仓颉速成。',
-                label('已内置', 'form-desc')),
-        ]), false, false, 0);
-
-        // 雾凇拼音单独一行，仅在未安装时出现安装按钮。
-        if (script !== null) {
-            const upstreamButton = new Gtk.Button({
-                label: allInstalled ? '已安装' : '安装（约 17 MB）',
-                valign: Gtk.Align.CENTER,
-            });
-            upstreamButton.get_style_context().add_class('combo');
-            upstreamButton.set_size_request(112, 30);
-            upstreamButton.set_sensitive(!allInstalled && !installingScheme);
-            upstreamButton.connect('clicked', () => {
-                if (installingScheme)
-                    return;
-                installingScheme = true;
-                runInstaller(['--yes', '--upstream'], upstreamButton, buildLanguagePage);
-            });
-            languageBody.pack_start(formCard([
-                makeInstallRow('雾凇拼音（可选）',
-                    allInstalled
-                        ? '已安装。卸载：运行 scripts/fetch-schemes.sh --uninstall'
-                        : '只有 t9_pinyin、笔画、14 键这类上游方案需要它；'
-                          + 'CyIME 自带的 10 种输入法不依赖雾凇。',
-                    upstreamButton),
-            ]), false, false, 0);
-        }
+        // 方案包区已移除：CyIME 的 11 种输入法（10 种正式 + 九键）随包内置，
+        // 装完即用；而能额外装的只有雾凇拼音，它服务的那些上游方案
+        // （t9_pinyin、笔画、14 键）已经不在列表里、也选不到，留着这个入口
+        // 只会让人以为装了能多出方案。需要上游方案的用户可以自行把方案文件
+        // 放进 ~/.local/share/cyime-linux/rime 并改 default.yaml。
 
         // 中文输出：四个 Rime option，改开关即时生效（不用部署）。
         // 只有当前方案声明了对应 simplifier/filter 时才有可见效果：
