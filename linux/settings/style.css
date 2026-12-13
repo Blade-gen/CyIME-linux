@@ -580,16 +580,26 @@ entry:focus {
   padding: 4px;
 }
 
+/* 每个候选是一个格子：注释在下面时纵向排（上字下注），在右边时横向排。 */
 .preview-candidate {
-  font-size: 14px;
-  color: #1b1b1b;
   padding: 3px 9px;
   border-radius: 6px;
 }
 
+.preview-word {
+  font-size: 14px;
+  color: #1b1b1b;
+}
+
+/* 注释比候选小一档、颜色更浅，对齐 Windows 的观感。
+   具体字号由 main.js 按「候选字号 - 5」内联覆盖。 */
+.preview-comment {
+  font-size: 11px;
+  color: #8a8a8a;
+}
+
 .preview-candidate.selected {
   background-color: #ffffff;
-  color: #1b1b1b;
   border: 1px solid rgba(0, 0, 0, 0.06);
 }
 

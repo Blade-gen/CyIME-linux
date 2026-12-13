@@ -794,62 +794,111 @@ function refreshPreview() {
 // rebuildPreview() 就能看到效果。
 const PREVIEW_WORDS = ['测试', '侧视', '侧室', '策士', '测', '册', '厕'];
 
+// 预览里的候选注释。真机上的注释来自方案的 spelling_hints，这里用固定的
+// 拼音串模拟，重点是让用户看到「有注释 / 没注释」「注释在下面 / 在右边」
+// 「字号多大」的差别，不需要和真实编码一致。
+const PREVIEW_COMMENTS = ['ce shi', 'ce shi', 'ce shi', 'ce shi', 'ce', 'ce', 'ce'];
+
+// 建一个常驻的预览容器。内容由 fillPreview() 原地填充，而不是每次重建整个
+// 控件——重建后若用 pack_start 塞回父容器，会跑到页面最下面去。
 function buildPreview(config) {
     const card = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
     card.get_style_context().add_class('preview-card');
+    previewWidgets = { card, body: null };
+    fillPreview(config);
+    return card;
+}
+
+function fillPreview(config) {
+    if (!previewWidgets)
+        return;
+    const card = previewWidgets.card;
+
+    // 清掉旧内容（preedit + bar），保留 card 自身。
+    let child = card.get_children()[0];
+    while (child) {
+        const next = card.get_children()[1];
+        card.remove(child);
+        child = next;
+    }
 
     card.pack_start(label('ce shi', 'preview-preedit'), false, false, 0);
 
-    // 与候选窗一致的三种排列：竖排每个候选一行；横排/自动换行同一行，
-    // 自动换行在超过最大宽度时折行。这里用固定宽度模拟「最大宽度」，
-    // 不追求像素级还原，只要方向对、能看出差别。
     const vertical = config.candidate.candidate_layout === 'vertical';
     const pageSize = Math.max(1, Math.min(9, config.candidate.page_size || 5));
     const fontSize = Math.max(12, Math.min(24, config.candidate.font_size || 18));
+    // 「候选注释」三态：hide 不画；auto/show 都画（auto 在真机上按宽度收缩，
+    // 预览里没有宽度压力，按显示处理）。
+    const showComment = commentMode(config) !== 'hide';
+    const commentBelow = (config.candidate.comment_position || 'below') === 'below';
+    // 注释字号比候选小一档、颜色更浅，与 Windows 的观感一致。
+    const commentSize = Math.max(9, fontSize - 5);
 
     const bar = new Gtk.Box({
         orientation: vertical ? Gtk.Orientation.VERTICAL : Gtk.Orientation.HORIZONTAL,
         spacing: 0,
     });
     bar.get_style_context().add_class('preview-bar');
+    // 竖排时条本身要占满宽度，否则子格子撑开了也没用。
+    if (vertical)
+        bar.set_hexpand(true);
 
-    const labels = [];
     for (let i = 0; i < pageSize; i++) {
         const text = PREVIEW_WORDS[i % PREVIEW_WORDS.length];
-        const item = label(`${i + 1} ${text}`, 'preview-candidate');
-        item.set_xalign(0);
-        // 字号跟着配置走，用内联样式覆盖 CSS 里的固定 14px。
+        const comment = PREVIEW_COMMENTS[i % PREVIEW_COMMENTS.length];
+
+        // 每个候选是一个格子；注释在下面时纵向排，在右边时横向排。
+        const cell = new Gtk.Box({
+            orientation: commentBelow ? Gtk.Orientation.VERTICAL : Gtk.Orientation.HORIZONTAL,
+            spacing: commentBelow ? 1 : 4,
+        });
+        cell.get_style_context().add_class('preview-candidate');
+        cell.set_valign(Gtk.Align.CENTER);
+        // 竖排时每个格子撑满整条，文字才能靠左对齐。
+        if (vertical)
+            cell.set_hexpand(true);
+
+        const word = label(`${i + 1} ${text}`, 'preview-word');
+        // 竖排时整行左对齐（像真机的竖排候选条），横排时字居中。
+        word.set_xalign(vertical ? 0 : (commentBelow ? 0.5 : 0));
+        if (vertical)
+            word.set_hexpand(true);
+        cell.pack_start(word, false, false, 0);
+
+        if (showComment) {
+            const note = label(comment, 'preview-comment');
+            note.set_xalign(vertical ? 0 : (commentBelow ? 0.5 : 0));
+            if (vertical)
+                note.set_hexpand(true);
+            cell.pack_start(note, false, false, 0);
+        }
+
+        // 字号跟着配置走，用内联样式覆盖 CSS 里的默认值。
         // GJS 没有 Buffer，load_from_data 直接收字符串。
         const provider = new Gtk.CssProvider();
-        provider.load_from_data(`.preview-candidate{font-size:${fontSize}px;}`);
-        item.get_style_context().add_provider(
+        provider.load_from_data(
+            `.preview-word{font-size:${fontSize}px;}`
+            + `.preview-comment{font-size:${commentSize}px;}`);
+        cell.get_style_context().add_provider(
             provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+
         if (i === 0)
-            item.get_style_context().add_class('selected');
-        bar.pack_start(item, false, false, 0);
-        labels.push(item);
+            cell.get_style_context().add_class('selected');
+        bar.pack_start(cell, false, false, 0);
     }
     if (!vertical) {
         bar.pack_end(label('‹  ›', 'preview-arrow'), false, false, 0);
     }
-    card.pack_start(bar, false, false, 0);
 
-    previewWidgets = { card, labels, bar };
-    return card;
+    card.pack_start(bar, false, false, 0);
+    card.show_all();
 }
 
-// 配置变化后重建预览。整块换掉比逐项改样式简单，而且预览很小、重建没有
-// 性能顾虑。
+// 配置变化后原地刷新预览。只换内容、不换容器，位置不会跑。
 function rebuildPreview() {
-    if (!previewWidgets || !currentConfig)
+    if (!currentConfig)
         return;
-    const parent = previewWidgets.card.get_parent();
-    if (!parent)
-        return;
-    parent.remove(previewWidgets.card);
-    const fresh = buildPreview(currentConfig);
-    parent.pack_start(fresh, false, false, 0);
-    parent.show_all();
+    fillPreview(currentConfig);
 }
 
 function themeCss(config) {
@@ -1475,6 +1524,7 @@ function buildWindow(application, config, scheduleSave) {
                 ['hide', '隐藏'],
             ], commentMode(config), value => {
                 config.candidate.comment_mode = value;
+                rebuildPreview();
                 scheduleSave();
             })),
 
@@ -1498,6 +1548,7 @@ function buildWindow(application, config, scheduleSave) {
                 ['right', '右边'],
             ], config.candidate.comment_position || 'below', value => {
                 config.candidate.comment_position = value;
+                rebuildPreview();
                 scheduleSave();
             })),
 
