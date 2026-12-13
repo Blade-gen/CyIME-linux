@@ -1480,17 +1480,74 @@ function buildWindow(application, config, scheduleSave) {
             fillSchemaCombo();
         };
 
+        // CyIME 的正式输入法是这 10 种，与 Windows 设置界面「中文输入方案」下拉
+        // 完全一致。default.yaml 里其实注册了 77 个（11 种 × page_size 3~9），
+        // 但界面上只列基础输入法，档位由「每页候选数」决定——把 77 个都列出来
+        // 会让用户看到一堆 cyime_pinyin_4/5/6 这种无意义的重名项。
+        //
+        // cyime_nine（九键）不在这个列表里，与 Windows 一致：九键走「键盘与输入」
+        // 里的数字小键盘开关，不是从输入方案里选。
+        const CYIME_BASE_SCHEMES = [
+            ['cyime_pinyin', '全拼'],
+            ['cyime_double', '小鹤双拼'],
+            ['cyime_ziranma', '自然码'],
+            ['cyime_znabc', '智能ABC双拼'],
+            ['cyime_jiajia', '拼音加加'],
+            ['cyime_shoudao', '首道双拼'],
+            ['cyime_microsoft', '微软双拼'],
+            ['cyime_wubi', '五笔86'],
+            ['cyime_cangjie', '仓颉五代'],
+            ['cyime_quick', '仓颉速成'],
+        ];
+
+        // 把一个 cyime_<base>_<digit> 形式的 id 归一化成基础名，好让 7 个档位
+        // 合并成一行；非 CyIME 方案（雾凇、t9 等）原样返回。
+        const baseSchemeOf = id => {
+            const m = /^cyime_([a-z]+)_([0-9])$/.exec(id);
+            return m ? `cyime_${m[1]}` : null;
+        };
+
+        // 只保留 10 种正式输入法里「已启用」的那些，并折叠同名的档位变体。
+        const pickVisibleSchemes = list => {
+            const byBase = new Map();
+            for (const item of list) {
+                const base = baseSchemeOf(item.id);
+                if (!base)
+                    continue;
+                const known = CYIME_BASE_SCHEMES.find(s => s[0] === base);
+                if (!known)
+                    continue;
+                const prev = byBase.get(base);
+                // 同一个 base 有多个档位时，优先取已启用的那个（通常只有 _3 启用）。
+                if (!prev || (item.enabled && !prev.enabled))
+                    byBase.set(base, { ...item, base, shortName: known[1] });
+            }
+            return CYIME_BASE_SCHEMES
+                .filter(([base]) => byBase.has(base))
+                .map(([base]) => byBase.get(base));
+        };
+
+        const cyimeVisible = pickVisibleSchemes(installed);
+        // 非 CyIME 方案继续按原样列出（雾凇、用户自装的上游方案）。
+        const nonCyime = installed.filter(item => baseSchemeOf(item.id) === null);
+
         // Enabled schemes first: that is the group a user actually picks from.
-        const ordered = [...installed].sort((a, b) => {
+        const orderFor = list => [...list].sort((a, b) => {
             if (a.enabled !== b.enabled)
                 return a.enabled ? -1 : 1;
             return (a.name || a.id).localeCompare(b.name || b.id, 'zh');
         });
 
-        const schemeRows = ordered.map(item => formRow(
+        const cyimeRows = cyimeVisible.map(item => formRow(
+            item.shortName,
+            `${item.id} · ${item.enabled ? '已启用' : '未启用'}`,
+            makeSwitch(item.enabled, value => toggleScheme(item.id, value))));
+        const otherRows = orderFor(nonCyime).map(item => formRow(
             item.name || item.id,
             item.source === 'user' ? `${item.id} · 用户目录` : `${item.id} · 系统`,
             makeSwitch(item.enabled, value => toggleScheme(item.id, value))));
+
+        const schemeRows = [...cyimeRows, ...otherRows];
 
         languageBody.pack_start(label('当前方案', 'section-title'), false, false, 0);
         languageBody.pack_start(formCard([
@@ -1503,6 +1560,11 @@ function buildWindow(application, config, scheduleSave) {
         const schemeSection = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
         const schemeHeader = new Gtk.EventBox();
         schemeHeader.get_style_context().add_class('collapsible-header');
+        // 关键：Gtk.EventBox 默认不订阅任何事件，必须显式加 BUTTON_PRESS_MASK
+        // 才会收到 button-press-event。之前没写这一行，点标题毫无反应。
+        schemeHeader.set_events(Gdk.EventMask.BUTTON_PRESS_MASK);
+        // 让整条标题都能点，而不是只有文字那几个像素。
+        schemeHeader.set_visible_window(false);
         const schemeHeaderBox = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 8 });
         const schemeChevron = new Gtk.Label({ label: '▸' });
         schemeChevron.get_style_context().add_class('collapsible-chevron');
@@ -1535,11 +1597,14 @@ function buildWindow(application, config, scheduleSave) {
 
         schemeHeader.connect('button-press-event', () => {
             schemeExpanded = !schemeExpanded;
-            schemeContent.set_visible(schemeExpanded);
             schemeChevron.set_text(schemeExpanded ? '▾' : '▸');
-            // show_all() would override set_visible on the just-revealed rows.
-            if (schemeExpanded)
+            if (schemeExpanded) {
+                // 首次展开时子控件还没 map 过，show_all() 让它们显示出来；
+                // 之后只切换 visible，避免 show_all() 把 set_no_show_all 的
+                // 作用一起抹掉。
                 schemeContent.show_all();
+            }
+            schemeContent.set_visible(schemeExpanded);
             return true;
         });
         languageBody.pack_start(schemeSection, false, false, 0);
