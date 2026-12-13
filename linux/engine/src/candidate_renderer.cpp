@@ -205,13 +205,21 @@ RenderedCandidate render(const CandidateContent &content,
     // 每个候选的注释单独量：注释字号更小，混在一起量会算错行高。
     std::vector<Measured> comments;
     comments.reserve(content.items.size());
+    // 「1 」这段序号前缀的宽度。注释在下面时要跳过它、对齐到候选字本身
+    // （Windows 的行为），否则注释会跑到序号底下，看着跟候选字错位。
+    std::vector<double> prefix_widths;
+    prefix_widths.reserve(content.items.size());
 
     const int csize = comment_font_size(style);
 
     for (std::size_t i = 0; i < content.items.size(); ++i) {
-        const std::string head =
-            std::to_string(i + 1) + " " + content.items[i].text;
+        const std::string prefix = std::to_string(i + 1) + " ";
+        const std::string head = prefix + content.items[i].text;
         Measured head_m = measure_text(pcr, style, align, head, style.font_size);
+
+        const Measured prefix_m =
+            measure_text(pcr, style, align, prefix, style.font_size);
+        prefix_widths.push_back(prefix_m.width);
 
         const bool has_comment =
             style.show_comment && !content.items[i].comment.empty();
@@ -224,8 +232,11 @@ RenderedCandidate render(const CandidateContent &content,
 
         Measured m;
         if (has_comment && style.comment_below) {
-            // 上字下注：宽度取两者较大，高度相加。
-            m.width = std::max(head_m.width, comment_m.width);
+            // 上字下注：宽度取「候选字宽度」与「注释宽度」较大者，再加上
+            // 序号前缀——注释对齐候选字，所以格子至少要能放下
+            // 前缀 + max(候选字, 注释)。
+            const int word_w = head_m.width - prefix_m.width;
+            m.width = prefix_m.width + std::max(word_w, comment_m.width);
             m.height = head_m.height + comment_m.height + 1;
         } else if (has_comment) {
             // 注释在右边：同一行，中间留 6px。
@@ -365,6 +376,10 @@ RenderedCandidate render(const CandidateContent &content,
             if (!style.comment_below) {
                 cx = head_x + head_m.width + 6;
                 cy = text_y + (head_m.height - comments[i].height) / 2.0;
+            } else {
+                // 跳过「1 」序号，让注释左边缘与候选字左边缘对齐——Windows
+                // 就是这样，注释落在候选字下面而不是序号下面。
+                cx = head_x + prefix_widths[i];
             }
             cairo_move_to(cr, cx, cy);
             pango_cairo_show_layout(cr, cl);
