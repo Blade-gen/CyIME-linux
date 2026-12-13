@@ -105,6 +105,9 @@ translator:
   enable_user_dict: true
   enable_completion: false
   max_homophones: 32
+  # 候选注释：与 Windows 一致，所有候选都显示读音/编码。
+  spelling_hints: 100
+  always_show_comments: true
   max_sentences: 3
   preedit_format:
     - 'xform/([a-z]{2})(?=[a-z])/$1 /'

@@ -786,6 +786,72 @@ function refreshPreview() {
     previewWidgets.card.get_style_context().add_class('preview-card');
 }
 
+// 候选外观预览，主题页与布局页共用一份。
+//
+// 会跟着三件事变：候选排列（横排/竖排/自动换行）、候选字号、每页候选数。
+// 之前只有主题页有预览，而且内容是写死的五个标签——改了排列或字号看不出
+// 任何变化，预览等于装饰。这里按 config 现场重建，改完设置调
+// rebuildPreview() 就能看到效果。
+const PREVIEW_WORDS = ['测试', '侧视', '侧室', '策士', '测', '册', '厕'];
+
+function buildPreview(config) {
+    const card = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+    card.get_style_context().add_class('preview-card');
+
+    card.pack_start(label('ce shi', 'preview-preedit'), false, false, 0);
+
+    // 与候选窗一致的三种排列：竖排每个候选一行；横排/自动换行同一行，
+    // 自动换行在超过最大宽度时折行。这里用固定宽度模拟「最大宽度」，
+    // 不追求像素级还原，只要方向对、能看出差别。
+    const vertical = config.candidate.candidate_layout === 'vertical';
+    const pageSize = Math.max(1, Math.min(9, config.candidate.page_size || 5));
+    const fontSize = Math.max(12, Math.min(24, config.candidate.font_size || 18));
+
+    const bar = new Gtk.Box({
+        orientation: vertical ? Gtk.Orientation.VERTICAL : Gtk.Orientation.HORIZONTAL,
+        spacing: 0,
+    });
+    bar.get_style_context().add_class('preview-bar');
+
+    const labels = [];
+    for (let i = 0; i < pageSize; i++) {
+        const text = PREVIEW_WORDS[i % PREVIEW_WORDS.length];
+        const item = label(`${i + 1} ${text}`, 'preview-candidate');
+        item.set_xalign(0);
+        // 字号跟着配置走，用内联样式覆盖 CSS 里的固定 14px。
+        // GJS 没有 Buffer，load_from_data 直接收字符串。
+        const provider = new Gtk.CssProvider();
+        provider.load_from_data(`.preview-candidate{font-size:${fontSize}px;}`);
+        item.get_style_context().add_provider(
+            provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+        if (i === 0)
+            item.get_style_context().add_class('selected');
+        bar.pack_start(item, false, false, 0);
+        labels.push(item);
+    }
+    if (!vertical) {
+        bar.pack_end(label('‹  ›', 'preview-arrow'), false, false, 0);
+    }
+    card.pack_start(bar, false, false, 0);
+
+    previewWidgets = { card, labels, bar };
+    return card;
+}
+
+// 配置变化后重建预览。整块换掉比逐项改样式简单，而且预览很小、重建没有
+// 性能顾虑。
+function rebuildPreview() {
+    if (!previewWidgets || !currentConfig)
+        return;
+    const parent = previewWidgets.card.get_parent();
+    if (!parent)
+        return;
+    parent.remove(previewWidgets.card);
+    const fresh = buildPreview(currentConfig);
+    parent.pack_start(fresh, false, false, 0);
+    parent.show_all();
+}
+
 function themeCss(config) {
     const preset = findPreset(config.appearance.preset);
     const darkMode = isDarkMode(config);
@@ -1321,24 +1387,7 @@ function buildWindow(application, config, scheduleSave) {
     // Theme
     const theme = makePage('主题与定制', '深色 / 浅色 · 配色与预览');
     theme.pack_start(label('候选外观预览', 'section-title'), false, false, 0);
-    const preview = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
-    preview.get_style_context().add_class('preview-card');
-    preview.pack_start(label('ce shi', 'preview-preedit'), false, false, 0);
-    const previewBar = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 0 });
-    previewBar.get_style_context().add_class('preview-bar');
-    const candidates = ['1 测试', '2 侧视', '3 侧室', '4 策士', '5 测'];
-    const previewLabels = [];
-    for (let i = 0; i < candidates.length; i++) {
-        const item = label(candidates[i], 'preview-candidate');
-        if (i === 0)
-            item.get_style_context().add_class('selected');
-        previewBar.pack_start(item, false, false, 0);
-        previewLabels.push(item);
-    }
-    previewBar.pack_end(label('‹  ›', 'preview-arrow'), false, false, 0);
-    preview.pack_start(previewBar, false, false, 0);
-    previewWidgets = { card: preview, labels: previewLabels };
-    theme.pack_start(preview, false, false, 0);
+    theme.pack_start(buildPreview(config), false, false, 0);
 
     theme.pack_start(label('外观', 'section-title'), false, false, 0);
     const modeCombo = makeCombo([
@@ -1364,10 +1413,16 @@ function buildWindow(application, config, scheduleSave) {
     ]), false, false, 0);
 
     theme.pack_start(label('候选词', 'section-title'), false, false, 0);
-    // 注释与排列归「布局与显示」（与 Windows 的分工一致），这里只留
-    // 纯外观项——否则同一配置项在两页各有一个控件，改一边另一页不会刷新，
-    // 看起来就像「设置没生效」。
+    // 注释与排列归「布局与显示」（与 Windows 的分工一致），这里只留纯外观项。
+    //
+    // 「候选里显示表情」放这里而不是「语言与输入方案」：它改的是候选长什么样
+    // （打「开心」时候选里多出 😄），不是输入方案的能力，与配色、字号同级。
     theme.pack_start(formCard([
+        formRow('候选里显示表情', '打「开心」「生日」时在候选里多出 😄 🎂。',
+            makeSwitch(Boolean(config.engine.emoji), value => {
+                config.engine.emoji = value;
+                scheduleSave();
+            })),
         formRow('显示自造词角标', '自己打过的词（词库里原本没有、两字以上）右上角有一支小铅笔，同安卓；关掉只是不画，学习照常。', makeCheck(config.candidate.show_created_badge, value => {
             config.candidate.show_created_badge = value;
             scheduleSave();
@@ -1385,6 +1440,11 @@ function buildWindow(application, config, scheduleSave) {
     // （方案按 page_size 预生成了 3~9 共七套），所以说明里不提「重新部署」。
     const layout = makePage('布局与显示', '候选排列 · 字号与分页。');
 
+    // 和「主题与定制」页一样先给一块预览：改排列、字号、候选数之后立刻能
+    // 看到效果，否则这些下拉看起来只是改了配置、不知道实际长什么样。
+    layout.pack_start(label('候选外观预览', 'section-title'), false, false, 0);
+    layout.pack_start(buildPreview(config), false, false, 0);
+
     layout.pack_start(label('候选词', 'section-title'), false, false, 0);
     layout.pack_start(formCard([
         formRow('候选排列', '横排始终一行；自动换行按宽度分行。',
@@ -1394,6 +1454,7 @@ function buildWindow(application, config, scheduleSave) {
                 ['vertical', '竖排'],
             ], candidateLayout(config), value => {
                 config.candidate.candidate_layout = value;
+                rebuildPreview();
                 scheduleSave();
             })),
 
@@ -1403,6 +1464,7 @@ function buildWindow(application, config, scheduleSave) {
                 ['6', '6 个'], ['7', '7 个'], ['8', '8 个'], ['9', '9 个'],
             ], String(config.candidate.page_size || 5), value => {
                 config.candidate.page_size = Number(value);
+                rebuildPreview();
                 scheduleSave();
             })),
 
@@ -1442,6 +1504,7 @@ function buildWindow(application, config, scheduleSave) {
         formRow('候选字号', '按显示器缩放；范围 12-24。',
             makeSpinRange(config.candidate.font_size || 18, 12, 24, value => {
                 config.candidate.font_size = value;
+                rebuildPreview();
                 scheduleSave();
             })),
 
@@ -1760,11 +1823,6 @@ function buildWindow(application, config, scheduleSave) {
             formRow('繁体输出', '候选与上屏都转台湾正体，五笔与仓颉不受影响。',
                 makeSwitch(Boolean(config.engine.traditional), value => {
                     config.engine.traditional = value;
-                    scheduleSave();
-                })),
-            formRow('候选里显示表情', '打「开心」「生日」时在候选里多出 😄 🎂。',
-                makeSwitch(Boolean(config.engine.emoji), value => {
-                    config.engine.emoji = value;
                     scheduleSave();
                 })),
             formRow('打符号名出符号',

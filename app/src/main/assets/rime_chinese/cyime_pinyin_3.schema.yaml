@@ -82,6 +82,9 @@ translator:
   # after the typed reading and only when at least 20x as common (as Android d7fd5546).
   cyime_doubled_letter_correction: true
   max_homophones: 32
+  # 候选注释：与 Windows 一致，所有候选都显示读音/编码。
+  spelling_hints: 100
+  always_show_comments: true
   max_sentences: 3
   # A rare exact dictionary phrase (姓邹的 for xingzoude) stops Rime from composing a sentence;
   # for fully spelled input of 3+ syllables compose anyway and put the sentence first when the
