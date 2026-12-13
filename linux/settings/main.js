@@ -1440,14 +1440,38 @@ function buildWindow(application, config, scheduleSave) {
         const fillSchemaCombo = () => {
             fillingCombo = true;
             schemaCombo.remove_all();
-            for (const item of installed) {
-                if (enabledIds.includes(item.id))
-                    schemaCombo.append(item.id, item.name || item.id);
+            // 下拉里只用 CyIME 的 10 种正式输入法，名字与「已安装的方案」列表
+            // 一致（全拼 / 小鹤双拼 / …），不带方案自带的「CyIME 」前缀——
+            // 那个前缀在设置界面里是多余的，用户看到的就是「全拼」。
+            //
+            // 用 cyimeVisible 而不是 installed：后者包含 rime_ice、t9、俄语等
+            // 上游方案和 _3.._9 的档位副本，会让下拉里出现一堆 CyIME 全拼。
+            for (const item of cyimeVisible) {
+                if (item.enabled)
+                    schemaCombo.append(item.id, item.shortName);
             }
-            if (enabledIds.includes(config.engine.schema))
-                schemaCombo.set_active_id(config.engine.schema);
-            else if (enabledIds.length > 0)
-                schemaCombo.set_active(0);
+            let current = cyimeVisible.find(
+                item => item.enabled && item.id === config.engine.schema);
+            if (!current) {
+                // 当前方案不在 CyIME 的 10 项里（比如用户选了雾凇），就退到
+                // 第一个已启用的 CyIME 方案，避免下拉空白。
+                current = cyimeVisible.find(item => item.enabled);
+                if (current) {
+                    config.engine.schema = current.id;
+                }
+            }
+            if (current) {
+                schemaCombo.set_active_id(current.id);
+            }
+            // 开发诊断：把要显示的项记下来，避免依赖 Gtk.TreeModel 遍历
+            // （GJS 里 iter 的封装会抛 "not a subclass of GObject_Boxed"）。
+            if (GLib.getenv('CYIME_DEBUG_COLLAPSE')) {
+                const shown = cyimeVisible
+                    .filter(item => item.enabled)
+                    .map(item => `${item.shortName}(${item.id})`);
+                printerr(`combo: active=${schemaCombo.get_active_id()} ` +
+                         `items=[${shown.join(', ')}]`);
+            }
             fillingCombo = false;
         };
         schemaCombo.connect('changed', () => {
@@ -1705,35 +1729,44 @@ function buildWindow(application, config, scheduleSave) {
         const upstreamInstalled = hasUpstreamSchemes();
         const allInstalled = packageInstalled && upstreamInstalled;
 
-        const bundleButton = new Gtk.Button({
-            label: script === null ? '缺少脚本' : (allInstalled ? '已安装' : '安装'),
-            valign: Gtk.Align.CENTER,
-        });
-        if (script === null)
-            bundleButton.set_tooltip_text('未找到 fetch-schemes.sh');
-        bundleButton.get_style_context().add_class('combo');
-        // Fixed width so 安装 / 已安装 / 正在安装… do not change the button size,
-        // and the label keeps some breathing room instead of hugging its glyphs.
-        bundleButton.set_size_request(112, 30);
-        bundleButton.set_sensitive(!allInstalled && script !== null && !installingScheme);
-
-        bundleButton.connect('clicked', () => {
-            if (installingScheme || script === null)
-                return;
-            installingScheme = true;
-            runInstaller(['--yes', '--upstream'], bundleButton, buildLanguagePage);
-        });
-
-        const bundleDesc = allInstalled
-            ? '已安装。卸载：运行 scripts/fetch-schemes.sh --uninstall'
-            : '雾凇拼音、仓颉、速成、注音、九键、14 键、笔画、日文与多语言。首次安装需下载约 17 MB。';
-
-        // Section title above the card: without it the card butted straight
-        // against the scheme list above and read as one block.
+        // 方案包：CyIME 的 10 种输入法随包内置（app/src/main/assets/rime_chinese），
+        // 装完即用，不需要再点「安装」。这个区现在只承担一件事——可选安装
+        // 雾凇拼音，供少数上游方案（t9_pinyin、笔画、14 键等）使用。
+        //
+        // 之前是一个「CyIME 内置方案」按钮，但要下载 17MB 且大部分内容已在包里，
+        // 对只想用全拼/双拼/五笔的用户是纯负担，所以改成按需：
+        // 只有用户明确想要上游方案时才需要它。
         languageBody.pack_start(label('方案包', 'section-title'), false, false, 0);
         languageBody.pack_start(formCard([
-            makeInstallRow('CyIME 内置方案', bundleDesc, bundleButton),
+            makeInstallRow('CyIME 内置方案', '随包提供，无需安装。全拼、小鹤双拼、自然码、'
+                + '智能ABC双拼、拼音加加、首道双拼、微软双拼、五笔86、仓颉五代、仓颉速成。',
+                label('已内置', 'form-desc')),
         ]), false, false, 0);
+
+        // 雾凇拼音单独一行，仅在未安装时出现安装按钮。
+        if (script !== null) {
+            const upstreamButton = new Gtk.Button({
+                label: allInstalled ? '已安装' : '安装（约 17 MB）',
+                valign: Gtk.Align.CENTER,
+            });
+            upstreamButton.get_style_context().add_class('combo');
+            upstreamButton.set_size_request(112, 30);
+            upstreamButton.set_sensitive(!allInstalled && !installingScheme);
+            upstreamButton.connect('clicked', () => {
+                if (installingScheme)
+                    return;
+                installingScheme = true;
+                runInstaller(['--yes', '--upstream'], upstreamButton, buildLanguagePage);
+            });
+            languageBody.pack_start(formCard([
+                makeInstallRow('雾凇拼音（可选）',
+                    allInstalled
+                        ? '已安装。卸载：运行 scripts/fetch-schemes.sh --uninstall'
+                        : '只有 t9_pinyin、笔画、14 键这类上游方案需要它；'
+                          + 'CyIME 自带的 10 种输入法不依赖雾凇。',
+                    upstreamButton),
+            ]), false, false, 0);
+        }
 
         // 中文输出：四个 Rime option，改开关即时生效（不用部署）。
         // 只有当前方案声明了对应 simplifier/filter 时才有可见效果：
