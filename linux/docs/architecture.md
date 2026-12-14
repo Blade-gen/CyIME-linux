@@ -763,14 +763,14 @@ files:
 
 | 功能点 | Windows 行为 | Linux 现状 |
 |---|---|---|
-| 显示悬浮工具栏 | 桌面常驻浮动条，可拖动、停靠、锁定 | 已实现（独立进程 `cyime-linux-toolbar`，随桌面登录自启） |
+| 显示悬浮工具栏 | 桌面常驻浮动条，可拖动、停靠、锁定 | 已实现（独立进程 `cyime-linux-toolbar`，仅输入框有焦点时显示；默认底部居中） |
 | 靠边停靠 / 锁定位置 / 贴底候选长条 | 工具栏吸附与形态 | 已实现（贴底是居中横条；Windows「打字时与候选窗合并成一条」未做） |
 | 避开输入区域 | 只避开光标左侧已输入文字 | 已实现（引擎写 `cursor.json`，工具栏轮询后临时挪开） |
 | 透明度 | 工具栏与候选窗共用透明度，默认 85% | 已实现（`toolbar.opacity` 同时应用到候选窗） |
 | 空闲淡出 | 闲置 10 秒后淡到 20% | 已实现（光标文件 mtime 判断是否在打字） |
 | 剪贴板按钮 | Windows 剪贴板 / CyIME 浮窗 两种模式 | 已实现（CyIME 浮窗列历史并插入；系统剪贴板发 Ctrl+V） |
 
-**悬浮工具栏的实现（2026-12-14）**
+**悬浮工具栏的实现（2026-12-14；图标与交互对齐 Windows 2026-12-15）**
 
 - **进程与自启**：`cyime-linux-toolbar`（GJS + GTK3）是独立进程，装到
   `/etc/xdg/autostart`，随桌面登录启动。`toolbar.enabled` 为 false 时窗口隐藏但
@@ -778,14 +778,35 @@ files:
   把 IBus 引擎拖下水。
 - **配置分两处**：`config.json` 的 `toolbar` 段放设置
   （enabled/dock/locked/bottom_bar/avoid_input/opacity/idle_fade_seconds/
-  clipboard_mode）；窗口位置与停靠状态放
+  clipboard_mode/expanded）；窗口位置与停靠状态放
   `~/.config/cyime-linux/toolbar-state.json`。分开放是因为面板保存会整份重写
   config.json，位置混进去会被面板用旧值覆盖。
 - **窗口**：`Gdk.WindowTypeHint.UTILITY`、无边框、`keep_above`、`skip_taskbar`。
   拖动自己处理 `button-press-event` / `motion-notify-event` /
   `button-release-event`，松手时靠近左右边吸附成竖条（`docked: left/right`），
-  贴底时变居中横条（`docked: bottom`）。换方向后窗口尺寸要等一轮布局才更新，
-  所以延迟 150ms 再按新尺寸定位一次，否则贴底会偏高。
+  贴底时变居中横条（`docked: bottom`）；默认位置是底部居中。换方向后窗口尺寸
+  要等一轮布局才更新，所以定位不写在 `applyPosition` 里、也不在初始化时按默认
+  的 200×200 尺寸夹一次（会把 state.y 永久改成 652），而是靠 `size-allocate`
+  信号延迟重定位，state 只在拖动结束时落盘。
+- **只在输入框里显示**：引擎在 focus_in/focus_out 与 set_cursor_location 时把
+  `focused` / `has_cursor` 写进 cursor.json。IBus 对任何窗口焦点都会 focus_in，
+  GTK 的非文本窗口（看图器）还会报一个 0×0 的光标；工具栏要求
+  `focused && has_cursor && h > 0` 才显示。实测：编辑器里显示、图片查看器聚焦时隐藏。
+- **图标来自 Windows，不是系统图标主题**：笑脸/剪贴板/圆环是
+  `CyIME.Settings.dll` 里内嵌的 Path 几何字符串，月牙/麦克风/齿轮/‹ 是 Segoe MDL2
+  字形的轮廓。在 Windows 上提取、展平成 24×24 多边形，存
+  `linux/toolbar/icons.json`（`stroke: true` 的描边，其余按 winding 填充），工具栏用
+  Cairo 按 `size/24` 缩放绘制。系统主题里的同名图标是实心风格，和 Windows 差距明显；
+  emoji 字符（🎤📋）会渲染成彩色，也不能用。
+- **按钮**（顺序对齐 Windows）：⠿ 中/英 ☾/○（全半角） 。, / .,（标点）
+  ☺（表情） 🎤（语音） 📋（剪贴板） ⚙（设置） ‹（收起）；收起后只留
+  ⠿ 中/英 🎤 ⋯。拖动柄的 2×3 点阵也是 Cairo 画的。
+  - 中/英：点击切换中英文；右键弹输入方案菜单（10 种方案 + 小键盘九宫格 + 繁体输出）。
+  - 全半角 / 标点：点击切换，图标变化，并弹出状态提示「拼音 · 全角 · 中文标点」。
+  - 表情：弹出 emoji 网格（取自 opencc 词表的 emoji），点击写入剪贴板并 Ctrl+V。
+  - 语音：Linux 端语音转文本尚未移植，按钮保留（对齐图标），点按提示未移植。
+  - 剪贴板：CyIME 浮窗 / 系统剪贴板两种模式，右键切换。
+  - 设置：启动面板；收起/展开：写 `toolbar.expanded`。
 - **GJS 1.80 的两个坑**（改这里容易踩）：
   - `Gdk.Event` 是 union 包装，`event.button` / `event.x_root` 全是
     `undefined`，要 `event.get_button()`（返回 `[ok, button]`）、
@@ -794,10 +815,10 @@ files:
     `Gtk.Clipboard.get(Gdk.Atom.intern('CLIPBOARD', false))`。
 - **避开输入区域**：引擎每次按键/光标更新写
   `~/.cache/cyime-linux/cursor.json`（光标矩形 `x/y/w/h`、光标左侧已输入文字的
-  近似宽度 `left`、毫秒时间戳 `ts`）。工具栏每秒读：与工具栏矩形重叠就临时挪到
-  光标右侧，放不下再下移；临时挪动只改窗口位置、不改 state，所以不会动到保存
-  的位置；`ts` 超过 5 秒视为过期，自动回到原位。`left` 用 preedit 字符数 ×
-  `font_size` 估算。
+  近似宽度 `left`、`focused`、`has_cursor`、当前方案、毫秒时间戳 `ts`）。工具栏每秒
+  读：与工具栏矩形重叠就临时挪到光标右侧，放不下再下移；临时挪动只改窗口位置、
+  不改 state，所以不会动到保存的位置；`ts` 超过 5 秒视为过期，自动回到原位。
+  `left` 用 preedit 字符数 × `font_size` 估算。
 - **透明度**：`toolbar.opacity` 同时传给候选窗（`CandidateWindow::apply_opacity`
   → `GtkShell::set_opacity`）。没有合成器的桌面上窗口管理器会忽略，此时设置不报错、
   只是看不出效果。
@@ -807,10 +828,10 @@ files:
   点击写入系统剪贴板再发 Ctrl+V（`xdotool`）；`system` 模式只发 Ctrl+V 粘贴当前
   剪贴板；右键按钮切换模式。GJS 里 `Gtk.Clipboard.get_text` 也不存在（只有
   `set_text`/`store`），所以只写不读。
-- **显示范围**：每 2 秒跑 `ibus engine`，不是 `cyime-linux` 就隐藏。
+- **显示范围**：每 2 秒跑 `ibus engine`，不是 `cyime-linux` 就隐藏；另外按上面的
+  焦点条件判断。
 - **已知未做**：Windows 的「贴底候选长条」在打字时会和候选窗合并成一条（候选在左、
-  按钮在右），Linux 端目前是底部居中的独立横条；语音按钮（无语音功能）和表情按钮
-  没做。
+  按钮在右），Linux 端目前是底部居中的独立横条；语音只有按钮没有后端。
 
 #### 7. 语言与输入方案
 

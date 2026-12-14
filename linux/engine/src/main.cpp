@@ -57,10 +57,18 @@ static int g_cursor_h = 0;
 // 光标左侧已输入文字的近似宽度（preedit 字符数 × 候选字号）。悬浮工具栏靠它
 // 把自己挪开，避免挡住正在输入的内容。
 static int g_preedit_left = 0;
+// 当前输入框是否有焦点；工具栏只在有焦点时显示（和 Windows「显示范围」一致）。
+static bool g_focused = false;
+// focus_in 之后是否收到过光标位置。IBus 在每次 focus 变化时都会 focus_in/out，
+// 但非文本窗口（看图器、桌面）不会上报光标；只有收到过光标位置才说明焦点在
+// 一个真正的输入框里。工具栏据此决定是否显示。
+static bool g_has_cursor = false;
+// 当前方案 id（含 page_size 档位），给工具栏的状态提示用（「拼音 · 全角 · 中文标点」）。
+static std::string g_scheme_id;
 
-// 把光标位置写到 ~/.cache/cyime-linux/cursor.json，供悬浮工具栏实现「避开输入
-// 区域」并顺便判断用户是否在打字。用普通文件而不是 IPC：两边都不用互相依赖，
-// 工具栏轮询一个时间戳就够。
+// 把光标位置/焦点/方案写到 ~/.cache/cyime-linux/cursor.json，供悬浮工具栏实现
+// 「避开输入区域」「只在输入时显示」并顺便判断用户是否在打字。用普通文件而不是
+// IPC：两边都不用互相依赖，工具栏轮询一个时间戳就够。
 static void write_cursor_state()
 {
     const std::string dir =
@@ -68,12 +76,15 @@ static void write_cursor_state()
     g_mkdir_with_parents(dir.c_str(), 0700);
     const std::string path = dir + "/cursor.json";
     const gint64 now = g_get_real_time() / 1000;
-    char buf[256];
+    char buf[520];
     g_snprintf(buf, sizeof(buf),
                "{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"left\":%d,"
+               "\"focused\":%s,\"has_cursor\":%s,\"scheme\":\"%s\","
                "\"ts\":%" G_GINT64_FORMAT "}",
                g_cursor_x, g_cursor_y, g_cursor_w, g_cursor_h,
-               g_preedit_left, now);
+               g_preedit_left, g_focused ? "true" : "false",
+               g_has_cursor ? "true" : "false",
+               g_scheme_id.c_str(), now);
     g_file_set_contents(path.c_str(), buf, -1, nullptr);
 }
 
@@ -110,6 +121,9 @@ static void apply_result(IBusEngine *engine, const RimeKeyResult &result)
             }
         }
         g_preedit_left = chars * g_config.font_size;
+        if (g_rime != nullptr) {
+            g_scheme_id = g_rime->current_schema();
+        }
         write_cursor_state();
     }
 }
@@ -277,20 +291,28 @@ static gboolean cyime_engine_process_key_event(IBusEngine *engine,
 static void cyime_engine_focus_in(IBusEngine *engine)
 {
     (void)engine;
+    logging::info("focus in");
+    g_focused = true;
+    g_has_cursor = false;
     if (g_rime != nullptr) {
         g_rime->focus_in();
+        g_scheme_id = g_rime->current_schema();
     }
+    write_cursor_state();
 }
 
 static void cyime_engine_focus_out(IBusEngine *engine)
 {
     (void)engine;
+    logging::info("focus out");
+    g_focused = false;
     if (g_rime != nullptr) {
         g_rime->focus_out();
     }
     if (g_candidate_window) {
         g_candidate_window->hide();
     }
+    write_cursor_state();
 }
 
 static void cyime_engine_reset(IBusEngine *engine)
@@ -307,17 +329,23 @@ static void cyime_engine_reset(IBusEngine *engine)
 static void cyime_engine_enable(IBusEngine *engine)
 {
     (void)engine;
+    g_focused = true;
+    g_has_cursor = false;
     if (g_rime != nullptr) {
         g_rime->focus_in();
+        g_scheme_id = g_rime->current_schema();
     }
+    write_cursor_state();
 }
 
 static void cyime_engine_disable(IBusEngine *engine)
 {
     (void)engine;
+    g_focused = false;
     if (g_rime != nullptr) {
         g_rime->reset();
     }
+    write_cursor_state();
 }
 
 static void cyime_engine_set_cursor_location(IBusEngine *engine,
@@ -331,6 +359,7 @@ static void cyime_engine_set_cursor_location(IBusEngine *engine,
     g_cursor_y = y;
     g_cursor_w = w;
     g_cursor_h = h;
+    g_has_cursor = true;
     write_cursor_state();
 }
 

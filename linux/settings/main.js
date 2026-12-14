@@ -97,6 +97,8 @@ const DEFAULT_CONFIG = {
         opacity: 0.85,
         idle_fade_seconds: 10,
         clipboard_mode: 'cyime',
+        // 工具栏收起/展开（Windows 的 ‹ / ⋯ 按钮），由工具栏自己改，面板只兜底。
+        expanded: true,
     },
 };
 

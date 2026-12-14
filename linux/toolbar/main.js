@@ -3,12 +3,16 @@
 // CyIME-linux 悬浮工具栏（GJS + GTK3）。
 //
 // 对应 Windows「悬浮工具栏」页：桌面常驻的小浮动条，可拖动、靠边停靠、锁定、
-// 空闲淡出，切到别的输入法时隐藏。
+// 空闲淡出，只在输入框有焦点时显示。
+//
+// 按钮顺序与图标对齐 Windows（见 `docs/architecture.md` 的「悬浮工具栏」）：
+//   ⠿ 中/英  ☾(半角/全角)  。(中文/英文标点)  ☺(表情)  🎤(语音)  📋(剪贴板)
+//   ⚙(设置)  ‹(收起)
+// 收起后只留 ⠿ 中/英 🎤 ⋯；右键中/英打开输入方案菜单；切开关后上方弹状态提示
+// 「拼音 · 全角 · 中文标点」。
 //
 // 它是独立进程：卡住或崩溃不会把 IBus 引擎拖下水。位置等运行时状态放在
 // toolbar-state.json，其余设置与设置面板共用 config.json。
-//
-// 按钮顺序照 Windows：中/英、全/半角、中/英文标点、剪贴板、设置。
 
 import Gdk from 'gi://Gdk?version=3.0';
 import Gio from 'gi://Gio';
@@ -24,13 +28,19 @@ const STATE_PATH = GLib.build_filenamev([CONFIG_DIR, 'toolbar-state.json']);
 const HISTORY_PATH = GLib.build_filenamev([
     GLib.get_user_data_dir(), 'cyime-linux', 'clipboard-history.json',
 ]);
-// 引擎每次更新光标位置时写这里，工具栏读它来「避开输入区域」并判断是否在打字。
+// 引擎每次焦点变化/按键/光标更新时写这里：光标位置、左侧已输入文字的近似宽度、
+// 是否聚焦、当前方案。工具栏读它来「避开输入区域」「只在输入时显示」、显示状态
+// 提示，并判断是否在打字（消除空闲淡出）。
 const CURSOR_PATH = GLib.build_filenamev([
     GLib.get_user_cache_dir(), 'cyime-linux', 'cursor.json',
 ]);
 const SCRIPT_PATH = GLib.filename_from_uri(import.meta.url)[0];
 const BASE_DIR = GLib.path_get_dirname(SCRIPT_PATH);
 const STYLE_PATH = GLib.build_filenamev([BASE_DIR, 'style.css']);
+// 表情面板的候选 emoji 来自 opencc 随附的词表（形如「开心 开心 😄 😆」）。
+const EMOJI_PATH = GLib.build_filenamev([
+    BASE_DIR, '..', 'schemes', 'rime_chinese', 'opencc', 'cyime_emoji.txt',
+]);
 
 GLib.set_prgname('cyime-linux-toolbar');
 GLib.set_application_name('CyIME 工具栏');
@@ -44,12 +54,45 @@ const TOOLBAR_DEFAULTS = {
     opacity: 0.85,
     idle_fade_seconds: 10,
     clipboard_mode: 'cyime',
+    expanded: true,
 };
 
 const ENGINE_DEFAULTS = {
     ascii_mode: false,
     full_shape: false,
     chinese_punctuation: true,
+    traditional: false,
+    numpad_t9: false,
+    schema: 'cyime_pinyin_5',
+};
+
+// 右键方案菜单与状态提示用的名字。顺序对齐 Windows 的工具栏菜单。
+const SCHEME_MENU = [
+    ['pinyin', '全拼'],
+    ['double', '小鹤双拼'],
+    ['ziranma', '自然码'],
+    ['znabc', '智能ABC双拼'],
+    ['jiajia', '拼音加加'],
+    ['shoudao', '首道双拼'],
+    ['microsoft', '微软双拼'],
+    ['wubi', '五笔86'],
+    ['cangjie', '仓颉五代'],
+    ['quick', '仓颉速成'],
+];
+
+// 状态提示里方案的名字（Windows 对全拼显示「拼音」）。
+const SCHEME_TOAST = {
+    pinyin: '拼音',
+    double: '小鹤双拼',
+    ziranma: '自然码',
+    znabc: '智能ABC双拼',
+    jiajia: '拼音加加',
+    shoudao: '首道双拼',
+    microsoft: '微软双拼',
+    wubi: '五笔86',
+    cangjie: '仓颉五代',
+    quick: '仓颉速成',
+    nine: '九键',
 };
 
 function decode(bytes) {
@@ -121,7 +164,7 @@ function loadState() {
 }
 
 // 只改 engine 下的字段，其余保持原样。工具栏和面板各写各的，读改写覆盖的风险
-// 由「只在用户点按钮时写」降到最低。
+// 由「只在用户点按钮时写」降到最低（面板那边另外有三路合并）。
 function updateEngineConfig(mutate) {
     const raw = readJson(CONFIG_PATH) || {};
     if (!raw.engine || typeof raw.engine !== 'object')
@@ -130,7 +173,7 @@ function updateEngineConfig(mutate) {
     return writeJson(CONFIG_PATH, raw);
 }
 
-// 改 toolbar 段（目前只有剪贴板按钮的右键切换用）。
+// 改 toolbar 段（剪贴板右键切换、收起/展开状态用）。
 function updateToolbarConfig(mutate) {
     const raw = readJson(CONFIG_PATH) || {};
     if (!raw.toolbar || typeof raw.toolbar !== 'object')
@@ -150,12 +193,17 @@ let idleFaded = false;
 let lastActivity = GLib.get_monotonic_time();
 let lastCursorMtime = 0;
 let activeIsCyime = true;
+let inputFocused = false;
+let currentScheme = '';
+let cursorState = null;
 let clipboardPopup = null;
+let emojiPopup = null;
 let avoidApplied = false;
 // GJS 的 GC 会回收没有 JS 引用的 Gio.FileMonitor，信号随之断掉（表现为「改配置
 // 工具栏有时有反应有时没有」）。必须留一个长期引用。
 let configMonitor = null;
 let lastConfigMtime = 0;
+let schemeMenu = null;
 
 function rectsOverlap(a, b) {
     return a.x < b.x + b.width && a.x + a.width > b.x &&
@@ -173,8 +221,8 @@ function avoidInput() {
     let baseX = state.x;
     let baseY = state.y;
     if (baseX === null || baseY === null) {
-        baseX = wa.x + wa.width - ww - 16;
-        baseY = wa.y + wa.height - wh - 16;
+        baseX = wa.x + Math.round((wa.width - ww) / 2);
+        baseY = wa.y + wa.height - wh - 6;
     }
 
     if (config.toolbar.avoid_input === false) {
@@ -185,18 +233,17 @@ function avoidInput() {
         return;
     }
 
-    const cursor = readJson(CURSOR_PATH);
     let overlap = false;
-    if (cursor) {
-        const ts = Number(cursor.ts) || 0;
+    if (cursorState) {
+        const ts = Number(cursorState.ts) || 0;
         // 光标信息超过 5 秒就算过期（用户停手了 / 输入框失焦了）。
         const stale = ts > 0 && (Date.now() - ts) > 5000;
         if (!stale) {
-            const cx = Number(cursor.x) || 0;
-            const cy = Number(cursor.y) || 0;
-            const cw = Number(cursor.w) || 0;
-            const ch = Number(cursor.h) || 0;
-            const left = Number(cursor.left) || 0;
+            const cx = Number(cursorState.x) || 0;
+            const cy = Number(cursorState.y) || 0;
+            const cw = Number(cursorState.w) || 0;
+            const ch = Number(cursorState.h) || 0;
+            const left = Number(cursorState.left) || 0;
             const pad = 4;
             const avoid = {
                 x: cx - left - pad, y: cy - pad,
@@ -268,38 +315,211 @@ function noteActivity() {
     }
 }
 
-function labelFor(key) {
-    if (key === 'ascii')
-        return config.engine.ascii_mode ? '英' : '中';
-    if (key === 'shape')
-        return config.engine.full_shape ? '全' : '半';
-    if (key === 'punct')
-        return config.engine.chinese_punctuation ? '。' : '.';
-    return '';
+// ── 方案名 / 状态提示 ───────────────────────────────────────────────────────
+
+function schemeBase(id) {
+    return String(id || '')
+        .replace(/^cyime_/, '')
+        .replace(/_\d+$/, '');
 }
 
+function currentSchemeText() {
+    const id = currentScheme || (config && config.engine && config.engine.schema) || '';
+    const base = schemeBase(id);
+    return SCHEME_TOAST[base] || base || '输入法';
+}
+
+function statusText() {
+    const width = config.engine.full_shape ? '全角' : '半角';
+    const punct = config.engine.chinese_punctuation ? '中文标点' : '英文标点';
+    return `${currentSchemeText()} · ${width} · ${punct}`;
+}
+
+let toastWin = null;
+let toastLabel = null;
+let toastTimer = 0;
+
+function showStatusToast() {
+    const text = statusText();
+    if (!toastWin) {
+        toastWin = new Gtk.Window();
+        toastWin.set_decorated(false);
+        toastWin.set_app_paintable(true);
+        toastWin.set_type_hint(Gdk.WindowTypeHint.POPUP_MENU);
+        toastWin.set_skip_taskbar_hint(true);
+        toastWin.set_skip_pager_hint(true);
+        toastWin.set_accept_focus(false);
+        toastWin.set_focus_on_map(false);
+        toastWin.set_resizable(false);
+        const screen = toastWin.get_screen();
+        const visual = screen.get_rgba_visual();
+        if (visual)
+            toastWin.set_visual(visual);
+        toastWin.override_background_color(Gtk.StateFlags.NORMAL, transparentRgba());
+        toastLabel = new Gtk.Label({ label: text });
+        toastLabel.get_style_context().add_class('toolbar-toast');
+        toastWin.add(toastLabel);
+    } else {
+        toastLabel.set_label(text);
+    }
+    toastWin.show_all();
+
+    // 贴在工具栏正上方居中。
+    const [wx, wy] = win.get_position();
+    const [ww] = win.get_size();
+    const wa = monitorFor(win);
+    const [tw, th] = toastWin.get_size();
+    let tx = wx + Math.round((ww - tw) / 2);
+    let ty = wy - th - 8;
+    if (ty < wa.y)
+        ty = wy + win.get_size()[1] + 8;
+    tx = Math.max(wa.x, Math.min(tx, wa.x + wa.width - tw));
+    toastWin.move(Math.round(tx), Math.round(ty));
+
+    if (toastTimer) {
+        GLib.source_remove(toastTimer);
+        toastTimer = 0;
+    }
+    toastTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1600, () => {
+        toastTimer = 0;
+        if (toastWin)
+            toastWin.hide();
+        return GLib.SOURCE_REMOVE;
+    });
+}
+
+function hideStatusToast() {
+    if (toastTimer) {
+        GLib.source_remove(toastTimer);
+        toastTimer = 0;
+    }
+    if (toastWin)
+        toastWin.hide();
+}
+
+// ── 按钮渲染 ────────────────────────────────────────────────────────────────
+
 function refreshLabels() {
+    if (!win)
+        return;
+    if (buttons.ascii)
+        buttons.ascii.set_label(config.engine.ascii_mode ? '英' : '中');
+    if (buttons.shape)
+        buttons.shape.set_label(config.engine.full_shape ? '○' : '☾');
+    if (buttons.punct)
+        buttons.punct.set_label(config.engine.chinese_punctuation ? '。,' : '.,');
+    // 切到非默认状态时高亮：英文、全角、英文标点。
     const states = {
         ascii: !!config.engine.ascii_mode,
         shape: !!config.engine.full_shape,
         punct: !config.engine.chinese_punctuation,
     };
-    debug('refreshLabels ascii=' + states.ascii + ' shape=' + states.shape +
-          ' punct=' + states.punct);
-    for (const [key, button] of Object.entries(buttons)) {
+    for (const [key, on] of Object.entries(states)) {
+        const button = buttons[key];
         if (!button)
             continue;
-        const text = labelFor(key);
-        if (text)
-            button.set_label(text);
-        // 只有切到「非默认」状态才高亮：英文、全角、英文标点。
-        if (key in states) {
-            if (states[key])
-                button.get_style_context().add_class('state-on');
-            else
-                button.get_style_context().remove_class('state-on');
+        if (on)
+            button.get_style_context().add_class('state-on');
+        else
+            button.get_style_context().remove_class('state-on');
+    }
+    applyExpanded();
+}
+
+// 收起/展开：收起后只留 ⠿ 中/英 🎤 ⋯，与 Windows 一致。
+function applyExpanded() {
+    if (!win)
+        return;
+    const expanded = config.toolbar.expanded !== false;
+    for (const key of ['shape', 'punct', 'emoji', 'clipboard', 'settings', 'collapse'])
+        if (buttons[key])
+            buttons[key].set_visible(expanded);
+    if (buttons.expand)
+        buttons.expand.set_visible(!expanded);
+    win.queue_resize();
+    // 尺寸变了，稍后按新尺寸重新定位（贴底时居中）。
+    GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
+        applyPosition();
+        return GLib.SOURCE_REMOVE;
+    });
+}
+
+function toggleEngine(field) {
+    updateEngineConfig(engine => {
+        engine[field] = !engine[field];
+    });
+    reloadConfig();
+    showStatusToast();
+}
+
+// ── 图标绘制 ────────────────────────────────────────────────────────────────
+//
+// 图标形状直接取自 Windows 版：笑/剪贴板/圆环是 CyIME.Settings.dll 里的 Path
+// 几何，月牙/麦克风/齿轮/箭头是 Segoe MDL2 字形的轮廓。都已展平成 24×24 坐标
+// 的多边形，存在 icons.json（stroke=true 的描边，其余按 winding 填充）。
+// 这样和 Windows 的图标是同一套形状，不依赖系统图标主题。
+
+const ICONS_PATH = GLib.build_filenamev([BASE_DIR, 'icons.json']);
+let toolbarIcons = null;
+
+function loadIcons() {
+    if (!toolbarIcons)
+        toolbarIcons = readJson(ICONS_PATH) || {};
+    return toolbarIcons;
+}
+
+function drawPolygons(cr, icon) {
+    cr.newPath();
+    for (const poly of icon.polys || []) {
+        if (!poly || poly.length < 4)
+            continue;
+        cr.moveTo(poly[0], poly[1]);
+        for (let i = 2; i < poly.length; i += 2)
+            cr.lineTo(poly[i], poly[i + 1]);
+        cr.closePath();
+    }
+    if (icon.stroke)
+        cr.stroke();
+    else
+        cr.fill();
+}
+
+// 拖动柄：2 列 × 3 行小圆点（Windows 的 ⠿ 样式）。
+function drawHandle(cr) {
+    cr.newPath();
+    for (const x of [8, 16]) {
+        for (const y of [5.5, 12, 18.5]) {
+            cr.newSubPath();
+            cr.arc(x, y, 1.35, 0, Math.PI * 2);
         }
     }
+    cr.fill();
+}
+
+function makeCairoIcon(name, size) {
+    const area = new Gtk.DrawingArea();
+    area.set_size_request(size, size);
+    area.connect('draw', (widget, cr) => {
+        cr.save();
+        cr.scale(size / 24, size / 24);
+        cr.setSourceRGB(0x20 / 255, 0x20 / 255, 0x20 / 255);
+        if (name === 'handle') {
+            drawHandle(cr);
+        } else {
+            const icon = loadIcons()[name];
+            if (icon) {
+                if (icon.stroke) {
+                    cr.setLineWidth(1.9);
+                    cr.setLineCap(1);
+                    cr.setLineJoin(1);
+                }
+                drawPolygons(cr, icon);
+            }
+        }
+        cr.restore();
+        return false;
+    });
+    return area;
 }
 
 function buildToolbar() {
@@ -325,15 +545,21 @@ function buildToolbar() {
     root = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 2 });
     root.get_style_context().add_class('toolbar-root');
 
-    handle = new Gtk.Label({ label: '⠿' });
+    handle = makeCairoIcon('handle', 16);
     handle.get_style_context().add_class('toolbar-handle');
     root.pack_start(handle, false, false, 0);
 
-    const makeButton = (key, text, onClick) => {
-        const button = new Gtk.Button({ label: text });
+    const baseButton = () => {
+        const button = new Gtk.Button();
         button.set_relief(Gtk.ReliefStyle.NONE);
         button.set_can_focus(false);
         button.get_style_context().add_class('toolbar-button');
+        return button;
+    };
+
+    const makeLabelButton = (key, text, onClick) => {
+        const button = baseButton();
+        button.set_label(text);
         button.connect('clicked', () => {
             noteActivity();
             onClick();
@@ -343,22 +569,40 @@ function buildToolbar() {
         return button;
     };
 
-    makeButton('ascii', '中', () => {
-        updateEngineConfig(engine => {
-            engine.ascii_mode = !engine.ascii_mode;
+    const makeCairoButton = (key, iconName, onClick) => {
+        const button = baseButton();
+        button.add(makeCairoIcon(iconName, 16));
+        button.connect('clicked', () => {
+            noteActivity();
+            onClick();
         });
+        root.pack_start(button, false, false, 0);
+        buttons[key] = button;
+        return button;
+    };
+
+    // 中 / 英：单击切换；右键打开输入方案菜单。
+    makeLabelButton('ascii', '中', () => toggleEngine('ascii_mode'));
+    buttons.ascii.add_events(Gdk.EventMask.BUTTON_PRESS_MASK);
+    buttons.ascii.connect('button-press-event', (widget, event) => {
+        if (pointerButton(event) !== 3)
+            return false;
+        noteActivity();
+        showSchemeMenu();
+        return true;
     });
-    makeButton('shape', '半', () => {
-        updateEngineConfig(engine => {
-            engine.full_shape = !engine.full_shape;
-        });
+
+    // 全/半角：☾ 半角、○ 全角。
+    makeLabelButton('shape', '☾', () => toggleEngine('full_shape'));
+    // 中文/英文标点：。 中文、., 英文。
+    makeLabelButton('punct', '。', () => toggleEngine('chinese_punctuation'));
+
+    makeCairoButton('emoji', 'smile', () => openEmoji());
+    // 语音：Linux 端语音转文本尚未移植，按钮先保留（对齐图标），点按给提示。
+    makeCairoButton('mic', 'mic', () => {
+        showToastText('语音转文本尚未移植');
     });
-    makeButton('punct', '。', () => {
-        updateEngineConfig(engine => {
-            engine.chinese_punctuation = !engine.chinese_punctuation;
-        });
-    });
-    makeButton('clipboard', '剪', () => openClipboard());
+    makeCairoButton('clipboard', 'clipboard', () => openClipboard());
     // 右键剪贴板按钮切换「CyIME 浮窗 / 系统剪贴板」，与 Windows 一致。
     buttons.clipboard.add_events(Gdk.EventMask.BUTTON_PRESS_MASK);
     buttons.clipboard.connect('button-press-event', (widget, event) => {
@@ -371,12 +615,26 @@ function buildToolbar() {
         });
         return true;
     });
-    makeButton('settings', '⚙', () => {
+    makeCairoButton('settings', 'gear', () => {
         try {
             GLib.spawn_command_line_async('cyime-linux-settings');
         } catch (error) {
             logError(error);
         }
+    });
+
+    // 收起：‹（展开时）；展开：⋯（收起时）。
+    makeLabelButton('collapse', '‹', () => {
+        updateToolbarConfig(toolbar => {
+            toolbar.expanded = false;
+        });
+        reloadConfig();
+    });
+    makeLabelButton('expand', '⋯', () => {
+        updateToolbarConfig(toolbar => {
+            toolbar.expanded = true;
+        });
+        reloadConfig();
     });
 
     win.add(root);
@@ -394,6 +652,201 @@ function buildToolbar() {
     win.connect('enter-notify-event', () => {
         noteActivity();
         return false;
+    });
+    // 窗口尺寸一变（收起/展开、竖条/横条切换）就重定位。工具栏显示时尺寸还是
+    // 默认值，等布局算完才是真实尺寸，靠这个信号补一次定位。
+    win.connect('size-allocate', () => {
+        if (!win.get_visible() || drag)
+            return;
+        schedulePosition();
+    });
+}
+
+// 任意文本的临时提示（语音按钮「尚未移植」等）。
+function showToastText(text) {
+    if (!toastWin) {
+        showStatusToast();
+    }
+    if (!toastWin)
+        return;
+    toastLabel.set_label(text);
+    toastWin.show_all();
+    const [wx, wy] = win.get_position();
+    const [ww] = win.get_size();
+    const wa = monitorFor(win);
+    const [tw, th] = toastWin.get_size();
+    let tx = wx + Math.round((ww - tw) / 2);
+    let ty = wy - th - 8;
+    if (ty < wa.y)
+        ty = wy + win.get_size()[1] + 8;
+    tx = Math.max(wa.x, Math.min(tx, wa.x + wa.width - tw));
+    toastWin.move(Math.round(tx), Math.round(ty));
+    if (toastTimer) {
+        GLib.source_remove(toastTimer);
+        toastTimer = 0;
+    }
+    toastTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1600, () => {
+        toastTimer = 0;
+        if (toastWin)
+            toastWin.hide();
+        return GLib.SOURCE_REMOVE;
+    });
+}
+
+// 右键「中」：方案菜单（对齐 Windows：10 种方案 + 小键盘九宫格 + 繁体输出）。
+function showSchemeMenu() {
+    if (schemeMenu) {
+        schemeMenu.popup_at_pointer(null);
+        return;
+    }
+    schemeMenu = new Gtk.Menu();
+    const pageSize = Math.max(3, Math.min(9, Number(config.candidate && config.candidate.page_size) || 5));
+    const currentBase = schemeBase(config.engine.schema);
+
+    for (const [base, name] of SCHEME_MENU) {
+        const item = new Gtk.MenuItem({
+            label: base === currentBase ? '✓ ' + name : name,
+        });
+        item.connect('activate', () => {
+            updateEngineConfig(engine => {
+                engine.schema = 'cyime_' + base + '_' + pageSize;
+            });
+            reloadConfig();
+            showStatusToast();
+        });
+        schemeMenu.append(item);
+    }
+    schemeMenu.append(new Gtk.SeparatorMenuItem());
+
+    const nineItem = new Gtk.MenuItem({
+        label: config.engine.numpad_t9 ? '✓ 小键盘九宫格' : '小键盘九宫格',
+    });
+    nineItem.connect('activate', () => {
+        toggleEngine('numpad_t9');
+    });
+    schemeMenu.append(nineItem);
+
+    const tradItem = new Gtk.MenuItem({
+        label: config.engine.traditional ? '✓ 繁体输出' : '繁体输出',
+    });
+    tradItem.connect('activate', () => {
+        toggleEngine('traditional');
+    });
+    schemeMenu.append(tradItem);
+
+    schemeMenu.show_all();
+    schemeMenu.popup_at_pointer(null);
+}
+
+// 表情面板：列出 opencc 词表里的 emoji，点击插入当前输入框。
+function loadEmojiList() {
+    try {
+        const [ok, bytes] = GLib.file_get_contents(EMOJI_PATH);
+        if (!ok || !bytes)
+            return [];
+        const text = decode(bytes);
+        const set = new Set();
+        for (const ch of text) {
+            const code = ch.codePointAt(0);
+            if ((code >= 0x1f000 && code <= 0x1faff) ||
+                (code >= 0x2600 && code <= 0x27bf)) {
+                set.add(ch);
+                if (set.size >= 260)
+                    break;
+            }
+        }
+        return [...set];
+    } catch (error) {
+        return [];
+    }
+}
+
+function openEmoji() {
+    if (emojiPopup) {
+        emojiPopup.close();
+        emojiPopup = null;
+        return;
+    }
+    const list = loadEmojiList();
+    const popup = new Gtk.Window();
+    popup.set_decorated(false);
+    popup.set_type_hint(Gdk.WindowTypeHint.POPUP_MENU);
+    popup.set_skip_taskbar_hint(true);
+    popup.set_skip_pager_hint(true);
+    popup.set_accept_focus(false);
+    popup.set_focus_on_map(false);
+    popup.set_app_paintable(true);
+    popup.set_resizable(false);
+    const screen = popup.get_screen();
+    const visual = screen.get_rgba_visual();
+    if (visual)
+        popup.set_visual(visual);
+    popup.override_background_color(Gtk.StateFlags.NORMAL, transparentRgba());
+
+    const grid = new Gtk.Grid();
+    grid.set_row_spacing(2);
+    grid.set_column_spacing(2);
+    grid.get_style_context().add_class('emoji-popup');
+    let index = 0;
+    for (const ch of list) {
+        const button = new Gtk.Button({ label: ch });
+        button.set_relief(Gtk.ReliefStyle.NONE);
+        button.set_can_focus(false);
+        button.get_style_context().add_class('emoji-item');
+        button.connect('clicked', () => {
+            popup.close();
+            emojiPopup = null;
+            insertText(ch);
+        });
+        grid.attach(button, index % 10, Math.floor(index / 10), 1, 1);
+        index++;
+    }
+    const scroller = new Gtk.ScrolledWindow();
+    scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC);
+    scroller.set_max_content_height(280);
+    scroller.set_max_content_width(360);
+    scroller.set_propagate_natural_width(true);
+    scroller.set_propagate_natural_height(true);
+    scroller.add(grid);
+    popup.add(scroller);
+    popup.show_all();
+
+    const [wx, wy] = win.get_position();
+    const [ww, wh] = win.get_size();
+    const wa = monitorFor(win);
+    const [pw, ph] = popup.get_size();
+    let px = wx;
+    let py = wy - ph - 8;
+    if (py < wa.y)
+        py = wy + wh + 8;
+    if (py + ph > wa.y + wa.height)
+        py = wa.y + wa.height - ph - 6;
+    if (py < wa.y)
+        py = wa.y;
+    px = Math.max(wa.x, Math.min(px, wa.x + wa.width - pw));
+    popup.move(Math.round(px), Math.round(py));
+    emojiPopup = popup;
+    popup.connect('destroy', () => {
+        if (emojiPopup === popup)
+            emojiPopup = null;
+    });
+    noteActivity();
+}
+
+// 写入系统剪贴板并发送 Ctrl+V。剪贴板和表情面板共用。
+function insertText(text) {
+    // GJS 1.80 里没有 Gdk.SELECTION_CLIPBOARD 常量，得自己 intern。
+    const clipboard = Gtk.Clipboard.get(Gdk.Atom.intern('CLIPBOARD', false));
+    clipboard.set_text(text, -1);
+    clipboard.store();
+    // 等浮窗关掉、焦点回到原窗口再发送 Ctrl+V。
+    GLib.timeout_add(GLib.PRIORITY_DEFAULT, 200, () => {
+        try {
+            GLib.spawn_command_line_async('xdotool key --clearmodifiers ctrl+v');
+        } catch (error) {
+            logError(error);
+        }
+        return GLib.SOURCE_REMOVE;
     });
 }
 
@@ -475,11 +928,12 @@ function snapAfterDrag() {
 
     if (docked !== state.docked)
         setDocked(docked);
-    // 竖条/横条的尺寸不一样，等布局按新方向重新算完尺寸再定位。
-    state.x = wx;
-    state.y = wy;
+    // 竖条/横条的尺寸不一样，等布局按新方向重新算完尺寸再定位，再把实际位置落盘。
     GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
         applyPosition();
+        const [px, py] = win.get_position();
+        state.x = px;
+        state.y = py;
         writeJson(STATE_PATH, state);
         return GLib.SOURCE_REMOVE;
     });
@@ -491,9 +945,9 @@ function applyPosition() {
     let x = state.x;
     let y = state.y;
     if (x === null || y === null) {
-        // 默认放在右下角，离边 16px。
-        x = wa.x + wa.width - ww - 16;
-        y = wa.y + wa.height - wh - 16;
+        // 默认放在底部居中，与 Windows 的工具栏默认位置一致。
+        x = wa.x + Math.round((wa.width - ww) / 2);
+        y = wa.y + wa.height - wh - 6;
     }
     // 停靠边上的位置按当前尺寸重算，换方向后不会留在屏幕外。
     // 留 6px 边距，圆角不会被屏幕边缘切掉。
@@ -508,22 +962,53 @@ function applyPosition() {
     // 夹回工作区，避免显示器变化后跑出屏幕。
     x = Math.max(wa.x, Math.min(x, wa.x + wa.width - ww));
     y = Math.max(wa.y, Math.min(y, wa.y + wa.height - wh));
+    debug('applyPosition x=' + Math.round(x) + ' y=' + Math.round(y) +
+          ' size=' + ww + 'x' + wh + ' docked=' + state.docked);
     win.move(Math.round(x), Math.round(y));
-    state.x = Math.round(x);
-    state.y = Math.round(y);
+    // 不在这里回写 state：窗口刚显示时尺寸还是默认的 200×200，按那个尺寸夹一次
+    // 会把 state.y 永久改成 652（之后尺寸正常了也不会恢复）。state 只在拖动结束
+    // 时（snapAfterDrag）落盘。
+}
+
+// 窗口尺寸变化（收起/展开、停靠变竖条）后延迟重定位，避免连续多次 resize 时
+// 反复 move。
+let positionTimer = 0;
+
+function schedulePosition() {
+    if (positionTimer)
+        return;
+    positionTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 80, () => {
+        positionTimer = 0;
+        applyPosition();
+        return GLib.SOURCE_REMOVE;
+    });
 }
 
 function applyVisibility() {
     if (!win)
         return;
-    const show = !!config.toolbar.enabled && activeIsCyime;
+    // 只在这个输入框用 CyIME 时显示（对齐 Windows「显示范围」）：引擎在
+    // focus_in/focus_out 时把 focused 写进 cursor.json。
+    const show = !!config.toolbar.enabled && activeIsCyime && inputFocused;
     if (show) {
         if (!win.get_visible()) {
             win.show_all();
-            applyPosition();
+            applyExpanded();
         }
-    } else if (win.get_visible()) {
-        win.hide();
+    } else {
+        if (win.get_visible())
+            win.hide();
+        hideStatusToast();
+        if (clipboardPopup) {
+            clipboardPopup.close();
+            clipboardPopup = null;
+        }
+        if (emojiPopup) {
+            emojiPopup.close();
+            emojiPopup = null;
+        }
+        if (schemeMenu)
+            schemeMenu.hide();
     }
     applyOpacity();
 }
@@ -548,6 +1033,7 @@ function openClipboard() {
 
     const history = readJson(HISTORY_PATH) || {};
     const entries = Array.isArray(history.entries) ? history.entries : [];
+
     const popup = new Gtk.Window();
     popup.set_decorated(false);
     popup.set_type_hint(Gdk.WindowTypeHint.POPUP_MENU);
@@ -585,23 +1071,9 @@ function openClipboard() {
                 child.set_xalign(0);
             button.get_style_context().add_class('clipboard-item');
             button.connect('clicked', () => {
-                // GJS 1.80 里没有 Gdk.SELECTION_CLIPBOARD 常量，得自己 intern。
-                const clipboard = Gtk.Clipboard.get(
-                    Gdk.Atom.intern('CLIPBOARD', false));
-                clipboard.set_text(String(entry.text || ''), -1);
-                clipboard.store();
                 popup.close();
                 clipboardPopup = null;
-                // 等浮窗关掉、焦点回到原窗口再发送 Ctrl+V。
-                GLib.timeout_add(GLib.PRIORITY_DEFAULT, 200, () => {
-                    try {
-                        GLib.spawn_command_line_async(
-                            'xdotool key --clearmodifiers ctrl+v');
-                    } catch (error) {
-                        logError(error);
-                    }
-                    return GLib.SOURCE_REMOVE;
-                });
+                insertText(String(entry.text || ''));
             });
             box.pack_start(button, false, false, 0);
         }
@@ -654,6 +1126,8 @@ function checkEngineScope() {
     }
 }
 
+// 读 cursor.json：光标位置、左侧文字宽度、焦点与当前方案。文件变动时更新状态
+// 并当作「用户在打字」，用来消除空闲淡出。
 function watchCursor() {
     try {
         const file = Gio.File.new_for_path(CURSOR_PATH);
@@ -662,7 +1136,18 @@ function watchCursor() {
         const mtime = info.get_attribute_uint64('time::modified');
         if (mtime && mtime !== lastCursorMtime) {
             lastCursorMtime = mtime;
-            noteActivity();
+            const state_ = readJson(CURSOR_PATH);
+            if (state_) {
+                cursorState = state_;
+                // 只有在输入框里才显示：IBus 对任何窗口焦点都会 focus_in，GTK 的
+                // 非文本窗口也会报一个 0×0 的光标；真正的文本行会带行高（h>0）。
+                inputFocused = state_.focused === true &&
+                    state_.has_cursor === true &&
+                    Number(state_.h) > 0;
+                if (state_.scheme)
+                    currentScheme = String(state_.scheme);
+                noteActivity();
+            }
         }
     } catch (error) {
         // 没有光标文件说明还没打过字，忽略。
@@ -742,10 +1227,11 @@ app.connect('activate', () => {
         return GLib.SOURCE_CONTINUE;
     });
 
-    // 每秒处理空闲淡出和「是否在打字」。
+    // 每秒处理空闲淡出、配置轮询和「是否在打字」。
     GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
         pollConfig();
         watchCursor();
+        applyVisibility();
         avoidInput();
         const seconds = Number(config.toolbar.idle_fade_seconds);
         if (seconds > 0 && !idleFaded) {

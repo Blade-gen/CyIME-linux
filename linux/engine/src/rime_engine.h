@@ -51,6 +51,8 @@ public:
     // Switch to `schema_id` if it exists. Used by the numpad-as-T9 switch, which
     // needs to change schema mid-session without a config save.
     bool select_schema(const std::string &schema_id);
+    // 当前实际使用的方案 id（含 page_size 档位后缀）。工具栏的状态提示要用。
+    std::string current_schema() const { return current_schema_; }
     std::string schema_list_json();
     bool run_selftest();
     // Rebuild the compiled dictionaries. Rime reads punctuator tables at deploy

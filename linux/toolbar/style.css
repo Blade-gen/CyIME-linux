@@ -20,10 +20,11 @@
   outline: none;
   text-shadow: none;
   color: #202020;
-  padding: 4px 8px;
+  padding: 4px 7px;
   min-height: 0;
   min-width: 0;
   border-radius: 8px;
+  font-size: 15px;
 }
 
 .toolbar-button:hover {
@@ -36,6 +37,16 @@
 
 .toolbar-button.state-on {
   background-color: #ffffff;
+}
+
+/* 点完开关后工具栏上方弹出的状态提示：「拼音 · 全角 · 中文标点」。 */
+.toolbar-toast {
+  background-color: rgba(232, 232, 234, 0.96);
+  color: #202020;
+  border: 1px solid rgba(0, 0, 0, 0.10);
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 12px;
 }
 
 .clipboard-popup {
@@ -66,4 +77,30 @@
 .clipboard-empty {
   color: #8a8a8a;
   padding: 6px 10px;
+}
+
+.emoji-popup {
+  background-color: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 12px;
+  padding: 4px;
+}
+
+.emoji-item {
+  background-image: none;
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
+  outline: none;
+  text-shadow: none;
+  color: #202020;
+  padding: 2px 4px;
+  min-height: 0;
+  min-width: 0;
+  border-radius: 6px;
+  font-size: 20px;
+}
+
+.emoji-item:hover {
+  background-color: rgba(0, 0, 0, 0.06);
 }
