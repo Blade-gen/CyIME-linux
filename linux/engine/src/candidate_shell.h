@@ -29,6 +29,10 @@ public:
     // Replaces the bitmap without moving the window (used for hover feedback).
     virtual void update_image(const RenderedCandidate &rendered) = 0;
 
+    // 窗口整体透明度（0.2-1.0），与悬浮工具栏共用同一个设置。
+    // 没有合成器的桌面上窗口管理器会忽略它。
+    virtual void set_opacity(double opacity) = 0;
+
     // Reports pointer motion inside the popup, in logical popup coordinates.
     virtual void set_hover_handler(std::function<void(int, int)> handler) = 0;
 

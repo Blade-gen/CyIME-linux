@@ -1,0 +1,69 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+
+.toolbar-root {
+  background-color: #e8e8ea;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 14px;
+  padding: 4px 6px;
+}
+
+.toolbar-handle {
+  color: #8a8a8a;
+  padding: 0 2px;
+}
+
+.toolbar-button {
+  background-image: none;
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
+  outline: none;
+  text-shadow: none;
+  color: #202020;
+  padding: 4px 8px;
+  min-height: 0;
+  min-width: 0;
+  border-radius: 8px;
+}
+
+.toolbar-button:hover {
+  background-color: rgba(0, 0, 0, 0.06);
+}
+
+.toolbar-button:active {
+  background-color: rgba(0, 0, 0, 0.12);
+}
+
+.toolbar-button.state-on {
+  background-color: #ffffff;
+}
+
+.clipboard-popup {
+  background-color: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 12px;
+  padding: 4px;
+}
+
+.clipboard-item {
+  background-image: none;
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
+  outline: none;
+  text-shadow: none;
+  color: #202020;
+  padding: 4px 10px;
+  min-height: 0;
+  min-width: 0;
+  border-radius: 6px;
+}
+
+.clipboard-item:hover {
+  background-color: rgba(0, 0, 0, 0.06);
+}
+
+.clipboard-empty {
+  color: #8a8a8a;
+  padding: 6px 10px;
+}

@@ -157,6 +157,28 @@ configure_file(
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/cyime-linux-settings.desktop"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
 
+# --- floating toolbar -------------------------------------------------------
+#
+# 悬浮工具栏是一个独立的 GJS 进程，随桌面登录自动启动（/etc/xdg/autostart）。
+# 是否显示由 config.json 的 toolbar.enabled 决定：开关关着时进程照常跑、窗口
+# 隐藏，面板一改开关就能立刻出来，不必重新登录。
+configure_file(
+    packaging/cyime-linux-toolbar.in
+    "${CMAKE_CURRENT_BINARY_DIR}/cyime-linux-toolbar"
+    @ONLY)
+install(PROGRAMS "${CMAKE_CURRENT_BINARY_DIR}/cyime-linux-toolbar"
+        DESTINATION "${CMAKE_INSTALL_BINDIR}")
+
+install(DIRECTORY toolbar/
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/cyime-linux/toolbar")
+
+configure_file(
+    packaging/cyime-linux-toolbar.desktop.in
+    "${CMAKE_CURRENT_BINARY_DIR}/cyime-linux-toolbar.desktop"
+    @ONLY)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/cyime-linux-toolbar.desktop"
+        DESTINATION "${CMAKE_INSTALL_SYSCONFDIR}/xdg/autostart")
+
 # Register the icon in the hicolor theme under our own name. The .desktop file
 # refers to `cyime-linux`, so every shell resolves the same artwork.
 foreach(size 16 24 32 48 64 128 256 512)

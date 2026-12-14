@@ -86,6 +86,18 @@ const DEFAULT_CONFIG = {
         preset: 'pure_black',
         accent: '#454545',
     },
+    // 悬浮工具栏（桌面常驻浮动条），字段对齐 Windows「悬浮工具栏」页。
+    // 位置/停靠是运行时状态，由工具栏自己存在 toolbar-state.json，不在配置里。
+    toolbar: {
+        enabled: false,
+        dock: true,
+        locked: false,
+        bottom_bar: false,
+        avoid_input: true,
+        opacity: 0.85,
+        idle_fade_seconds: 10,
+        clipboard_mode: 'cyime',
+    },
 };
 
 // Names and order mirror the Windows settings sidebar.
@@ -239,10 +251,61 @@ let lastSaveError = null;
 // problems and should not both read "settings failed to save".
 let lastErrorTitle = '设置保存失败';
 
+// 面板保存时工具栏可能刚改过同一份 config.json（例如在工具栏上切了中/英）。
+// 直接写内存里的整份配置会把那些改动覆盖回旧值。这里做三路合并：以面板上次
+// 读到/写出的内容为基线，只把面板真正改过的字段写回去，其余保留磁盘当前值。
+let baselineConfig = null;
+
+function cloneJson(value) {
+    return JSON.parse(JSON.stringify(value));
+}
+
+function isPlainObject(value) {
+    return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function threeWayMerge(base, mine, theirs) {
+    if (!isPlainObject(mine) || !isPlainObject(theirs))
+        return JSON.stringify(mine) === JSON.stringify(base) ? theirs : mine;
+    const result = {};
+    const keys = new Set([
+        ...Object.keys(base || {}), ...Object.keys(mine), ...Object.keys(theirs),
+    ]);
+    for (const key of keys) {
+        const baseVal = base ? base[key] : undefined;
+        if (isPlainObject(mine[key]) && isPlainObject(theirs[key]) &&
+            (isPlainObject(baseVal) || baseVal === undefined)) {
+            result[key] = threeWayMerge(baseVal, mine[key], theirs[key]);
+        } else if (JSON.stringify(mine[key]) === JSON.stringify(baseVal)) {
+            // 面板没动这个字段：用磁盘上的当前值。
+            result[key] = key in theirs ? theirs[key] : mine[key];
+        } else {
+            result[key] = mine[key];
+        }
+    }
+    return result;
+}
+
 function saveConfig(config) {
     try {
         GLib.mkdir_with_parents(CONFIG_DIR, 0o700);
-        const text = JSON.stringify(config, null, 2) + '\n';
+        let merged = config;
+        try {
+            const diskFile = Gio.File.new_for_path(CONFIG_PATH);
+            const [, contents] = diskFile.load_contents(null);
+            const disk = JSON.parse(new TextDecoder().decode(contents));
+            if (isPlainObject(disk) && baselineConfig) {
+                merged = threeWayMerge(baselineConfig, config, disk);
+                // 把合并结果同步回内存，下一次保存的基线才不会把磁盘上的
+                // 外来改动当成「我改的」再写一遍。
+                for (const key of Object.keys(merged))
+                    config[key] = merged[key];
+                baselineConfig = cloneJson(merged);
+            }
+        } catch (error) {
+            // 磁盘上没有/读不了配置文件时按面板内容写。
+        }
+        const text = JSON.stringify(merged, null, 2) + '\n';
         const file = Gio.File.new_for_path(CONFIG_PATH);
         file.replace_contents(
             new TextEncoder().encode(text),
@@ -1587,8 +1650,96 @@ function buildWindow(application, config, scheduleSave) {
     pages.set('layout', layout);
 
     // Toolbar, dictionary, smart, models, speech, devices, clipboard
-    pages.set('toolbar', placeholderPage('悬浮工具栏', '常用功能和桌面快捷入口',
-        '此功能尚未移植。\n\nWindows 版在桌面显示的悬浮工具栏、按钮顺序和位置选项会保留在同一菜单分类下，Linux 端后续实现。'));
+    //
+    // 悬浮工具栏页：控件与说明对齐 Windows「悬浮工具栏」。工具栏本身是独立进程
+    // （cyime-linux-toolbar），这里只改共享的 config.json；进程监听配置变化，
+    // 开关一切换就能显示/隐藏。
+    const toolbar = makePage('悬浮工具栏', '常用功能和桌面快捷入口');
+    toolbar.pack_start(label('桌面工具栏', 'section-title'), false, false, 0);
+    toolbar.pack_start(formCard([
+        formRow('显示悬浮工具栏',
+            '按住左端的拖动柄 ⠿（或按钮之间的空白）拖动，松手停在原处；'
+            + '靠近左右边会出现吸附，松手变竖条；拖到底边中间会固定到底部。',
+            makeSwitch(Boolean(config.toolbar.enabled), value => {
+                config.toolbar.enabled = value;
+                scheduleSave();
+                if (value) {
+                    // 开机自启没跑到（或刚装完）时，打开开关就把它拉起来；
+                    // 已经在跑的话，Gtk.Application 单实例会让新进程直接退出。
+                    try {
+                        GLib.spawn_command_line_async('cyime-linux-toolbar');
+                    } catch (error) {
+                        logError(error);
+                    }
+                }
+            })),
+        formRow('靠边停靠', '关闭后工具栏停在松手位置，不吸附左右边。',
+            makeSwitch(config.toolbar.dock !== false, value => {
+                config.toolbar.dock = value;
+                scheduleSave();
+            })),
+        formRow('锁定位置',
+            '开启后工具栏不能拖动，避免点按钮时误拖走；按钮照常使用。默认关闭。',
+            makeSwitch(Boolean(config.toolbar.locked), value => {
+                config.toolbar.locked = value;
+                scheduleSave();
+            })),
+        formRow('贴底候选长条',
+            '拖到底边中间时松手即固定到底部。不打字时是居中的小条，'
+            + '打字时同样停在底部居中。',
+            makeSwitch(Boolean(config.toolbar.bottom_bar), value => {
+                config.toolbar.bottom_bar = value;
+                scheduleSave();
+            })),
+        formRow('避开输入区域',
+            '工具栏挡住光标左侧已输入的文字时会临时移开：优先在同一行挪到右侧，'
+            + '放不下才下移。临时移开不改变保存的位置。',
+            makeSwitch(config.toolbar.avoid_input !== false, value => {
+                config.toolbar.avoid_input = value;
+                scheduleSave();
+            })),
+        formRow('透明度', '工具栏和贴在它旁边的候选行使用同一透明度，默认 85%。',
+            makeCombo([
+                ['60', '60%'], ['70', '70%'], ['80', '80%'],
+                ['85', '85%'], ['90', '90%'], ['100', '100%'],
+            ], String(Math.round((config.toolbar.opacity ?? 0.85) * 100)), value => {
+                config.toolbar.opacity = Number(value) / 100;
+                scheduleSave();
+            })),
+        formRow('空闲淡出',
+            '这么久没打字，工具栏会逐渐淡到只剩 20%；打字、切换中英、'
+            + '打开菜单或鼠标移上去，立即恢复。默认 10 秒。',
+            makeCombo([
+                ['0', '关闭'], ['5', '5 秒'], ['10', '10 秒'],
+                ['30', '30 秒'], ['60', '60 秒'],
+            ], String(config.toolbar.idle_fade_seconds ?? 10), value => {
+                config.toolbar.idle_fade_seconds = Number(value);
+                scheduleSave();
+            })),
+        formRow('剪贴板按钮',
+            'CyIME 浮窗在工具栏旁显示本机保存的历史，点击直接插入当前输入框；'
+            + '系统剪贴板则直接粘贴当前剪贴板内容（发送 Ctrl+V）。'
+            + '右键工具栏上的剪贴板按钮也可切换。',
+            makeCombo([
+                ['cyime', 'CyIME 浮窗'],
+                ['system', '系统剪贴板'],
+            ], config.toolbar.clipboard_mode || 'cyime', value => {
+                config.toolbar.clipboard_mode = value;
+                scheduleSave();
+            })),
+    ]), false, false, 0);
+
+    const toolbarNote = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+    toolbarNote.get_style_context().add_class('form-note');
+    const toolbarNoteLabel = label(
+        '按钮顺序：中/英（单击切换）、全/半角、中文/英文标点，后面是剪贴板、设置。\n'
+        + '显示范围：仅在当前输入框使用 CyIME 时显示，切到其他输入法会自动隐藏。',
+        'placeholder-note');
+    toolbarNoteLabel.set_line_wrap(true);
+    toolbarNote.pack_start(toolbarNoteLabel, false, false, 0);
+    toolbar.pack_start(toolbarNote, false, false, 0);
+    pages.set('toolbar', toolbar);
+
     pages.set('dictionary', placeholderPage('词库管理', '基础词库与自定义短语',
         '此功能尚未移植。\n\n菜单名称和分类已与 Windows 对齐；词库导入、短语管理和 Rime 用户词典将在后续版本接入。'));
 
@@ -2730,6 +2881,7 @@ app.connect('activate', () => {
 
     const config = loadConfig();
     currentConfig = config;
+    baselineConfig = cloneJson(config);
     let saveSource = 0;
     const saveNow = () => {
         if (saveSource) {

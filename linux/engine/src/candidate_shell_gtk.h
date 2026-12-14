@@ -21,6 +21,7 @@ public:
                  int caret_x, int caret_y, int caret_w, int caret_h) override;
     void hide() override;
     void update_image(const RenderedCandidate &rendered) override;
+    void set_opacity(double opacity) override;
     void set_click_handler(std::function<void(int)> handler) override;
     void set_page_handler(std::function<void(bool)> handler) override;
     void set_hover_handler(std::function<void(int, int)> handler) override;

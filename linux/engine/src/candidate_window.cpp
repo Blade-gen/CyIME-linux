@@ -63,6 +63,13 @@ void CandidateWindow::apply_layout_options(const std::string &layout,
     style_.max_width = max_width > 0 ? max_width : 0;
 }
 
+void CandidateWindow::apply_opacity(double opacity)
+{
+    if (candidate::Shell *s = shell()) {
+        s->set_opacity(opacity);
+    }
+}
+
 void CandidateWindow::apply_style(int font_size, const std::string &accent,
                                   const std::string &background,
                                   const std::string &selected_background,

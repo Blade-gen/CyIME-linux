@@ -29,6 +29,8 @@ public:
     // 候选排列与最大宽度。「horizontal」永不换行，「vertical」每候一行，
     // 「auto」按 max_width 换行（Windows 默认）。max_width <= 0 表示不限制。
     void apply_layout_options(const std::string &layout, int max_width);
+    // 窗口透明度，与悬浮工具栏共用（toolbar.opacity）。
+    void apply_opacity(double opacity);
     void set_select_handler(std::function<void(int)> handler);
     void set_page_handler(std::function<void(bool)> handler);
 

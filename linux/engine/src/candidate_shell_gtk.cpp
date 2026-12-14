@@ -90,6 +90,12 @@ void GtkShell::update_image(const RenderedCandidate &rendered)
     set_image(rendered);
 }
 
+void GtkShell::set_opacity(double opacity)
+{
+    // 0.2 是「空闲淡出」的下限；这里不能再低，否则候选窗会看不见。
+    window_.set_opacity(std::clamp(opacity, 0.2, 1.0));
+}
+
 void GtkShell::set_image(const RenderedCandidate &rendered)
 {
     // Hand the cairo surface straight to GtkImage and declare its device scale.

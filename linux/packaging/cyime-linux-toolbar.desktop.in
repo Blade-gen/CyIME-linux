@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=CyIME Linux Toolbar
+Name[zh_CN]=CyIME Linux 悬浮工具栏
+Name[zh_TW]=CyIME Linux 懸浮工具列
+Comment=Floating toolbar for the unofficial CyIME Linux port
+Comment[zh_CN]=CyIME 的非官方 Linux 移植悬浮工具栏
+Exec=@CMAKE_INSTALL_FULL_BINDIR@/cyime-linux-toolbar
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

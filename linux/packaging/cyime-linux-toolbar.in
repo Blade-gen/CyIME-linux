@@ -1,0 +1,19 @@
+#!/bin/sh
+# CyIME Linux floating toolbar launcher.
+# Installed by the cyime-linux package; runs the GJS toolbar.
+set -eu
+
+TOOLBAR="@CMAKE_INSTALL_FULL_DATADIR@/cyime-linux/toolbar/main.js"
+
+if ! command -v gjs >/dev/null 2>&1; then
+    printf 'cyime-linux-toolbar: gjs is required but was not found.\n' >&2
+    printf 'Install it with your package manager (Debian/Ubuntu: gjs).\n' >&2
+    exit 127
+fi
+
+if [ ! -r "$TOOLBAR" ]; then
+    printf 'cyime-linux-toolbar: toolbar not found at %s\n' "$TOOLBAR" >&2
+    exit 1
+fi
+
+exec gjs -m "$TOOLBAR" "$@"

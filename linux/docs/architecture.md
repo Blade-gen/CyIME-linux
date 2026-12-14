@@ -763,12 +763,54 @@ files:
 
 | 功能点 | Windows 行为 | Linux 现状 |
 |---|---|---|
-| 显示悬浮工具栏 | 桌面常驻浮动条，可拖动、停靠、锁定 | 占位 |
-| 靠边停靠 / 锁定位置 / 贴底候选长条 | 工具栏吸附与形态 | 占位 |
-| 避开输入区域 | 只避开光标左侧已输入文字 | 占位 |
-| 透明度 | 工具栏与候选窗共用透明度，默认 85% | 占位 |
-| 空闲淡出 | 闲置 10 秒后淡到 20% | 占位 |
-| 剪贴板按钮 | Windows 剪贴板 / CyIME 浮窗 两种模式 | 占位（随本项一起做） |
+| 显示悬浮工具栏 | 桌面常驻浮动条，可拖动、停靠、锁定 | 已实现（独立进程 `cyime-linux-toolbar`，随桌面登录自启） |
+| 靠边停靠 / 锁定位置 / 贴底候选长条 | 工具栏吸附与形态 | 已实现（贴底是居中横条；Windows「打字时与候选窗合并成一条」未做） |
+| 避开输入区域 | 只避开光标左侧已输入文字 | 已实现（引擎写 `cursor.json`，工具栏轮询后临时挪开） |
+| 透明度 | 工具栏与候选窗共用透明度，默认 85% | 已实现（`toolbar.opacity` 同时应用到候选窗） |
+| 空闲淡出 | 闲置 10 秒后淡到 20% | 已实现（光标文件 mtime 判断是否在打字） |
+| 剪贴板按钮 | Windows 剪贴板 / CyIME 浮窗 两种模式 | 已实现（CyIME 浮窗列历史并插入；系统剪贴板发 Ctrl+V） |
+
+**悬浮工具栏的实现（2026-12-14）**
+
+- **进程与自启**：`cyime-linux-toolbar`（GJS + GTK3）是独立进程，装到
+  `/etc/xdg/autostart`，随桌面登录启动。`toolbar.enabled` 为 false 时窗口隐藏但
+  进程常驻，面板一开开关就显示，不用重新登录。进程独立的好处是卡死/崩溃不会
+  把 IBus 引擎拖下水。
+- **配置分两处**：`config.json` 的 `toolbar` 段放设置
+  （enabled/dock/locked/bottom_bar/avoid_input/opacity/idle_fade_seconds/
+  clipboard_mode）；窗口位置与停靠状态放
+  `~/.config/cyime-linux/toolbar-state.json`。分开放是因为面板保存会整份重写
+  config.json，位置混进去会被面板用旧值覆盖。
+- **窗口**：`Gdk.WindowTypeHint.UTILITY`、无边框、`keep_above`、`skip_taskbar`。
+  拖动自己处理 `button-press-event` / `motion-notify-event` /
+  `button-release-event`，松手时靠近左右边吸附成竖条（`docked: left/right`），
+  贴底时变居中横条（`docked: bottom`）。换方向后窗口尺寸要等一轮布局才更新，
+  所以延迟 150ms 再按新尺寸定位一次，否则贴底会偏高。
+- **GJS 1.80 的两个坑**（改这里容易踩）：
+  - `Gdk.Event` 是 union 包装，`event.button` / `event.x_root` 全是
+    `undefined`，要 `event.get_button()`（返回 `[ok, button]`）、
+    `event.get_root_coords()`（返回 `[ok, x, y]`）。
+  - 没有 `Gdk.SELECTION_CLIPBOARD`，取剪贴板要
+    `Gtk.Clipboard.get(Gdk.Atom.intern('CLIPBOARD', false))`。
+- **避开输入区域**：引擎每次按键/光标更新写
+  `~/.cache/cyime-linux/cursor.json`（光标矩形 `x/y/w/h`、光标左侧已输入文字的
+  近似宽度 `left`、毫秒时间戳 `ts`）。工具栏每秒读：与工具栏矩形重叠就临时挪到
+  光标右侧，放不下再下移；临时挪动只改窗口位置、不改 state，所以不会动到保存
+  的位置；`ts` 超过 5 秒视为过期，自动回到原位。`left` 用 preedit 字符数 ×
+  `font_size` 估算。
+- **透明度**：`toolbar.opacity` 同时传给候选窗（`CandidateWindow::apply_opacity`
+  → `GtkShell::set_opacity`）。没有合成器的桌面上窗口管理器会忽略，此时设置不报错、
+  只是看不出效果。
+- **空闲淡出**：光标文件 mtime 一变就当作在打字（也会消掉候选窗的空闲状态），
+  鼠标移到工具栏/点击按钮同样恢复。淡到 0.2。
+- **剪贴板按钮**：`cyime` 模式读 `clipboard-history.json`（最多 30 条，超出滚动），
+  点击写入系统剪贴板再发 Ctrl+V（`xdotool`）；`system` 模式只发 Ctrl+V 粘贴当前
+  剪贴板；右键按钮切换模式。GJS 里 `Gtk.Clipboard.get_text` 也不存在（只有
+  `set_text`/`store`），所以只写不读。
+- **显示范围**：每 2 秒跑 `ibus engine`，不是 `cyime-linux` 就隐藏。
+- **已知未做**：Windows 的「贴底候选长条」在打字时会和候选窗合并成一条（候选在左、
+  按钮在右），Linux 端目前是底部居中的独立横条；语音按钮（无语音功能）和表情按钮
+  没做。
 
 #### 7. 语言与输入方案
 

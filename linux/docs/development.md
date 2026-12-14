@@ -80,6 +80,26 @@ linux/scripts/dev-session.sh --reload
 额外收益；确实要用时，把客户端装进同一容器、以 `DISPLAY=:99` 启动即可，它抓取的仍是
 这个虚拟桌面。
 
+## 悬浮工具栏
+
+工具栏是独立进程，和设置面板一样用 gjs：
+
+```bash
+gjs -m linux/toolbar/main.js              # 前台跑，直接看 stderr
+CYIME_TOOLBAR_DEBUG=1 gjs -m linux/toolbar/main.js   # 打印配置重载、指针事件
+```
+
+- 安装后由 `/etc/xdg/autostart/cyime-linux-toolbar.desktop` 随桌面登录启动；是否
+  显示由 `config.json` 的 `toolbar.enabled` 决定，进程常驻、开关立即生效。
+- 位置/停靠状态在 `~/.config/cyime-linux/toolbar-state.json`，删掉它回到默认
+  位置（右下角）。
+- 引擎写的 `~/.cache/cyime-linux/cursor.json` 用于「避开输入区域」，删掉无妨，
+  下一次按键/光标更新会重新生成。
+- GJS 1.80 的两个坑（写这块时踩过）：`Gdk.Event` 的字段要通过 `get_button()` /
+  `get_root_coords()` 读（`event.button` 是 `undefined`）；剪贴板要用
+  `Gtk.Clipboard.get(Gdk.Atom.intern('CLIPBOARD', false))`，没有
+  `Gdk.SELECTION_CLIPBOARD` 常量。
+
 ## 开发安装
 
 ```bash

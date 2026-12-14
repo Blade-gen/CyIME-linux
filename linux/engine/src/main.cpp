@@ -54,6 +54,28 @@ static int g_cursor_x = 0;
 static int g_cursor_y = 0;
 static int g_cursor_w = 0;
 static int g_cursor_h = 0;
+// 光标左侧已输入文字的近似宽度（preedit 字符数 × 候选字号）。悬浮工具栏靠它
+// 把自己挪开，避免挡住正在输入的内容。
+static int g_preedit_left = 0;
+
+// 把光标位置写到 ~/.cache/cyime-linux/cursor.json，供悬浮工具栏实现「避开输入
+// 区域」并顺便判断用户是否在打字。用普通文件而不是 IPC：两边都不用互相依赖，
+// 工具栏轮询一个时间戳就够。
+static void write_cursor_state()
+{
+    const std::string dir =
+        std::string(g_get_user_cache_dir()) + "/cyime-linux";
+    g_mkdir_with_parents(dir.c_str(), 0700);
+    const std::string path = dir + "/cursor.json";
+    const gint64 now = g_get_real_time() / 1000;
+    char buf[256];
+    g_snprintf(buf, sizeof(buf),
+               "{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"left\":%d,"
+               "\"ts\":%" G_GINT64_FORMAT "}",
+               g_cursor_x, g_cursor_y, g_cursor_w, g_cursor_h,
+               g_preedit_left, now);
+    g_file_set_contents(path.c_str(), buf, -1, nullptr);
+}
 
 static void apply_result(IBusEngine *engine, const RimeKeyResult &result)
 {
@@ -74,6 +96,21 @@ static void apply_result(IBusEngine *engine, const RimeKeyResult &result)
     if (g_candidate_window) {
         g_candidate_window->update(result, g_cursor_x, g_cursor_y,
                                    g_cursor_w, g_cursor_h);
+    }
+
+    // 工具栏「避开输入区域」用：preedit 的 UTF-8 字符数 × 字号 ≈ 已输入文字的
+    // 宽度。顺带让工具栏知道用户正在打字（它会消掉空闲淡出）。
+    {
+        int chars = 0;
+        for (const unsigned char *p = reinterpret_cast<const unsigned char *>(
+                 result.preedit.c_str());
+             *p != '\0'; ++p) {
+            if ((*p & 0xC0) != 0x80) {
+                ++chars;
+            }
+        }
+        g_preedit_left = chars * g_config.font_size;
+        write_cursor_state();
     }
 }
 
@@ -185,6 +222,7 @@ static void reload_config()
                                                     g_config.comment_position);
         g_candidate_window->apply_layout_options(g_config.candidate_layout,
                                                  g_config.candidate_max_width);
+        g_candidate_window->apply_opacity(g_config.overlay_opacity);
     }
 }
 
@@ -293,6 +331,7 @@ static void cyime_engine_set_cursor_location(IBusEngine *engine,
     g_cursor_y = y;
     g_cursor_w = w;
     g_cursor_h = h;
+    write_cursor_state();
 }
 
 static void cyime_engine_set_capabilities(IBusEngine *engine, guint caps)
@@ -759,6 +798,7 @@ int main(int argc, char **argv)
                                                 g_config.comment_position);
     g_candidate_window->apply_layout_options(g_config.candidate_layout,
                                              g_config.candidate_max_width);
+    g_candidate_window->apply_opacity(g_config.overlay_opacity);
     g_candidate_window->set_select_handler([](int index) {
         if (g_rime == nullptr || g_engine == nullptr || index < 0) {
             return;

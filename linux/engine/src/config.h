@@ -63,6 +63,9 @@ struct AppConfig {
     int page_size = 5;
     // 悬停候选时显示「选词按键」提示（不占用候选行）。对应「显示操作提示」。
     bool show_action_hint = true;
+    // 候选窗透明度，与悬浮工具栏共用（toolbar.opacity）。Windows 默认 85%。
+    // 只在有合成器的桌面上有效；没有合成器时由窗口管理器忽略。
+    double overlay_opacity = 0.85;
     std::string background = "#e8e8ea";
     std::string selected_background = "#ffffff";
     std::string text_color = "#202020";

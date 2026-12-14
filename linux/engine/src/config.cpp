@@ -56,6 +56,17 @@ nlohmann::json defaults_json()
           {"text_color", "#202020"}}},
         {"appearance",
          {{"mode", "light"}, {"preset", "pure_black"}, {"accent", "#454545"}}},
+        // 悬浮工具栏（桌面浮动条）。引擎只关心 opacity：候选窗和工具栏共用
+        // 同一个透明度，其余字段由设置面板/工具栏进程读写。
+        {"toolbar",
+         {{"enabled", false},
+          {"dock", true},
+          {"locked", false},
+          {"bottom_bar", false},
+          {"avoid_input", true},
+          {"opacity", 0.85},
+          {"idle_fade_seconds", 10},
+          {"clipboard_mode", "cyime"}}},
     };
 }
 
@@ -251,6 +262,16 @@ AppConfig load_config()
             if (valid_accent(accent)) {
                 config.accent = accent;
             }
+        }
+    }
+
+    // 候选窗与悬浮工具栏共用透明度。只在 0.2-1.0 范围内取值，越界按边界算。
+    if (root.contains("toolbar") && root["toolbar"].is_object()) {
+        const auto &toolbar = root["toolbar"];
+        if (toolbar.contains("opacity") &&
+            toolbar["opacity"].is_number()) {
+            config.overlay_opacity =
+                std::clamp(toolbar["opacity"].get<double>(), 0.2, 1.0);
         }
     }
 
