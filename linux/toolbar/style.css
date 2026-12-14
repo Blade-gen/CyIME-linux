@@ -3,7 +3,7 @@
 .toolbar-root {
   background-color: #e8e8ea;
   border: 1px solid rgba(0, 0, 0, 0.12);
-  border-radius: 14px;
+  border-radius: 8px;
   padding: 4px 6px;
 }
 
@@ -103,4 +103,11 @@
 
 .emoji-item:hover {
   background-color: rgba(0, 0, 0, 0.06);
+}
+
+/* 拖动靠近边缘时的停靠预览（对齐 Windows 的蓝色轮廓）。 */
+.dock-preview {
+  background-color: rgba(74, 158, 255, 0.16);
+  border: 2px solid #4a9eff;
+  border-radius: 8px;
 }

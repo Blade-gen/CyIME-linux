@@ -544,9 +544,9 @@ function makeCairoIcon(name, size) {
 // 标点按钮（。 , / . ,）。用 Pango 画文字、按墨迹中心对齐：直接用 Gtk.Label
 // 时「。」「，」贴在基线上，视觉上比旁边的图标低半格；而用 Pango rise 抬上去会
 // 把行高一起撑大（工具栏会变矮胖）。这里按墨迹包围盒居中，高度不变。
-function makePunctIcon(size) {
+function makePunctIcon(width, height) {
     const area = new Gtk.DrawingArea();
-    area.set_size_request(size, size);
+    area.set_size_request(width, height);
     area.set_valign(Gtk.Align.CENTER);
     area.set_halign(Gtk.Align.CENTER);
     area.connect('draw', (widget, cr) => {
@@ -558,8 +558,10 @@ function makePunctIcon(size) {
         layout.set_text(text, -1);
         const [ink] = layout.get_pixel_extents();
         cr.setSourceRGB(0x20 / 255, 0x20 / 255, 0x20 / 255);
-        cr.moveTo((size - ink.width) / 2 - ink.x,
-                  (size - ink.height) / 2 - ink.y);
+        // 用 15px 的「。,」墨迹约 15.5px 宽，16×16 方框刚好贴边、竖排时容易被裁；
+        // 给宽一点的框（22px），在框中居中。
+        cr.moveTo((width - ink.width) / 2 - ink.x,
+                  (height - ink.height) / 2 - ink.y);
         PangoCairo.show_layout(cr, layout);
         return false;
     });
@@ -645,7 +647,7 @@ function buildToolbar() {
     // 中文/英文标点：「。 ,」/「.,」，用 Cairo 画（见 makePunctIcon）。
     {
         const button = baseButton();
-        button.add(makePunctIcon(16));
+        button.add(makePunctIcon(22, 16));
         button.connect('clicked', () => {
             noteActivity();
             toggleEngine('chinese_punctuation');
@@ -680,14 +682,14 @@ function buildToolbar() {
         }
     });
 
-    // 收起：‹（展开时）；展开：⋯（收起时）。
-    makeLabelButton('collapse', '‹', () => {
+    // 收起：Fluent Chevron Left（展开时）；展开：Fluent More Horizontal（收起时）。
+    makeCairoButton('collapse', 'chevron', () => {
         updateToolbarConfig(toolbar => {
             toolbar.expanded = false;
         });
         reloadConfig();
     });
-    makeLabelButton('expand', '⋯', () => {
+    makeCairoButton('expand', 'more', () => {
         updateToolbarConfig(toolbar => {
             toolbar.expanded = true;
         });
@@ -937,11 +939,90 @@ function onPress(widget, event) {
     return false;
 }
 
+// ── 靠边吸附预览 ────────────────────────────────────────────────────────────
+//
+// Windows 拖动靠近左右边时会显示蓝色轮廓，松手后变竖条（贴底同理）。这里用一个
+// 透明窗口画同样的蓝色轮廓，只在拖动期间显示。
+
+let dockPreview = null;
+
+function ensureDockPreview() {
+    if (dockPreview)
+        return dockPreview;
+    const w = new Gtk.Window();
+    w.set_decorated(false);
+    w.set_app_paintable(true);
+    w.set_type_hint(Gdk.WindowTypeHint.POPUP_MENU);
+    w.set_skip_taskbar_hint(true);
+    w.set_skip_pager_hint(true);
+    w.set_accept_focus(false);
+    w.set_focus_on_map(false);
+    w.set_resizable(false);
+    const screen = w.get_screen();
+    const visual = screen.get_rgba_visual();
+    if (visual)
+        w.set_visual(visual);
+    w.override_background_color(Gtk.StateFlags.NORMAL, transparentRgba());
+    const box = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+    box.get_style_context().add_class('dock-preview');
+    w.add(box);
+    dockPreview = w;
+    return w;
+}
+
+function showDockPreview(x, y, w, h) {
+    const preview = ensureDockPreview();
+    preview.set_size_request(w, h);
+    preview.resize(w, h);
+    preview.move(Math.round(x), Math.round(y));
+    if (!preview.get_visible())
+        preview.show_all();
+}
+
+function hideDockPreview() {
+    if (dockPreview && dockPreview.get_visible())
+        dockPreview.hide();
+}
+
+// 根据当前窗口位置算出「松手会吸附到哪里」，显示对应轮廓。
+function updateDockPreview(x, y) {
+    if (!drag) {
+        hideDockPreview();
+        return;
+    }
+    const [ww, wh] = win.get_size();
+    const wa = monitorFor(win);
+
+    if (config.toolbar.bottom_bar && y + wh > wa.y + wa.height - 64) {
+        showDockPreview(wa.x + Math.round((wa.width - ww) / 2),
+                        wa.y + wa.height - wh - 6, ww, wh);
+        return;
+    }
+    if (config.toolbar.dock) {
+        // 竖条大约 44×176（展开时的按钮总高）；位置贴边，y 跟随当前窗口。
+        const width = 44;
+        const height = 176;
+        const py = Math.max(wa.y, Math.min(y, wa.y + wa.height - height));
+        if (x < wa.x + 48) {
+            showDockPreview(wa.x + 6, py, width, height);
+            return;
+        }
+        if (x + ww > wa.x + wa.width - 48) {
+            showDockPreview(wa.x + wa.width - width - 6, py, width, height);
+            return;
+        }
+    }
+    hideDockPreview();
+}
+
 function onMotion(widget, event) {
     if (!drag)
         return false;
     const [rx, ry] = pointerRoot(event);
-    win.move(Math.round(rx - drag.dx), Math.round(ry - drag.dy));
+    const nx = Math.round(rx - drag.dx);
+    const ny = Math.round(ry - drag.dy);
+    win.move(nx, ny);
+    updateDockPreview(nx, ny);
     return false;
 }
 
@@ -952,6 +1033,7 @@ function onRelease(widget, event) {
     const x = Math.round(rx - drag.dx);
     const y = Math.round(ry - drag.dy);
     drag = null;
+    hideDockPreview();
     // 用松手时的指针坐标反推窗口位置，不用 win.get_position()：窗口刚 move 完，
     // get_position() 可能还是上一帧的旧位置，松手会跳一小段。
     snapAfterDrag(x, y);
@@ -1065,6 +1147,7 @@ function applyVisibility() {
         if (win.get_visible())
             win.hide();
         hideStatusToast();
+        hideDockPreview();
         if (clipboardPopup) {
             clipboardPopup.close();
             clipboardPopup = null;

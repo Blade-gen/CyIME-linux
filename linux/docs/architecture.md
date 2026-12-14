@@ -793,13 +793,20 @@ files:
   move 完可能还是旧值），并且在 `snapAfterDrag` 里先把 `state.x/y` 写成松手位置、
   再调 `applyPosition()`——否则 `applyPosition()` 会按拖动前的旧 state 把窗口拉
   回去，表现就是「松手后跳一下」。
+- **圆角与停靠预览**：`.toolbar-root` 圆角 8px（原来 14px 在竖条上两端变成半圆，
+  看着太圆）。拖动靠近左右边（或贴底长条开启时的底边）会弹出一个透明窗口画
+  蓝色圆角轮廓（`.dock-preview`，44×176 示意竖条），松手即停靠并隐藏；对齐
+  Windows 的「靠近边缘出现蓝色轮廓」。
+- **收起/展开**：用 Fluent 的 Chevron Left / More Horizontal 图标，不再是文字
+  字形 ‹ / ⋯（字形和图标中线对不齐）。
+- **标点盒宽 22px**：15px 的「。,」墨迹约 15.5px 宽，16×16 的框刚好贴边，竖排时
+  被裁；给宽一点的框并居中。
 - **只在输入框里显示**：引擎在 focus_in/focus_out 与 set_cursor_location 时把
   `focused` / `has_cursor` 写进 cursor.json。IBus 对任何窗口焦点都会 focus_in，
   GTK 的非文本窗口（看图器）还会报一个 0×0 的光标；工具栏要求
   `focused && has_cursor && h > 0` 才显示。实测：编辑器里显示、图片查看器聚焦时隐藏。
 - **图标用 Fluent UI System Icons（MIT），不是系统图标主题**：笑脸 Emoji、剪贴板
-  Clipboard、圆环 Circle、月牙 Weather Moon、麦克风 Mic、齿轮 Settings、‹ Chevron
-  Left，全部取 `24_regular`；从 SVG 展平成 24×24 多边形存
+  Clipboard、圆环 Circle、月牙 Weather Moon、麦克风 Mic、齿轮 Settings、收起 Chevron Left / 展开 More Horizontal，全部取 `24_regular`；从 SVG 展平成 24×24 多边形存
   `linux/toolbar/icons.json`，工具栏用 Cairo 按 `size/24` 缩放绘制。
   （最初用的是 Windows 程序集内嵌的 Path 几何 + Segoe MDL2 字形轮廓；MDL2 属于
   微软字体、许可上不宜随项目分发，换成 MIT 的 Fluent，形状非常接近。）
@@ -810,9 +817,9 @@ files:
   - 标点「。 ,」/「. ,」用 Pango 画并按墨迹中心对齐（`makePunctIcon`）：直接用
     Gtk.Label 时「。」「，」贴着基线，视觉中心比图标低半格；用 Pango rise 抬
     会把行高一起撑大，工具栏变高。
-- **按钮**（顺序对齐 Windows）：⠿ 中/英 ☾/○（全半角） 。, / .,（标点）
-  ☺（表情） 🎤（语音） 📋（剪贴板） ⚙（设置） ‹（收起）；收起后只留
-  ⠿ 中/英 🎤 ⋯。拖动柄的 2×3 点阵也是 Cairo 画的。
+- **按钮**（顺序对齐 Windows，图标全是 Fluent）：拖动柄 中/英（moon↔ring 全半角）
+  。, / .,（标点） 表情 语音 剪贴板 设置 chevron（收起）；收起后只留
+  拖动柄 中/英 语音 more（展开）。拖动柄的 2×3 点阵是 Cairo 画的。
   - 中/英：点击切换中英文；右键弹输入方案菜单（10 种方案 + 小键盘九宫格 + 繁体输出）。
   - 全半角 / 标点：点击切换，图标变化，并弹出状态提示「拼音 · 全角 · 中文标点」。
   - 表情：弹出 emoji 网格（取自 opencc 词表的 emoji），点击写入剪贴板并 Ctrl+V。
