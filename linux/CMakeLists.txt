@@ -176,8 +176,11 @@ configure_file(
     packaging/cyime-linux-toolbar.desktop.in
     "${CMAKE_CURRENT_BINARY_DIR}/cyime-linux-toolbar.desktop"
     @ONLY)
+# 桌面自启项是系统级的：Debian 的 /etc 不是 /usr/etc，用 GNUInstallDirs 只会装到
+# <prefix>/etc/xdg（前缀是 /usr 时成了 /usr/etc/xdg），桌面根本不会读。这里写绝对
+# 路径，DESTDIR 打包时照样会前缀到暂存目录里。
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/cyime-linux-toolbar.desktop"
-        DESTINATION "${CMAKE_INSTALL_SYSCONFDIR}/xdg/autostart")
+        DESTINATION "/etc/xdg/autostart")
 
 # Register the icon in the hicolor theme under our own name. The .desktop file
 # refers to `cyime-linux`, so every shell resolves the same artwork.
