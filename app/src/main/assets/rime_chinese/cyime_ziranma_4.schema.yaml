@@ -38,7 +38,7 @@ engine:
   translators:
     - script_translator
     - table_translator@english
-  filters: [ cyime_datetime, simplifier@emoji, simplifier@cyime_symbols, cyime_greek, simplifier@traditionalization, uniquifier ]
+  filters: [cyime_datetime, simplifier@emoji, simplifier@cyime_symbols, simplifier@traditionalization, uniquifier]
 
 speller:
   alphabet: abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ

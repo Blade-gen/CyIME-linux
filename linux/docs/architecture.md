@@ -456,7 +456,7 @@ static const PairSpec kPairSpecs[] = {
 `t9_processor`、`t9_english_translator`、`t9_sentence_rescore` 三个组件，
 它们来自 CyIME 自己的 `app/src/main/jni/librime-t9/`，发行版的 librime 不带。
 缺组件时 Rime 会报 `error creating processor: 't9_processor'`，效果是
-**能出单字候选但整句九宫格不完整**（实测打 `64` 出「你」，`64486` 不出「你好」）。
+**能出单字候选但整句九宫格不完整**（实测打 `64` 出「你」，长句不出整句候选）。
 要完整支持，得把 librime-t9 编译成插件随包分发，或改用发行版 librime 能实现的
 替代方案——这是后续要做的事，面板上的开关已按「部分」标注。
 
@@ -553,10 +553,24 @@ key 8 -> preedit=[mi hu]  cands=5 first=[迷糊]
 key 6 -> preedit=[mi huo] cands=5 first=[迷惑]
 ```
 
-逐键解码、音节切分、候选都正常。**但 `64486` 的首选是「迷惑」而不是「你好」**，原因是
-`t9_pinyin` 的排序依赖 `t9_ngram.lm` 词组模型，该文件由 `tools/ime_lab/ngram` 训练产出、
-不随仓库分发（`ngram_model: t9_ngram` 指向它，文件不存在时退回原算法）。这属于模型分发
-问题，不是插件问题。
+逐键解码、音节切分、候选都正常。
+
+**更正（2026-12-14）**：这里原先写「`64486` 的首选是『迷惑』而不是『你好』，因为缺
+`t9_ngram.lm`」——**这个判断是错的**。`64486` 的键位是
+`mno ghi ghi tuv mno`，与 `ni hao` 无关，出「迷惑」本来就是正确结果。
+
+「你好」的键位是 `64426`（n=6 i=4 h=4 a=2 o=6），实测首选就是「你好」：
+
+```
+64426  -> [你好] [你敢] [米糕]
+644264 -> [你刚] [泥岗] [你行]
+94426  -> [直播] [遗憾] [喜好]
+```
+
+所以九宫格的**按键解码与排序都是对的**，当时是拿错了测试键位。
+
+`t9_ngram.lm` 确实不存在（`ngram_model: t9_ngram` 指向它），方案注释写明缺文件时
+退回原算法。它影响的是长句的词序偏好，不是单次首选，属于锦上添花而非阻塞项。
 
 **还没接进引擎**：上面的验证是独立测试程序。`cyime-linux-engine` 目前仍链接发行版
 librime，要真正启用九宫格，还需要：
@@ -621,8 +635,9 @@ key 6 -> preedit=[mi huo] cands=5 first=[迷惑]
 
 `.deb` 从 28 MB 涨到 36 MB（librime 4.3 MB + onnxruntime 24 MB + 两个插件 3 MB）。
 
-**仍未解决**：`64486` 的首选还是「迷惑」而不是「你好」。缺的是 `t9_ngram.lm`
-词组模型（由 `tools/ime_lab/ngram` 训练产出，不随仓库分发），与插件和引擎无关。
+**仍未解决**：`t9_ngram.lm` 词组模型未随包提供（由 `tools/ime_lab/ngram` 训练产出），
+与插件和引擎无关。它影响长句的词序偏好；单次首选不受影响（见上文 2026-12-14 的更正：
+「你好」的键位是 `64426`，实测首选正确）。
 另外 `cyime_t9_english.dict.yaml` 也不在仓库里，编译时会报一条
 `dictionary 'cyime_t9_english' failed to compile`，不影响中文九键。
 
@@ -637,11 +652,41 @@ key 6 -> preedit=[mi huo] cands=5 first=[迷惑]
 > 正确收尾：`ibus restart`，或 `pkill` 掉引擎让 ibus 按需拉起新的。`.deb` 的
 > `postinst` 已经这么做了（见 development.md「调试时不要动用户的输入法」）。
 
+### 三个 Windows 专有组件缺失，实测不影响主要功能（2026-12-14 核实）
+
+每次部署都会看到这三条 `error creating`：
+
+```
+error creating translator:  cyime_nine_date
+error creating filter: cyime_nine_filter
+error creating filter: cyime_greek
+```
+
+它们的源码不在本仓库（`app/src/main/jni/` 全搜不到），只存在于 Windows 版的
+`rime.dll`。方案里引用它们时也没传任何参数，属于纯增量组件。
+
+逐个验证实际影响，结论是**都不阻塞功能**：
+
+| 组件 | 缺失后的实测结果 |
+|---|---|
+| `cyime_nine_date` | 九键日期照常出：`7474` → `[日期] [2026-12-14] [2026年12月14日] [12月14日 星期一]`，由 `cyime_datetime` 覆盖 |
+| `cyime_nine_filter` | 九键候选、翻页、整句都正常（`64426` → 「你好」，`7445426` → 「时间」） |
+| `cyime_greek` | 希腊字母照常出：双拼 `xita` → `[西塔] [θ] [Θ]`，只是达不到「第 3 个候选」那个位置 |
+
+另外 `cyime_datetime` **本身是正常的**：用 `/usr/libexec/` 里的引擎跑 `--redeploy`
+时它不报错，只有拿 `build/` 下的构建产物跑才会报——因为构建产物的模块列表里没有
+加载 t9。所以「四个组件缺失」其实是三个。
+
+这三条报错留着会掩盖真正的问题（本次排查「输入不了中文」时就被它们干扰过）。
+后续处理方向：要么在方案里删掉这三处引用，要么给它们写 Linux 实现。前者成本低、
+不损失现有功能，倾向于前者；等真的需要「九键第 3 个候选」这类细节时再补实现。
+
 ### 整句模型（t9_ngram.lm）缺失，待模型管理功能补上
 
 **现状**：`t9_pinyin` 方案里写了 `ngram_model: t9_ngram`，但仓库不带这个文件，
 三个平台里**只有 Android 装了**。文件缺失时 Rime 自动退回原算法，不报错、不崩，
-只是排序变差——最直接的表现是打 `64486` 首选「迷惑」而不是「你好」。
+只是长句的词序偏好变弱（注意：`64486` → 「迷惑」不是缺模型造成的，那个键位本来就是
+`mno ghi ghi tuv mno`；「你好」对应 `64426`，没有模型也能正确首选）。
 
 **模型是公开可下载的**，`store/models/index.yaml` 里有登记：
 

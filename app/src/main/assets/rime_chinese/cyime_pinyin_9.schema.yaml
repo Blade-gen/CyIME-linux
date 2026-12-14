@@ -48,10 +48,9 @@ engine:
     - script_translator
     # Date and time words (rq sj xq dt ts) as Android rime-ice date_translator; the
     # filter puts them second so sj still gives 时间 first (as on nine-key).
-    - cyime_nine_date
     - table_translator@english
     - table_translator@mixed
-  filters: [ cyime_nine_filter, cyime_datetime, simplifier@emoji, simplifier@cyime_symbols, cyime_greek, simplifier@traditionalization, uniquifier ]
+  filters: [cyime_datetime, simplifier@emoji, simplifier@cyime_symbols, simplifier@traditionalization, uniquifier]
 
 speller:
   alphabet: abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ
