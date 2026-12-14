@@ -18,6 +18,8 @@ import Gdk from 'gi://Gdk?version=3.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=3.0';
+import Pango from 'gi://Pango';
+import PangoCairo from 'gi://PangoCairo';
 
 const APP_ID = 'org.cyimelinux.Toolbar';
 const CONFIG_DIR = GLib.build_filenamev([GLib.get_user_config_dir(), 'cyime-linux']);
@@ -404,10 +406,22 @@ function refreshLabels() {
         return;
     if (buttons.ascii)
         buttons.ascii.set_label(config.engine.ascii_mode ? '英' : '中');
-    if (buttons.shape)
-        buttons.shape.set_label(config.engine.full_shape ? '○' : '☾');
-    if (buttons.punct)
-        buttons.punct.set_label(config.engine.chinese_punctuation ? '。,' : '.,');
+    if (buttons.shape) {
+        // 图标（moon/ring）由绘制回调按 full_shape 现取，状态变了重绘即可。
+        const child = buttons.shape.get_child();
+        if (child && child.queue_draw)
+            child.queue_draw();
+        else
+            buttons.shape.queue_draw();
+    }
+    if (buttons.punct) {
+        // 标点文字由 makePunctIcon 的绘制回调按 chinese_punctuation 现取，重绘即可。
+        const child = buttons.punct.get_child();
+        if (child && child.queue_draw)
+            child.queue_draw();
+        else
+            buttons.punct.queue_draw();
+    }
     // 切到非默认状态时高亮：英文、全角、英文标点。
     const states = {
         ascii: !!config.engine.ascii_mode,
@@ -499,14 +513,19 @@ function drawHandle(cr) {
 function makeCairoIcon(name, size) {
     const area = new Gtk.DrawingArea();
     area.set_size_request(size, size);
+    // 按钮内容区比 16px 高时，默认的 fill 会把图标画在左上角；显式居中。
+    area.set_valign(Gtk.Align.CENTER);
+    area.set_halign(Gtk.Align.CENTER);
     area.connect('draw', (widget, cr) => {
+        // name 可以是字符串或函数（全/半角按钮在 moon 和 ring 之间切换）。
+        const iconName = typeof name === 'function' ? name() : name;
         cr.save();
         cr.scale(size / 24, size / 24);
         cr.setSourceRGB(0x20 / 255, 0x20 / 255, 0x20 / 255);
-        if (name === 'handle') {
+        if (iconName === 'handle') {
             drawHandle(cr);
         } else {
-            const icon = loadIcons()[name];
+            const icon = loadIcons()[iconName];
             if (icon) {
                 if (icon.stroke) {
                     cr.setLineWidth(1.9);
@@ -517,6 +536,31 @@ function makeCairoIcon(name, size) {
             }
         }
         cr.restore();
+        return false;
+    });
+    return area;
+}
+
+// 标点按钮（。 , / . ,）。用 Pango 画文字、按墨迹中心对齐：直接用 Gtk.Label
+// 时「。」「，」贴在基线上，视觉上比旁边的图标低半格；而用 Pango rise 抬上去会
+// 把行高一起撑大（工具栏会变矮胖）。这里按墨迹包围盒居中，高度不变。
+function makePunctIcon(size) {
+    const area = new Gtk.DrawingArea();
+    area.set_size_request(size, size);
+    area.set_valign(Gtk.Align.CENTER);
+    area.set_halign(Gtk.Align.CENTER);
+    area.connect('draw', (widget, cr) => {
+        const text = config.engine.chinese_punctuation ? '。,' : '.,';
+        const layout = PangoCairo.create_layout(cr);
+        const desc = Pango.FontDescription.from_string('Sans');
+        desc.set_absolute_size(15 * Pango.SCALE);
+        layout.set_font_description(desc);
+        layout.set_text(text, -1);
+        const [ink] = layout.get_pixel_extents();
+        cr.setSourceRGB(0x20 / 255, 0x20 / 255, 0x20 / 255);
+        cr.moveTo((size - ink.width) / 2 - ink.x,
+                  (size - ink.height) / 2 - ink.y);
+        PangoCairo.show_layout(cr, layout);
         return false;
     });
     return area;
@@ -553,6 +597,8 @@ function buildToolbar() {
         const button = new Gtk.Button();
         button.set_relief(Gtk.ReliefStyle.NONE);
         button.set_can_focus(false);
+        button.set_valign(Gtk.Align.CENTER);
+        button.set_halign(Gtk.Align.CENTER);
         button.get_style_context().add_class('toolbar-button');
         return button;
     };
@@ -592,10 +638,21 @@ function buildToolbar() {
         return true;
     });
 
-    // 全/半角：☾ 半角、○ 全角。
-    makeLabelButton('shape', '☾', () => toggleEngine('full_shape'));
-    // 中文/英文标点：。 中文、., 英文。
-    makeLabelButton('punct', '。', () => toggleEngine('chinese_punctuation'));
+    // 全/半角：半角是 Fluent Weather Moon，全角是 Fluent Circle（都是 16px 图标，
+    // 和别的按钮同一套，不再用文字字形 ☾/○——它们比图标细、小一截）。
+    makeCairoButton('shape', () => (config.engine.full_shape ? 'ring' : 'moon'),
+        () => toggleEngine('full_shape'));
+    // 中文/英文标点：「。 ,」/「.,」，用 Cairo 画（见 makePunctIcon）。
+    {
+        const button = baseButton();
+        button.add(makePunctIcon(16));
+        button.connect('clicked', () => {
+            noteActivity();
+            toggleEngine('chinese_punctuation');
+        });
+        root.pack_start(button, false, false, 0);
+        buttons.punct = button;
+    }
 
     makeCairoButton('emoji', 'smile', () => openEmoji());
     // 语音：Linux 端语音转文本尚未移植，按钮先保留（对齐图标），点按给提示。
@@ -891,8 +948,13 @@ function onMotion(widget, event) {
 function onRelease(widget, event) {
     if (!drag)
         return false;
+    const [rx, ry] = pointerRoot(event);
+    const x = Math.round(rx - drag.dx);
+    const y = Math.round(ry - drag.dy);
     drag = null;
-    snapAfterDrag();
+    // 用松手时的指针坐标反推窗口位置，不用 win.get_position()：窗口刚 move 完，
+    // get_position() 可能还是上一帧的旧位置，松手会跳一小段。
+    snapAfterDrag(x, y);
     return false;
 }
 
@@ -909,8 +971,7 @@ function setDocked(docked) {
     });
 }
 
-function snapAfterDrag() {
-    const [wx, wy] = win.get_position();
+function snapAfterDrag(wx, wy) {
     const [ww, wh] = win.get_size();
     const wa = monitorFor(win);
 
@@ -928,6 +989,11 @@ function snapAfterDrag() {
 
     if (docked !== state.docked)
         setDocked(docked);
+    // applyPosition 用 state.x/y 作为基准（未停靠时直接用它）。松手时如果还留着
+    // 拖动前的旧坐标，applyPosition 会把窗口拉回原位——表现就是「松手后跳一下」。
+    // 先把松手时的位置写进 state，再让 applyPosition 按停靠规则微调。
+    state.x = wx;
+    state.y = wy;
     // 竖条/横条的尺寸不一样，等布局按新方向重新算完尺寸再定位，再把实际位置落盘。
     GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
         applyPosition();

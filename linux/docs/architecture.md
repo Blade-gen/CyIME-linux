@@ -788,16 +788,28 @@ files:
   要等一轮布局才更新，所以定位不写在 `applyPosition` 里、也不在初始化时按默认
   的 200×200 尺寸夹一次（会把 state.y 永久改成 652），而是靠 `size-allocate`
   信号延迟重定位，state 只在拖动结束时落盘。
+- **松手定位**：拖动过程中 `onMotion` 用「根坐标 - 按下时的偏移」移动窗口；松手时
+  `onRelease` 用松手事件的指针坐标反推窗口位置（不用 `win.get_position()`，刚
+  move 完可能还是旧值），并且在 `snapAfterDrag` 里先把 `state.x/y` 写成松手位置、
+  再调 `applyPosition()`——否则 `applyPosition()` 会按拖动前的旧 state 把窗口拉
+  回去，表现就是「松手后跳一下」。
 - **只在输入框里显示**：引擎在 focus_in/focus_out 与 set_cursor_location 时把
   `focused` / `has_cursor` 写进 cursor.json。IBus 对任何窗口焦点都会 focus_in，
   GTK 的非文本窗口（看图器）还会报一个 0×0 的光标；工具栏要求
   `focused && has_cursor && h > 0` 才显示。实测：编辑器里显示、图片查看器聚焦时隐藏。
-- **图标来自 Windows，不是系统图标主题**：笑脸/剪贴板/圆环是
-  `CyIME.Settings.dll` 里内嵌的 Path 几何字符串，月牙/麦克风/齿轮/‹ 是 Segoe MDL2
-  字形的轮廓。在 Windows 上提取、展平成 24×24 多边形，存
-  `linux/toolbar/icons.json`（`stroke: true` 的描边，其余按 winding 填充），工具栏用
-  Cairo 按 `size/24` 缩放绘制。系统主题里的同名图标是实心风格，和 Windows 差距明显；
-  emoji 字符（🎤📋）会渲染成彩色，也不能用。
+- **图标用 Fluent UI System Icons（MIT），不是系统图标主题**：笑脸 Emoji、剪贴板
+  Clipboard、圆环 Circle、月牙 Weather Moon、麦克风 Mic、齿轮 Settings、‹ Chevron
+  Left，全部取 `24_regular`；从 SVG 展平成 24×24 多边形存
+  `linux/toolbar/icons.json`，工具栏用 Cairo 按 `size/24` 缩放绘制。
+  （最初用的是 Windows 程序集内嵌的 Path 几何 + Segoe MDL2 字形轮廓；MDL2 属于
+  微软字体、许可上不宜随项目分发，换成 MIT 的 Fluent，形状非常接近。）
+  - 图标（DrawingArea）和按钮都设了 `valign/halign CENTER`；不设的话 16px 图标
+    会画在按钮内容区左上角，看起来比文字/别的按钮高。
+  - 全/半角按钮的图标在 `moon`（Weather Moon）和 `ring`（Circle）之间切换，
+    不再用文字字形 ☾/○（字形比图标细、小一截）。
+  - 标点「。 ,」/「. ,」用 Pango 画并按墨迹中心对齐（`makePunctIcon`）：直接用
+    Gtk.Label 时「。」「，」贴着基线，视觉中心比图标低半格；用 Pango rise 抬
+    会把行高一起撑大，工具栏变高。
 - **按钮**（顺序对齐 Windows）：⠿ 中/英 ☾/○（全半角） 。, / .,（标点）
   ☺（表情） 🎤（语音） 📋（剪贴板） ⚙（设置） ‹（收起）；收起后只留
   ⠿ 中/英 🎤 ⋯。拖动柄的 2×3 点阵也是 Cairo 画的。
