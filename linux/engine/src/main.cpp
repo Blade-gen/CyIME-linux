@@ -256,6 +256,29 @@ static bool is_numpad_digit(guint keycode)
            (keycode >= 96 && keycode <= 105);
 }
 
+// 翻页键：`-`/`=` 与 `[`/`]`，与 default.yaml 里的 key_binder 绑定同一套。
+// 返回 -1 上一页、+1 下一页、0 不是翻页键。
+//
+// 只认无修饰键的按下事件：带 Control/Alt 的组合要留给系统，Shift 会和
+// 上档字符冲突（`_`、`+`、`{`、`}`）。
+static int paging_direction(guint keyval, guint state)
+{
+    const guint blocked = IBUS_CONTROL_MASK | IBUS_MOD1_MASK | IBUS_SUPER_MASK;
+    if ((state & blocked) != 0) {
+        return 0;
+    }
+    switch (keyval) {
+    case IBUS_KEY_minus:
+    case IBUS_KEY_bracketleft:
+        return -1;
+    case IBUS_KEY_equal:
+    case IBUS_KEY_bracketright:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 static gboolean cyime_engine_process_key_event(IBusEngine *engine,
                                                guint keyval,
                                                guint keycode,
@@ -281,6 +304,22 @@ static gboolean cyime_engine_process_key_event(IBusEngine *engine,
     // do (it alternates). Only fires when idle and on plain quote keys.
     if (try_paired_punctuation(engine, keyval, state)) {
         return TRUE;
+    }
+
+    // 翻页键在引擎里直接处理，不交给 Rime 的 key_binder。
+    //
+    // 原因：Rime 的 key_binder 绑定写在 default.yaml 里读得到（config_open
+    // 能列出），但按键时并没有生效——`-` / `=` / `[` / `]` 被 punctuator
+    // 当成标点，直接把首个候选上屏。试过 default.custom.yaml 和方案级
+    // <schema>.custom.yaml 两种 patch，probe 程序确认方案配置里 bindings
+    // 始终是 0 条（librime 1.10 不把 key_binder 合并进方案）。所以在引擎层
+    // 拦下来，直接调 change_page，行为和 Windows 一致且不依赖部署结果。
+    if (g_rime->is_composing()) {
+        const int page_direction = paging_direction(keyval, state);
+        if (page_direction != 0) {
+            apply_result(engine, g_rime->change_page(page_direction < 0));
+            return TRUE;
+        }
     }
 
     RimeKeyResult result = g_rime->process_key(keyval, state);

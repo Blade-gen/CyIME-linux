@@ -523,6 +523,23 @@ function formRow(title, description, control) {
     return row;
 }
 
+// 纯说明行：和 formRow 同样的标题 + 描述排版，但右侧没有控件（Windows 的
+// 「按钮」「显示范围」两行就是这样）。
+function formTextRow(title, description) {
+    const textBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
+    textBox.pack_start(label(title, 'form-label'), false, false, 0);
+    if (description) {
+        const hintLabel = label(description, 'form-desc');
+        hintLabel.set_line_wrap(true);
+        hintLabel.set_max_width_chars(74);
+        textBox.pack_start(hintLabel, false, false, 0);
+    }
+    const row = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 12 });
+    row.get_style_context().add_class('form-row');
+    row.pack_start(textBox, true, true, 0);
+    return row;
+}
+
 function formCard(rows) {
     const card = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
     card.get_style_context().add_class('card-list');
@@ -1702,8 +1719,8 @@ function buildWindow(application, config, scheduleSave) {
             })),
         formRow('透明度', '工具栏和贴在它旁边的候选行使用同一透明度，默认 85%。',
             makeCombo([
-                ['60', '60%'], ['70', '70%'], ['80', '80%'],
-                ['85', '85%'], ['90', '90%'], ['100', '100%'],
+                ['100', '不透明'], ['85', '85%'],
+                ['70', '70%'], ['55', '55%'],
             ], String(Math.round((config.toolbar.opacity ?? 0.85) * 100)), value => {
                 config.toolbar.opacity = Number(value) / 100;
                 scheduleSave();
@@ -1712,34 +1729,30 @@ function buildWindow(application, config, scheduleSave) {
             '这么久没打字，工具栏会逐渐淡到只剩 20%；打字、切换中英、'
             + '打开菜单或鼠标移上去，立即恢复。默认 10 秒。',
             makeCombo([
-                ['0', '关闭'], ['5', '5 秒'], ['10', '10 秒'],
-                ['30', '30 秒'], ['60', '60 秒'],
+                ['0', '不淡出'], ['5', '5 秒'], ['10', '10 秒'],
+                ['30', '30 秒'], ['60', '1 分钟'],
             ], String(config.toolbar.idle_fade_seconds ?? 10), value => {
                 config.toolbar.idle_fade_seconds = Number(value);
                 scheduleSave();
             })),
         formRow('剪贴板按钮',
-            'CyIME 浮窗在工具栏旁显示本机保存的历史，点击直接插入当前输入框；'
-            + '系统剪贴板则直接粘贴当前剪贴板内容（发送 Ctrl+V）。'
+            'Windows 剪贴板即系统剪贴板面板（Linux 端粘贴当前剪贴板内容）；'
+            + 'CyIME 浮窗在工具栏旁列出下方保存的文字，点击直接插入当前输入框。'
             + '右键工具栏上的剪贴板按钮也可切换。',
             makeCombo([
                 ['cyime', 'CyIME 浮窗'],
-                ['system', '系统剪贴板'],
+                ['system', 'Windows 剪贴板'],
             ], config.toolbar.clipboard_mode || 'cyime', value => {
                 config.toolbar.clipboard_mode = value;
                 scheduleSave();
             })),
+        // 与 Windows 一样，「按钮」和「显示范围」是卡片里的两行说明，不单独成框。
+        formTextRow('按钮',
+            '按微软拼音工具栏顺序：中 / 英（单击切换，右键选择输入方案）、'
+            + '全 / 半角、中 / 英文标点、表情，然后是语音、剪贴板，最后是设置。'),
+        formTextRow('显示范围',
+            '仅在当前输入框使用 CyIME 时显示，切到其他输入法自动隐藏。'),
     ]), false, false, 0);
-
-    const toolbarNote = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
-    toolbarNote.get_style_context().add_class('form-note');
-    const toolbarNoteLabel = label(
-        '按钮顺序：中/英（单击切换）、全/半角、中文/英文标点，后面是剪贴板、设置。\n'
-        + '显示范围：仅在当前输入框使用 CyIME 时显示，切到其他输入法会自动隐藏。',
-        'placeholder-note');
-    toolbarNoteLabel.set_line_wrap(true);
-    toolbarNote.pack_start(toolbarNoteLabel, false, false, 0);
-    toolbar.pack_start(toolbarNote, false, false, 0);
     pages.set('toolbar', toolbar);
 
     pages.set('dictionary', placeholderPage('词库管理', '基础词库与自定义短语',
