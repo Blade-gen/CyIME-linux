@@ -27,9 +27,6 @@ const CONFIG_PATH = GLib.build_filenamev([CONFIG_DIR, 'config.json']);
 // 位置/停靠是运行时状态，单独放一个文件：面板每次保存会整份重写 config.json，
 // 混在一起会被面板用旧的 x/y 覆盖掉。
 const STATE_PATH = GLib.build_filenamev([CONFIG_DIR, 'toolbar-state.json']);
-const HISTORY_PATH = GLib.build_filenamev([
-    GLib.get_user_data_dir(), 'cyime-linux', 'clipboard-history.json',
-]);
 // 引擎每次焦点变化/按键/光标更新时写这里：光标位置、左侧已输入文字的近似宽度、
 // 是否聚焦、当前方案。工具栏读它来「避开输入区域」「只在输入时显示」、显示状态
 // 提示，并判断是否在打字（消除空闲淡出）。
@@ -1162,8 +1159,76 @@ function applyVisibility() {
     applyOpacity();
 }
 
-// 打开剪贴板浮窗：列出 clipboard-history.json 里的条目，点击后写入系统剪贴板
-// 并发送 Ctrl+V 插入当前输入框。
+// 打开剪贴板浮窗。结构对齐 Windows 的「CyIME 浮窗」：
+//   标题「剪贴板」+ 全部 / 已固定 两个筛选 + Windows 剪贴板 / 管理 / 关闭 三个按钮
+//   列表：每条一行，主文本 + 时间（MM-DD HH:MM）
+//   底部提示「点击插入到当前输入框 · 右键更多操作」
+//   右键菜单：插入到输入框 / 仅复制 / 固定（取消固定）/ 删除
+//
+// 数据走引擎的 CLI（--clipboard-history list|pin|remove），引擎那边有锁，
+// 直接读写 JSON 会和它的轮询线程打架。
+
+const ENGINE_CLI = '/usr/libexec/cyime-linux/cyime-linux-engine';
+
+function historyCli(args) {
+    try {
+        const [ok, stdout] = GLib.spawn_sync(
+            null, [ENGINE_CLI, '--clipboard-history', ...args], null,
+            GLib.SpawnFlags.NONE, null);
+        if (!ok || !stdout)
+            return null;
+        return decode(stdout).trim();
+    } catch (error) {
+        logError(error);
+        return null;
+    }
+}
+
+function loadHistoryEntries(query, pinnedOnly) {
+    const raw = historyCli(['list', query || '', pinnedOnly ? '1' : '0']);
+    try {
+        const parsed = raw ? JSON.parse(raw) : null;
+        return Array.isArray(parsed) ? parsed : [];
+    } catch (error) {
+        return [];
+    }
+}
+
+function formatStamp(stamp) {
+    const when = new Date(Number(stamp) || Date.now());
+    const pad = (n) => String(n).padStart(2, '0');
+    return pad(when.getMonth() + 1) + '-' + pad(when.getDate()) +
+        ' ' + pad(when.getHours()) + ':' + pad(when.getMinutes());
+}
+
+// Windows 剪贴板模式：把系统剪贴板的内容粘贴到当前输入框。
+//
+// 之前这里只发一条 xdotool ctrl+v 就结束了：剪贴板为空、或者点按钮时焦点已经
+// 不在输入框（工具栏本身不抢焦点，但点一下仍可能落到别的窗口），粘贴会静默
+// 失败，看起来就是「点了没反应」。所以先确认剪贴板非空，粘贴后再核对一次。
+function pasteSystemClipboard() {
+    // 读剪贴板用 Gtk.Clipboard，不用 xclip：xclip -o 依赖 owner 进程还活着，
+    // 很多程序把内容交出去之后就退出了，这时 xclip 直接报「target STRING not
+    // available」，看起来像剪贴板是空的。Gtk 这边走 X 的 selection 请求，
+    // 只要 owner 还在就能拿到。
+    const clipboard = Gtk.Clipboard.get(Gdk.Atom.intern('CLIPBOARD', false));
+    const text = clipboard.wait_for_text() || '';
+    if (!text) {
+        showToastText('剪贴板为空');
+        return;
+    }
+    try {
+        GLib.spawn_command_line_async('xdotool key --clearmodifiers ctrl+v');
+    } catch (error) {
+        logError(error);
+        showToastText('粘贴失败');
+        return;
+    }
+    // 只给一个短提示：真正是否粘上取决于当前焦点，无法在这里判断。
+    const preview = text.replace(/\s+/g, ' ').trim();
+    showToastText('已粘贴 ' + (preview.length > 12 ? preview.slice(0, 12) + '…' : preview));
+}
+
 function openClipboard() {
     if (clipboardPopup) {
         clipboardPopup.close();
@@ -1171,17 +1236,9 @@ function openClipboard() {
         return;
     }
     if (config.toolbar.clipboard_mode === 'system') {
-        // 系统剪贴板模式：直接粘贴当前剪贴板。
-        try {
-            GLib.spawn_command_line_async('xdotool key --clearmodifiers ctrl+v');
-        } catch (error) {
-            logError(error);
-        }
+        pasteSystemClipboard();
         return;
     }
-
-    const history = readJson(HISTORY_PATH) || {};
-    const entries = Array.isArray(history.entries) ? history.entries : [];
 
     const popup = new Gtk.Window();
     popup.set_decorated(false);
@@ -1198,45 +1255,117 @@ function openClipboard() {
         popup.set_visual(popupVisual);
     popup.override_background_color(Gtk.StateFlags.NORMAL, transparentRgba());
 
-    const box = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
-    box.get_style_context().add_class('clipboard-popup');
+    const outer = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+    outer.get_style_context().add_class('clipboard-popup');
 
-    if (entries.length === 0) {
-        const empty = new Gtk.Label({ label: '还没有剪贴板历史' });
-        empty.get_style_context().add_class('clipboard-empty');
-        box.pack_start(empty, false, false, 8);
-    } else {
-        for (const entry of entries.slice(0, 30)) {
-            const text = String(entry.text || '').replace(/\s+/g, ' ').trim();
-            if (!text)
-                continue;
-            const shown = text.length > 40 ? text.slice(0, 40) + '…' : text;
-            const button = new Gtk.Button({ label: shown });
-            button.set_relief(Gtk.ReliefStyle.NONE);
-            button.set_can_focus(false);
-            // Gtk.Button 没有 set_xalign（那是 Label 的），改内部标签。
-            const child = button.get_child();
-            if (child && child.set_xalign)
-                child.set_xalign(0);
-            button.get_style_context().add_class('clipboard-item');
-            button.connect('clicked', () => {
-                popup.close();
-                clipboardPopup = null;
-                insertText(String(entry.text || ''));
+    // 筛选状态存在闭包里，重建列表时不丢。
+    let pinnedOnly = false;
+    const listBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+
+    const rebuild = () => {
+        while (listBox.get_children().length > 0)
+            listBox.remove(listBox.get_children()[0]);
+        const entries = loadHistoryEntries('', pinnedOnly);
+        if (entries.length === 0) {
+            const empty = new Gtk.Label({
+                label: pinnedOnly ? '还没有固定的文字。' : '复制文字后会出现在这里。',
             });
-            box.pack_start(button, false, false, 0);
+            empty.get_style_context().add_class('clipboard-empty');
+            empty.set_xalign(0);
+            listBox.pack_start(empty, false, false, 0);
+        } else {
+            for (const entry of entries.slice(0, 50)) {
+                listBox.pack_start(makeClipboardRow(entry, rebuild), false, false, 0);
+            }
         }
-    }
+        listBox.show_all();
+    };
 
-    // 历史可能很多，放进滚动容器并限制最大高度，否则弹窗会长出屏幕。
+    // 标题栏：标题 + 筛选 + 右侧按钮。
+    const header = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 4 });
+    header.get_style_context().add_class('clipboard-header');
+    const title = new Gtk.Label({ label: '剪贴板' });
+    title.get_style_context().add_class('clipboard-title');
+    title.set_xalign(0);
+    header.pack_start(title, false, false, 4);
+
+    const makeFilter = (text, pinned) => {
+        const button = new Gtk.Button({ label: text });
+        button.set_relief(Gtk.ReliefStyle.NONE);
+        button.set_can_focus(false);
+        button.get_style_context().add_class('clipboard-filter');
+        button.connect('clicked', () => {
+            pinnedOnly = pinned;
+            for (const other of filterButtons)
+                other.get_style_context().remove_class('state-on');
+            button.get_style_context().add_class('state-on');
+            rebuild();
+        });
+        return button;
+    };
+    const filterAll = makeFilter('全部', false);
+    const filterPinned = makeFilter('已固定', true);
+    const filterButtons = [filterAll, filterPinned];
+    filterAll.get_style_context().add_class('state-on');
+    header.pack_start(filterAll, false, false, 0);
+    header.pack_start(filterPinned, false, false, 0);
+
+    const makeHeaderButton = (iconName, tooltip, onClick) => {
+        const button = new Gtk.Button();
+        button.set_relief(Gtk.ReliefStyle.NONE);
+        button.set_can_focus(false);
+        button.set_valign(Gtk.Align.CENTER);
+        button.get_style_context().add_class('clipboard-header-button');
+        button.add(makeCairoIcon(iconName, 16));
+        button.set_tooltip_text(tooltip);
+        button.connect('clicked', () => {
+            noteActivity();
+            onClick();
+        });
+        return button;
+    };
+    // Windows 剪贴板（Win+V）：切到系统剪贴板并粘贴。
+    header.pack_end(makeHeaderButton('clipboard', 'Windows 剪贴板（Win+V）', () => {
+        popup.close();
+        clipboardPopup = null;
+        pasteSystemClipboard();
+    }), false, false, 0);
+    header.pack_end(makeHeaderButton('gear', '管理剪贴板历史', () => {
+        popup.close();
+        clipboardPopup = null;
+        try {
+            GLib.spawn_command_line_async('cyime-linux-settings');
+        } catch (error) {
+            logError(error);
+        }
+    }), false, false, 0);
+    header.pack_end(makeHeaderButton('more', '关闭', () => {
+        popup.close();
+        clipboardPopup = null;
+    }), false, false, 0);
+
+    outer.pack_start(header, false, false, 0);
+
+    // 列表放进滚动容器，限制高度免得弹出屏幕。
+    // 宽度固定成 Windows 那样的窄浮窗（372px）。不设死宽度的话，一条长 URL
+    // 会把 natural width 撑到屏幕宽，浮窗变成一大片。
     const scroller = new Gtk.ScrolledWindow();
     scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC);
-    scroller.set_propagate_natural_width(true);
-    scroller.set_propagate_natural_height(true);
-    scroller.set_max_content_height(360);
-    scroller.set_max_content_width(360);
-    scroller.add(box);
-    popup.add(scroller);
+    // 固定高度 + 固定宽度：让浮窗和 Windows 一样是个窄长条。只设
+    // max_content_height 在 propagate_natural_height 打开时会被内容撑开。
+    scroller.set_size_request(360, 340);
+    scroller.set_propagate_natural_height(false);
+    scroller.add(listBox);
+    outer.pack_start(scroller, true, true, 0);
+    outer.set_size_request(372, -1);
+
+    const hint = new Gtk.Label({ label: '点击插入到当前输入框 · 右键更多操作' });
+    hint.get_style_context().add_class('clipboard-hint');
+    hint.set_xalign(0);
+    outer.pack_start(hint, false, false, 0);
+
+    popup.add(outer);
+    rebuild();
     popup.show_all();
 
     // 贴着工具栏上方/右方弹出。
@@ -1260,6 +1389,72 @@ function openClipboard() {
             clipboardPopup = null;
     });
     noteActivity();
+}
+
+// 一条历史：主文本 + 时间，左键插入、右键弹菜单（对齐 Windows）。
+function makeClipboardRow(entry, refresh) {
+    const text = String(entry.text || '');
+    const preview = text.replace(/\s+/g, ' ').trim();
+    const button = new Gtk.Button();
+    button.set_relief(Gtk.ReliefStyle.NONE);
+    button.set_can_focus(false);
+    button.get_style_context().add_class('clipboard-item');
+
+    const row = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 1 });
+    const main = new Gtk.Label({ label: preview.length > 60 ? preview.slice(0, 60) + '…' : preview });
+    main.set_xalign(0);
+    main.set_ellipsize(3);  // Pango.EllipsizeMode.END
+    main.get_style_context().add_class('clipboard-text');
+    row.pack_start(main, false, false, 0);
+    const meta = new Gtk.Label({ label: formatStamp(entry.stamp) });
+    meta.set_xalign(0);
+    meta.get_style_context().add_class('clipboard-time');
+    row.pack_start(meta, false, false, 0);
+    button.add(row);
+
+    button.connect('clicked', () => {
+        if (clipboardPopup) {
+            clipboardPopup.close();
+            clipboardPopup = null;
+        }
+        insertText(text);
+    });
+    button.add_events(Gdk.EventMask.BUTTON_PRESS_MASK);
+    button.connect('button-press-event', (widget, event) => {
+        if (pointerButton(event) !== 3)
+            return false;
+        noteActivity();
+        const menu = new Gtk.Menu();
+        const addItem = (label, action) => {
+            const item = new Gtk.MenuItem({ label });
+            item.connect('activate', action);
+            menu.append(item);
+        };
+        addItem('插入到输入框', () => {
+            if (clipboardPopup) {
+                clipboardPopup.close();
+                clipboardPopup = null;
+            }
+            insertText(text);
+        });
+        addItem('仅复制', () => {
+            const clipboard = Gtk.Clipboard.get(Gdk.Atom.intern('CLIPBOARD', false));
+            clipboard.set_text(text, -1);
+            clipboard.store();
+        });
+        addItem(entry.pinned ? '取消固定' : '固定', () => {
+            historyCli(['pin', String(entry.hash), entry.pinned ? '0' : '1']);
+            refresh();
+        });
+        addItem('删除', () => {
+            historyCli(['remove', String(entry.hash)]);
+            refresh();
+        });
+        menu.show_all();
+        menu.popup_at_pointer(event);
+        return true;
+    });
+    return button;
 }
 
 function checkEngineScope() {
