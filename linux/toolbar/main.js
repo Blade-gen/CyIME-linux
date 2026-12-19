@@ -437,16 +437,24 @@ function refreshLabels() {
     applyExpanded();
 }
 
-// 收起/展开：收起后只留 ⠿ 中/英 🎤 ⋯，与 Windows 一致。
-function applyExpanded() {
-    if (!win)
-        return;
+// 按配置设置按钮可见性。只开关按钮，不动窗口尺寸（不触发 resize）。
+// 显示窗口之前要先按这个状态布局——不能靠 win.show_all()，它会把之前
+// 收起的按钮全部重新显示，窗口瞬间变宽，在屏幕边上会被 WM 挤到别处，
+// 等 applyExpanded() 收回又跳回来，看起来就是「聚焦时工具栏闪一下」。
+function syncExpandedButtons() {
     const expanded = config.toolbar.expanded !== false;
     for (const key of ['shape', 'punct', 'emoji', 'clipboard', 'settings', 'collapse'])
         if (buttons[key])
             buttons[key].set_visible(expanded);
     if (buttons.expand)
         buttons.expand.set_visible(!expanded);
+}
+
+// 收起/展开：收起后只留 ⠿ 中/英 🎤 ⋯，与 Windows 一致。
+function applyExpanded() {
+    if (!win)
+        return;
+    syncExpandedButtons();
     win.queue_resize();
     // 尺寸变了，稍后按新尺寸重新定位（贴底时居中）。
     GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
@@ -694,6 +702,10 @@ function buildToolbar() {
     });
 
     win.add(root);
+    // 子控件只 show_all 一次（窗口仍隐藏，不会闪）。之后显示窗口只用 win.show(),
+    // 不再 show_all，否则会把 set_visible(false) 的按钮重新亮出来。
+    root.show_all();
+    syncExpandedButtons();
 
     win.add_events(
         Gdk.EventMask.BUTTON_PRESS_MASK |
@@ -1086,7 +1098,20 @@ function snapAfterDrag(wx, wy) {
 
 function applyPosition() {
     const wa = monitorFor(win);
-    const [ww, wh] = win.get_size();
+    let [ww, wh] = win.get_size();
+    // 窗口还没映射时 get_size() 是 GtkWindow 的默认 200×200（不是真实布局尺寸），
+    // 按它夹位置会算错坐标，所以未映射时用子控件的首选尺寸。
+    if (!win.get_mapped()) {
+        try {
+            const [, natural] = win.get_preferred_size();
+            if (natural.width > 1 && natural.height > 1) {
+                ww = natural.width;
+                wh = natural.height;
+            }
+        } catch (error) {
+            // 保持 get_size() 的结果
+        }
+    }
     let x = state.x;
     let y = state.y;
     if (x === null || y === null) {
@@ -1137,8 +1162,12 @@ function applyVisibility() {
     const show = !!config.toolbar.enabled && activeIsCyime && inputFocused;
     if (show) {
         if (!win.get_visible()) {
-            win.show_all();
-            applyExpanded();
+            // 先按展开状态设好按钮可见性、在隐藏状态下摆到最终位置，再 show()。
+            // 不要用 show_all()：它会重新显示已收起的按钮，窗口先变宽再变窄，
+            // 位置还会被 WM 夹一下，用户看到的就是「闪一下」。
+            syncExpandedButtons();
+            applyPosition();
+            win.show();
         }
     } else {
         if (win.get_visible())

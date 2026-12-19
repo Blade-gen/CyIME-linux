@@ -805,6 +805,15 @@ files:
   `focused` / `has_cursor` 写进 cursor.json。IBus 对任何窗口焦点都会 focus_in，
   GTK 的非文本窗口（看图器）还会报一个 0×0 的光标；工具栏要求
   `focused && has_cursor && h > 0` 才显示。实测：编辑器里显示、图片查看器聚焦时隐藏。
+- **显示窗口不要用 `show_all()`**：聚焦时工具栏「闪一下」的根因就是它——`show_all()`
+  会把之前被 `set_visible(false)` 收起的按钮全部重新显示，窗口瞬间从 125px 变宽到
+  323px（逻辑像素）；如果工具栏在屏幕右边，窗口管理器会因右缘超出屏幕把它挤到另一
+  个 x 坐标，随后 `syncExpandedButtons()` 收回按钮、80ms 后的 `schedulePosition()`
+  又挪回原位，于是看到一次「变宽→被挤走→缩回→跳回」。现在子控件只在 `buildToolbar`
+  里 `root.show_all()` 一次并按配置同步按钮可见性，显示时走 `win.show()`；隐藏时窗口
+  未映射，`applyPosition()` 用 `win.get_preferred_size()`（此时 `get_size()` 还是
+  GtkWindow 默认的 200×200，会算错夹边位置）先在隐藏状态摆到最终位置，再 `show()`
+  ——映射时就是正确尺寸和位置，不再有过渡帧。
 - **图标用 Fluent UI System Icons（MIT），不是系统图标主题**：笑脸 Emoji、剪贴板
   Clipboard、圆环 Circle、月牙 Weather Moon、麦克风 Mic、齿轮 Settings、收起 Chevron Left / 展开 More Horizontal，全部取 `24_regular`；从 SVG 展平成 24×24 多边形存
   `linux/toolbar/icons.json`，工具栏用 Cairo 按 `size/24` 缩放绘制。
