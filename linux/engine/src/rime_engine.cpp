@@ -313,6 +313,56 @@ bool RimeEngine::select_schema(const std::string &schema_id)
     return true;
 }
 
+bool RimeEngine::reopen_for_redeploy()
+{
+    if (api_ == nullptr || !initialized_ || user_data_dir_.empty()) {
+        return false;
+    }
+    const std::string previous_schema = current_schema_;
+
+    // Finalize the old service (its ConfigComponent cached the compiled schema
+    // and dictionary tables), then initialize again from the freshly deployed
+    // user data. Skip maintenance here: the --dictionary CLI already deployed
+    // with full_check before writing the reload marker.
+    api_->finalize();
+    session_ = 0;
+    initialized_ = false;
+    api_ = nullptr;
+    deployed_schemas_.clear();
+
+    api_ = rime_get_api();
+    if (api_ == nullptr) {
+        return false;
+    }
+    RimeTraits traits = {};
+    RIME_STRUCT_INIT(RimeTraits, traits);
+    traits.shared_data_dir = shared_data_dir_.c_str();
+    traits.user_data_dir = user_data_dir_.c_str();
+    traits.distribution_name = kDistributionName;
+    traits.distribution_code_name = kDistributionCodeName;
+    traits.distribution_version = kDistributionVersion;
+    traits.app_name = kAppName;
+    traits.min_log_level = 1;
+    traits.log_dir = log_dir_.c_str();
+    traits.modules = kModules;
+    api_->setup(&traits);
+    api_->initialize(&traits);
+    initialized_ = true;
+    load_t9_hooks();
+    refresh_deployed_schemas();
+
+    if (!ensure_session()) {
+        return false;
+    }
+    if (!previous_schema.empty()) {
+        if (!api_->select_schema(session_, previous_schema.c_str())) {
+            return false;
+        }
+        current_schema_ = previous_schema;
+    }
+    return true;
+}
+
 bool RimeEngine::redeploy()
 {
     if (api_ == nullptr || !initialized_) {

@@ -13,6 +13,7 @@
 #include "relay.h"
 #include "schemes.h"
 #include "rime_engine.h"
+#include "wordbook.h"
 
 #include <ibus.h>
 #include <giomm.h>
@@ -44,6 +45,9 @@ static Glib::RefPtr<Gio::FileMonitor> g_config_monitor;
 static IBusEngine *g_engine = nullptr;
 static std::unique_ptr<CandidateWindow> g_candidate_window;
 static std::unique_ptr<ClipboardSync> g_clipboard_sync;
+// 词库管理改完文件并重新部署后，`--dictionary` CLI 会写这个标记；运行中的
+// 引擎在空闲时重载当前方案，让新短语/内置词库不用重启输入法就生效。
+static std::string g_last_reload_marker;
 
 // Where the WebDAV account lives, for the "not configured" message.
 static std::string webdav_settings_path_hint()
@@ -444,6 +448,49 @@ static void cyime_engine_class_init(CyimeEngineClass *klass)
     engine_class->candidate_clicked = cyime_engine_candidate_clicked;
 }
 
+static std::string rime_reload_marker_path()
+{
+    return std::string(g_get_user_cache_dir()) + "/cyime-linux/rime-reload";
+}
+
+static std::string read_reload_marker()
+{
+    gchar *contents = nullptr;
+    gsize length = 0;
+    if (!g_file_get_contents(rime_reload_marker_path().c_str(), &contents,
+                             &length, nullptr)) {
+        return {};
+    }
+    std::string value(contents, length);
+    g_free(contents);
+    return value;
+}
+
+static gboolean on_rime_reload_tick(gpointer)
+{
+    if (g_rime == nullptr || g_engine == nullptr) {
+        return G_SOURCE_CONTINUE;
+    }
+    const std::string marker = read_reload_marker();
+    if (marker.empty() || marker == g_last_reload_marker) {
+        return G_SOURCE_CONTINUE;
+    }
+    // 正在组码时先不打断，等用户选完词/清空再重载。
+    if (g_rime->is_composing()) {
+        return G_SOURCE_CONTINUE;
+    }
+    g_last_reload_marker = marker;
+    logging::info("rime reload marker changed; reopening rime");
+    if (g_rime->reopen_for_redeploy()) {
+        g_rime->apply_config(g_config);
+        apply_result(g_engine, RimeKeyResult{});
+        logging::info("rime reopened after deployment");
+    } else {
+        logging::error("failed to reopen rime after deployment");
+    }
+    return G_SOURCE_CONTINUE;
+}
+
 int main(int argc, char **argv)
 {
     logging::init("cyime-linux-engine");
@@ -771,6 +818,43 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    // 词库管理：自定义短语与内置词库。写入文件、方案补丁与 pack 后立即下一轮
+    // 完整部署，并写 reload 标记让运行中的引擎重载当前方案。
+    if (argc > 1 && std::strcmp(argv[1], "--dictionary") == 0) {
+        const std::string action = argc > 2 ? argv[2] : "status";
+        if (action == "status") {
+            std::printf("%s\n", wordbook::status_json().c_str());
+            return 0;
+        }
+        std::string error;
+        bool ok = false;
+        if (action == "set-phrases" && argc > 3) {
+            ok = wordbook::save_phrases_json_file(argv[3], &error);
+        } else if (action == "set-builtins" && argc > 3) {
+            ok = wordbook::save_builtins_json_file(argv[3], &error);
+        } else {
+            std::fprintf(stderr,
+                         "usage: --dictionary status|set-phrases <json>|set-builtins <json>\n");
+            return 1;
+        }
+        if (!ok) {
+            std::fprintf(stderr, "dictionary: %s\n",
+                         error.empty() ? "failed" : error.c_str());
+            return 1;
+        }
+        logging::info("dictionary updated; deploying rime");
+        RimeEngine rime;
+        if (!rime.initialize()) {
+            std::fprintf(stderr, "librime failed to initialise\n");
+            return 1;
+        }
+        // initialize() 已经 start_maintenance(True) + join_maintenance_thread()，
+        // 这一步就是完整部署；不必再调 redeploy() 做第二遍（实测慢一倍）。
+        wordbook::write_reload_marker();
+        std::printf("applied\n");
+        return 0;
+    }
+
     // Rebuild the compiled dictionaries after a config-file change. Needed by the
     // punctuation patch: Rime reads the punctuator table at deploy time, so a new
     // default.custom.yaml has no effect until this runs.
@@ -913,6 +997,9 @@ int main(int argc, char **argv)
 
     g_clipboard_sync = std::make_unique<ClipboardSync>();
     g_clipboard_sync->start();
+
+    g_last_reload_marker = read_reload_marker();
+    g_timeout_add(300, on_rime_reload_tick, nullptr);
 
     kit.run();
 

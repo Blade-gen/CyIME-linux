@@ -1,6 +1,6 @@
 # CyIME-linux 架构
 
-> 状态：M0–M6 已完成，候选窗已按「渲染层 / 窗口外壳」分层。IBus 引擎、librime 输入、cairo 渲染的候选窗、GJS 设置面板、`.deb` 打包、方案管理与 WebDAV 剪贴板同步均可运行。下一步是 M7 菜单对齐；候选窗换 XCB 外壳、设置面板迁 GTK4 排在 M9。
+> 状态：M0–M6 已完成，候选窗已按「渲染层 / 窗口外壳」分层。IBus 引擎、librime 输入、cairo 渲染的候选窗、GJS 设置面板、`.deb` 打包、方案管理与 WebDAV 剪贴板同步均可运行。M7 正逐项对齐，词库管理的前两阶段（我的短语、内置词库开关）已实现；候选窗换 XCB 外壳、设置面板迁 GTK4 排在 M9。
 >
 > 本项目是 CyIME 的**非官方 Linux 移植**，与 Cyletix 及 CyIME 官方无关。命名、包名、版本号和许可证要求见 [README](../../README.md)。
 
@@ -1033,9 +1033,66 @@ CyIME 的整套 filter 链搬进 rime_ice（会改变上游方案的排序，风
 
 | 功能点 | Windows 行为 | Linux 现状 |
 |---|---|---|
-| 与手机共用词库 | 导入 CyIME JSON / 搜狗 SCELL / 百度 / QQ / Gboard zip / 微软 dctx | 占位 |
+| 与手机共用词库 | 导入 CyIME JSON / 搜狗 SCELL / 百度 / QQ / Gboard zip / 微软 dctx | 占位（扩展词库，第 3 阶段） |
 | 导入词库 / 应用词库 / 导出学到的词 | 三个动作按钮 | 占位 |
-| 内置词库 | 明日方舟 / Dota2 / CS2 / 抽卡游戏 / 原神 / 崩坏 等开关 | 占位 |
+| 内置词库 | 明日方舟 / Dota2 / CS2 / 抽卡游戏 / 原神 / 崩坏 等 19 个开关 | 已实现：开关生成 pack 并部署生效 |
+| 我的短语（自定义短语） | 编码 + 短语、添加、搜索、导入导出 | 已实现新增、编辑、删除、搜索；导入导出未做 |
+| 词条计数 | 每个内置词库显示「分类 · N 词」 | 已实现：按 `.dict.yaml` 条目实时计数 |
+
+**内置词库（第 2 阶段）**
+
+- 目录、名称、分类与 Android `CellDictionaryCatalog` 一致（19 个）。资产由 CMake
+  安装到 `/usr/share/cyime-linux/schemes/cell_dictionaries/`。
+- 启用列表存在 `~/.local/share/cyime-linux/cyime-builtins.json`。首次没有状态文件时，
+  从用户 `cyime.dict.yaml` 的 `import_tables` 检测已内置的 `cell_builtin_*`（当前安装包含
+  明日方舟），所以首次打开显示明日方舟开启、其余关闭，和既有输入行为一致。
+- 切换开关后，引擎 `--dictionary set-builtins <json>` 把选中的 `cell_builtin_*.dict.yaml`
+  拷进用户 Rime 目录，生成 `user_cyime_builtin_cells.dict.yaml`（`import_tables` 列出选中的
+  词库），并在使用 `cyime` 主词典的方案（全拼、各双拼、九键）`*.custom.yaml` 的受管块里加
+  `translator/packs/+: ["user_cyime_builtin_cells"]`。首次受管时从用户 `cyime.dict.yaml`
+  摘掉 `cell_builtin_arknights`，让明日方舟和其它内置词库统一由 pack 控制；全部关闭时移除 pack
+  与该补丁。五笔、仓颉、速成不受影响。
+- 实测：启用 Dota2 后 `majina` 候选首位出现「马吉纳」。
+- Android 的 `.en.txt` 英文词表与英文候选尚未接入（只拷/导入中文 `.dict.yaml`）。
+
+**我的短语（第 1 阶段）**
+
+- 存在 `~/.local/share/cyime-linux/rime/cyime_phrases.txt`（Rime table：
+  `词汇<Tab>编码[<Tab>权重]`）。**没有**复用 `custom_phrase.txt`：那是 rime-ice 模板，
+  自带 35 条示例短语（`u` → 有、`ig` → 一个），直接启用会改变正常输入。因此短语翻译器用
+  `user_dict: cyime_phrases` 的 stabledb；旧 `custom_phrase.txt` 原样保留。
+- 面板：编码（1–32 位小写字母）+ 短语文本；添加、编辑、删除、按短语或编码搜索；首次是空列表
+  （与 Windows「0 条短语」一致）。编辑已有短语时保留原权重，新加的短语不写权重。
+- 保存后引擎 `--dictionary set-phrases <json>` 写 `cyime_phrases.txt`，并给使用 `cyime`
+  主词典的方案在 `*.custom.yaml` 受管块里注入
+  `engine/translators/@before 0: table_translator@custom_phrase` 与 `custom_phrase` 配置；
+  短语清空时移除该翻译器。
+- 编码按**实际键入的输入码**匹配：全拼直接填全拼编码；双拼/九键没有移植 Android
+  `keyedPhrases` 那种把全拼编码自动转换成双拼/九宫格编码的逻辑。
+- 实测：`zzztest` →「新短语」排第一候选；面板添加后候选立即生效。
+
+**实现要点 / 坑**
+
+- 引擎新增 `--dictionary status | set-phrases <json> | set-builtins <json>`
+  （`linux/engine/src/wordbook.{h,cpp}`）。`set-*` 修改文件后在同一个进程里用
+  `RimeEngine::initialize()` 做完整部署；`initialize()` 已经 `start_maintenance(True)`，
+  不要再调 `redeploy()` 做第二遍（实测 15s → 7.8s）。部署完成后写
+  `~/.cache/cyime-linux/rime-reload` 标记。
+- 运行中的引擎每 300 ms 检查该标记；**正在组码时不打断**，等用户选完词（组码清空）再重载。
+  重载走 `RimeEngine::reopen_for_redeploy()`：`api_->finalize()` → `rime_get_api()` →
+  `setup/initialize`（不再跑 maintenance）→ `load_t9_hooks()` →
+  `refresh_deployed_schemas()` → `ensure_session()` → `select_schema(previous)`，然后主循环
+  `apply_config(g_config)` 恢复选项。只 `select_schema` 同一个 id 不够：librime 的
+  ConfigComponent 按配置 id 缓存已编译的 schema，新短语/词库不会出现（实测要重启引擎才生效）。
+  整个 Rime 重开不重启 IBus 进程；改短语、开关词库后即时生效（实测）。
+- 方案补丁写在 `<schema>.custom.yaml` 的受管块
+  `# >>> CYIME MANAGED DICTIONARY PATCH` … `# <<< CYIME MANAGED DICTIONARY PATCH` 里，
+  保留用户其它内容；受管块为空且只剩 `patch:` 时删除该 custom 文件。
+- 设置面板用 `Gio.Subprocess.communicate_utf8_async` 异步调引擎 CLI，部署期间禁用控件并显示
+  「正在应用词库，编译时请暂缓输入…」；完成后重读 `--dictionary status` 并重建页面。页面初始
+  从 `--dictionary status` 读取数据，不解析 Rime 配置。
+- 实测中的部署日志会打印 `lock cyime.userdb/LOCK: Resource temporarily unavailable`（运行中
+  引擎持有用户库锁），不影响部署与生效。
 
 #### 9. 智能联想
 

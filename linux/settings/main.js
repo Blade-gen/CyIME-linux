@@ -359,6 +359,31 @@ function parseEngineJson(stdout) {
     }
 }
 
+// 异步跑引擎 CLI，用于耗时几秒到十几秒的部署（词库应用）。回调
+// (ok, stdout, stderr)；引擎退出码非 0 视为失败。
+function runEngineAsync(args, callback) {
+    const engine = GLib.getenv('CYIME_ENGINE') || 'cyime-linux-engine';
+    try {
+        const proc = Gio.Subprocess.new(
+            [engine, ...args],
+            Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE);
+        proc.communicate_utf8_async(null, null, (p, res) => {
+            let ok = false;
+            let stdout = '';
+            let stderr = '';
+            try {
+                [, stdout, stderr] = p.communicate_utf8_finish(res);
+                ok = p.get_exit_status() === 0;
+            } catch (error) {
+                stderr = String(error);
+            }
+            callback(ok, stdout || '', stderr || '');
+        });
+    } catch (error) {
+        callback(false, '', String(error));
+    }
+}
+
 // Enabled scheme ids in default.yaml order. Cheap: the engine reads the file,
 // it does not initialise Rime (which would block on dictionary rebuilds).
 function loadEnabledOrder() {
@@ -1755,8 +1780,306 @@ function buildWindow(application, config, scheduleSave) {
     ]), false, false, 0);
     pages.set('toolbar', toolbar);
 
-    pages.set('dictionary', placeholderPage('词库管理', '基础词库与自定义短语',
-        '此功能尚未移植。\n\n菜单名称和分类已与 Windows 对齐；词库导入、短语管理和 Rime 用户词典将在后续版本接入。'));
+    // ── 词库管理：内置词库 + 自定义短语 ─────────────────────────────────────
+    //
+    // 文件读写由引擎 `--dictionary` CLI 完成（写 custom_phrase.txt、生成
+    // 内置词库 pack、给使用 cyime 主词典的方案写 custom.yaml 补丁并部署）。
+    // 部署耗时几秒到十几秒，所以异步执行；期间禁用控件并提示暂缓输入。
+    const DICT_CACHE_DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), 'cyime-linux']);
+    let dictStatus = { phrases: [], builtins: [] };
+    let dictBusy = false;
+    let dictMessage = '';
+    let dictSearch = '';
+    let dictEditIndex = -1;
+    let dictEditCode = '';
+    let dictEditWord = '';
+
+    const loadDictionaryStatus = () => {
+        const parsed = parseEngineJson(runEngine(['--dictionary', 'status']));
+        if (parsed && Array.isArray(parsed.builtins) && Array.isArray(parsed.phrases)) {
+            dictStatus = parsed;
+            return true;
+        }
+        return false;
+    };
+
+    const writeDictRequest = (name, payload) => {
+        try {
+            GLib.mkdir_with_parents(DICT_CACHE_DIR, 0o700);
+            const path = GLib.build_filenamev([DICT_CACHE_DIR, name]);
+            if (!GLib.file_set_contents(path, JSON.stringify(payload)))
+                return null;
+            return path;
+        } catch (error) {
+            logError(error);
+            return null;
+        }
+    };
+
+    const formatWordCount = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+    const applyDictionaryRequest = (args, path, successMessage) => {
+        if (dictBusy)
+            return;
+        dictBusy = true;
+        dictMessage = '正在应用词库，编译时请暂缓输入…';
+        buildDictionaryPage();
+        runEngineAsync([...args, path], (ok, stdout, stderr) => {
+            dictBusy = false;
+            loadDictionaryStatus();
+            dictMessage = ok ? successMessage
+                : ('应用失败：' + (stderr || stdout || '').trim());
+            buildDictionaryPage();
+        });
+    };
+
+    const applyPhrases = (phrases, successMessage) => {
+        const path = writeDictRequest('dict-phrases.json', phrases);
+        if (!path) {
+            dictMessage = '无法准备短语请求文件';
+            buildDictionaryPage();
+            return;
+        }
+        dictEditIndex = -1;
+        dictEditCode = '';
+        dictEditWord = '';
+        applyDictionaryRequest(['--dictionary', 'set-phrases'], path, successMessage);
+    };
+
+    const applyBuiltins = () => {
+        const ids = dictStatus.builtins.filter(b => b.enabled).map(b => b.id);
+        const path = writeDictRequest('dict-builtins.json', ids);
+        if (!path) {
+            dictMessage = '无法准备词库请求文件';
+            buildDictionaryPage();
+            return;
+        }
+        applyDictionaryRequest(['--dictionary', 'set-builtins'], path, '已应用');
+    };
+
+    const dictionary = makePage('词库管理', '基础词库与自定义短语');
+    const dictionaryBody = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+    dictionary.pack_start(dictionaryBody, false, false, 0);
+
+    const buildDictionaryPage = () => {
+        while (dictionaryBody.get_children().length > 0)
+            dictionaryBody.remove(dictionaryBody.get_children()[0]);
+
+        dictionaryBody.pack_start(label('内置词库', 'section-title'), false, false, 0);
+        const builtinCard = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+        builtinCard.get_style_context().add_class('card-list');
+        for (const info of dictStatus.builtins) {
+            const switchWidget = makeSwitch(Boolean(info.enabled), active => {
+                if (dictBusy)
+                    return;
+                info.enabled = active;
+                applyBuiltins();
+            });
+            if (dictBusy)
+                switchWidget.set_sensitive(false);
+            builtinCard.pack_start(formRow(info.name,
+                `${info.category} · ${formatWordCount(info.words)} 词`, switchWidget),
+                false, false, 0);
+        }
+        if (dictStatus.builtins.length === 0) {
+            const row = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL });
+            row.get_style_context().add_class('form-row');
+            row.pack_start(label('未能读取内置词库列表', 'form-desc'), true, true, 0);
+            builtinCard.pack_start(row, false, false, 0);
+        }
+        dictionaryBody.pack_start(builtinCard, false, false, 0);
+
+        dictionaryBody.pack_start(label('自定义短语', 'section-title'), false, false, 0);
+        const phraseCard = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+        phraseCard.get_style_context().add_class('card-list');
+
+        const ruleRow = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
+        ruleRow.get_style_context().add_class('form-row');
+        ruleRow.pack_start(label('编码规则', 'form-label'), false, false, 0);
+        const ruleDesc = label(
+            '1–32 个小写字母，对应当前方案的输入码；空格或数字选词，继续打字返回普通词库。',
+            'form-desc');
+        ruleDesc.set_line_wrap(true);
+        ruleDesc.set_max_width_chars(74);
+        ruleRow.pack_start(ruleDesc, false, false, 0);
+        phraseCard.pack_start(ruleRow, false, false, 0);
+
+        const inputRow = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 10 });
+        inputRow.get_style_context().add_class('form-row');
+        const codeBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
+        codeBox.pack_start(label('编码', 'form-desc'), false, false, 0);
+        const codeEntry = new Gtk.Entry({ placeholder_text: '短语编码' });
+        codeEntry.set_width_chars(10);
+        codeEntry.set_text(dictEditCode);
+        codeBox.pack_start(codeEntry, false, false, 0);
+        inputRow.pack_start(codeBox, false, false, 0);
+
+        const wordBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
+        wordBox.set_hexpand(true);
+        wordBox.pack_start(label('短语', 'form-desc'), false, false, 0);
+        const wordEntry = new Gtk.Entry({ placeholder_text: '短语文本' });
+        wordEntry.set_hexpand(true);
+        wordEntry.set_text(dictEditWord);
+        wordBox.pack_start(wordEntry, true, true, 0);
+        inputRow.pack_start(wordBox, true, true, 0);
+
+        const addButton = new Gtk.Button({
+            label: dictEditIndex >= 0 ? '保存修改' : '添加短语',
+            valign: Gtk.Align.END,
+        });
+        addButton.get_style_context().add_class('action-button');
+        inputRow.pack_end(addButton, false, false, 0);
+        if (dictEditIndex >= 0) {
+            const cancelButton = new Gtk.Button({ label: '取消', valign: Gtk.Align.END });
+            cancelButton.get_style_context().add_class('action-button');
+            cancelButton.connect('clicked', () => {
+                dictEditIndex = -1;
+                dictEditCode = '';
+                dictEditWord = '';
+                dictMessage = '';
+                buildDictionaryPage();
+            });
+            if (dictBusy)
+                cancelButton.set_sensitive(false);
+            inputRow.pack_end(cancelButton, false, false, 0);
+        }
+        if (dictBusy) {
+            codeEntry.set_sensitive(false);
+            wordEntry.set_sensitive(false);
+            addButton.set_sensitive(false);
+        }
+        codeEntry.connect('changed', () => { dictEditCode = codeEntry.get_text(); });
+        wordEntry.connect('changed', () => { dictEditWord = wordEntry.get_text(); });
+        addButton.connect('clicked', () => {
+            if (dictBusy)
+                return;
+            const code = codeEntry.get_text().trim();
+            const word = wordEntry.get_text().trim();
+            if (!/^[a-z]{1,32}$/.test(code)) {
+                dictMessage = '编码需为 1–32 个小写字母';
+                buildDictionaryPage();
+                return;
+            }
+            if (!word) {
+                dictMessage = '短语不能为空';
+                buildDictionaryPage();
+                return;
+            }
+            const phrases = dictStatus.phrases.map(p => ({ ...p }));
+            if (dictEditIndex >= 0 && dictEditIndex < phrases.length) {
+                phrases[dictEditIndex] = { ...phrases[dictEditIndex], word, code };
+                applyPhrases(phrases, '已应用修改');
+            } else {
+                phrases.push({ word, code, weight: null });
+                applyPhrases(phrases, '已添加短语');
+            }
+        });
+        phraseCard.pack_start(inputRow, false, false, 0);
+
+        if (dictMessage) {
+            const msgRow = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL });
+            msgRow.get_style_context().add_class('form-row');
+            const msgLabel = label(dictMessage, 'form-desc');
+            msgLabel.set_line_wrap(true);
+            msgLabel.set_max_width_chars(74);
+            msgRow.pack_start(msgLabel, true, true, 0);
+            phraseCard.pack_start(msgRow, false, false, 0);
+        }
+
+        const searchRow = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 12 });
+        searchRow.get_style_context().add_class('form-row');
+        const searchEntry = new Gtk.Entry({ placeholder_text: '搜索短语或编码' });
+        searchEntry.set_hexpand(true);
+        searchEntry.set_valign(Gtk.Align.CENTER);
+        searchEntry.set_text(dictSearch);
+        searchEntry.set_sensitive(!dictBusy);
+        const countLabel = label('', 'form-desc');
+        countLabel.set_valign(Gtk.Align.CENTER);
+        searchRow.pack_start(searchEntry, true, true, 0);
+        searchRow.pack_end(countLabel, false, false, 0);
+        phraseCard.pack_start(searchRow, false, false, 0);
+        dictionaryBody.pack_start(phraseCard, false, false, 0);
+
+        const phraseListBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+        phraseListBox.get_style_context().add_class('card-list');
+        dictionaryBody.pack_start(phraseListBox, false, false, 0);
+
+        const makeIconButton = (icon, tooltip, handler) => {
+            const button = new Gtk.Button({ valign: Gtk.Align.CENTER });
+            button.get_style_context().add_class('icon-button');
+            button.set_tooltip_text(tooltip);
+            button.set_image(imageFromFile(iconPath(icon, isDarkMode(config)), 16));
+            button.connect('clicked', handler);
+            if (dictBusy)
+                button.set_sensitive(false);
+            return button;
+        };
+
+        const rebuildPhraseList = () => {
+            while (phraseListBox.get_children().length > 0)
+                phraseListBox.remove(phraseListBox.get_children()[0]);
+            const query = dictSearch.trim().toLowerCase();
+            const visible = dictStatus.phrases.map((entry, index) => ({ entry, index }))
+                .filter(({ entry }) => !query ||
+                    entry.word.toLowerCase().includes(query) ||
+                    entry.code.toLowerCase().includes(query));
+            countLabel.set_text(`${visible.length} 条短语`);
+            if (visible.length === 0) {
+                const row = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL });
+                row.get_style_context().add_class('history-row-wrap');
+                row.pack_start(label(dictStatus.phrases.length === 0
+                    ? '还没有自定义短语。' : '没有匹配的短语。', 'form-desc'),
+                    true, true, 0);
+                phraseListBox.pack_start(row, false, false, 0);
+                phraseListBox.show_all();
+                return;
+            }
+            for (const { entry, index } of visible) {
+                const row = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 12 });
+                row.get_style_context().add_class('history-row-wrap');
+                const textBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
+                const wordLabel = label(entry.word);
+                wordLabel.set_ellipsize(3);
+                wordLabel.set_max_width_chars(60);
+                textBox.pack_start(wordLabel, false, false, 0);
+                const weightTag = entry.weight !== null && entry.weight !== undefined
+                    ? ` · 权重 ${entry.weight}` : '';
+                textBox.pack_start(label(`编码 ${entry.code}${weightTag}`, 'form-desc'),
+                    false, false, 0);
+                row.pack_start(textBox, true, true, 0);
+                const editButton = makeIconButton('edit', '编辑', () => {
+                    dictEditIndex = index;
+                    dictEditCode = entry.code;
+                    dictEditWord = entry.word;
+                    dictMessage = '';
+                    buildDictionaryPage();
+                });
+                const deleteButton = makeIconButton('delete', '删除', () => {
+                    if (dictBusy)
+                        return;
+                    const phrases = dictStatus.phrases.map(p => ({ ...p }));
+                    phrases.splice(index, 1);
+                    applyPhrases(phrases, '已删除短语');
+                });
+                row.pack_end(deleteButton, false, false, 0);
+                row.pack_end(editButton, false, false, 0);
+                phraseListBox.pack_start(row, false, false, 0);
+            }
+            phraseListBox.show_all();
+        };
+
+        searchEntry.connect('changed', () => {
+            dictSearch = searchEntry.get_text();
+            rebuildPhraseList();
+        });
+        rebuildPhraseList();
+        dictionaryBody.show_all();
+    };
+
+    if (!loadDictionaryStatus())
+        dictMessage = '未能读取词库状态（引擎不可用）';
+    buildDictionaryPage();
+    pages.set('dictionary', dictionary);
 
     // Language/schema
     const language = makePage('语言与输入方案', '全拼、双拼、五笔与仓颉');

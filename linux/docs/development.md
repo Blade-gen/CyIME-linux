@@ -521,10 +521,39 @@ python3 tools/webdav-devserver.py --root /tmp/cyime-dav --port 8081 \
   --user testuser --password testpass
 ```
 
+## 词库管理（我的短语 / 内置词库）
+
+```bash
+# 当前状态：短语列表 + 19 个内置词库（名称/分类/词数/是否启用），不初始化 Rime
+cyime-linux-engine --dictionary status
+
+# 参数是 JSON 文件（面板写到 ~/.cache/cyime-linux/dict-phrases.json / dict-builtins.json）
+cyime-linux-engine --dictionary set-phrases /path/phrases.json
+cyime-linux-engine --dictionary set-builtins /path/builtins.json
+```
+
+- 短语数据在 `~/.local/share/cyime-linux/rime/cyime_phrases.txt`（Rime table：
+  `词汇<Tab>编码[<Tab>权重]`），不是 rime-ice 模板自带的 `custom_phrase.txt`（里面有示例短语）。
+  内置词库启用状态在 `~/.local/share/cyime-linux/cyime-builtins.json`；词库资产安装在
+  `/usr/share/cyime-linux/schemes/cell_dictionaries/`（CMake 已包含；dev 机手动更新可
+  `sudo cp -a app/src/main/assets/cell_dictionaries /usr/share/cyime-linux/schemes/`）。
+- 两套机制都是给使用 `cyime` 主词典的方案写 `<schema>.custom.yaml` 受管块：
+  自定义短语注入 `table_translator@custom_phrase`（`user_dict: cyime_phrases`），内置词库用
+  `translator/packs/+: ["user_cyime_builtin_cells"]` + 一个 `import_tables` 的 pack 文件。
+- **热重载坑**：`--dictionary set-*` 自己调用 `RimeEngine::initialize()` 做一次完整部署（不要再
+  调 `redeploy()`，会重复一遍）；部署完写 `~/.cache/cyime-linux/rime-reload`。运行中的引擎在
+  组码清空后调用 `reopen_for_redeploy()`（finalize → setup/initialize → 重建 session → 切回原
+  方案）。只 `select_schema` 同一个 id 不会生效：librime ConfigComponent 会缓存已编译的 schema。
+  详见[架构文档「词库管理」的实现要点 / 坑](architecture.md#8-词库管理)。
+- 调 UI：`CYIME_START_PAGE=dictionary cyime-linux-settings`。在 Xvfb :99 上单独起面板要用
+  `dbus-run-session -- gjs -m <main.js>` 隔离 Gtk.Application 单实例，否则会被转发给真实桌面上
+  已开的面板；测试期间面板调用引擎改的是真实用户目录，验证后要还原 `cyime_phrases.txt`、
+  `*.custom.yaml`、`cyime.dict.yaml` 与 `cyime-builtins.json` 并重新部署。
+
 ## 当前限制
 
 - 候选窗只在 X11 下验证过；Wayland 定位还没做；
-- 设置面板的 16 个导航项已对齐 Windows，但只有「键盘与输入」「主题与定制」「布局与显示」「语言与输入方案」「剪贴板」有实际内容；快捷键、词库、联想、语音、工具栏、互联等页面仍是占位，逐项清单见[架构文档的 M7 功能清单](architecture.md#m7-功能清单)；
+- 设置面板的 16 个导航项已对齐 Windows，但只有「键盘与输入」「主题与定制」「布局与显示」「语言与输入方案」「剪贴板」「词库管理（我的短语、内置词库开关）」有实际内容；词库导入导出、快捷键、联想、语音、工具栏、互联等页面或功能仍是占位，逐项清单见[架构文档的 M7 功能清单](architecture.md#m7-功能清单)；
 - 设置面板的深色/浅色和 11 套配色已接通设置面板与候选窗；候选注释的“内容/位置”目前部分生效，自造词角标和候选排列仅保存配置；
 - 剪贴板只同步纯文本，图片和文件类型的剪贴板内容都没做；
 - 剪贴板历史只在引擎运行时记录，引擎没跑时复制的内容不会进历史；

@@ -87,6 +87,7 @@ add_executable(cyime-linux-engine
     engine/src/logging.cpp
     engine/src/schemes.cpp
     engine/src/punctuation.cpp
+    engine/src/wordbook.cpp
     engine/src/webdav.cpp
     engine/src/relay.cpp
     engine/src/relay_store.cpp
@@ -198,6 +199,7 @@ endforeach()
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../app/src/main/assets/rime_chinese"
                    "${CMAKE_CURRENT_SOURCE_DIR}/../app/src/main/assets/rime_japanese"
                    "${CMAKE_CURRENT_SOURCE_DIR}/../app/src/main/assets/rime_letters"
+                   "${CMAKE_CURRENT_SOURCE_DIR}/../app/src/main/assets/cell_dictionaries"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/cyime-linux/schemes")
 
 install(PROGRAMS scripts/fetch-schemes.sh
