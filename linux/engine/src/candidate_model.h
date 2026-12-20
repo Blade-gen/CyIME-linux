@@ -30,6 +30,8 @@ struct CandidateStyle {
     std::string selected_background = "#ffffff";
     std::string text_color = "#202020";
     bool show_comment = false;
+    // 自造词角标（右上角小铅笔）。只在候选本身是用户学习词时画。
+    bool show_created_badge = false;
     // Comment under the word (default) or on the same line, to its right.
     bool comment_below = true;
     // 候选排列。
@@ -42,6 +44,7 @@ struct CandidateStyle {
 struct CandidateItem {
     std::string text;
     std::string comment;
+    bool learned = false;
 };
 
 struct CandidateContent {

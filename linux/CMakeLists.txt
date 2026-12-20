@@ -89,6 +89,7 @@ add_executable(cyime-linux-engine
     engine/src/punctuation.cpp
     engine/src/wordbook.cpp
     engine/src/dictimport.cpp
+    engine/src/learned_marks.cpp
     engine/src/webdav.cpp
     engine/src/relay.cpp
     engine/src/relay_store.cpp
@@ -99,6 +100,12 @@ target_link_libraries(cyime-linux-engine
             PkgConfig::GTKMM PkgConfig::PANGOCAIRO
             PkgConfig::GIO PkgConfig::CRYPTO ${CMAKE_DL_LIBS})
 target_compile_options(cyime-linux-engine PRIVATE -Wall -Wextra)
+
+# 自造词角标需要读当前候选的 commit_count 并做逆查词典，走 librime 内部
+# 接口。只给这一个源文件加 fork 源码的头文件，其它源文件仍用公开 API，
+# 免得 <rime_api.h> 被整体换版本。运行时安装版引擎加载的是 fork 1.17。
+set_source_files_properties(engine/src/learned_marks.cpp PROPERTIES
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../app/src/main/jni/librime/src")
 
 # 「导出我学到的词」需要读 Rime 用户词库（LevelDB）的快照。
 find_library(CYIME_LEVELDB_LIBRARY NAMES leveldb REQUIRED)

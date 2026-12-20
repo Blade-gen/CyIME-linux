@@ -48,6 +48,11 @@ void CandidateWindow::apply_candidate_options(bool show_comment,
     style_.comment_below = position != "right";
 }
 
+void CandidateWindow::apply_created_badge(bool enabled)
+{
+    style_.show_created_badge = enabled;
+}
+
 void CandidateWindow::apply_layout_options(const std::string &layout,
                                            int max_width)
 {
@@ -96,7 +101,7 @@ void CandidateWindow::update(const RimeKeyResult &result,
     content_.items.clear();
     content_.items.reserve(result.candidates.size());
     for (const auto &item : result.candidates) {
-        content_.items.push_back({item.text, item.comment});
+        content_.items.push_back({item.text, item.comment, item.learned});
     }
     content_.highlighted = result.highlighted;
     content_.has_prev = result.page_no > 0;

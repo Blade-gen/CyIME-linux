@@ -749,6 +749,16 @@ files:
 | 候选注释 | 隐藏 / 显示 | 已实现 |
 | 候选注释内容 | 拼音 / 释义 / 双拼键位提示 | 已实现（拼音与键位；释义未做） |
 | 注释位置 | 下面 / 右边 | 已实现 |
+| 显示自造词角标 | 自己打过的词（基础词库原本没有的整词）右上角画小铅笔 | 已实现（两字以上、用户词典 `commit_count > 0` 且不在当前方案基础词典） |
+
+**自造词角标**：设置项的 `candidate.show_created_badge` 由引擎在启动与配置重载时
+传入候选窗；`learned_marks.cpp` 单独用仓库 fork 的 librime 头文件访问内部
+`Session/Context/Candidate`：取真实候选（整词 `Phrase` 或单成分 `Sentence`），
+要求 `commit_count > 0`、汉字不少于 2 个，并用当前方案 `translator/dictionary`
+的逆查词典确认基础词典里没有这个词——否则常见词几乎全带角标。画法是
+`candidate_renderer.cpp` 在字右侧预留一点宽度画小铅笔（`accent` 色），不压字；
+关闭只是不画，学习照常。`reopen_for_redeploy()` 时会清掉逆查词典缓存。
+内部接口的源文件只给自己加 fork include 目录，其它引擎代码仍编译 system 公开 API。
 
 #### 5. 布局与显示
 

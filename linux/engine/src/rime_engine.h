@@ -13,6 +13,8 @@
 struct RimeCandidateInfo {
     std::string text;
     std::string comment;
+    // 自己打过的整词（用户学习词、两字以上、基础词典没有）：候选角标用。
+    bool learned = false;
 };
 
 struct RimeKeyResult {

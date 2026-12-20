@@ -46,6 +46,7 @@ nlohmann::json defaults_json()
          {{"font_size", 18},
           {"show_preedit", true},
           {"show_comment", false},
+          {"show_created_badge", false},
           {"comment_position", "below"},
           {"candidate_layout", "auto"},
           {"candidate_max_width", 240},
@@ -185,6 +186,11 @@ AppConfig load_config()
         if (candidate.contains("show_comment") &&
             candidate["show_comment"].is_boolean()) {
             config.show_comment = candidate["show_comment"].get<bool>();
+        }
+        if (candidate.contains("show_created_badge") &&
+            candidate["show_created_badge"].is_boolean()) {
+            config.show_created_badge =
+                candidate["show_created_badge"].get<bool>();
         }
         // 「候选注释」三态。auto 目前等价于 show（引擎没有「按宽度收缩」的
         // 实现，那是 Windows 的行为），hide 才是真的关掉。

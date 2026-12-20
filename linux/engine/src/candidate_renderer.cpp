@@ -110,6 +110,46 @@ Measured measure_text(cairo_t *cr, const CandidateStyle &style,
     return {w, h};
 }
 
+// 自造词角标（小铅笔）的尺寸：约 0.4 倍候选字号，与字之间留约 0.1 字高。
+double created_badge_size(int font_size)
+{
+    return std::max(7.0, font_size * 0.40);
+}
+
+double created_badge_gap(int font_size)
+{
+    return std::max(1.5, font_size * 0.10);
+}
+
+// 小铅笔（Material 编辑图标的轮廓，24×24 归一化坐标放大到 size）。
+// 画在文字右侧外面，不压字。
+void draw_created_badge(cairo_t *cr, double x, double y, double size,
+                        const Rgba &color)
+{
+    cairo_save(cr);
+    cairo_translate(cr, x, y);
+    cairo_scale(cr, size / 24.0, size / 24.0);
+    set_source(cr, color);
+    cairo_new_path(cr);
+    cairo_move_to(cr, 3.0, 17.25);
+    cairo_line_to(cr, 3.0, 21.0);
+    cairo_line_to(cr, 6.75, 21.0);
+    cairo_line_to(cr, 17.81, 9.94);
+    cairo_line_to(cr, 14.06, 6.19);
+    cairo_close_path(cr);
+    cairo_fill(cr);
+    cairo_new_path(cr);
+    cairo_move_to(cr, 20.71, 7.04);
+    cairo_curve_to(cr, 21.1, 6.65, 21.1, 6.02, 20.71, 5.63);
+    cairo_line_to(cr, 18.37, 3.29);
+    cairo_curve_to(cr, 17.98, 2.9, 17.35, 2.9, 16.96, 3.29);
+    cairo_line_to(cr, 15.13, 5.12);
+    cairo_line_to(cr, 18.88, 8.87);
+    cairo_close_path(cr);
+    cairo_fill(cr);
+    cairo_restore(cr);
+}
+
 // 一个候选在最终画布上的位置。
 struct Placed {
     double x = 0;
@@ -209,6 +249,9 @@ RenderedCandidate render(const CandidateContent &content,
     // （Windows 的行为），否则注释会跑到序号底下，看着跟候选字错位。
     std::vector<double> prefix_widths;
     prefix_widths.reserve(content.items.size());
+    // 自造词角标预留的宽度（含与文字的间距）。不显示角标时为 0。
+    std::vector<int> badge_widths;
+    badge_widths.reserve(content.items.size());
 
     const int csize = comment_font_size(style);
 
@@ -223,6 +266,14 @@ RenderedCandidate render(const CandidateContent &content,
 
         const bool has_comment =
             style.show_comment && !content.items[i].comment.empty();
+        const bool has_badge =
+            style.show_created_badge && content.items[i].learned;
+        const int badge_extra =
+            has_badge ? static_cast<int>(std::ceil(
+                            created_badge_size(style.font_size) +
+                            created_badge_gap(style.font_size)))
+                      : 0;
+        badge_widths.push_back(badge_extra);
         Measured comment_m{0, 0};
         if (has_comment) {
             comment_m = measure_text(pcr, style, align,
@@ -236,14 +287,14 @@ RenderedCandidate render(const CandidateContent &content,
             // 序号前缀——注释对齐候选字，所以格子至少要能放下
             // 前缀 + max(候选字, 注释)。
             const int word_w = head_m.width - prefix_m.width;
-            m.width = prefix_m.width + std::max(word_w, comment_m.width);
+            m.width = prefix_m.width + std::max(word_w + badge_extra, comment_m.width);
             m.height = head_m.height + comment_m.height + 1;
         } else if (has_comment) {
             // 注释在右边：同一行，中间留 6px。
-            m.width = head_m.width + 6 + comment_m.width;
+            m.width = head_m.width + badge_extra + 6 + comment_m.width;
             m.height = std::max(head_m.height, comment_m.height);
         } else {
-            m.width = head_m.width;
+            m.width = head_m.width + badge_extra;
             m.height = head_m.height;
         }
         m.width += static_cast<int>(kItemPadX * 2);
@@ -350,9 +401,10 @@ RenderedCandidate render(const CandidateContent &content,
             text_y = item_y + (item_h - head_m.height) / 2.0;
         }
         // 注释在右边时按候选文字宽度往后排；在下面时与文字左对齐。
+        const double centered_head_width = head_m.width + badge_widths[i];
         const double head_x =
             (style.comment_below && !vertical_layout)
-                ? item_x + (item_w - head_m.width) / 2.0
+                ? item_x + (item_w - centered_head_width) / 2.0
                 : text_x;
 
         PangoLayout *layout = make_layout(cr, style, align);
@@ -361,6 +413,15 @@ RenderedCandidate render(const CandidateContent &content,
         cairo_move_to(cr, head_x, text_y);
         pango_cairo_show_layout(cr, layout);
         g_object_unref(layout);
+
+        if (style.show_created_badge && content.items[i].learned) {
+            // 画在字右上方、字外面一点（Android 同款：不压字、不挤行高）。
+            const double badge_size = created_badge_size(style.font_size);
+            const double badge_x = head_x + head_m.width +
+                                   created_badge_gap(style.font_size);
+            const double badge_y = text_y + 1.0;
+            draw_created_badge(cr, badge_x, badge_y, badge_size, accent);
+        }
 
         if (has_comment) {
             PangoLayout *cl = make_layout(cr, style, align);
@@ -374,7 +435,7 @@ RenderedCandidate render(const CandidateContent &content,
             double cx = head_x;
             double cy = text_y + head_m.height + 1;
             if (!style.comment_below) {
-                cx = head_x + head_m.width + 6;
+                cx = head_x + head_m.width + badge_widths[i] + 6;
                 cy = text_y + (head_m.height - comments[i].height) / 2.0;
             } else {
                 // 跳过「1 」序号，让注释左边缘与候选字左边缘对齐——Windows

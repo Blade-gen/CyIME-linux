@@ -52,6 +52,9 @@ struct AppConfig {
     int font_size = 18;
     bool show_preedit = true;
     bool show_comment = false;
+    // 「显示自造词角标」：自己打过的词（用户词典里有提交记录、整词、两字
+    // 以上，且不在基础词典里）右上角画小铅笔。关掉只是不画，学习照常。
+    bool show_created_badge = false;
     std::string comment_position = "below";
     // 候选排列：「horizontal」横排不换行 / 「vertical」竖排 / 「auto」按最大宽度换行。
     // 对应设置页「布局与显示 › 候选排列」，与 Windows 的三个取值一致。

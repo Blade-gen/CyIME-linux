@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 
 #include "logging.h"
+#include "learned_marks.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -45,6 +46,7 @@ RimeEngine::~RimeEngine()
     if (api_ == nullptr) {
         return;
     }
+    learned_marks::reset_cache();
     if (session_ != 0) {
         api_->destroy_session(session_);
         session_ = 0;
@@ -106,6 +108,7 @@ bool RimeEngine::initialize()
     // The plugin is dlopen'ed by librime during initialize(), so this has to run
     // after that call.
     load_t9_hooks();
+    learned_marks::reset_cache();
 
     // 记下已部署的方案，供 apply_config 判断能否切到某个 page_size 档位。
     // 必须在这里主动查一次：schema_list_json() 只在 --schemes 时调用。
@@ -349,6 +352,7 @@ bool RimeEngine::reopen_for_redeploy()
     api_->initialize(&traits);
     initialized_ = true;
     load_t9_hooks();
+    learned_marks::reset_cache();
     refresh_deployed_schemas();
 
     if (!ensure_session()) {
@@ -460,6 +464,19 @@ RimeKeyResult RimeEngine::collect_result(bool accepted)
             }
         }
         api_->free_context(&context);
+    }
+
+    if (!result.candidates.empty() && result.page_size > 0) {
+        // 自造词角标：候选是否为自己学过、基础词典里没有的整词。
+        const std::size_t offset =
+            static_cast<std::size_t>(std::max(0, result.page_no)) *
+            static_cast<std::size_t>(result.page_size);
+        const std::vector<bool> learned = learned_marks::marks(
+            static_cast<std::uintptr_t>(session_), current_schema_, offset,
+            result.candidates.size());
+        for (std::size_t i = 0; i < result.candidates.size() && i < learned.size(); ++i) {
+            result.candidates[i].learned = learned[i];
+        }
     }
 
     if (!result.commit.empty()) {

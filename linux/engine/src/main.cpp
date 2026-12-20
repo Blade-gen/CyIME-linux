@@ -238,6 +238,7 @@ static void reload_config()
                                         g_config.text_color);
         g_candidate_window->apply_candidate_options(g_config.show_comment,
                                                     g_config.comment_position);
+        g_candidate_window->apply_created_badge(g_config.show_created_badge);
         g_candidate_window->apply_layout_options(g_config.candidate_layout,
                                                  g_config.candidate_max_width);
         g_candidate_window->apply_opacity(g_config.overlay_opacity);
@@ -976,6 +977,7 @@ int main(int argc, char **argv)
                                     g_config.text_color);
     g_candidate_window->apply_candidate_options(g_config.show_comment,
                                                 g_config.comment_position);
+    g_candidate_window->apply_created_badge(g_config.show_created_badge);
     g_candidate_window->apply_layout_options(g_config.candidate_layout,
                                              g_config.candidate_max_width);
     g_candidate_window->apply_opacity(g_config.overlay_opacity);
