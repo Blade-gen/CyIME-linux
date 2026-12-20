@@ -827,20 +827,48 @@ int main(int argc, char **argv)
             return 0;
         }
         std::string error;
+        std::string result;
+        bool deploy = false;
         bool ok = false;
-        if (action == "set-phrases" && argc > 3) {
+        if (action == "import" && argc > 3) {
+            ok = wordbook::import_file(argv[3], &result, &error);
+        } else if (action == "select-import" && argc > 4) {
+            ok = wordbook::select_import(argv[3], std::strcmp(argv[4], "1") == 0,
+                                         &error);
+            result = "ok";
+        } else if (action == "remove-import" && argc > 3) {
+            ok = wordbook::remove_import(argv[3], &error);
+            result = "ok";
+        } else if (action == "apply") {
+            ok = wordbook::apply_imports(&error);
+            result = "applied";
+            deploy = true;
+        } else if (action == "export-learned" && argc > 3) {
+            ok = wordbook::export_learned(argv[3], &result, &error);
+        } else if (action == "set-phrases" && argc > 3) {
             ok = wordbook::save_phrases_json_file(argv[3], &error);
+            result = "applied";
+            deploy = true;
         } else if (action == "set-builtins" && argc > 3) {
             ok = wordbook::save_builtins_json_file(argv[3], &error);
+            result = "applied";
+            deploy = true;
         } else {
             std::fprintf(stderr,
-                         "usage: --dictionary status|set-phrases <json>|set-builtins <json>\n");
+                         "usage: --dictionary status|set-phrases <json>|"
+                         "set-builtins <json>|import <file>|"
+                         "select-import <id> <0|1>|remove-import <id>|apply|"
+                         "export-learned <out.txt>\n");
             return 1;
         }
         if (!ok) {
             std::fprintf(stderr, "dictionary: %s\n",
                          error.empty() ? "failed" : error.c_str());
             return 1;
+        }
+        if (!deploy) {
+            std::printf("%s\n", result.c_str());
+            return 0;
         }
         logging::info("dictionary updated; deploying rime");
         RimeEngine rime;
@@ -851,7 +879,7 @@ int main(int argc, char **argv)
         // initialize() 已经 start_maintenance(True) + join_maintenance_thread()，
         // 这一步就是完整部署；不必再调 redeploy() 做第二遍（实测慢一倍）。
         wordbook::write_reload_marker();
-        std::printf("applied\n");
+        std::printf("%s\n", result.c_str());
         return 0;
     }
 

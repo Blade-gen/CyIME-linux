@@ -521,7 +521,7 @@ python3 tools/webdav-devserver.py --root /tmp/cyime-dav --port 8081 \
   --user testuser --password testpass
 ```
 
-## 词库管理（我的短语 / 内置词库）
+## 词库管理（我的短语 / 内置词库 / 扩展词库）
 
 ```bash
 # 当前状态：短语列表 + 19 个内置词库（名称/分类/词数/是否启用），不初始化 Rime
@@ -530,6 +530,13 @@ cyime-linux-engine --dictionary status
 # 参数是 JSON 文件（面板写到 ~/.cache/cyime-linux/dict-phrases.json / dict-builtins.json）
 cyime-linux-engine --dictionary set-phrases /path/phrases.json
 cyime-linux-engine --dictionary set-builtins /path/builtins.json
+
+# 扩展词库（第 3 阶段）
+cyime-linux-engine --dictionary import /path/my_words.txt      # txt / dict.yaml / json / scel / dctx / zip
+cyime-linux-engine --dictionary select-import <id> <0|1>
+cyime-linux-engine --dictionary remove-import <id>             # 已应用的先取消勾选并 apply
+cyime-linux-engine --dictionary apply                          # 应用勾选、部署、写 reload 标记
+cyime-linux-engine --dictionary export-learned /path/learned.txt
 ```
 
 - 短语数据在 `~/.local/share/cyime-linux/rime/cyime_phrases.txt`（Rime table：
@@ -540,6 +547,17 @@ cyime-linux-engine --dictionary set-builtins /path/builtins.json
 - 两套机制都是给使用 `cyime` 主词典的方案写 `<schema>.custom.yaml` 受管块：
   自定义短语注入 `table_translator@custom_phrase`（`user_dict: cyime_phrases`），内置词库用
   `translator/packs/+: ["user_cyime_builtin_cells"]` + 一个 `import_tables` 的 pack 文件。
+- 导入词库的规范化词表在 `~/.local/share/cyime-linux/dictionaries/cell_local_<sha>.dict.yaml`，
+  状态在 `~/.local/share/cyime-linux/dictionaries.json`（imports / selected / applied）。
+  apply 把它们和启用的内置词库一起放进同一个 `user_cyime_builtin_cells` pack；第一次 apply 会
+  顺手写 `cyime-builtins.json` 并把 `cyime.dict.yaml` 里的 `cell_builtin_arknights` 摘掉。
+  `export-learned` 复制 `cyime.userdb` 的 LevelDB 快照来读（`rime::UserDbValue::Unpack`），
+  输出 `词<TAB>拼音<TAB>次数` 的 UTF-8 文本；构建因此链接 `libleveldb`。
+- **一定要用安装版引擎跑 `--dictionary apply/set-*`**：
+  `/usr/libexec/cyime-linux/cyime-linux-engine`。构建目录的 `build/cyime-linux-engine` 链接系统
+  librime 1.10，安装版用 `/usr/libexec/cyime-linux/librime.so.1`（1.17）；用构建版部署后运行中的
+  引擎会报 `Error loading prism for dictionary 'cyime'`。改了引擎源码先
+  `./linux/scripts/install-engine.sh build`，再部署。
 - **热重载坑**：`--dictionary set-*` 自己调用 `RimeEngine::initialize()` 做一次完整部署（不要再
   调 `redeploy()`，会重复一遍）；部署完写 `~/.cache/cyime-linux/rime-reload`。运行中的引擎在
   组码清空后调用 `reopen_for_redeploy()`（finalize → setup/initialize → 重建 session → 切回原
@@ -548,12 +566,13 @@ cyime-linux-engine --dictionary set-builtins /path/builtins.json
 - 调 UI：`CYIME_START_PAGE=dictionary cyime-linux-settings`。在 Xvfb :99 上单独起面板要用
   `dbus-run-session -- gjs -m <main.js>` 隔离 Gtk.Application 单实例，否则会被转发给真实桌面上
   已开的面板；测试期间面板调用引擎改的是真实用户目录，验证后要还原 `cyime_phrases.txt`、
-  `*.custom.yaml`、`cyime.dict.yaml` 与 `cyime-builtins.json` 并重新部署。
+  `*.custom.yaml`、`cyime.dict.yaml`、`cyime-builtins.json`、`dictionaries.json` 和
+  `dictionaries/`、`cell_local_*.dict.yaml` 并重新部署。
 
 ## 当前限制
 
 - 候选窗只在 X11 下验证过；Wayland 定位还没做；
-- 设置面板的 16 个导航项已对齐 Windows，但只有「键盘与输入」「主题与定制」「布局与显示」「语言与输入方案」「剪贴板」「词库管理（我的短语、内置词库开关）」有实际内容；词库导入导出、快捷键、联想、语音、工具栏、互联等页面或功能仍是占位，逐项清单见[架构文档的 M7 功能清单](architecture.md#m7-功能清单)；
+- 设置面板的 16 个导航项已对齐 Windows，但只有「键盘与输入」「主题与定制」「布局与显示」「语言与输入方案」「剪贴板」「词库管理（我的短语、内置词库、扩展词库导入/应用/学习词导出）」有实际内容；在线词库、候选管理、快捷键、联想、语音、工具栏、互联等页面或功能仍是占位，逐项清单见[架构文档的 M7 功能清单](architecture.md#m7-功能清单)；
 - 设置面板的深色/浅色和 11 套配色已接通设置面板与候选窗；候选注释的“内容/位置”目前部分生效，自造词角标和候选排列仅保存配置；
 - 剪贴板只同步纯文本，图片和文件类型的剪贴板内容都没做；
 - 剪贴板历史只在引擎运行时记录，引擎没跑时复制的内容不会进历史；

@@ -88,6 +88,7 @@ add_executable(cyime-linux-engine
     engine/src/schemes.cpp
     engine/src/punctuation.cpp
     engine/src/wordbook.cpp
+    engine/src/dictimport.cpp
     engine/src/webdav.cpp
     engine/src/relay.cpp
     engine/src/relay_store.cpp
@@ -98,6 +99,10 @@ target_link_libraries(cyime-linux-engine
             PkgConfig::GTKMM PkgConfig::PANGOCAIRO
             PkgConfig::GIO PkgConfig::CRYPTO ${CMAKE_DL_LIBS})
 target_compile_options(cyime-linux-engine PRIVATE -Wall -Wextra)
+
+# 「导出我学到的词」需要读 Rime 用户词库（LevelDB）的快照。
+find_library(CYIME_LEVELDB_LIBRARY NAMES leveldb REQUIRED)
+target_link_libraries(cyime-linux-engine PRIVATE ${CYIME_LEVELDB_LIBRARY})
 
 if(CYIME_RIME_RPATH)
     # $ORIGIN keeps this correct regardless of the prefix the package is built

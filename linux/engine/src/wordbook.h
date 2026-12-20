@@ -25,6 +25,17 @@ struct BuiltinDictionary {
     bool enabled = false;
 };
 
+struct ImportedDictionary {
+    std::string id;        // local_<sha256 前 24 位>
+    std::string name;      // 原文件名（或 SCEL/JSON 里的名称）
+    std::string category;  // 本地导入
+    int count = 0;
+    int skipped = 0;
+    std::string sha256;
+    bool selected = false; // 面板上勾选（想启用）
+    bool applied = false;  // 已写进 pack，当前生效
+};
+
 // ~/.local/share/cyime-linux/rime
 std::string user_dir();
 // 内置词库资产所在目录（安装后 /usr/share/cyime-linux/schemes/cell_dictionaries）
@@ -38,6 +49,24 @@ std::vector<BuiltinDictionary> builtins();
 std::vector<std::string> enabled_builtins();
 // 从 JSON 文件读取内置词库 id 数组，写状态文件/字典包/方案补丁。
 bool save_builtins_json_file(const std::string &path, std::string *error);
+
+// 扩展词库（第 3 阶段）：导入文件、勾选、移除、应用、导出我学到的词。
+// 导入文件支持：文本（词 拼音 / 拼音 词）、Rime .dict.yaml、CyIME JSON、
+// 搜狗 SCEL、微软拼音 .dctx、Gboard 导出的 zip。
+std::vector<ImportedDictionary> imports();
+// 已导入词库的规范化 Rime 词表（~/.local/share/cyime-linux/dictionaries/）
+std::string imported_file_path(const std::string &id);
+bool import_file(const std::string &path, std::string *result_json,
+                 std::string *error);
+bool select_import(const std::string &id, bool enabled, std::string *error);
+bool remove_import(const std::string &id, std::string *error);
+// 把 selected 记成 applied（apply_imports 在写完内置词库状态后调用）。
+bool mark_imports_applied(std::string *error);
+// 把 selected 里的导入词库同步为 applied 并写 pack/补丁（之后由 CLI 部署）。
+bool apply_imports(std::string *error);
+// 把当前方案（cyime）学到的词导出成 UTF-8 文本：词<TAB>拼音<TAB>次数。
+bool export_learned(const std::string &output_path, std::string *result_json,
+                    std::string *error);
 
 // 把当前短语/内置词库状态同步到各方案 custom.yaml（受管块）与 pack 文件。
 bool reconcile(std::string *error);

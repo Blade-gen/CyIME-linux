@@ -1033,11 +1033,50 @@ CyIME 的整套 filter 链搬进 rime_ice（会改变上游方案的排序，风
 
 | 功能点 | Windows 行为 | Linux 现状 |
 |---|---|---|
-| 与手机共用词库 | 导入 CyIME JSON / 搜狗 SCELL / 百度 / QQ / Gboard zip / 微软 dctx | 占位（扩展词库，第 3 阶段） |
-| 导入词库 / 应用词库 / 导出学到的词 | 三个动作按钮 | 占位 |
+| 与手机共用词库 | 导入 CyIME JSON / 搜狗 SCELL / 百度 / QQ / Gboard zip / 微软 dctx | 已实现文件导入（与手机版共用这批格式）；在线词库/手机同步未做 |
+| 导入词库 / 应用词库 / 导出我学到的词 | 三个动作按钮 | 已实现：导入并在列表勾选、点「应用词库」生效、导出学习词为文本 |
 | 内置词库 | 明日方舟 / Dota2 / CS2 / 抽卡游戏 / 原神 / 崩坏 等 19 个开关 | 已实现：开关生成 pack 并部署生效 |
 | 我的短语（自定义短语） | 编码 + 短语、添加、搜索、导入导出 | 已实现新增、编辑、删除、搜索；导入导出未做 |
 | 词条计数 | 每个内置词库显示「分类 · N 词」 | 已实现：按 `.dict.yaml` 条目实时计数 |
+| 在线词库 / 候选管理 | 搜狗分类词库；删除与恢复、九键不再推荐 | 占位 |
+
+**扩展词库 / 导出我学到的词（第 3 阶段）**
+
+- 面板卡片「扩展词库 › 与手机共用词库」：导入词库 / 应用词库 / 导出我学到的词。
+  导入的词库列在卡片下半部分，每行有复选框、名称、「N 个词 · 已应用/未应用」和「移除」。
+  勾选只改选择（`dictionaries.json` 的 `selected`），点「应用词库」才写 pack、部署并改
+  `applied`；已应用的词库要先取消勾选并应用后才允许移除。
+- 解析在 `linux/engine/src/dictimport.cpp`，从 Android `TxtCellDictionary` /
+  `ScelDictionary` / `DictionaryImportFormats` / `JsonCellDictionary` 移植了这些格式：
+  - 文本：`词 拼音`、`拼音 词`、`词<TAB>拼音<TAB>权重`（也认 Rime 用户库快照里的 `c=N`）；
+    拼音可带空格、撇号、`|`、声调数字或连写（`nihao` → `ni hao`，用 413 音节表 DP 切分，
+    音节数必须等于字数）。编码支持 UTF-8、UTF-16（带 BOM）和 GB18030。
+  - Rime `.dict.yaml`：读 `...` 表头后的正文，支持 `columns: text/code/weight`（缺省 0/1/2），
+    权重可为小数（四舍五入）。
+  - CyIME JSON（`format: cyime.dictionary.v1`，`zh`/`pinyin`）、搜狗 SCEL（≤16 MB / 25 万条）、
+    微软拼音 `.dctx`（去掉声调数字）、Gboard 导出的 zip（取 `dictionary.txt` 或首个 `.txt`）。
+  - 没有拼音的行跳过并计入 `skipped`；纯英文词也先跳过（Android 的英文候选/注音未移植）。
+  - 实测：6 种格式各生成一个测试词库均解析成功；文本词库有一条「入口测试 / ru kou ce shi」，
+    应用后输入 `rukouceshi` 候选首位是「入口测试」。
+- 存储：规范化词表放 `~/.local/share/cyime-linux/dictionaries/cell_local_<sha256前24位>.dict.yaml`，
+  状态文件 `~/.local/share/cyime-linux/dictionaries.json`（`imports` / `selected` / `applied`）。
+  应用时把 applied 的词表拷进用户 Rime 目录为 `cell_local_<id>.dict.yaml`，和内置词库共用
+  `user_cyime_builtin_cells` pack（`import_tables` 依次列出启用的内置词库和导入词库）。
+  应用导入词库时若内置词库还没有 `cyime-builtins.json`，先按当前 `cyime.dict.yaml` 的内置项
+  （当前是明日方舟）落一份状态，再统一受管。
+- CLI：`--dictionary import <file>`（stdout 返回 `{id,name,count,skipped}`）、
+  `select-import <id> <0|1>`、`remove-import <id>`、`apply`；`status` 增加 `imports` 和
+  `imports_pending`。只有 `apply` 会部署并写 reload 标记；`select/remove/import` 很快，不部署。
+- 导出我学到的词：`--dictionary export-learned <out.txt>` 把
+  `~/.local/share/cyime-linux/rime/cyime.userdb` 复制成缓存快照，用 LevelDB C API 遍历、
+  `rime::UserDbValue::Unpack` 取 `commits > 0` 的词，按 `词<TAB>拼音<TAB>次数` 降序写 UTF-8
+  文本；同一个「词 + 编码」的次数相加。当前导出的是 `cyime.userdb`（全拼/双拼/九键共用的主
+  词典用户库），其它方案的用户库不导出。为此 Linux 构建链接了 `libleveldb`。
+- **调试坑**：用 `--dictionary` 部署必须用安装版 `/usr/libexec/cyime-linux/cyime-linux-engine`。
+  构建目录的 `build/cyime-linux-engine` 链接系统 librime 1.10，而安装版用
+  `/usr/libexec/cyime-linux/librime.so.1`（fork 1.17）；用构建版部署后运行中的引擎会报
+  `Error loading prism for dictionary 'cyime'`、无法出候选。调试时先 `install-engine.sh`，
+  再一律走安装版 CLI。
 
 **内置词库（第 2 阶段）**
 

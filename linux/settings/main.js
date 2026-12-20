@@ -1786,7 +1786,7 @@ function buildWindow(application, config, scheduleSave) {
     // 内置词库 pack、给使用 cyime 主词典的方案写 custom.yaml 补丁并部署）。
     // 部署耗时几秒到十几秒，所以异步执行；期间禁用控件并提示暂缓输入。
     const DICT_CACHE_DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), 'cyime-linux']);
-    let dictStatus = { phrases: [], builtins: [] };
+    let dictStatus = { phrases: [], builtins: [], imports: [], imports_pending: false };
     let dictBusy = false;
     let dictMessage = '';
     let dictSearch = '';
@@ -1797,6 +1797,8 @@ function buildWindow(application, config, scheduleSave) {
     const loadDictionaryStatus = () => {
         const parsed = parseEngineJson(runEngine(['--dictionary', 'status']));
         if (parsed && Array.isArray(parsed.builtins) && Array.isArray(parsed.phrases)) {
+            parsed.imports = Array.isArray(parsed.imports) ? parsed.imports : [];
+            parsed.imports_pending = Boolean(parsed.imports_pending);
             dictStatus = parsed;
             return true;
         }
@@ -1818,21 +1820,30 @@ function buildWindow(application, config, scheduleSave) {
 
     const formatWordCount = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
-    const applyDictionaryRequest = (args, path) => {
+    // 通用：异步跑一条会改状态/耗时的引擎命令；期间整页禁用并显示 busyText，
+    // 完成后重读 --dictionary status，再交给调用方决定提示文案。
+    const runDictCommand = (args, busyText, done) => {
         if (dictBusy)
             return;
         dictBusy = true;
-        dictMessage = '正在应用词库，编译时请暂缓输入…';
+        dictMessage = busyText;
         buildDictionaryPage();
-        runEngineAsync([...args, path], (ok, stdout, stderr) => {
+        runEngineAsync(args, (ok, stdout, stderr) => {
             dictBusy = false;
             loadDictionaryStatus();
-            // 成功不额外留一行提示：新短语/开关状态本身就是反馈，Windows 版
-            // 的卡片里也没有这条「已添加」行；失败和编译中的提示保留。
-            dictMessage = ok ? ''
-                : ('应用失败：' + (stderr || stdout || '').trim());
+            done(ok, stdout || '', stderr || '');
             buildDictionaryPage();
         });
+    };
+
+    const applyDictionaryRequest = (args, path) => {
+        runDictCommand([...args, path], '正在应用词库，编译时请暂缓输入…',
+            (ok, stdout, stderr) => {
+                // 成功不额外留一行提示：新短语/开关状态本身就是反馈，Windows
+                // 版的卡片里也没有这条「已添加」行；失败和编译中的提示保留。
+                dictMessage = ok ? ''
+                    : ('应用失败：' + (stderr || stdout || '').trim());
+            });
     };
 
     const applyPhrases = (phrases) => {
@@ -1859,6 +1870,138 @@ function buildWindow(application, config, scheduleSave) {
         applyDictionaryRequest(['--dictionary', 'set-builtins'], path);
     };
 
+    const lastLine = text => {
+        const lines = (text || '').trim().split('\n').filter(line => line.length > 0);
+        return lines.length > 0 ? lines[lines.length - 1] : '';
+    };
+    const dictionaryError = (prefix, stdout, stderr) =>
+        prefix + (lastLine(stderr) || lastLine(stdout) || '未知错误');
+
+    const chooseImportFile = () => {
+        const dialog = new Gtk.FileChooserDialog({
+            title: '导入词库',
+            transient_for: mainWindow,
+            modal: true,
+            action: Gtk.FileChooserAction.OPEN,
+        });
+        dialog.add_button('取消', Gtk.ResponseType.CANCEL);
+        dialog.add_button('打开', Gtk.ResponseType.ACCEPT);
+        const filter = new Gtk.FileFilter();
+        filter.set_name('词库文件（txt / dict.yaml / json / scel / dctx / zip）');
+        for (const pattern of ['*.txt', '*.dict.yaml', '*.yaml', '*.json', '*.scel', '*.dctx', '*.zip'])
+            filter.add_pattern(pattern);
+        dialog.add_filter(filter);
+        const all = new Gtk.FileFilter();
+        all.set_name('所有文件');
+        all.add_pattern('*');
+        dialog.add_filter(all);
+        let path = null;
+        if (dialog.run() === Gtk.ResponseType.ACCEPT)
+            path = dialog.get_filename();
+        dialog.destroy();
+        return path;
+    };
+
+    const chooseExportPath = () => {
+        const dialog = new Gtk.FileChooserDialog({
+            title: '导出我学到的词',
+            transient_for: mainWindow,
+            modal: true,
+            action: Gtk.FileChooserAction.SAVE,
+        });
+        dialog.add_button('取消', Gtk.ResponseType.CANCEL);
+        dialog.add_button('保存', Gtk.ResponseType.ACCEPT);
+        dialog.set_do_overwrite_confirmation(true);
+        dialog.set_current_name('cyime-learned.txt');
+        let path = null;
+        if (dialog.run() === Gtk.ResponseType.ACCEPT) {
+            path = dialog.get_filename();
+            if (path && !/\.[^./]+$/.test(path))
+                path += '.txt';
+        }
+        dialog.destroy();
+        return path;
+    };
+
+    const parseCommandJson = stdout => {
+        try {
+            return JSON.parse((stdout || '').trim());
+        } catch (_) {
+            return null;
+        }
+    };
+
+    const importDictionaryFile = () => {
+        if (dictBusy)
+            return;
+        const path = chooseImportFile();
+        if (!path)
+            return;
+        runDictCommand(['--dictionary', 'import', path], '正在导入词库…',
+            (ok, stdout, stderr) => {
+                if (!ok) {
+                    dictMessage = dictionaryError('导入失败：', stdout, stderr);
+                    return;
+                }
+                const result = parseCommandJson(stdout);
+                if (result) {
+                    const skipped = result.skipped ? `，跳过 ${result.skipped} 行` : '';
+                    dictMessage = `已导入「${result.name}」${result.count} 个词${skipped}，勾选后点击「应用词库」生效`;
+                } else {
+                    dictMessage = '已导入词库，勾选后点击「应用词库」生效';
+                }
+            });
+    };
+
+    const applyImportChanges = () => {
+        if (dictBusy)
+            return;
+        runDictCommand(['--dictionary', 'apply'], '正在应用词库，编译时请暂缓输入…',
+            (ok, stdout, stderr) => {
+                dictMessage = ok ? ''
+                    : dictionaryError('应用失败：', stdout, stderr);
+            });
+    };
+
+    const exportLearnedWords = () => {
+        if (dictBusy)
+            return;
+        const path = chooseExportPath();
+        if (!path)
+            return;
+        runDictCommand(['--dictionary', 'export-learned', path], '正在导出学到的词…',
+            (ok, stdout, stderr) => {
+                if (!ok) {
+                    dictMessage = dictionaryError('导出失败：', stdout, stderr);
+                    return;
+                }
+                const result = parseCommandJson(stdout);
+                const count = result && Number.isFinite(result.count) ? result.count : 0;
+                dictMessage = `已导出 ${count} 个词到 ${path}`;
+            });
+    };
+
+    const toggleImport = (id, active) => {
+        runDictCommand(
+            ['--dictionary', 'select-import', id, active ? '1' : '0'], '',
+            (ok, stdout, stderr) => {
+                if (!ok) {
+                    dictMessage = dictionaryError('操作失败：', stdout, stderr);
+                    return;
+                }
+                dictMessage = dictStatus.imports_pending
+                    ? '已更新勾选，点击「应用词库」后生效' : '';
+            });
+    };
+
+    const removeImport = id => {
+        runDictCommand(['--dictionary', 'remove-import', id], '',
+            (ok, stdout, stderr) => {
+                dictMessage = ok ? ''
+                    : dictionaryError('移除失败：', stdout, stderr);
+            });
+    };
+
     const dictionary = makePage('词库管理', '基础词库与自定义短语');
     const dictionaryBody = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
     dictionary.pack_start(dictionaryBody, false, false, 0);
@@ -1866,6 +2009,102 @@ function buildWindow(application, config, scheduleSave) {
     const buildDictionaryPage = () => {
         while (dictionaryBody.get_children().length > 0)
             dictionaryBody.remove(dictionaryBody.get_children()[0]);
+
+        // 页级状态/错误提示：空闲时不占位置；编译中或失败时显示在标题下面，
+        // 不要塞进某个卡片里，避免它把卡片撑高或把搜索区挤下去。
+        if (dictMessage) {
+            const msgLabel = label(dictMessage, 'form-desc');
+            msgLabel.set_line_wrap(true);
+            msgLabel.set_max_width_chars(90);
+            msgLabel.set_margin_top(2);
+            msgLabel.set_margin_bottom(8);
+            dictionaryBody.pack_start(msgLabel, false, false, 0);
+        }
+
+        // ── 扩展词库（与手机共用词库 / 导入的词库） ─────────────────────────
+        dictionaryBody.pack_start(label('扩展词库', 'section-title'), false, false, 0);
+        const extCard = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+        extCard.get_style_context().add_class('card-list');
+
+        const extIntro = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
+        extIntro.get_style_context().add_class('form-row');
+        extIntro.pack_start(label('与手机共用词库', 'form-label'), false, false, 0);
+        const extDesc = label(
+            '支持 CyIME JSON、搜狗 SCEL，以及其他输入法导出的文本词库（每行“词 拼音”或“拼音 词”，搜狗、QQ、百度、Rime .dict.yaml）、Gboard 导出的 zip 和微软拼音 .dctx。勾选、编辑后点击应用词库；编译时请暂缓输入。适用于全拼、双拼和九宫格。',
+            'form-desc');
+        extDesc.set_line_wrap(true);
+        extDesc.set_max_width_chars(74);
+        extIntro.pack_start(extDesc, false, false, 0);
+        extCard.pack_start(extIntro, false, false, 0);
+
+        const extButtons = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 8 });
+        extButtons.get_style_context().add_class('form-row');
+        const importButton = new Gtk.Button({ label: '导入词库' });
+        importButton.get_style_context().add_class('action-button');
+        importButton.connect('clicked', () => importDictionaryFile());
+        const applyImportButton = new Gtk.Button({ label: '应用词库' });
+        applyImportButton.get_style_context().add_class('action-button');
+        applyImportButton.set_sensitive(!dictBusy && Boolean(dictStatus.imports_pending));
+        applyImportButton.connect('clicked', () => applyImportChanges());
+        const exportButton = new Gtk.Button({ label: '导出我学到的词' });
+        exportButton.get_style_context().add_class('action-button');
+        exportButton.connect('clicked', () => exportLearnedWords());
+        if (dictBusy) {
+            importButton.set_sensitive(false);
+            exportButton.set_sensitive(false);
+        }
+        extButtons.pack_start(importButton, false, false, 0);
+        extButtons.pack_start(applyImportButton, false, false, 0);
+        extButtons.pack_start(exportButton, false, false, 0);
+        extCard.pack_start(extButtons, false, false, 0);
+
+        for (const info of dictStatus.imports) {
+            const row = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 12 });
+            row.get_style_context().add_class('form-row');
+            const check = new Gtk.CheckButton({
+                active: Boolean(info.selected),
+                valign: Gtk.Align.CENTER,
+            });
+            check.connect('toggled', () => {
+                if (dictBusy)
+                    return;
+                const active = check.get_active();
+                info.selected = active;
+                dictMessage = '';
+                toggleImport(info.id, active);
+            });
+            if (dictBusy)
+                check.set_sensitive(false);
+            row.pack_start(check, false, false, 0);
+
+            const textBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
+            textBox.set_hexpand(true);
+            const nameLabel = label(info.name, 'form-label');
+            nameLabel.set_ellipsize(3);
+            nameLabel.set_max_width_chars(48);
+            textBox.pack_start(nameLabel, false, false, 0);
+            let detail = `${formatWordCount(info.count)} 个词 · ${info.applied ? '已应用' : '未应用'}`;
+            if (info.skipped)
+                detail += ` · 跳过 ${info.skipped} 行`;
+            textBox.pack_start(label(detail, 'form-desc'), false, false, 0);
+            row.pack_start(textBox, true, true, 0);
+
+            const removeButton = new Gtk.Button({ label: '移除', valign: Gtk.Align.CENTER });
+            removeButton.get_style_context().add_class('action-button');
+            if (dictBusy || info.applied) {
+                removeButton.set_sensitive(false);
+                if (info.applied)
+                    removeButton.set_tooltip_text('先取消勾选并点击「应用词库」，再移除');
+            }
+            removeButton.connect('clicked', () => {
+                if (dictBusy || info.applied)
+                    return;
+                removeImport(info.id);
+            });
+            row.pack_end(removeButton, false, false, 0);
+            extCard.pack_start(row, false, false, 0);
+        }
+        dictionaryBody.pack_start(extCard, false, false, 0);
 
         dictionaryBody.pack_start(label('内置词库', 'section-title'), false, false, 0);
         const builtinCard = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
@@ -1981,16 +2220,6 @@ function buildWindow(application, config, scheduleSave) {
             }
         });
         phraseCard.pack_start(fieldsRow, false, false, 0);
-
-        if (dictMessage) {
-            const msgRow = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL });
-            msgRow.get_style_context().add_class('form-row');
-            const msgLabel = label(dictMessage, 'form-desc');
-            msgLabel.set_line_wrap(true);
-            msgLabel.set_max_width_chars(74);
-            msgRow.pack_start(msgLabel, true, true, 0);
-            phraseCard.pack_start(msgRow, false, false, 0);
-        }
 
         dictionaryBody.pack_start(phraseCard, false, false, 0);
 

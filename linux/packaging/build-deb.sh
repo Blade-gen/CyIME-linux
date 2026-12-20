@@ -100,6 +100,7 @@ Depends: ibus (>= 1.5), gjs,
  libgtkmm-3.0-1v5 | libgtkmm-3.0-1t64,
  libgtk-3-0 | libgtk-3-0t64,
  libglibmm-2.4-1v5 | libglibmm-2.4-1t64,
+ libleveldb1d | libleveldb1v5,
  rime-prelude, rime-essay, rime-data-luna-pinyin
 Recommends: librime1 | librime1t64
 Description: Unofficial CyIME port for Linux (IBus engine)

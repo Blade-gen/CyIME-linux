@@ -622,13 +622,34 @@ bool reconcile(std::string *error)
     g_mkdir_with_parents(dir.c_str(), 0700);
 
     const bool has_phrases = !load_phrases().empty();
+    std::vector<std::string> applied_imports;
+    for (const auto &info : imports()) {
+        if (info.applied) {
+            applied_imports.push_back(info.id);
+        }
+    }
     bool state_ok = false;
     const std::vector<std::string> state_ids =
         parse_enabled_state(builtin_state_path(), &state_ok);
-    const bool builtins_managed = state_ok;
-    const std::vector<std::string> enabled =
-        builtins_managed ? state_ids : std::vector<std::string>{};
-    const bool has_packs = builtins_managed && !enabled.empty();
+    // 只要用户应用过导入词库，内置词库（至少当前内置的明日方舟）也必须
+    // 交给 pack 控制：先落一份内置词库状态，再摘掉主词典里的内置 import。
+    const bool builtins_managed = state_ok || !applied_imports.empty();
+    std::vector<std::string> enabled =
+        state_ok ? state_ids
+                 : (builtins_managed ? detect_enabled_from_main_dict()
+                                     : std::vector<std::string>{});
+    if (!state_ok && builtins_managed) {
+        nlohmann::json root;
+        root["enabled"] = enabled;
+        if (!write_file(builtin_state_path(), root.dump(2) + "\n")) {
+            if (error != nullptr) {
+                *error = "无法写入 " + builtin_state_path();
+            }
+            return false;
+        }
+    }
+    const bool has_packs =
+        builtins_managed && (!enabled.empty() || !applied_imports.empty());
 
     if (builtins_managed) {
         // 主词典里的 cell_builtin_arknights 改由 pack 控制：先摘掉，
@@ -673,6 +694,24 @@ bool reconcile(std::string *error)
                     return false;
                 }
             }
+            for (const auto &id : applied_imports) {
+                const std::string name = std::string("cell_") + id;
+                const std::string source = imported_file_path(id);
+                const std::string target = dir + "/" + name + ".dict.yaml";
+                std::string dict_body;
+                if (!read_file(source, &dict_body)) {
+                    if (error != nullptr) {
+                        *error = "找不到导入词库文件：" + source;
+                    }
+                    return false;
+                }
+                if (!write_file(target, dict_body)) {
+                    if (error != nullptr) {
+                        *error = "无法写入 " + target;
+                    }
+                    return false;
+                }
+            }
         }
 
         const std::string pack_path =
@@ -683,6 +722,9 @@ bool reconcile(std::string *error)
                 "\nversion: \"1\"\nsort: by_weight\n"
                 "use_preset_vocabulary: false\nimport_tables:\n";
             for (const auto &id : enabled) {
+                pack += "  - cell_" + id + "\n";
+            }
+            for (const auto &id : applied_imports) {
                 pack += "  - cell_" + id + "\n";
             }
             pack += "...\n";
@@ -819,6 +861,29 @@ bool save_builtins_json_file(const std::string &path, std::string *error)
     return reconcile(error);
 }
 
+bool apply_imports(std::string *error)
+{
+    // 应用导入词库时要生成包含词库的 pack，因此内置词库也得进入受管状态
+    // （第一次通常会带上当前已内置的明日方舟），之后两者由同一个 pack 控制。
+    bool state_ok = false;
+    (void)parse_enabled_state(builtin_state_path(), &state_ok);
+    if (!state_ok) {
+        const std::vector<std::string> enabled = detect_enabled_from_main_dict();
+        nlohmann::json root;
+        root["enabled"] = enabled;
+        if (!write_file(builtin_state_path(), root.dump(2) + "\n")) {
+            if (error != nullptr) {
+                *error = "无法写入 " + builtin_state_path();
+            }
+            return false;
+        }
+    }
+    if (!mark_imports_applied(error)) {
+        return false;
+    }
+    return reconcile(error);
+}
+
 std::string status_json()
 {
     nlohmann::json root;
@@ -845,6 +910,23 @@ std::string status_json()
         builtin_array.push_back(std::move(item));
     }
     root["builtins"] = std::move(builtin_array);
+
+    nlohmann::json import_array = nlohmann::json::array();
+    bool imports_pending = false;
+    for (const auto &info : imports()) {
+        nlohmann::json item;
+        item["id"] = info.id;
+        item["name"] = info.name;
+        item["category"] = info.category;
+        item["count"] = info.count;
+        item["skipped"] = info.skipped;
+        item["selected"] = info.selected;
+        item["applied"] = info.applied;
+        imports_pending = imports_pending || (info.selected != info.applied);
+        import_array.push_back(std::move(item));
+    }
+    root["imports"] = std::move(import_array);
+    root["imports_pending"] = imports_pending;
     return root.dump();
 }
 
