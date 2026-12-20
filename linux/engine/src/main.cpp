@@ -5,6 +5,7 @@
 // handled by the surrounding IBus panel; the custom GTK3 window arrives in M2.
 
 #include "candidate_window.h"
+#include "backup.h"
 #include "clipboard_history.h"
 #include "clipboard_sync.h"
 #include "config.h"
@@ -817,6 +818,31 @@ int main(int argc, char **argv)
                      "settings|set-settings <0|1> <limit> <days>|"
                      "list [query] [pinned]|pin <hash> [0|1]|remove <hash>|clear\n");
         return 1;
+    }
+
+    // 备份与恢复：纯引擎 CLI，写 ZIP / 恢复并部署；不带 GUI。
+    if (argc > 1 && std::strcmp(argv[1], "--backup") == 0) {
+        const std::string action = argc > 2 ? argv[2] : "";
+        std::string error;
+        std::string result;
+        bool ok = false;
+        if (action == "export" && argc > 3) {
+            const bool personal = argc > 4 && std::strcmp(argv[4], "1") == 0;
+            ok = backup::export_backup(argv[3], personal, &result, &error);
+        } else if (action == "restore" && argc > 3) {
+            ok = backup::restore_backup(argv[3], &result, &error);
+        } else {
+            std::fprintf(stderr,
+                         "usage: --backup export <zip> [0|1] | restore <zip>\n");
+            return 1;
+        }
+        if (!ok) {
+            std::fprintf(stderr, "backup: %s\n",
+                         error.empty() ? "failed" : error.c_str());
+            return 1;
+        }
+        std::printf("%s\n", result.c_str());
+        return 0;
     }
 
     // 词库管理：自定义短语与内置词库。写入文件、方案补丁与 pack 后立即下一轮

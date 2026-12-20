@@ -569,6 +569,27 @@ cyime-linux-engine --dictionary export-learned /path/learned.txt
   `*.custom.yaml`、`cyime.dict.yaml`、`cyime-builtins.json`、`dictionaries.json` 和
   `dictionaries/`、`cell_local_*.dict.yaml` 并重新部署。
 
+## 备份与恢复
+
+```bash
+cyime-linux-engine --backup export /tmp/cyime-backup.zip 0   # 仅配置 + 我的短语
+cyime-linux-engine --backup export /tmp/cyime-backup.zip 1   # 加个人词库与学习数据
+cyime-linux-engine --backup restore /tmp/cyime-backup.zip
+```
+
+- 备份包是 ZIP：`cyime_backup/manifest.json`、`config.json`、`rime/cyime_phrases.txt`；
+  个人数据另含 `dictionaries.json` + `dictionaries/`、`cyime-builtins.json`、
+  `rime/userdb/<全部 *.userdb>/`。不含剪贴板、模型、WebDAV 凭据。
+- 恢复前会自动写 `~/.local/share/cyime-linux/backups/before-restore-*.zip`。
+  配置和短语按备份替换；userdb、扩展词库、内置词库开关与本机合并。同一份备份恢复两次
+  会让学习次数相加（测试时注意还原 userdb；可把 before-restore 解出来拷回）。
+- 恢复流程会 reconcile + 部署（安装版引擎）+ reload 标记；`--backup export/restore` 中只有
+  restore 会部署。必须用安装版 `/usr/libexec/cyime-linux/cyime-linux-engine`，不要用
+  `build/cyime-linux-engine`（ABI 与安装版不同，部署后会 prism 加载失败）。
+- 面板「备份与恢复」页的「包含个人词库与学习数据」存 `config.json` 的
+  `backup.include_personal`（默认 true）。
+  其余文案与 Windows 页面对齐；「学习管理」目前跳到智能联想占位页，云备份未接入。
+
 ## 当前限制
 
 - 候选窗只在 X11 下验证过；Wayland 定位还没做；

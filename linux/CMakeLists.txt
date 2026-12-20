@@ -90,6 +90,7 @@ add_executable(cyime-linux-engine
     engine/src/wordbook.cpp
     engine/src/dictimport.cpp
     engine/src/learned_marks.cpp
+    engine/src/backup.cpp
     engine/src/webdav.cpp
     engine/src/relay.cpp
     engine/src/relay_store.cpp

@@ -100,6 +100,9 @@ const DEFAULT_CONFIG = {
         // 工具栏收起/展开（Windows 的 ‹ / ⋯ 按钮），由工具栏自己改，面板只兜底。
         expanded: true,
     },
+    backup: {
+        include_personal: true,
+    },
 };
 
 // Names and order mirror the Windows settings sidebar.
@@ -1896,8 +1899,11 @@ function buildWindow(application, config, scheduleSave) {
         all.add_pattern('*');
         dialog.add_filter(all);
         let path = null;
-        if (dialog.run() === Gtk.ResponseType.ACCEPT)
+        if (dialog.run() === Gtk.ResponseType.ACCEPT) {
             path = dialog.get_filename();
+            if (path)
+                path = GLib.canonicalize_filename(path.trim(), null);
+        }
         dialog.destroy();
         return path;
     };
@@ -3296,8 +3302,228 @@ function buildWindow(application, config, scheduleSave) {
     buildClipboardPage();
     pages.set('clipboard', clipboard);
 
-    pages.set('backup', placeholderPage('备份与恢复', '词库、学习记录与设置备份',
-        '此功能尚未移植。\n\nWindows 版的本地备份、恢复与迁移入口已保留在同一分类下。'));
+    // ── 备份与恢复 ───────────────────────────────────────────────────────────
+    let backupBusy = false;
+    let backupMessage = '';
+
+    const backupStamp = () => {
+        const now = new Date();
+        const pad = n => String(n).padStart(2, '0');
+        return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}` +
+            `-${pad(now.getHours())}${pad(now.getMinutes())}`;
+    };
+
+    const chooseBackupSavePath = () => {
+        const dialog = new Gtk.FileChooserDialog({
+            title: '导出备份',
+            transient_for: mainWindow,
+            modal: true,
+            action: Gtk.FileChooserAction.SAVE,
+        });
+        dialog.add_button('取消', Gtk.ResponseType.CANCEL);
+        dialog.add_button('保存', Gtk.ResponseType.ACCEPT);
+        dialog.set_do_overwrite_confirmation(true);
+        dialog.set_current_name(`CyIME-backup-${backupStamp()}.zip`);
+        let path = null;
+        if (dialog.run() === Gtk.ResponseType.ACCEPT) {
+            path = dialog.get_filename();
+            if (path && !/\.zip$/i.test(path))
+                path += '.zip';
+        }
+        dialog.destroy();
+        return path;
+    };
+
+    const chooseBackupOpenPath = () => {
+        const dialog = new Gtk.FileChooserDialog({
+            title: '选择备份并恢复',
+            transient_for: mainWindow,
+            modal: true,
+            action: Gtk.FileChooserAction.OPEN,
+        });
+        dialog.add_button('取消', Gtk.ResponseType.CANCEL);
+        dialog.add_button('打开', Gtk.ResponseType.ACCEPT);
+        const zip = new Gtk.FileFilter();
+        zip.set_name('CyIME 备份（*.zip）');
+        zip.add_pattern('*.zip');
+        dialog.add_filter(zip);
+        const all = new Gtk.FileFilter();
+        all.set_name('所有文件');
+        all.add_pattern('*');
+        dialog.add_filter(all);
+        let path = null;
+        if (dialog.run() === Gtk.ResponseType.ACCEPT)
+            path = dialog.get_filename();
+        dialog.destroy();
+        return path;
+    };
+
+    const reloadConfigAfterBackupRestore = () => {
+        try {
+            const fresh = loadConfig();
+            for (const key of Object.keys(DEFAULT_CONFIG)) {
+                if (key in fresh)
+                    config[key] = cloneJson(fresh[key]);
+            }
+            // 关键：更新三路合并的基线，否则面板下一次保存会把恢复前的
+            // 内存值当成「用户改过的字段」覆盖回磁盘上的恢复结果。
+            baselineConfig = cloneJson(config);
+            applyTheme(config);
+        } catch (error) {
+            logError(error);
+        }
+    };
+
+    const runBackupCommand = (args, busyText, done) => {
+        if (backupBusy)
+            return;
+        backupBusy = true;
+        backupMessage = busyText;
+        buildBackupPage();
+        runEngineAsync(args, (ok, stdout, stderr) => {
+            backupBusy = false;
+            done(ok, stdout || '', stderr || '');
+            buildBackupPage();
+        });
+    };
+
+    const exportBackupAction = () => {
+        if (backupBusy)
+            return;
+        const path = chooseBackupSavePath();
+        if (!path)
+            return;
+        const personal = Boolean(config.backup && config.backup.include_personal);
+        runBackupCommand(['--backup', 'export', path, personal ? '1' : '0'], '正在导出备份…',
+            (ok, stdout, stderr) => {
+                if (!ok) {
+                    backupMessage = '导出失败：' + (lastLine(stderr) || lastLine(stdout) || '未知错误');
+                    return;
+                }
+                const result = parseCommandJson(stdout);
+                const extra = result && result.includes_personal ? '（含个人词库与学习数据）' : '';
+                backupMessage = `已导出备份${extra}到 ${path}`;
+            });
+    };
+
+    const restoreBackupAction = () => {
+        if (backupBusy)
+            return;
+        const path = chooseBackupOpenPath();
+        if (!path)
+            return;
+        const dialog = new Gtk.MessageDialog({
+            transient_for: mainWindow,
+            modal: true,
+            message_type: Gtk.MessageType.QUESTION,
+            buttons: Gtk.ButtonsType.NONE,
+            text: '恢复这个备份？',
+            secondary_text: '恢复前会自动备份当前配置。配置和我的短语按备份恢复；个人词库与学习数据会与本机合并。',
+        });
+        dialog.add_button('取消', Gtk.ResponseType.CANCEL);
+        dialog.add_button('恢复', Gtk.ResponseType.OK);
+        const response = dialog.run();
+        dialog.destroy();
+        if (response !== Gtk.ResponseType.OK)
+            return;
+        runBackupCommand(['--backup', 'restore', path], '正在恢复备份，编译词库时请暂缓输入…',
+            (ok, stdout, stderr) => {
+                if (!ok) {
+                    backupMessage = '恢复失败：' + (lastLine(stderr) || lastLine(stdout) || '未知错误');
+                    return;
+                }
+                const result = parseCommandJson(stdout);
+                reloadConfigAfterBackupRestore();
+                let message = '恢复完成';
+                if (result && result.includes_personal)
+                    message += `，已与本机合并 ${result.userdbs_merged || 0} 个学习词库`;
+                if (result && result.auto_backup)
+                    message += `；恢复前的配置已自动备份到 ${result.auto_backup}`;
+                backupMessage = message;
+            });
+    };
+
+    const backupPage = makePage('备份与恢复', '配置与自定义短语的本地备份');
+    const backupBody = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+    backupPage.pack_start(backupBody, false, false, 0);
+
+    const buildBackupPage = () => {
+        while (backupBody.get_children().length > 0)
+            backupBody.remove(backupBody.get_children()[0]);
+
+        if (backupMessage) {
+            const message = label(backupMessage, 'form-desc');
+            message.set_line_wrap(true);
+            message.set_max_width_chars(90);
+            message.set_selectable(true);
+            message.set_margin_top(2);
+            message.set_margin_bottom(8);
+            backupBody.pack_start(message, false, false, 0);
+        }
+
+        backupBody.pack_start(label('配置备份', 'section-title'), false, false, 0);
+        const configCard = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+        configCard.get_style_context().add_class('card-list');
+
+        const exportButton = new Gtk.Button({ label: '导出备份' });
+        exportButton.get_style_context().add_class('action-button');
+        exportButton.connect('clicked', () => exportBackupAction());
+        if (backupBusy)
+            exportButton.set_sensitive(false);
+        configCard.pack_start(formRow('导出配置和短语',
+            '键盘、主题、候选设置与自定义短语；不包含剪贴板、模型文件或连接凭据。',
+            exportButton), false, false, 0);
+
+        const personalSwitch = makeSwitch(
+            Boolean(config.backup && config.backup.include_personal), active => {
+                if (!config.backup)
+                    config.backup = { include_personal: true };
+                config.backup.include_personal = active;
+                scheduleSave();
+            });
+        if (backupBusy)
+            personalSwitch.set_sensitive(false);
+        configCard.pack_start(formRow('包含个人词库与学习数据',
+            '导出时一并带上扩展词库（含编辑与词频）、打字时的选词记录（学到的词和常用顺序）和联想学习。恢复时与本机合并，换电脑后学过的词还在。',
+            personalSwitch), false, false, 0);
+
+        const restoreButton = new Gtk.Button({ label: '选择备份并恢复' });
+        restoreButton.get_style_context().add_class('action-button');
+        restoreButton.connect('clicked', () => restoreBackupAction());
+        if (backupBusy)
+            restoreButton.set_sensitive(false);
+        configCard.pack_start(formRow('恢复已有备份',
+            '兼容之前导出的配置备份，恢复前自动备份当前配置。',
+            restoreButton), false, false, 0);
+        backupBody.pack_start(configCard, false, false, 0);
+
+        backupBody.pack_start(label('其他数据', 'section-title'), false, false, 0);
+        const otherCard = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+        otherCard.get_style_context().add_class('card-list');
+        const dictionaryButton = new Gtk.Button({ label: '词库管理' });
+        dictionaryButton.get_style_context().add_class('action-button');
+        dictionaryButton.connect('clicked', () => selectPage('dictionary'));
+        otherCard.pack_start(formRow('词库与学习记录',
+            '也可在各自管理页面单独导出和恢复。',
+            dictionaryButton), false, false, 0);
+        const learningButton = new Gtk.Button({ label: '学习管理' });
+        learningButton.get_style_context().add_class('action-button');
+        learningButton.set_tooltip_text('学习管理页面（智能联想）仍在移植中');
+        learningButton.connect('clicked', () => selectPage('smart'));
+        otherCard.pack_start(formRow('联想学习', '个人学习记录单独管理。',
+            learningButton), false, false, 0);
+        backupBody.pack_start(otherCard, false, false, 0);
+
+        backupBody.pack_start(label('开发状态', 'section-title'), false, false, 0);
+        const cloudCard = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+        cloudCard.get_style_context().add_class('card-list');
+        cloudCard.pack_start(formTextRow('云备份', '尚未接入云端备份服务。'), false, false, 0);
+        backupBody.pack_start(cloudCard, false, false, 0);
+        backupBody.show_all();
+    };
+
+    buildBackupPage();
+    pages.set('backup', backupPage);
     pages.set('extensions', placeholderPage('扩展与插件', '方案、模型与插件管理',
         '此功能尚未移植。\n\nWindows 版的方案、模型和插件市场入口已保留；Linux 端后续接入。'));
 

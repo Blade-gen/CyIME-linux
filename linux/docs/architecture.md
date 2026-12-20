@@ -1203,11 +1203,43 @@ CyIME 的整套 filter 链搬进 rime_ice（会改变上游方案的排序，风
 
 | 功能点 | Windows 行为 | Linux 现状 |
 |---|---|---|
-| 导出配置和短语 | 键盘、主题、候选设置与自定义短语 | 占位 |
-| 包含个人词库与学习数据 | 导出时带扩展词库与打字记录 | 占位 |
-| 恢复已有备份 | 恢复前自动备份当前配置 | 占位 |
-| 词库管理 / 学习管理 | 跳转各自页面 | 占位 |
-| 云备份 | 尚未接入 | 占位 |
+| 导出配置和短语 | 键盘、主题、候选设置与自定义短语 | 已实现：ZIP 含 `config.json` 与 `rime/cyime_phrases.txt` |
+| 包含个人词库与学习数据 | 导出时带扩展词库与打字记录 | 已实现：开关 `config.backup.include_personal`（默认开）；带 `*.userdb`、扩展词库状态/文件、内置词库开关，恢复时与本机合并 |
+| 恢复已有备份 | 恢复前自动备份当前配置 | 已实现：自动备份到 `backups/before-restore-*.zip`；配置/短语替换，个人数据合并；恢复后 reconcile + 部署 + 热重载 |
+| 词库管理 / 学习管理 | 跳转各自页面 | 词库管理跳转已实现；学习管理跳到智能联想占位页（该页未移植） |
+| 云备份 | 尚未接入 | 页面显示「尚未接入云端备份服务。」 |
+
+**Linux 本地备份（v1）**
+
+- 备份包是 ZIP（stored，不压缩）：`cyime_backup/manifest.json`（`format: cyime.linux.backup.v1`、
+  `created_at`、`includes_personal`）、`config.json`（`~/.config/cyime-linux/config.json`）、
+  `rime/cyime_phrases.txt`（我的短语；即使为空也写，恢复时会清空）。
+  勾选个人数据时另带 `dictionaries.json`、`dictionaries/*`、`cyime-builtins.json`
+  和 `rime/userdb/<name>/...`（所有 `*.userdb` 目录，跳过 LOCK/LOG）。
+- 不备份：剪贴板历史（`clipboard-history.json`）、模型文件、`webdav.json`/连接凭据、
+  `toolbar-state.json` 等运行时状态。`config.json` 本身不含凭据。
+- CLI：`cyime-linux-engine --backup export <zip> [0|1]`、`--backup restore <zip>`，
+  stdout 返回 JSON（`auto_backup`、`userdbs_merged` 等）。设置页「导出备份 / 选择备份并恢复」
+  异步调用它们；导出默认名 `CyIME-backup-YYYYMMDD-HHMM.zip`。
+- 恢复流程：
+  1. 校验 ZIP 路径安全（拒绝绝对路径、`..`、反斜杠）、manifest、`config.json` 和词库状态 JSON；
+  2. 先在 `~/.local/share/cyime-linux/backups/before-restore-YYYYMMDD-HHMMSS.zip`
+     自动备份当前状态（若要恢复的备份含个人数据，自动备份也带个人数据）；
+  3. 写回设置文件和我的短语；
+  4. 个人数据：Rime userdb 与本机逐库合并（同一 key 的次数相加、`dee` 取较大者、
+     所有词刷新到新的 tick；本机和备份独有的词都保留）；扩展词库状态与内置词库开关取并集，
+     备份里的规范化词表并入本地 `dictionaries/`；
+  5. `wordbook::reconcile()` 重新生成 `.custom.yaml`/pack，`RimeEngine::initialize()`
+     完整部署并写 reload 标记；运行中的引擎会重开 Rime（关闭旧 userdb、打开合并后的新库），
+     配置文件由引擎的 config monitor 重载。
+- 合并/恢复时踩过的坑：LevelDB 的 `LOCK` 不能复制（数据库关闭后可能已经消失，会让复制
+  误判失败）；新 userdb 必须先在旁边准备成完整 staging 目录，成功后再替换旧库——曾经的
+  顺序是「先删旧库、再复制新库」，复制失败会丢掉当前学习词库（测试时用恢复前自动备份救回）。
+  `leveldb_open` 新建输出库前，父目录要先 `mkdir -p`。
+- 设置面板恢复成功后会重新 `loadConfig()`、更新三路合并的 `baselineConfig` 基线并刷新主题，
+  避免面板下一次保存把恢复前的内存值写回；部分页面的控件显示需要重新打开面板才完全刷新。
+- 同一份个人备份恢复两次，次数会相加（例如 `的` 275 → 550）——这是「与本机合并」的语义。
+- 联想学习目前 Linux 未移植；Windows 的 `learning*.tsv` 不在 Linux 备份范围。
 
 #### 15. 扩展与插件
 
