@@ -1782,7 +1782,7 @@ function buildWindow(application, config, scheduleSave) {
 
     // ── 词库管理：内置词库 + 自定义短语 ─────────────────────────────────────
     //
-    // 文件读写由引擎 `--dictionary` CLI 完成（写 custom_phrase.txt、生成
+    // 文件读写由引擎 `--dictionary` CLI 完成（写 cyime_phrases.txt、生成
     // 内置词库 pack、给使用 cyime 主词典的方案写 custom.yaml 补丁并部署）。
     // 部署耗时几秒到十几秒，所以异步执行；期间禁用控件并提示暂缓输入。
     const DICT_CACHE_DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), 'cyime-linux']);
@@ -1818,7 +1818,7 @@ function buildWindow(application, config, scheduleSave) {
 
     const formatWordCount = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
-    const applyDictionaryRequest = (args, path, successMessage) => {
+    const applyDictionaryRequest = (args, path) => {
         if (dictBusy)
             return;
         dictBusy = true;
@@ -1827,13 +1827,15 @@ function buildWindow(application, config, scheduleSave) {
         runEngineAsync([...args, path], (ok, stdout, stderr) => {
             dictBusy = false;
             loadDictionaryStatus();
-            dictMessage = ok ? successMessage
+            // 成功不额外留一行提示：新短语/开关状态本身就是反馈，Windows 版
+            // 的卡片里也没有这条「已添加」行；失败和编译中的提示保留。
+            dictMessage = ok ? ''
                 : ('应用失败：' + (stderr || stdout || '').trim());
             buildDictionaryPage();
         });
     };
 
-    const applyPhrases = (phrases, successMessage) => {
+    const applyPhrases = (phrases) => {
         const path = writeDictRequest('dict-phrases.json', phrases);
         if (!path) {
             dictMessage = '无法准备短语请求文件';
@@ -1843,7 +1845,7 @@ function buildWindow(application, config, scheduleSave) {
         dictEditIndex = -1;
         dictEditCode = '';
         dictEditWord = '';
-        applyDictionaryRequest(['--dictionary', 'set-phrases'], path, successMessage);
+        applyDictionaryRequest(['--dictionary', 'set-phrases'], path);
     };
 
     const applyBuiltins = () => {
@@ -1854,7 +1856,7 @@ function buildWindow(application, config, scheduleSave) {
             buildDictionaryPage();
             return;
         }
-        applyDictionaryRequest(['--dictionary', 'set-builtins'], path, '已应用');
+        applyDictionaryRequest(['--dictionary', 'set-builtins'], path);
     };
 
     const dictionary = makePage('词库管理', '基础词库与自定义短语');
@@ -1904,33 +1906,36 @@ function buildWindow(application, config, scheduleSave) {
         ruleRow.pack_start(ruleDesc, false, false, 0);
         phraseCard.pack_start(ruleRow, false, false, 0);
 
-        const inputRow = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 10 });
-        inputRow.get_style_context().add_class('form-row');
-        const codeBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
-        codeBox.pack_start(label('编码', 'form-desc'), false, false, 0);
-        const codeEntry = new Gtk.Entry({ placeholder_text: '短语编码' });
-        codeEntry.set_width_chars(10);
+        // Windows 版这一块是上下排列、标签在输入框上方、整行宽度的输入框；
+        // 添加按钮在下方靠左。这里不用 formRow，避免标签与输入框挤在侧边。
+        const fieldsRow = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 4 });
+        fieldsRow.get_style_context().add_class('form-row');
+        fieldsRow.pack_start(label('编码', 'form-desc'), false, false, 0);
+        const codeEntry = new Gtk.Entry();
+        codeEntry.get_style_context().add_class('dict-entry');
+        codeEntry.set_hexpand(true);
         codeEntry.set_text(dictEditCode);
-        codeBox.pack_start(codeEntry, false, false, 0);
-        inputRow.pack_start(codeBox, false, false, 0);
+        fieldsRow.pack_start(codeEntry, false, true, 0);
 
-        const wordBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
-        wordBox.set_hexpand(true);
-        wordBox.pack_start(label('短语', 'form-desc'), false, false, 0);
-        const wordEntry = new Gtk.Entry({ placeholder_text: '短语文本' });
+        const wordLabel = label('短语', 'form-desc');
+        wordLabel.set_margin_top(8);
+        fieldsRow.pack_start(wordLabel, false, false, 0);
+        const wordEntry = new Gtk.Entry();
+        wordEntry.get_style_context().add_class('dict-entry');
         wordEntry.set_hexpand(true);
         wordEntry.set_text(dictEditWord);
-        wordBox.pack_start(wordEntry, true, true, 0);
-        inputRow.pack_start(wordBox, true, true, 0);
+        fieldsRow.pack_start(wordEntry, false, true, 0);
 
+        const actionRow = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 8 });
+        actionRow.set_margin_top(10);
         const addButton = new Gtk.Button({
             label: dictEditIndex >= 0 ? '保存修改' : '添加短语',
-            valign: Gtk.Align.END,
         });
         addButton.get_style_context().add_class('action-button');
-        inputRow.pack_end(addButton, false, false, 0);
+        addButton.set_halign(Gtk.Align.START);
+        actionRow.pack_start(addButton, false, false, 0);
         if (dictEditIndex >= 0) {
-            const cancelButton = new Gtk.Button({ label: '取消', valign: Gtk.Align.END });
+            const cancelButton = new Gtk.Button({ label: '取消' });
             cancelButton.get_style_context().add_class('action-button');
             cancelButton.connect('clicked', () => {
                 dictEditIndex = -1;
@@ -1941,8 +1946,9 @@ function buildWindow(application, config, scheduleSave) {
             });
             if (dictBusy)
                 cancelButton.set_sensitive(false);
-            inputRow.pack_end(cancelButton, false, false, 0);
+            actionRow.pack_start(cancelButton, false, false, 0);
         }
+        fieldsRow.pack_start(actionRow, false, false, 0);
         if (dictBusy) {
             codeEntry.set_sensitive(false);
             wordEntry.set_sensitive(false);
@@ -1968,13 +1974,13 @@ function buildWindow(application, config, scheduleSave) {
             const phrases = dictStatus.phrases.map(p => ({ ...p }));
             if (dictEditIndex >= 0 && dictEditIndex < phrases.length) {
                 phrases[dictEditIndex] = { ...phrases[dictEditIndex], word, code };
-                applyPhrases(phrases, '已应用修改');
+                applyPhrases(phrases);
             } else {
                 phrases.push({ word, code, weight: null });
-                applyPhrases(phrases, '已添加短语');
+                applyPhrases(phrases);
             }
         });
-        phraseCard.pack_start(inputRow, false, false, 0);
+        phraseCard.pack_start(fieldsRow, false, false, 0);
 
         if (dictMessage) {
             const msgRow = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL });
@@ -1986,29 +1992,32 @@ function buildWindow(application, config, scheduleSave) {
             phraseCard.pack_start(msgRow, false, false, 0);
         }
 
-        const searchRow = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 12 });
-        searchRow.get_style_context().add_class('form-row');
-        const searchEntry = new Gtk.Entry({ placeholder_text: '搜索短语或编码' });
-        searchEntry.set_hexpand(true);
-        searchEntry.set_valign(Gtk.Align.CENTER);
-        searchEntry.set_text(dictSearch);
-        searchEntry.set_sensitive(!dictBusy);
-        const countLabel = label('', 'form-desc');
-        countLabel.set_valign(Gtk.Align.CENTER);
-        searchRow.pack_start(searchEntry, true, true, 0);
-        searchRow.pack_end(countLabel, false, false, 0);
-        phraseCard.pack_start(searchRow, false, false, 0);
         dictionaryBody.pack_start(phraseCard, false, false, 0);
 
+        // 搜索在 Windows 版位于输入区下方（导入与导出区之后）：标签在上、
+        // 输入框独占一行、结果条数在输入框左下角；不是在卡片里与条数同一行。
+        const searchBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 4 });
+        searchBox.set_margin_top(12);
+        searchBox.set_margin_bottom(10);
+        searchBox.pack_start(label('搜索短语或编码', 'form-desc'), false, false, 0);
+        const searchEntry = new Gtk.Entry();
+        searchEntry.get_style_context().add_class('dict-entry');
+        searchEntry.set_hexpand(true);
+        searchEntry.set_text(dictSearch);
+        searchEntry.set_sensitive(!dictBusy);
+        searchBox.pack_start(searchEntry, false, true, 0);
+        const countLabel = label('', 'form-desc');
+        countLabel.set_margin_top(6);
+        searchBox.pack_start(countLabel, false, false, 0);
+        dictionaryBody.pack_start(searchBox, false, false, 0);
+
         const phraseListBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
-        phraseListBox.get_style_context().add_class('card-list');
         dictionaryBody.pack_start(phraseListBox, false, false, 0);
 
-        const makeIconButton = (icon, tooltip, handler) => {
-            const button = new Gtk.Button({ valign: Gtk.Align.CENTER });
-            button.get_style_context().add_class('icon-button');
-            button.set_tooltip_text(tooltip);
-            button.set_image(imageFromFile(iconPath(icon, isDarkMode(config)), 16));
+        // Windows 行的操作是右侧「编辑」「移除」两个文字按钮。
+        const makeRowButton = (text, handler) => {
+            const button = new Gtk.Button({ label: text, valign: Gtk.Align.CENTER });
+            button.get_style_context().add_class('action-button');
             button.connect('clicked', handler);
             if (dictBusy)
                 button.set_sensitive(false);
@@ -2024,42 +2033,32 @@ function buildWindow(application, config, scheduleSave) {
                     entry.word.toLowerCase().includes(query) ||
                     entry.code.toLowerCase().includes(query));
             countLabel.set_text(`${visible.length} 条短语`);
-            if (visible.length === 0) {
-                const row = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL });
-                row.get_style_context().add_class('history-row-wrap');
-                row.pack_start(label(dictStatus.phrases.length === 0
-                    ? '还没有自定义短语。' : '没有匹配的短语。', 'form-desc'),
-                    true, true, 0);
-                phraseListBox.pack_start(row, false, false, 0);
-                phraseListBox.show_all();
+            if (visible.length === 0)
                 return;
-            }
             for (const { entry, index } of visible) {
                 const row = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 12 });
-                row.get_style_context().add_class('history-row-wrap');
+                row.get_style_context().add_class('card-list');
+                row.get_style_context().add_class('dict-phrase-row');
                 const textBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
-                const wordLabel = label(entry.word);
+                const wordLabel = label(entry.word, 'card-title');
                 wordLabel.set_ellipsize(3);
                 wordLabel.set_max_width_chars(60);
                 textBox.pack_start(wordLabel, false, false, 0);
-                const weightTag = entry.weight !== null && entry.weight !== undefined
-                    ? ` · 权重 ${entry.weight}` : '';
-                textBox.pack_start(label(`编码 ${entry.code}${weightTag}`, 'form-desc'),
-                    false, false, 0);
+                textBox.pack_start(label(entry.code, 'form-desc'), false, false, 0);
                 row.pack_start(textBox, true, true, 0);
-                const editButton = makeIconButton('edit', '编辑', () => {
+                const editButton = makeRowButton('编辑', () => {
                     dictEditIndex = index;
                     dictEditCode = entry.code;
                     dictEditWord = entry.word;
                     dictMessage = '';
                     buildDictionaryPage();
                 });
-                const deleteButton = makeIconButton('delete', '删除', () => {
+                const deleteButton = makeRowButton('移除', () => {
                     if (dictBusy)
                         return;
                     const phrases = dictStatus.phrases.map(p => ({ ...p }));
                     phrases.splice(index, 1);
-                    applyPhrases(phrases, '已删除短语');
+                    applyPhrases(phrases);
                 });
                 row.pack_end(deleteButton, false, false, 0);
                 row.pack_end(editButton, false, false, 0);

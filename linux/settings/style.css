@@ -369,9 +369,23 @@ entry:focus {
 }
 
 .form-desc {
-  font-size: 12px;
-  color: #6b6b6b;
-  margin-top: 2px;
+    font-size: 12px;
+    color: #6b6b6b;
+    margin-top: 2px;
+}
+
+/* 词库管理「自定义短语」的输入框：Windows 版这几条是整行宽、约 38px 高。
+ * 全局 entry 只有 padding: 6px 8px，继承 Mint 主题的 min-height 后实际约 45px；
+ * 这里单独收一下高度（26 + 6×2 = 38），不要改全局 entry 影响别的页面。 */
+entry.dict-entry,
+entry.dict-entry:focus {
+    min-height: 26px;
+    padding: 6px 10px;
+}
+
+/* 每条我的短语在 Windows 版是一张独立的圆角卡片，而不是带分隔线的大卡片。 */
+.dict-phrase-row {
+    padding: 12px 20px;
 }
 
 .form-control {
