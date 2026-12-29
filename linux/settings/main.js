@@ -539,6 +539,20 @@ function flatButton(iconName, tooltip, callback = null) {
     return button;
 }
 
+// 工具栏、卡片操作行里的按钮统一 30px 高并垂直居中。GtkButton 默认
+// valign=FILL：放进 min-height 46px 的 form-row 横向容器时会被拉高到行高，
+// 而放在纵向表单里的「添加短语」保持自然高度，于是同一页按钮高度不一致。
+// 所有 action-button 都从这里创建，避免以后再加按钮时漏掉对齐。
+function actionButton(text, options = {}) {
+    const button = new Gtk.Button({
+        label: text,
+        valign: Gtk.Align.CENTER,
+        ...options,
+    });
+    button.get_style_context().add_class('action-button');
+    return button;
+}
+
 function formRow(title, description, control) {
     const textBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 2 });
     textBox.pack_start(label(title, 'form-label'), false, false, 0);
@@ -2137,15 +2151,12 @@ function buildWindow(application, config, scheduleSave) {
 
         const extButtons = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 8 });
         extButtons.get_style_context().add_class('form-row');
-        const importButton = new Gtk.Button({ label: '导入词库' });
-        importButton.get_style_context().add_class('action-button');
+        const importButton = actionButton('导入词库');
         importButton.connect('clicked', () => importDictionaryFile());
-        const applyImportButton = new Gtk.Button({ label: '应用词库' });
-        applyImportButton.get_style_context().add_class('action-button');
+        const applyImportButton = actionButton('应用词库');
         applyImportButton.set_sensitive(!dictBusy && Boolean(dictStatus.imports_pending));
         applyImportButton.connect('clicked', () => applyImportChanges());
-        const exportButton = new Gtk.Button({ label: '导出我学到的词' });
-        exportButton.get_style_context().add_class('action-button');
+        const exportButton = actionButton('导出我学到的词');
         exportButton.connect('clicked', () => exportLearnedWords());
         if (dictBusy) {
             importButton.set_sensitive(false);
@@ -2187,8 +2198,7 @@ function buildWindow(application, config, scheduleSave) {
             textBox.pack_start(label(detail, 'form-desc'), false, false, 0);
             row.pack_start(textBox, true, true, 0);
 
-            const removeButton = new Gtk.Button({ label: '移除', valign: Gtk.Align.CENTER });
-            removeButton.get_style_context().add_class('action-button');
+            const removeButton = actionButton('移除');
             if (dictBusy || info.applied) {
                 removeButton.set_sensitive(false);
                 if (info.applied)
@@ -2265,15 +2275,11 @@ function buildWindow(application, config, scheduleSave) {
 
         const actionRow = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 8 });
         actionRow.set_margin_top(10);
-        const addButton = new Gtk.Button({
-            label: dictEditIndex >= 0 ? '保存修改' : '添加短语',
-        });
-        addButton.get_style_context().add_class('action-button');
+        const addButton = actionButton(dictEditIndex >= 0 ? '保存修改' : '添加短语');
         addButton.set_halign(Gtk.Align.START);
         actionRow.pack_start(addButton, false, false, 0);
         if (dictEditIndex >= 0) {
-            const cancelButton = new Gtk.Button({ label: '取消' });
-            cancelButton.get_style_context().add_class('action-button');
+            const cancelButton = actionButton('取消');
             cancelButton.connect('clicked', () => {
                 dictEditIndex = -1;
                 dictEditCode = '';
@@ -2331,11 +2337,9 @@ function buildWindow(application, config, scheduleSave) {
             false, false, 0);
         const transferRow = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 8 });
         transferRow.get_style_context().add_class('form-row');
-        const importPhrasesButton = new Gtk.Button({ label: '导入短语' });
-        importPhrasesButton.get_style_context().add_class('action-button');
+        const importPhrasesButton = actionButton('导入短语');
         importPhrasesButton.connect('clicked', () => importPhrasesAction());
-        const exportPhrasesButton = new Gtk.Button({ label: '导出短语' });
-        exportPhrasesButton.get_style_context().add_class('action-button');
+        const exportPhrasesButton = actionButton('导出短语');
         exportPhrasesButton.connect('clicked', () => exportPhrasesAction());
         if (dictBusy) {
             importPhrasesButton.set_sensitive(false);
@@ -2368,8 +2372,7 @@ function buildWindow(application, config, scheduleSave) {
 
         // Windows 行的操作是右侧「编辑」「移除」两个文字按钮。
         const makeRowButton = (text, handler) => {
-            const button = new Gtk.Button({ label: text, valign: Gtk.Align.CENTER });
-            button.get_style_context().add_class('action-button');
+            const button = actionButton(text);
             button.connect('clicked', handler);
             if (dictBusy)
                 button.set_sensitive(false);
@@ -2989,8 +2992,7 @@ function buildWindow(application, config, scheduleSave) {
             statusLabel.set_text('已保存');
         };
 
-        const testButton = new Gtk.Button({ label: '测试连接', valign: Gtk.Align.CENTER });
-        testButton.get_style_context().add_class('action-button');
+        const testButton = actionButton('测试连接');
         testButton.connect('clicked', () => {
             // Persist first: the engine reads the account from this file, and a
             // test that used stale settings would be misleading.
@@ -3018,14 +3020,12 @@ function buildWindow(application, config, scheduleSave) {
         for (const entry of [urlEntry, userEntry, passwordEntry, folderEntry])
             entry.connect('changed', () => statusLabel.set_text(''));
 
-        const saveButton = new Gtk.Button({ label: '保存', valign: Gtk.Align.CENTER });
-        saveButton.get_style_context().add_class('action-button');
+        const saveButton = actionButton('保存');
         saveButton.connect('clicked', persist);
 
         // Importing a code goes through the engine so the URI parsing lives in
         // one place (relay.cpp), not duplicated in JS.
-        const importButton = new Gtk.Button({ label: '导入', valign: Gtk.Align.CENTER });
-        importButton.get_style_context().add_class('action-button');
+        const importButton = actionButton('导入');
         importButton.connect('clicked', () => {
             const code = codeEntry.get_text().trim();
             if (!code.startsWith('cyime://relay?')) {
@@ -3146,10 +3146,8 @@ function buildWindow(application, config, scheduleSave) {
         const selectionBar = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 8 });
         selectionBar.get_style_context().add_class('history-toolbar');
         const selectedLabel = label('');
-        const clearSelectionButton = new Gtk.Button({ label: '取消选择', valign: Gtk.Align.CENTER });
-        clearSelectionButton.get_style_context().add_class('action-button');
-        const deleteSelectedButton = new Gtk.Button({ label: '删除所选', valign: Gtk.Align.CENTER });
-        deleteSelectedButton.get_style_context().add_class('action-button');
+        const clearSelectionButton = actionButton('取消选择');
+        const deleteSelectedButton = actionButton('删除所选');
         selectionBar.pack_start(selectedLabel, true, true, 0);
         selectionBar.pack_end(deleteSelectedButton, false, false, 0);
         selectionBar.pack_end(clearSelectionButton, false, false, 0);
@@ -3313,11 +3311,9 @@ function buildWindow(application, config, scheduleSave) {
             historyListBox.show_all();
         };
 
-        const filterAll = new Gtk.Button({ label: '全部', valign: Gtk.Align.CENTER });
-        filterAll.get_style_context().add_class('action-button');
+        const filterAll = actionButton('全部');
         filterAll.connect('clicked', () => { historyPinnedOnly = false; rebuildHistoryList(); });
-        const filterPinned = new Gtk.Button({ label: '已固定', valign: Gtk.Align.CENTER });
-        filterPinned.get_style_context().add_class('action-button');
+        const filterPinned = actionButton('已固定');
         filterPinned.connect('clicked', () => { historyPinnedOnly = true; rebuildHistoryList(); });
 
         // Search sits in the toolbar and filters as you type; the list is small
@@ -3340,8 +3336,7 @@ function buildWindow(application, config, scheduleSave) {
             rebuildHistoryList();
         });
 
-        const addButton = new Gtk.Button({ label: '添加当前剪贴板', valign: Gtk.Align.CENTER });
-        addButton.get_style_context().add_class('action-button');
+        const addButton = actionButton('添加当前剪贴板');
         addButton.connect('clicked', () => {
             const clipboard = Gtk.Clipboard.get(Gdk.Atom.intern('CLIPBOARD', false));
             const text = clipboard.wait_for_text();
@@ -3353,8 +3348,7 @@ function buildWindow(application, config, scheduleSave) {
             rebuildHistoryList();
         });
 
-        const clearButton = new Gtk.Button({ label: '清空未固定', valign: Gtk.Align.CENTER });
-        clearButton.get_style_context().add_class('action-button');
+        const clearButton = actionButton('清空未固定');
         clearButton.connect('clicked', () => {
             historyCli(['clear']);
             rebuildHistoryList();
@@ -3582,8 +3576,7 @@ function buildWindow(application, config, scheduleSave) {
         const configCard = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
         configCard.get_style_context().add_class('card-list');
 
-        const exportButton = new Gtk.Button({ label: '导出备份' });
-        exportButton.get_style_context().add_class('action-button');
+        const exportButton = actionButton('导出备份');
         exportButton.connect('clicked', () => exportBackupAction());
         if (backupBusy)
             exportButton.set_sensitive(false);
@@ -3604,8 +3597,7 @@ function buildWindow(application, config, scheduleSave) {
             '导出时一并带上扩展词库（含编辑与词频）、打字时的选词记录（学到的词和常用顺序）和联想学习。恢复时与本机合并，换电脑后学过的词还在。',
             personalSwitch), false, false, 0);
 
-        const restoreButton = new Gtk.Button({ label: '选择备份并恢复' });
-        restoreButton.get_style_context().add_class('action-button');
+        const restoreButton = actionButton('选择备份并恢复');
         restoreButton.connect('clicked', () => restoreBackupAction());
         if (backupBusy)
             restoreButton.set_sensitive(false);
@@ -3617,14 +3609,12 @@ function buildWindow(application, config, scheduleSave) {
         backupBody.pack_start(label('其他数据', 'section-title'), false, false, 0);
         const otherCard = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
         otherCard.get_style_context().add_class('card-list');
-        const dictionaryButton = new Gtk.Button({ label: '词库管理' });
-        dictionaryButton.get_style_context().add_class('action-button');
+        const dictionaryButton = actionButton('词库管理');
         dictionaryButton.connect('clicked', () => selectPage('dictionary'));
         otherCard.pack_start(formRow('词库与学习记录',
             '也可在各自管理页面单独导出和恢复。',
             dictionaryButton), false, false, 0);
-        const learningButton = new Gtk.Button({ label: '学习管理' });
-        learningButton.get_style_context().add_class('action-button');
+        const learningButton = actionButton('学习管理');
         learningButton.set_tooltip_text('学习管理页面（智能联想）仍在移植中');
         learningButton.connect('clicked', () => selectPage('smart'));
         otherCard.pack_start(formRow('联想学习', '个人学习记录单独管理。',
