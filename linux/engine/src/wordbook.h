@@ -44,6 +44,12 @@ std::string builtin_asset_dir();
 std::vector<Phrase> load_phrases();
 // 从 JSON 文件读取短语数组并写回 custom_phrase.txt，同时更新方案补丁。
 bool save_phrases_json_file(const std::string &path, std::string *error);
+// 导入/导出 UTF-8 短语文本：每行 `编码<Tab>短语`。导入合并现有短语，
+// 格式有误或超过 1,000 条时不修改现有数据。
+bool import_phrases_text_file(const std::string &path,
+                              std::string *result_json, std::string *error);
+bool export_phrases_text_file(const std::string &path,
+                              std::string *result_json, std::string *error);
 
 std::vector<BuiltinDictionary> builtins();
 std::vector<std::string> enabled_builtins();

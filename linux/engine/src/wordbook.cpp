@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -773,12 +774,9 @@ bool reconcile(std::string *error)
     return true;
 }
 
-bool save_phrases_json_file(const std::string &path, std::string *error)
+static bool write_phrases_file(const std::vector<Phrase> &phrases,
+                               std::string *error)
 {
-    std::vector<Phrase> phrases;
-    if (!load_phrases_json(path, &phrases, error)) {
-        return false;
-    }
     std::string header;
     std::string old_text;
     if (read_file(custom_phrase_path(), &old_text)) {
@@ -812,7 +810,169 @@ bool save_phrases_json_file(const std::string &path, std::string *error)
         }
         return false;
     }
+    return true;
+}
+
+bool save_phrases_json_file(const std::string &path, std::string *error)
+{
+    std::vector<Phrase> phrases;
+    if (!load_phrases_json(path, &phrases, error)) {
+        return false;
+    }
+    if (!write_phrases_file(phrases, error)) {
+        return false;
+    }
     return reconcile(error);
+}
+
+bool import_phrases_text_file(const std::string &path,
+                              std::string *result_json, std::string *error)
+{
+    std::string text;
+    if (!read_file(path, &text)) {
+        if (error != nullptr) {
+            *error = "无法读取短语文件：" + path;
+        }
+        return false;
+    }
+    if (text.size() > 4 * 1024 * 1024) {
+        if (error != nullptr) {
+            *error = "短语文件过大（最多 4 MB）";
+        }
+        return false;
+    }
+    if (text.size() >= 3 &&
+        static_cast<unsigned char>(text[0]) == 0xEF &&
+        static_cast<unsigned char>(text[1]) == 0xBB &&
+        static_cast<unsigned char>(text[2]) == 0xBF) {
+        text.erase(0, 3);
+    }
+    if (!g_utf8_validate(text.data(), static_cast<gssize>(text.size()), nullptr)) {
+        if (error != nullptr) {
+            *error = "短语文件不是有效的 UTF-8 文本";
+        }
+        return false;
+    }
+
+    std::vector<Phrase> incoming;
+    int line_no = 0;
+    for (const auto &raw : split_lines(text)) {
+        ++line_no;
+        const std::string trimmed = trim_copy(raw);
+        if (trimmed.empty() || trimmed[0] == '#') {
+            continue;
+        }
+        const std::size_t tab = raw.find('\t');
+        if (tab == std::string::npos) {
+            if (error != nullptr) {
+                *error = "第 " + std::to_string(line_no) +
+                         " 行格式有误：每行应为「编码<Tab>短语」";
+            }
+            return false;
+        }
+        std::string code = trim_copy(raw.substr(0, tab));
+        std::string word = trim_copy(raw.substr(tab + 1));
+        bool valid_code = !code.empty() && code.size() <= 32;
+        for (unsigned char c : code) {
+            if (c < 'a' || c > 'z') {
+                valid_code = false;
+                break;
+            }
+        }
+        if (!valid_code) {
+            if (error != nullptr) {
+                *error = "第 " + std::to_string(line_no) +
+                         " 行编码无效：需为 1–32 个小写字母";
+            }
+            return false;
+        }
+        if (word.empty()) {
+            if (error != nullptr) {
+                *error = "第 " + std::to_string(line_no) + " 行短语为空";
+            }
+            return false;
+        }
+        if (word.find('\t') != std::string::npos ||
+            word.find_first_of("\r\n") != std::string::npos) {
+            if (error != nullptr) {
+                *error = "第 " + std::to_string(line_no) +
+                         " 行短语里不能有 Tab 或换行";
+            }
+            return false;
+        }
+        Phrase phrase;
+        phrase.word = word;
+        phrase.code = code;
+        incoming.push_back(std::move(phrase));
+    }
+    if (incoming.empty()) {
+        if (error != nullptr) {
+            *error = "文件里没有可导入的短语";
+        }
+        return false;
+    }
+
+    std::vector<Phrase> existing = load_phrases();
+    std::set<std::pair<std::string, std::string>> keys;
+    for (const auto &phrase : existing) {
+        keys.insert({phrase.word, phrase.code});
+    }
+    int added = 0;
+    for (const auto &phrase : incoming) {
+        if (keys.insert({phrase.word, phrase.code}).second) {
+            existing.push_back(phrase);
+            ++added;
+        }
+    }
+    if (existing.size() > 1000) {
+        if (error != nullptr) {
+            *error = "导入后将超过 1,000 条短语（现有 " +
+                     std::to_string(existing.size() - added) + " 条，新增 " +
+                     std::to_string(added) + " 条）";
+        }
+        return false;
+    }
+    if (added > 0) {
+        if (!write_phrases_file(existing, error)) {
+            return false;
+        }
+        if (!reconcile(error)) {
+            return false;
+        }
+    }
+    if (result_json != nullptr) {
+        nlohmann::json result;
+        result["added"] = added;
+        result["total"] = existing.size();
+        *result_json = result.dump();
+    }
+    return true;
+}
+
+bool export_phrases_text_file(const std::string &path,
+                              std::string *result_json, std::string *error)
+{
+    const std::vector<Phrase> phrases = load_phrases();
+    std::string text;
+    for (const auto &phrase : phrases) {
+        text += phrase.code;
+        text += '\t';
+        text += phrase.word;
+        text += '\n';
+    }
+    if (!write_file(path, text)) {
+        if (error != nullptr) {
+            *error = "无法写入导出文件：" + path;
+        }
+        return false;
+    }
+    if (result_json != nullptr) {
+        nlohmann::json result;
+        result["count"] = phrases.size();
+        result["path"] = path;
+        *result_json = result.dump();
+    }
+    return true;
 }
 
 std::vector<BuiltinDictionary> builtins()

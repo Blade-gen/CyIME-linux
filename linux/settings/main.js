@@ -2008,6 +2008,98 @@ function buildWindow(application, config, scheduleSave) {
             });
     };
 
+    const choosePhrasesOpenPath = () => {
+        const dialog = new Gtk.FileChooserDialog({
+            title: '导入短语',
+            transient_for: mainWindow,
+            modal: true,
+            action: Gtk.FileChooserAction.OPEN,
+        });
+        dialog.add_button('取消', Gtk.ResponseType.CANCEL);
+        dialog.add_button('打开', Gtk.ResponseType.ACCEPT);
+        const filter = new Gtk.FileFilter();
+        filter.set_name('短语文本（*.txt）');
+        filter.add_pattern('*.txt');
+        dialog.add_filter(filter);
+        const all = new Gtk.FileFilter();
+        all.set_name('所有文件');
+        all.add_pattern('*');
+        dialog.add_filter(all);
+        let path = null;
+        if (dialog.run() === Gtk.ResponseType.ACCEPT) {
+            path = dialog.get_filename();
+            if (path)
+                path = GLib.canonicalize_filename(path.trim(), null);
+        }
+        dialog.destroy();
+        return path;
+    };
+
+    const choosePhrasesSavePath = () => {
+        const dialog = new Gtk.FileChooserDialog({
+            title: '导出短语',
+            transient_for: mainWindow,
+            modal: true,
+            action: Gtk.FileChooserAction.SAVE,
+        });
+        dialog.add_button('取消', Gtk.ResponseType.CANCEL);
+        dialog.add_button('保存', Gtk.ResponseType.ACCEPT);
+        dialog.set_do_overwrite_confirmation(true);
+        dialog.set_current_name('CyIME-phrases.txt');
+        let path = null;
+        if (dialog.run() === Gtk.ResponseType.ACCEPT) {
+            path = dialog.get_filename();
+            if (path && !/\.txt$/i.test(path))
+                path += '.txt';
+        }
+        dialog.destroy();
+        return path;
+    };
+
+    const importPhrasesAction = () => {
+        if (dictBusy)
+            return;
+        const path = choosePhrasesOpenPath();
+        if (!path)
+            return;
+        runDictCommand(['--dictionary', 'import-phrases', path],
+            '正在导入短语，编译时请暂缓输入…',
+            (ok, stdout, stderr) => {
+                if (!ok) {
+                    dictMessage = '导入失败：' +
+                        (lastLine(stderr) || lastLine(stdout) || '未知错误');
+                    return;
+                }
+                const result = parseCommandJson(stdout);
+                if (result && Number.isFinite(result.added)) {
+                    dictMessage = result.added > 0
+                        ? `已导入 ${result.added} 条短语（共 ${result.total} 条）`
+                        : `没有新增短语（已有相同条目，共 ${result.total} 条）`;
+                } else {
+                    dictMessage = '已导入短语';
+                }
+            });
+    };
+
+    const exportPhrasesAction = () => {
+        if (dictBusy)
+            return;
+        const path = choosePhrasesSavePath();
+        if (!path)
+            return;
+        runDictCommand(['--dictionary', 'export-phrases', path], '正在导出短语…',
+            (ok, stdout, stderr) => {
+                if (!ok) {
+                    dictMessage = '导出失败：' +
+                        (lastLine(stderr) || lastLine(stdout) || '未知错误');
+                    return;
+                }
+                const result = parseCommandJson(stdout);
+                const count = result && Number.isFinite(result.count) ? result.count : 0;
+                dictMessage = `已导出 ${count} 条短语到 ${path}`;
+            });
+    };
+
     const dictionary = makePage('词库管理', '基础词库与自定义短语');
     const dictionaryBody = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
     dictionary.pack_start(dictionaryBody, false, false, 0);
@@ -2228,6 +2320,31 @@ function buildWindow(application, config, scheduleSave) {
         phraseCard.pack_start(fieldsRow, false, false, 0);
 
         dictionaryBody.pack_start(phraseCard, false, false, 0);
+
+        // Windows 版的自定义短语下方还有「导入与导出」一节（UTF-8 文本，
+        // 每行 编码<Tab>短语）；搜索框在这节之后。
+        dictionaryBody.pack_start(label('导入与导出', 'section-title'), false, false, 0);
+        const transferCard = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 0 });
+        transferCard.get_style_context().add_class('card-list');
+        transferCard.pack_start(formTextRow('UTF-8 文本',
+            '每行：编码、Tab、短语。最多 1,000 条；导入合并现有内容，文件格式有误时保留原数据。'),
+            false, false, 0);
+        const transferRow = new Gtk.Box({ orientation: Gtk.Orientation.HORIZONTAL, spacing: 8 });
+        transferRow.get_style_context().add_class('form-row');
+        const importPhrasesButton = new Gtk.Button({ label: '导入短语' });
+        importPhrasesButton.get_style_context().add_class('action-button');
+        importPhrasesButton.connect('clicked', () => importPhrasesAction());
+        const exportPhrasesButton = new Gtk.Button({ label: '导出短语' });
+        exportPhrasesButton.get_style_context().add_class('action-button');
+        exportPhrasesButton.connect('clicked', () => exportPhrasesAction());
+        if (dictBusy) {
+            importPhrasesButton.set_sensitive(false);
+            exportPhrasesButton.set_sensitive(false);
+        }
+        transferRow.pack_start(importPhrasesButton, false, false, 0);
+        transferRow.pack_start(exportPhrasesButton, false, false, 0);
+        transferCard.pack_start(transferRow, false, false, 0);
+        dictionaryBody.pack_start(transferCard, false, false, 0);
 
         // 搜索在 Windows 版位于输入区下方（导入与导出区之后）：标签在上、
         // 输入框独占一行、结果条数在输入框左下角；不是在卡片里与条数同一行。

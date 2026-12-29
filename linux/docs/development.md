@@ -537,6 +537,10 @@ cyime-linux-engine --dictionary select-import <id> <0|1>
 cyime-linux-engine --dictionary remove-import <id>             # 已应用的先取消勾选并 apply
 cyime-linux-engine --dictionary apply                          # 应用勾选、部署、写 reload 标记
 cyime-linux-engine --dictionary export-learned /path/learned.txt
+
+# 我的短语文本导入/导出：每行 编码<Tab>短语，最多 1,000 条
+cyime-linux-engine --dictionary import-phrases /path/phrases.txt
+cyime-linux-engine --dictionary export-phrases /path/phrases.txt
 ```
 
 - 短语数据在 `~/.local/share/cyime-linux/rime/cyime_phrases.txt`（Rime table：
@@ -547,6 +551,9 @@ cyime-linux-engine --dictionary export-learned /path/learned.txt
 - 两套机制都是给使用 `cyime` 主词典的方案写 `<schema>.custom.yaml` 受管块：
   自定义短语注入 `table_translator@custom_phrase`（`user_dict: cyime_phrases`），内置词库用
   `translator/packs/+: ["user_cyime_builtin_cells"]` + 一个 `import_tables` 的 pack 文件。
+- 我的短语导入是严格校验后合并（按词+编码去重，保留已有权重，新词不带权重），任何一行
+  格式有误或合并后超过 1000 条都整批拒绝、不写文件；`import-phrases` 成功后会部署并热重载，
+  `export-phrases` 只读不部署。面板「导入与导出」区块的 UI 文本与 Windows 对齐。
 - 导入词库的规范化词表在 `~/.local/share/cyime-linux/dictionaries/cell_local_<sha>.dict.yaml`，
   状态在 `~/.local/share/cyime-linux/dictionaries.json`（imports / selected / applied）。
   apply 把它们和启用的内置词库一起放进同一个 `user_cyime_builtin_cells` pack；第一次 apply 会

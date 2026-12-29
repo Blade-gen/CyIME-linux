@@ -872,6 +872,11 @@ int main(int argc, char **argv)
             deploy = true;
         } else if (action == "export-learned" && argc > 3) {
             ok = wordbook::export_learned(argv[3], &result, &error);
+        } else if (action == "import-phrases" && argc > 3) {
+            ok = wordbook::import_phrases_text_file(argv[3], &result, &error);
+            deploy = true;
+        } else if (action == "export-phrases" && argc > 3) {
+            ok = wordbook::export_phrases_text_file(argv[3], &result, &error);
         } else if (action == "set-phrases" && argc > 3) {
             ok = wordbook::save_phrases_json_file(argv[3], &error);
             result = "applied";
@@ -885,7 +890,8 @@ int main(int argc, char **argv)
                          "usage: --dictionary status|set-phrases <json>|"
                          "set-builtins <json>|import <file>|"
                          "select-import <id> <0|1>|remove-import <id>|apply|"
-                         "export-learned <out.txt>\n");
+                         "export-learned <out.txt>|import-phrases <txt>|"
+                         "export-phrases <txt>\n");
             return 1;
         }
         if (!ok) {
